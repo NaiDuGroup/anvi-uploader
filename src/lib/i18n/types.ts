@@ -3468,8 +3468,17 @@ export interface TranslationDictionary {
       subtitle: string;
       dropHint: string;
       dropHintActive: string;
-      /** Accepted files under the drop hint. */
-      limits: (maxPages: number) => string;
+      /** Accepted files under the drop hint (landscape booklet: 210 × 148). */
+      limits: (maxPages: number, landscape: boolean) => string;
+      /** Booklet orientation switch: chosen from the cover, the operator may change it. */
+      orientationLabel: string;
+      orientationPortrait: string;
+      orientationLandscape: string;
+      /** Under the switch: what the orientation means and whether it came from the cover. */
+      orientationHint: (landscape: boolean, fromCover: boolean) => string;
+      /** Pages of the other orientation kept aside: not in the booklet. */
+      parkedNote: (count: number) => string;
+      parkedRemove: string;
       /** While files are being read: "Читаю файлы… 3 / 10". */
       reading: (done: number, total: number) => string;
       /** Checkbox: the last page is the back cover. */
@@ -3493,7 +3502,9 @@ export interface TranslationDictionary {
       pdfNoBleed: string;
       /** Refusals: file name (+ page) and why. */
       refusedLandscape: (name: string, size: string) => string;
-      refusedSize: (name: string, size: string) => string;
+      /** A portrait page in a landscape booklet. */
+      refusedPortrait: (name: string, size: string) => string;
+      refusedSize: (name: string, size: string, landscape: boolean) => string;
       refusedUnreadable: (name: string) => string;
       refusedEncrypted: (name: string) => string;
       refusedType: (name: string) => string;
@@ -3512,7 +3523,7 @@ export interface TranslationDictionary {
       extraBook: (made: number) => string;
       /** Operator instructions. */
       instrTitle: string;
-      instrBlock: string;
+      instrBlock: (landscape: boolean) => string;
       /** Duplex by hand (fronts, the stack turned over, backs) and the automatic-duplex setting. */
       instrDuplexManual: string;
       instrDuplexAuto: string;
@@ -3520,7 +3531,7 @@ export interface TranslationDictionary {
       instrStack: string[];
       instrPairs: (runs: number, made: number) => string[];
       instrCoverAssembly: (backCover: boolean) => string;
-      instrSpine: string;
+      instrSpine: (landscape: boolean) => string;
       /** Compose button + results. */
       cta: string;
       busy: (done: number, total: number) => string;

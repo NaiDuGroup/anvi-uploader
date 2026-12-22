@@ -10,6 +10,11 @@
  * page of the block PDF stands upright, the backs laid out for turning the
  * sheet over left to right (short-edge flip, or by hand: fronts, then backs).
  *
+ * Orientation «Книжная / Альбомная»: taken from the cover (the first page)
+ * until the operator picks one. Every accepted page remembers its own
+ * orientation; pages of the other one stay aside (listed, not in the book),
+ * so switching re-judges them without reading the files again.
+ *
  * Compose is entirely client-side (pdf-lib, pages embedded as vectors, files
  * read one at a time); the only server interaction is the best-effort save
  * into the shared 6-month history, as the other tools on this page.
@@ -52,17 +57,24 @@ import {
 import { bookletPageFit, buildBookletPdf, type BookletPdfSource } from "@/lib/booklet/bookletPdf";
 import {
   BOOKLET_IMAGE_BLEEDS_MM,
-  BOOKLET_TRIM_MM,
+  BOOKLET_ORIENTATIONS,
+  bookletImageOrientation,
   bookletPdfFileVerdict,
+  bookletTrimMm,
   judgeBookletImage,
-  measureBookletPdf,
+  judgeBookletPdfBoxes,
+  readBookletPdfBoxes,
   type BookletImageBleedMm,
+  type BookletOrientation,
   type BookletRefusal,
 } from "@/lib/booklet/bookletSource";
 
 const ACCEPT = "application/pdf,.pdf,image/png,.png,image/jpeg,.jpg,.jpeg";
-/** The trim the composer fits pages onto (`bookletGeometry()` uses the same A5). */
-const BOOKLET_TRIM_MM_GEOMETRY = { trimWidthMm: BOOKLET_TRIM_MM.widthMm, trimHeightMm: BOOKLET_TRIM_MM.heightMm };
+/** The upright trim the composer fits pages onto (`bookletGeometry(orientation)` uses the same A5). */
+function trimGeometry(orientation: BookletOrientation): { trimWidthMm: number; trimHeightMm: number } {
+  const trim = bookletTrimMm(orientation);
+  return { trimWidthMm: trim.widthMm, trimHeightMm: trim.heightMm };
+}
 const HEAD_BYTES = 2 * 1024 * 1024;
 const THUMB_WIDTH_PX = 160;
 
@@ -76,6 +88,8 @@ interface Frac {
 interface PageRow {
   key: string;
   fileName: string;
+  /** The booklet orientation this page fits; pages of the other one stay aside. */
+  orientation: BookletOrientation;
   source: BookletPdfSource;
   /** Object URL of the thumbnail (revoked with the row); null = none could be drawn. */
   thumbUrl: string | null;
@@ -85,20 +99,28 @@ interface PageRow {
   px?: { width: number; height: number };
   /** PDF pages: trim inside the thumbnail. */
   pdfTrimFrac?: Frac;
+  /** PDF pages: what the page shows (mm), for messages. */
+  shownMm?: { width: number; height: number };
+}
+
+/** Upload refusals, worded for the booklet orientation in effect when shown. */
+interface RefusalEntry {
+  texts: (orientation: BookletOrientation) => string[];
 }
 
 let rowCounter = 0;
 const nextKey = (prefix: string): string => `${prefix}-${Date.now()}-${++rowCounter}`;
 
 /** Trim inside a picture thumbnail with `e` mm of bleed. */
-function imageTrimFrac(e: number): Frac {
-  const w = BOOKLET_TRIM_MM.widthMm + 2 * e;
-  const h = BOOKLET_TRIM_MM.heightMm + 2 * e;
+function imageTrimFrac(e: number, orientation: BookletOrientation): Frac {
+  const trim = bookletTrimMm(orientation);
+  const w = trim.widthMm + 2 * e;
+  const h = trim.heightMm + 2 * e;
   return { left: e / w, right: e / w, top: e / h, bottom: e / h };
 }
 
 function rowTrimFrac(row: PageRow): Frac {
-  return row.pdfTrimFrac ?? imageTrimFrac(row.source.bleedMm);
+  return row.pdfTrimFrac ?? imageTrimFrac(row.source.bleedMm, row.orientation);
 }
 
 /** The thumbnails share object URLs within one file; revoke each URL once. */
@@ -181,12 +203,15 @@ export function BookletA5LayoutTool({ onSaved, defaultOpen = false }: Props = {}
   const mmUnit = locale === "ru" ? "мм" : "mm";
 
   const [collapsed, setCollapsed] = useState(!defaultOpen);
+  /** Every accepted page, of either orientation, in the operator's order. */
   const [rows, setRows] = useState<PageRow[]>([]);
+  /** null = from the cover (the first page). */
+  const [orientationChoice, setOrientationChoice] = useState<BookletOrientation | null>(null);
   const [backCover, setBackCover] = useState(false);
   const [copiesRaw, setCopiesRaw] = useState("1");
   const [reading, setReading] = useState<{ done: number; total: number } | null>(null);
   const [busy, setBusy] = useState<{ done: number; total: number } | null>(null);
-  const [refusals, setRefusals] = useState<string[]>([]);
+  const [refusals, setRefusals] = useState<RefusalEntry[]>([]);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [uploadWarning, setUploadWarning] = useState<string | null>(null);
   const [built, setBuilt] = useState<{ block: BuiltFile | null; cover: BuiltFile | null } | null>(null);
@@ -196,15 +221,22 @@ export function BookletA5LayoutTool({ onSaved, defaultOpen = false }: Props = {}
     return Number.isFinite(n) && n >= 1 ? Math.min(n, BOOKLET_MAX_COPIES) : 1;
   }, [copiesRaw]);
 
-  const roles = useMemo(() => bookletPageRoles(rows.length, backCover), [rows.length, backCover]);
+  const orientation: BookletOrientation = orientationChoice ?? rows[0]?.orientation ?? "portrait";
+  const landscape = orientation === "landscape";
+  const bookRows = useMemo(() => rows.filter((r) => r.orientation === orientation), [rows, orientation]);
+  const parkedRows = useMemo(() => rows.filter((r) => r.orientation !== orientation), [rows, orientation]);
+
+  const roles = useMemo(() => bookletPageRoles(bookRows.length, backCover), [bookRows.length, backCover]);
   const plan = useMemo(
-    () => planBooklet({ pageCount: rows.length, backCover, copies }),
-    [rows.length, backCover, copies],
+    () => planBooklet({ pageCount: bookRows.length, backCover, copies }),
+    [bookRows.length, backCover, copies],
   );
 
   // Revoke every outstanding URL on unmount.
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
+  const orientationChoiceRef = useRef(orientationChoice);
+  orientationChoiceRef.current = orientationChoice;
   const builtRef = useRef(built);
   builtRef.current = built;
   useEffect(() => {
@@ -223,7 +255,7 @@ export function BookletA5LayoutTool({ onSaved, defaultOpen = false }: Props = {}
   }, []);
   useEffect(() => {
     dropBuilt();
-  }, [rows, backCover, copies, dropBuilt]);
+  }, [rows, backCover, copies, orientation, dropBuilt]);
 
   const sizeText = useCallback(
     (r: BookletRefusal): string =>
@@ -236,12 +268,14 @@ export function BookletA5LayoutTool({ onSaved, defaultOpen = false }: Props = {}
   );
 
   const refusalText = useCallback(
-    (name: string, r: BookletRefusal): string => {
+    (name: string, r: BookletRefusal, o: BookletOrientation): string => {
       switch (r.reason) {
         case "landscape":
           return s.refusedLandscape(name, sizeText(r));
+        case "portrait":
+          return s.refusedPortrait(name, sizeText(r));
         case "size":
-          return s.refusedSize(name, sizeText(r));
+          return s.refusedSize(name, sizeText(r), o === "landscape");
         case "encrypted":
           return s.refusedEncrypted(name);
         default:
@@ -257,10 +291,14 @@ export function BookletA5LayoutTool({ onSaved, defaultOpen = false }: Props = {}
       setErrorMessage(null);
       setUploadWarning(null);
       const files = [...picked].sort((a, b) => naturalCompare(a.name, b.name));
-      const refused: string[] = [];
+      const refused: RefusalEntry[] = [];
+      const fixed = (text: string): RefusalEntry => ({ texts: () => [text] });
       const added: PageRow[] = [];
       let room = BOOKLET_MAX_PAGES - rowsRef.current.length;
       let overflow = false;
+      // The orientation pages are taken for: the operator's, else the cover's (already here or the first added).
+      const current = (): BookletOrientation | null =>
+        orientationChoiceRef.current ?? rowsRef.current[0]?.orientation ?? added[0]?.orientation ?? null;
       setReading({ done: 0, total: files.length });
       for (const [i, file] of files.entries()) {
         if (room <= 0) {
@@ -273,20 +311,32 @@ export function BookletA5LayoutTool({ onSaved, defaultOpen = false }: Props = {}
           const fileKey = nextKey("booklet-file");
           const load = async () => new Uint8Array(await file.arrayBuffer());
           if (!kind) {
-            refused.push(s.refusedType(file.name));
+            refused.push(fixed(s.refusedType(file.name)));
           } else if (kind === "pdf") {
             const bytes = await load();
-            const verdicts = await measureBookletPdf(bytes);
-            const pages = verdicts.length;
-            const verdict = bookletPdfFileVerdict(verdicts);
-            // A refused page refuses the whole PDF: the pages after it would shift (fronts and backs swap).
-            const okPages = verdict.ok ? verdict.pages : [];
-            if (!verdict.ok) {
-              for (const v of verdict.refused) {
-                refused.push(refusalText(pages > 1 ? `${file.name} (${v.pageIndex + 1}/${pages})` : file.name, v.refusal));
-              }
-              if (pages > 1) refused.push(s.refusedPdfWhole(file.name, verdict.refused.map((v) => v.pageIndex + 1), pages));
+            const boxes = await readBookletPdfBoxes(bytes);
+            // A PDF is taken whole in the orientation all its pages fit (the booklet's first), or refused whole.
+            const verdicts = new Map(BOOKLET_ORIENTATIONS.map((o) => [o, judgeBookletPdfBoxes(boxes, o)] as const));
+            const wanted = current();
+            const order = wanted ? [wanted, ...BOOKLET_ORIENTATIONS.filter((o) => o !== wanted)] : BOOKLET_ORIENTATIONS;
+            const fitting = order.find((o) => bookletPdfFileVerdict(verdicts.get(o)!).ok) ?? null;
+            const verdict = fitting ? bookletPdfFileVerdict(verdicts.get(fitting)!) : null;
+            const okPages = verdict?.ok ? verdict.pages : [];
+            if (!fitting) {
+              const name = file.name;
+              refused.push({
+                texts: (o) => {
+                  const v = bookletPdfFileVerdict(verdicts.get(o)!);
+                  if (v.ok) return [];
+                  const lines = v.refused.map((r) =>
+                    refusalText(v.pageCount > 1 ? `${name} (${r.pageIndex + 1}/${v.pageCount})` : name, r.refusal, o),
+                  );
+                  if (v.pageCount > 1) lines.push(s.refusedPdfWhole(name, v.refused.map((r) => r.pageIndex + 1), v.pageCount));
+                  return lines;
+                },
+              });
             }
+            const pages = okPages.length;
             const take = okPages.slice(0, room);
             if (take.length < okPages.length) overflow = true;
             const thumbs = await pdfThumbs(bytes, take.map((p) => p.pageIndex));
@@ -295,6 +345,7 @@ export function BookletA5LayoutTool({ onSaved, defaultOpen = false }: Props = {}
               added.push({
                 key: nextKey("booklet-page"),
                 fileName: file.name,
+                orientation: fitting!,
                 source: { kind: "pdf", fileKey, load, pageIndex: page.pageIndex, mediaBox: page.mediaBox, rotation: page.rotation, trim: page.trim, bleedMm: page.bleedMm },
                 thumbUrl: thumbs.get(page.pageIndex) ?? null,
                 pdfPage: { page: page.pageIndex + 1, pages },
@@ -304,21 +355,31 @@ export function BookletA5LayoutTool({ onSaved, defaultOpen = false }: Props = {}
                   top: (sh.y + sh.height - page.trim.y - page.trim.height) / sh.height,
                   bottom: (page.trim.y - sh.y) / sh.height,
                 },
+                shownMm: { width: page.widthMm, height: page.heightMm },
               });
             }
             room -= take.length;
           } else {
             const parsed = kind === "png" ? parsePngHead(head) : parseJpegHead(head);
             if (!parsed) {
-              refused.push(s.refusedUnreadable(file.name));
+              refused.push(fixed(s.refusedUnreadable(file.name)));
             } else {
-              const verdict = judgeBookletImage(parsed.width, parsed.height, parsed.dpi);
-              if (!verdict.ok) {
-                refused.push(refusalText(file.name, verdict.refusal));
+              // Visible size (EXIF applied) decides the page's orientation.
+              const fits = bookletImageOrientation(parsed.width, parsed.height, parsed.dpi);
+              const verdict = fits ? judgeBookletImage(parsed.width, parsed.height, parsed.dpi, fits) : null;
+              if (!fits || !verdict?.ok) {
+                const name = file.name;
+                refused.push({
+                  texts: (o) => {
+                    const v = judgeBookletImage(parsed.width, parsed.height, parsed.dpi, o);
+                    return v.ok ? [] : [refusalText(name, v.refusal, o)];
+                  },
+                });
               } else {
                 added.push({
                   key: nextKey("booklet-page"),
                   fileName: file.name,
+                  orientation: fits,
                   source: {
                     kind,
                     fileKey,
@@ -337,12 +398,12 @@ export function BookletA5LayoutTool({ onSaved, defaultOpen = false }: Props = {}
           }
         } catch (error) {
           console.error("Booklet: failed to read a file:", error);
-          refused.push(s.refusedUnreadable(file.name));
+          refused.push(fixed(s.refusedUnreadable(file.name)));
         }
         setReading({ done: i + 1, total: files.length });
       }
       setReading(null);
-      if (overflow) refused.push(s.tooMany(BOOKLET_MAX_PAGES));
+      if (overflow) refused.push(fixed(s.tooMany(BOOKLET_MAX_PAGES)));
       setRefusals(refused);
       if (added.length > 0) setRows((prev) => [...prev, ...added]);
     },
@@ -365,21 +426,35 @@ export function BookletA5LayoutTool({ onSaved, defaultOpen = false }: Props = {}
     });
   }, []);
 
+  /** Swap with the neighbouring page of the booklet (pages set aside keep their places). */
   const moveRow = useCallback((key: string, direction: -1 | 1) => {
     setRows((prev) => {
       const index = prev.findIndex((r) => r.key === key);
-      const target = index + direction;
-      if (index < 0 || target < 0 || target >= prev.length) return prev;
+      if (index < 0) return prev;
+      const own = prev[index]!.orientation;
+      let target = index + direction;
+      while (target >= 0 && target < prev.length && prev[target]!.orientation !== own) target += direction;
+      if (target < 0 || target >= prev.length) return prev;
       const next = [...prev];
-      const [moved] = next.splice(index, 1);
-      next.splice(target, 0, moved!);
+      next[index] = prev[target]!;
+      next[target] = prev[index]!;
       return next;
+    });
+  }, []);
+
+  const removeRows = useCallback((keys: ReadonlySet<string>) => {
+    setRows((prev) => {
+      const rest = prev.filter((r) => !keys.has(r.key));
+      const kept = new Set(rest.map((r) => r.thumbUrl));
+      releaseRows(prev.filter((r) => keys.has(r.key) && !kept.has(r.thumbUrl)));
+      return rest;
     });
   }, []);
 
   const clearAll = useCallback(() => {
     setErrorMessage(null);
     setRefusals([]);
+    setOrientationChoice(null);
     setRows((prev) => {
       releaseRows(prev);
       return [];
@@ -387,13 +462,13 @@ export function BookletA5LayoutTool({ onSaved, defaultOpen = false }: Props = {}
   }, []);
 
   const handleCompose = useCallback(async () => {
-    if (rows.length === 0 || busy) return;
+    if (bookRows.length === 0 || busy) return;
     setErrorMessage(null);
     setUploadWarning(null);
     dropBuilt();
-    const geometry = bookletGeometry();
-    const sources = rows.map((r) => r.source);
-    const pageCount = rows.length;
+    const geometry = bookletGeometry(orientation);
+    const sources = bookRows.map((r) => r.source);
+    const pageCount = bookRows.length;
     const blockPages = plan.block ? plan.leaves.reduce((n, l) => n + 1 + (l.back != null ? 1 : 0), 0) : 0;
     const coverPages = plan.backCover ? 2 : 1;
     const total = blockPages + coverPages;
@@ -402,7 +477,7 @@ export function BookletA5LayoutTool({ onSaved, defaultOpen = false }: Props = {}
       const results: { block: BuiltFile | null; cover: BuiltFile | null } = { block: null, cover: null };
       const blobs: Array<{ blob: Blob; fileName: string }> = [];
       if (plan.block) {
-        const fileName = bookletFileName({ pageCount, copies, part: "block", sheets: plan.block.sheets.length });
+        const fileName = bookletFileName({ pageCount, copies, part: "block", sheets: plan.block.sheets.length, orientation });
         const bytes = await buildBookletPdf({
           geometry,
           sheets: plan.block.sheets,
@@ -416,7 +491,7 @@ export function BookletA5LayoutTool({ onSaved, defaultOpen = false }: Props = {}
         results.block = { url: URL.createObjectURL(blob), fileName, sheets: plan.block.sheets.length };
       }
       {
-        const fileName = bookletFileName({ pageCount, copies, part: "cover", sheets: plan.cover.sheets.length });
+        const fileName = bookletFileName({ pageCount, copies, part: "cover", sheets: plan.cover.sheets.length, orientation });
         const bytes = await buildBookletPdf({
           geometry,
           sheets: plan.cover.sheets,
@@ -457,7 +532,7 @@ export function BookletA5LayoutTool({ onSaved, defaultOpen = false }: Props = {}
     } finally {
       setBusy(null);
     }
-  }, [rows, busy, plan, copies, dropBuilt, onSaved, s, t.workshopBatches.historyUploadWarn]);
+  }, [bookRows, busy, plan, copies, orientation, dropBuilt, onSaved, s, t.workshopBatches.historyUploadWarn]);
 
   const roleLabel = (role: BookletPageRole, index: number): string => {
     if (role.kind === "cover") return s.roleCover;
@@ -474,15 +549,28 @@ export function BookletA5LayoutTool({ onSaved, defaultOpen = false }: Props = {}
   const blankBack = plan.leaves.some((l) => l.back == null);
   const disabled = busy != null || reading != null;
 
+  const rowLabel = (row: PageRow): string =>
+    row.pdfPage && row.pdfPage.pages > 1 ? `${row.fileName} (${row.pdfPage.page}/${row.pdfPage.pages})` : row.fileName;
+  const rowSize = (row: PageRow): BookletRefusal =>
+    row.px
+      ? { reason: "size", widthPx: row.px.width, heightPx: row.px.height }
+      : { reason: "size", widthMm: row.shownMm?.width, heightMm: row.shownMm?.height };
+  const refusalLines = refusals.flatMap((r) => r.texts(orientation));
+  const parkedLines = parkedRows.map((row) =>
+    row.orientation === "landscape"
+      ? s.refusedLandscape(rowLabel(row), sizeText(rowSize(row)))
+      : s.refusedPortrait(rowLabel(row), sizeText(rowSize(row))),
+  );
+
   return (
     <section className="mb-5 rounded-2xl border border-sky-200 bg-sky-50/40 shadow-sm" data-testid="booklet-a5-tool">
       <header className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
         <div className="flex min-w-0 items-center gap-2">
           <BookOpenText className="h-4 w-4 shrink-0 text-sky-700" aria-hidden />
           <h2 className="truncate text-sm font-semibold text-sky-900">{s.title}</h2>
-          {rows.length > 0 && (
+          {bookRows.length > 0 && (
             <span className="rounded-full border border-sky-300 bg-white/70 px-2 py-0.5 text-[11px] font-semibold leading-none text-sky-800 tabular-nums">
-              {rows.length} / {BOOKLET_MAX_PAGES}
+              {bookRows.length} / {BOOKLET_MAX_PAGES}
             </span>
           )}
         </div>
@@ -511,6 +599,28 @@ export function BookletA5LayoutTool({ onSaved, defaultOpen = false }: Props = {}
           <p className="text-xs text-sky-900/80">{s.subtitle}</p>
 
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-sky-900">
+            <div className="inline-flex flex-wrap items-center gap-2" data-testid="booklet-orientation">
+              <span className="font-medium">{s.orientationLabel}</span>
+              <div role="radiogroup" aria-label={s.orientationLabel} className="inline-flex rounded-lg border border-sky-300 bg-white p-0.5">
+                {BOOKLET_ORIENTATIONS.map((o) => (
+                  <button
+                    key={o}
+                    type="button"
+                    role="radio"
+                    aria-checked={orientation === o}
+                    disabled={disabled}
+                    onClick={() => setOrientationChoice(o)}
+                    className={cn(
+                      "h-6 rounded-md px-2 text-[11px] font-medium transition-colors disabled:opacity-50",
+                      orientation === o ? "bg-sky-600 text-white shadow-sm" : "text-sky-800 hover:bg-sky-50",
+                    )}
+                  >
+                    {o === "landscape" ? s.orientationLandscape : s.orientationPortrait}
+                  </button>
+                ))}
+              </div>
+              <span className="text-[11px] text-sky-800/70">{s.orientationHint(landscape, orientationChoice == null && rows.length > 0)}</span>
+            </div>
             <label className="inline-flex cursor-pointer items-center gap-2 font-medium" title={s.backCoverHint}>
               <input
                 type="checkbox"
@@ -556,14 +666,14 @@ export function BookletA5LayoutTool({ onSaved, defaultOpen = false }: Props = {}
                 <span className="font-medium">
                   {reading ? s.reading(reading.done, reading.total) : dragActive ? s.dropHintActive : s.dropHint}
                 </span>
-                <span className="text-[11px] text-sky-800/70">{s.limits(BOOKLET_MAX_PAGES)}</span>
+                <span className="text-[11px] text-sky-800/70">{s.limits(BOOKLET_MAX_PAGES, landscape)}</span>
               </>
             )}
           </FileDropzone>
 
-          {refusals.length > 0 && (
+          {refusalLines.length > 0 && (
             <div className="space-y-0.5 rounded border border-red-200 bg-red-50 px-2 py-1 text-[11px] font-medium text-red-800" role="alert">
-              {refusals.map((text, i) => (
+              {refusalLines.map((text, i) => (
                 <p key={i} className="flex items-start gap-1">
                   <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden />
                   {text}
@@ -572,18 +682,45 @@ export function BookletA5LayoutTool({ onSaved, defaultOpen = false }: Props = {}
             </div>
           )}
 
-          {rows.length > 0 && (
+          {parkedRows.length > 0 && (
+            <div
+              className="space-y-0.5 rounded border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-medium text-amber-900"
+              role="status"
+              data-testid="booklet-parked"
+            >
+              {parkedLines.map((text, i) => (
+                <p key={i} className="flex items-start gap-1">
+                  <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden />
+                  {text}
+                </p>
+              ))}
+              <p className="flex flex-wrap items-center gap-2 pt-0.5">
+                <span>{s.parkedNote(parkedRows.length)}</span>
+                <button
+                  type="button"
+                  onClick={() => removeRows(new Set(parkedRows.map((r) => r.key)))}
+                  disabled={disabled}
+                  className="inline-flex h-6 items-center gap-1 rounded border border-amber-300 bg-white px-2 text-[11px] font-medium text-amber-900 hover:bg-amber-100 disabled:opacity-40"
+                >
+                  <X className="h-3 w-3" aria-hidden />
+                  {s.parkedRemove}
+                </button>
+              </p>
+            </div>
+          )}
+
+          {bookRows.length > 0 && (
             <>
               <p className="text-[11px] text-sky-900/70">{s.orderExplain}</p>
               <ol className="grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-3">
-                {rows.map((row, index) => {
+                {bookRows.map((row, index) => {
                   const role = roles[index]!;
                   const spineRight = role.kind === "backCover" || (role.kind === "inner" && role.side === "back");
                   const frac = rowTrimFrac(row);
                   const trimW = 1 - frac.left - frac.right;
-                  const zone = (BOOKLET_SPINE_ZONE_MM / BOOKLET_TRIM_MM.widthMm) * trimW;
+                  const zone = (BOOKLET_SPINE_ZONE_MM / bookletTrimMm(row.orientation).widthMm) * trimW;
                   const isCover = role.kind !== "inner";
-                  const fit = bookletPageFit(row.source, BOOKLET_TRIM_MM_GEOMETRY);
+                  const fit = bookletPageFit(row.source, trimGeometry(row.orientation));
                   return (
                     <li
                       key={row.key}
@@ -595,7 +732,12 @@ export function BookletA5LayoutTool({ onSaved, defaultOpen = false }: Props = {}
                       <span className="absolute left-1 top-1 z-10 rounded-full bg-sky-600 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white shadow">
                         {index + 1}
                       </span>
-                      <div className="relative h-[105px] w-[74px] shrink-0 overflow-hidden rounded border border-gray-200 bg-gray-50">
+                      <div
+                        className={cn(
+                          "relative shrink-0 self-start overflow-hidden rounded border border-gray-200 bg-gray-50",
+                          row.orientation === "landscape" ? "h-[74px] w-[105px]" : "h-[105px] w-[74px]",
+                        )}
+                      >
                         {row.thumbUrl ? (
                           // eslint-disable-next-line @next/next/no-img-element
                           <img src={row.thumbUrl} alt={row.fileName} className="absolute inset-0 h-full w-full object-fill" />
@@ -677,7 +819,7 @@ export function BookletA5LayoutTool({ onSaved, defaultOpen = false }: Props = {}
                           <button
                             type="button"
                             onClick={() => moveRow(row.key, 1)}
-                            disabled={index === rows.length - 1 || disabled}
+                            disabled={index === bookRows.length - 1 || disabled}
                             aria-label={s.moveDown}
                             title={s.moveDown}
                             className="inline-flex h-6 w-6 items-center justify-center rounded border border-gray-200 bg-white text-gray-500 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40"
@@ -722,7 +864,7 @@ export function BookletA5LayoutTool({ onSaved, defaultOpen = false }: Props = {}
                 <ul className="list-disc space-y-0.5 pl-4">
                   {plan.block && (
                     <>
-                      <li>{s.instrBlock}</li>
+                      <li>{s.instrBlock(landscape)}</li>
                       <li>{s.instrDuplexManual}</li>
                       <li>{s.instrDuplexAuto}</li>
                     </>
@@ -734,7 +876,7 @@ export function BookletA5LayoutTool({ onSaved, defaultOpen = false }: Props = {}
                       : s.instrPairs(plan.block.runs, plan.block.booksMade)
                     ).map((line, i) => <li key={i}>{line}</li>)}
                   <li>{s.instrCoverAssembly(plan.backCover)}</li>
-                  <li>{s.instrSpine}</li>
+                  <li>{s.instrSpine(landscape)}</li>
                 </ul>
               </div>
             </>
@@ -779,7 +921,7 @@ export function BookletA5LayoutTool({ onSaved, defaultOpen = false }: Props = {}
                 {s.clear}
               </Button>
             )}
-            <Button variant="default" size="sm" onClick={handleCompose} disabled={rows.length === 0 || disabled}>
+            <Button variant="default" size="sm" onClick={handleCompose} disabled={bookRows.length === 0 || disabled}>
               {busy ? (
                 <>
                   <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />

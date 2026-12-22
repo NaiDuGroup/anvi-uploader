@@ -3,7 +3,11 @@
  * goes where on the A4+ sheets the Ricoh prints, so that after printing,
  * one guillotine pass and stacking the pages come out in order.
  *
- * Book: A5 portrait 148 × 210, spiral on the LEFT long edge. Files P1…PN in
+ * Book: A5 portrait 148 × 210, spiral on the LEFT long edge — or A5
+ * landscape 210 × 148, spiral on the LEFT short edge (`BookletOrientation`).
+ * Both use the same sheet, slots, PDF page and duplex; only the turn of the
+ * page in its slot differs, and it is derived, not special-cased (see
+ * «Orientation on the sheet» below). Files P1…PN in
  * the operator's order. P1 = front cover (one-sided, thick paper, own PDF);
  * optionally PN = back cover (one-sided, printed side outward, same PDF).
  * Every other page is the inner block, two-sided: leaf i front = next page,
@@ -26,6 +30,15 @@
  * content stays upright (head up) and the spine, on the left of the fronts,
  * is on the right of the backs. `bookletImposition.test.ts` checks it by
  * simulating the turn on the landscape page.
+ *
+ * Landscape booklet: a 210 × 148 page fits the 210 × 148 slot unturned, so
+ * it stands head up on the portrait sheet = head RIGHT on the landscape PDF
+ * page, its spine (left short edge) at the top of the PDF page. Turning a
+ * leaf over the spiral is still a flip about an axis parallel to the page's
+ * head, and on the PDF page that axis is now horizontal while the duplex
+ * turn is about the vertical one: so the back, to keep the head on the same
+ * physical edge, is drawn head LEFT on its PDF page (half a turn from the
+ * front on the sheet), spine again at the top. The tests simulate it too.
  */
 
 import { computeBusinessCardSheetLayout } from "@/lib/businessCard/businessCardSheetLayout";
@@ -33,6 +46,7 @@ import {
   BUSINESS_CARD_SHEET_HEIGHT_CM,
   BUSINESS_CARD_SHEET_WIDTH_CM,
 } from "@/lib/businessCard/businessCardConstants";
+import type { BookletOrientation } from "./bookletSource";
 import {
   findSheetProductPreset,
   sheetFootprintFromTrim,
@@ -52,9 +66,12 @@ export interface RectMm {
 }
 
 export interface BookletGeometry {
+  /** Booklet orientation the trim below belongs to. */
+  orientation: BookletOrientation;
   /** A4+ portrait, as the printer is fed. */
   sheetWidthMm: number;
   sheetHeightMm: number;
+  /** One page's trim, upright (as the reader holds it): portrait 148 × 210, landscape 210 × 148. */
   trimWidthMm: number;
   trimHeightMm: number;
   /** Bleed per side, as A5 flyers. */
@@ -69,8 +86,12 @@ function round3(n: number): number {
   return Math.round(n * 1000) / 1000;
 }
 
-/** The A5 flyer sheet: the same numbers the flyer «Скачать макет» uses. */
-export function bookletGeometry(): BookletGeometry {
+/**
+ * The A5 flyer sheet: the same numbers the flyer «Скачать макет» uses. The
+ * sheet and slots are the same for both orientations; only the page trim
+ * (upright) is swapped for a landscape booklet.
+ */
+export function bookletGeometry(orientation: BookletOrientation = "portrait"): BookletGeometry {
   const preset = findSheetProductPreset("flyer", "flyer_a5");
   if (!preset) throw new Error("flyer_a5 preset missing");
   const bleedCm = sheetProductConfig("flyer").bleedCm;
@@ -90,11 +111,14 @@ export function bookletGeometry(): BookletGeometry {
   })) as unknown as [RectMm, RectMm];
   const first = slots[0];
   const last = slots[1];
+  const portraitW = round3(Math.min(preset.trimWidthCm, preset.trimHeightCm) * 10);
+  const portraitH = round3(Math.max(preset.trimWidthCm, preset.trimHeightCm) * 10);
   return {
+    orientation,
     sheetWidthMm: round3(layout.sheetWidthCm * 10),
     sheetHeightMm: round3(layout.sheetHeightCm * 10),
-    trimWidthMm: round3(preset.trimWidthCm * 10),
-    trimHeightMm: round3(preset.trimHeightCm * 10),
+    trimWidthMm: orientation === "landscape" ? portraitH : portraitW,
+    trimHeightMm: orientation === "landscape" ? portraitW : portraitH,
     bleedMm: round3(bleedCm * 10),
     slots,
     block: {
@@ -109,25 +133,39 @@ export function bookletGeometry(): BookletGeometry {
 // ─── Orientation on the sheet ──────────────────────────────────────────────
 //
 // Vectors in PORTRAIT sheet coordinates (mm, x right, y DOWN), as the slots.
-// A page is drawn into a slot turned a quarter: -1 = counter-clockwise (its
-// head points left on the portrait sheet = up on the landscape PDF page),
-// +1 = clockwise (head right on the sheet = down on the PDF page).
+// A page is drawn into a slot turned: 0 = as it is (head up on the portrait
+// sheet = right on the landscape PDF page), -1 = a quarter counter-clockwise
+// (head left on the sheet = up on the PDF page), +1 = a quarter clockwise
+// (head right on the sheet = down on the PDF page), 2 = half a turn (head
+// down on the sheet = left on the PDF page).
 
-export type QuarterTurn = -1 | 1;
+export type QuarterTurn = -1 | 0 | 1 | 2;
+export const QUARTER_TURNS: readonly QuarterTurn[] = [0, -1, 1, 2];
 export interface Vec {
   x: number;
   y: number;
 }
 
-/** Where an upright page's direction `v` points after the quarter turn. */
+/** Where an upright page's direction `v` points after the turn. */
 export function turnVector(turn: QuarterTurn, v: Vec): Vec {
-  // y-down: clockwise (x, y) → (−y, x); counter-clockwise (x, y) → (y, −x).
-  return turn === 1 ? { x: -v.y || 0, y: v.x } : { x: v.y, y: -v.x || 0 };
+  // y-down: clockwise (x, y) → (−y, x); counter-clockwise (x, y) → (y, −x); half (x, y) → (−x, −y).
+  switch (turn) {
+    case 1:
+      return { x: -v.y || 0, y: v.x };
+    case -1:
+      return { x: v.y, y: -v.x || 0 };
+    case 2:
+      return { x: -v.x || 0, y: -v.y || 0 };
+    default:
+      return { x: v.x, y: v.y };
+  }
 }
 
 export const UP: Vec = { x: 0, y: -1 };
 export const LEFT: Vec = { x: -1, y: 0 };
 export const RIGHT: Vec = { x: 1, y: 0 };
+
+const sameVec = (a: Vec, b: Vec): boolean => a.x === b.x && a.y === b.y;
 
 /**
  * Portrait sheet → landscape PDF page (both y down): the sheet turned 90°
@@ -160,23 +198,60 @@ export function rectBehind(front: RectMm, pageWidthMm: number): RectMm {
   return { ...front, xMm: round3(pageWidthMm - front.xMm - front.widthMm) };
 }
 
-/** Fronts (inner pages and covers): head left on the sheet, up on the PDF page — the flyer's own turn. */
-export const FRONT_TURN: QuarterTurn = -1;
+/** The turns that lay the upright page trim exactly onto a slot's trim. */
+function fittingTurns(geometry: BookletGeometry): QuarterTurn[] {
+  const slot = geometry.slots[0];
+  const slotW = slot.widthMm - 2 * geometry.bleedMm;
+  const slotH = slot.heightMm - 2 * geometry.bleedMm;
+  return QUARTER_TURNS.filter((turn) => {
+    const quarter = turn === 1 || turn === -1;
+    const w = quarter ? geometry.trimHeightMm : geometry.trimWidthMm;
+    const h = quarter ? geometry.trimWidthMm : geometry.trimHeightMm;
+    return Math.abs(w - slotW) < 0.01 && Math.abs(h - slotH) < 0.01;
+  });
+}
+
+const PAGE_UP: Vec = { x: 0, y: -1 };
+
+interface OrientationTurns {
+  front: QuarterTurn;
+  back: QuarterTurn;
+}
+
+const turnsCache = new Map<BookletOrientation, OrientationTurns>();
 
 /**
- * Backs: the turn whose head, seen through the paper, points where the
- * front's head points (a leaf turned like a book page keeps its head). With
- * the book-like turn about the page's vertical axis this is the front's
- * turn: the backs are upright on the PDF page too.
+ * Fronts (inner pages and covers): of the turns that fit the slot, the one
+ * that stands the page head up on the PDF page if its shape allows (portrait:
+ * the flyer's own turn, −1), otherwise the page as it is, head up on the
+ * sheet the printer is fed (landscape: 0, head right on the PDF page).
+ *
+ * Backs: the fitting turn whose head, seen through the paper, points where
+ * the front's head points (a leaf turned like a book page keeps its head;
+ * the duplex turn is about the PDF page's vertical axis). Portrait: the
+ * front's turn (backs upright too); landscape: half a turn from it.
  */
-export const BACK_TURN: QuarterTurn = (() => {
-  const want = toLandscapeVector(turnVector(FRONT_TURN, UP));
-  for (const turn of [-1, 1] as const) {
-    const seen = throughPaper(toLandscapeVector(turnVector(turn, UP)));
-    if (seen.x === want.x && seen.y === want.y) return turn;
-  }
-  throw new Error("no back turn");
-})();
+export function bookletTurns(orientation: BookletOrientation = "portrait"): OrientationTurns {
+  const cached = turnsCache.get(orientation);
+  if (cached) return cached;
+  const fitting = fittingTurns(bookletGeometry(orientation));
+  const front =
+    fitting.find((turn) => sameVec(toLandscapeVector(turnVector(turn, UP)), PAGE_UP)) ??
+    fitting.find((turn) => turn === 0);
+  if (front == null) throw new Error(`booklet: no front turn for ${orientation}`);
+  const want = toLandscapeVector(turnVector(front, UP));
+  const back = fitting.find((turn) => sameVec(throughPaper(toLandscapeVector(turnVector(turn, UP))), want));
+  if (back == null) throw new Error(`booklet: no back turn for ${orientation}`);
+  const turns = { front, back };
+  turnsCache.set(orientation, turns);
+  return turns;
+}
+
+/** Portrait fronts: head left on the sheet, up on the PDF page — the flyer's own turn. */
+export const FRONT_TURN: QuarterTurn = bookletTurns("portrait").front;
+
+/** Portrait backs: the front's turn — upright on the PDF page too. */
+export const BACK_TURN: QuarterTurn = bookletTurns("portrait").back;
 
 /** Back-page slot behind each front slot, derived from the turn (left ↔ right on the PDF page). */
 export function backSlotsBehind(geometry: BookletGeometry): [number, number] {
@@ -364,23 +439,29 @@ export function planBooklet(input: { pageCount: number; backCover: boolean; copi
 }
 
 /**
- * Turn of a page drawn into a slot. Fronts and backs alike stand upright on
- * the PDF page (head up; see the file comment). The back cover is one-sided:
- * it is drawn like every other picture on the cover sheet, and turned over
- * top-to-bottom when the book is assembled.
+ * Turn of a page drawn into a slot ({@link bookletTurns}). Portrait: fronts
+ * and backs alike stand upright on the PDF page (head up; see the file
+ * comment). Landscape: fronts head right, backs head left on the PDF page.
+ * The back cover is one-sided: it is drawn like every other picture on the
+ * cover sheet, and turned over top-to-bottom when the book is assembled.
  */
-export function contentTurn(side: "front" | "back"): QuarterTurn {
-  return side === "back" ? BACK_TURN : FRONT_TURN;
+export function contentTurn(side: "front" | "back", orientation: BookletOrientation = "portrait"): QuarterTurn {
+  const turns = bookletTurns(orientation);
+  return side === "back" ? turns.back : turns.front;
 }
 
 /**
- * Edge of the slot (portrait sheet coordinates) where the spine of the drawn
- * page is: fronts at the bottom of their slot (left on the PDF page), backs
- * at the top (right on the PDF page) — after the turn about the page's
+ * Direction (portrait sheet coordinates) of the spine edge of the drawn page.
+ * Portrait: fronts at the bottom of their slot (left on the PDF page), backs
+ * at the top (right on the PDF page). Landscape: fronts and backs at the left
+ * of the slot (top of the PDF page). After the turn about the PDF page's
  * vertical axis that is the same physical edge of the leaf.
  */
-export function spineDirection(content: Pick<BookletSlotContent, "kind" | "side">): Vec {
-  const turn = contentTurn(content.side);
+export function spineDirection(
+  content: Pick<BookletSlotContent, "kind" | "side">,
+  orientation: BookletOrientation = "portrait",
+): Vec {
+  const turn = contentTurn(content.side, orientation);
   // Reading a page: fronts and the front cover have the spine on the left,
   // backs and the back cover (seen from outside) on the right.
   const upright = content.kind === "backCover" || content.side === "back" ? RIGHT : LEFT;
@@ -432,7 +513,7 @@ export function bookletSlugPlacement(geometry: BookletGeometry, slot: number): B
 /** ASCII slug text, e.g. «p.4 | leaf 2 back | sheet 2/6 | pile A | booklet 12p». */
 export function bookletSlugText(
   content: BookletSlotContent,
-  ctx: { sheet: number; sheets: number; pageCount: number },
+  ctx: { sheet: number; sheets: number; pageCount: number; orientation?: BookletOrientation },
 ): string {
   const parts: string[] = [];
   if (content.kind === "cover") {
@@ -444,17 +525,20 @@ export function bookletSlugText(
   }
   parts.push(`sheet ${ctx.sheet + 1}/${ctx.sheets}`);
   if (content.pile) parts.push(`pile ${content.pile}`);
-  parts.push(`booklet ${ctx.pageCount}p`);
+  parts.push(ctx.orientation === "landscape" ? `landscape booklet ${ctx.pageCount}p, spiral on short edge` : `booklet ${ctx.pageCount}p`);
   return parts.join(" | ");
 }
 
 // ─── Download names ────────────────────────────────────────────────────────
 
+/** ASCII download name; a landscape booklet says so (the history keeps only the name). */
 export function bookletFileName(input: {
   pageCount: number;
   copies: number;
   part: "block" | "cover";
   sheets: number;
+  orientation?: BookletOrientation;
 }): string {
-  return `booklet-a5-${input.pageCount}p-${input.copies}pcs-${input.part}-${input.sheets}sheets.pdf`;
+  const kind = input.orientation === "landscape" ? "booklet-a5-landscape" : "booklet-a5";
+  return `${kind}-${input.pageCount}p-${input.copies}pcs-${input.part}-${input.sheets}sheets.pdf`;
 }

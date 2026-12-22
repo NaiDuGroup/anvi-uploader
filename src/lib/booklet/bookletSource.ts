@@ -1,23 +1,45 @@
 /**
- * Booklet page files: is it an A5 portrait page, and where are its trim and
- * bleed? Pure size rules plus the PDF box reading (pdf-lib, browser + Node).
+ * Booklet page files: is it an A5 page of the booklet's orientation, and
+ * where are its trim and bleed? Pure size rules plus the PDF box reading
+ * (pdf-lib, browser + Node).
  *
- * Accepted: A5 portrait at the trim size 148 × 210, or with a bleed around it
- * (152 × 214 for 2 mm, 154 × 216 for 3 mm). Pictures are judged by their
+ * A booklet is portrait (148 × 210, spiral on the left long edge) or
+ * landscape (210 × 148, spiral on the left short edge); every rule below is
+ * the same for both with width and height swapped ({@link bookletTrimMm}).
+ * Accepted: A5 at the trim size, or with a bleed around it (portrait
+ * 152 × 214 for 2 mm, 154 × 216 for 3 mm; landscape the other way round). Pictures are judged by their
  * pixel proportions within 3 % (as `lineArtwork.ts`; the dpi written in a
  * file means nothing); the three sizes differ by less than that, so the
  * nearest proportion wins (a known dpi that gives one of the sizes within
  * 1 mm wins first) and the operator can correct it per page. PDF pages are
  * measured: a TrimBox smaller than the page is the trim, with whatever bleed
  * the BleedBox/page gives; otherwise the page is the trim plus an even bleed.
- * Landscape pages are refused, not turned. A PDF goes in whole or not at
+ * Pages of the other orientation are refused, not turned (reason
+ * `landscape` in a portrait booklet, `portrait` in a landscape one). A PDF goes in whole or not at
  * all ({@link bookletPdfFileVerdict}): without one refused page every later
  * page would shift and fronts and backs would swap.
  */
 
 import { PDFDocument, type PDFPage } from "pdf-lib";
 
+/** Portrait A5, the trim of a portrait booklet page. */
 export const BOOKLET_TRIM_MM = { widthMm: 148, heightMm: 210 } as const;
+
+/** Booklet orientation: portrait (spiral on the long edge) or landscape (spiral on the short edge). */
+export type BookletOrientation = "portrait" | "landscape";
+export const BOOKLET_ORIENTATIONS: readonly BookletOrientation[] = ["portrait", "landscape"];
+
+/** Upright trim of one page of a booklet of this orientation (mm). */
+export function bookletTrimMm(orientation: BookletOrientation = "portrait"): { widthMm: number; heightMm: number } {
+  return orientation === "landscape"
+    ? { widthMm: BOOKLET_TRIM_MM.heightMm, heightMm: BOOKLET_TRIM_MM.widthMm }
+    : { widthMm: BOOKLET_TRIM_MM.widthMm, heightMm: BOOKLET_TRIM_MM.heightMm };
+}
+
+/** The refusal reason of a page of the other orientation: what the page IS. */
+function otherOrientationReason(orientation: BookletOrientation): "landscape" | "portrait" {
+  return orientation === "landscape" ? "portrait" : "landscape";
+}
 /** Bleeds a picture may carry (mm per side). */
 export const BOOKLET_IMAGE_BLEEDS_MM = [0, 2, 3] as const;
 export type BookletImageBleedMm = (typeof BOOKLET_IMAGE_BLEEDS_MM)[number];
@@ -33,45 +55,64 @@ const MM_PER_PT = 25.4 / 72;
 
 export type BookletRefusal =
   | { reason: "landscape"; widthMm?: number; heightMm?: number; widthPx?: number; heightPx?: number }
+  | { reason: "portrait"; widthMm?: number; heightMm?: number; widthPx?: number; heightPx?: number }
   | { reason: "size"; widthMm?: number; heightMm?: number; widthPx?: number; heightPx?: number }
   | { reason: "unreadable" }
   | { reason: "encrypted" };
 
 // ─── Pictures ──────────────────────────────────────────────────────────────
 
-function aspectOf(bleedMm: number): number {
-  return (BOOKLET_TRIM_MM.widthMm + 2 * bleedMm) / (BOOKLET_TRIM_MM.heightMm + 2 * bleedMm);
+function aspectOf(bleedMm: number, orientation: BookletOrientation): number {
+  const trim = bookletTrimMm(orientation);
+  return (trim.widthMm + 2 * bleedMm) / (trim.heightMm + 2 * bleedMm);
 }
 
 export type ImageVerdict = { ok: true; bleedMm: BookletImageBleedMm } | { ok: false; refusal: BookletRefusal };
 
 /** Visible pixel size (EXIF applied) → bleed class, or why it is refused. */
-export function judgeBookletImage(widthPx: number, heightPx: number, dpi?: number | null): ImageVerdict {
+export function judgeBookletImage(
+  widthPx: number,
+  heightPx: number,
+  dpi?: number | null,
+  orientation: BookletOrientation = "portrait",
+): ImageVerdict {
   if (!(widthPx > 0) || !(heightPx > 0)) return { ok: false, refusal: { reason: "unreadable" } };
+  const trim = bookletTrimMm(orientation);
+  const other = otherOrientationReason(orientation);
   const aspect = widthPx / heightPx;
-  const fits = (a: number) => Math.abs(Math.log(a / aspectOf(0))) <= ASPECT_TOLERANCE * 1.5;
-  if (aspect > 1 && fits(1 / aspect)) {
-    return { ok: false, refusal: { reason: "landscape", widthPx, heightPx } };
+  /** The page is wide where the booklet's page is tall (or the other way round). */
+  const turned = trim.widthMm > trim.heightMm ? aspect < 1 : aspect > 1;
+  const fits = (a: number) => Math.abs(Math.log(a / aspectOf(0, orientation))) <= ASPECT_TOLERANCE * 1.5;
+  if (turned && fits(1 / aspect)) {
+    return { ok: false, refusal: { reason: other, widthPx, heightPx } };
   }
   if (dpi && dpi > 1) {
     const w = (widthPx / dpi) * 25.4;
     const h = (heightPx / dpi) * 25.4;
     for (const bleed of BOOKLET_IMAGE_BLEEDS_MM) {
-      if (
-        Math.abs(w - (BOOKLET_TRIM_MM.widthMm + 2 * bleed)) <= 1 &&
-        Math.abs(h - (BOOKLET_TRIM_MM.heightMm + 2 * bleed)) <= 1
-      ) {
+      if (Math.abs(w - (trim.widthMm + 2 * bleed)) <= 1 && Math.abs(h - (trim.heightMm + 2 * bleed)) <= 1) {
         return { ok: true, bleedMm: bleed };
       }
     }
   }
   let best: { bleed: BookletImageBleedMm; distance: number } | null = null;
   for (const bleed of BOOKLET_IMAGE_BLEEDS_MM) {
-    const distance = Math.abs(Math.log(aspect / aspectOf(bleed)));
+    const distance = Math.abs(Math.log(aspect / aspectOf(bleed, orientation)));
     if (distance <= ASPECT_TOLERANCE && (!best || distance < best.distance)) best = { bleed, distance };
   }
-  if (!best) return { ok: false, refusal: { reason: aspect > 1 ? "landscape" : "size", widthPx, heightPx } };
+  if (!best) return { ok: false, refusal: { reason: turned ? other : "size", widthPx, heightPx } };
   return { ok: true, bleedMm: best.bleed };
+}
+
+/**
+ * Orientation of a picture page: the booklet orientation it fits, or null
+ * (refused in both). A JPEG's visible size (EXIF applied) decides.
+ */
+export function bookletImageOrientation(widthPx: number, heightPx: number, dpi?: number | null): BookletOrientation | null {
+  for (const orientation of BOOKLET_ORIENTATIONS) {
+    if (judgeBookletImage(widthPx, heightPx, dpi, orientation).ok) return orientation;
+  }
+  return null;
 }
 
 // ─── PDF pages ─────────────────────────────────────────────────────────────
@@ -165,11 +206,8 @@ function intersect(a: BoxPt, b: BoxPt): BoxPt {
 const mm = (pt: number) => pt * MM_PER_PT;
 const pt = (mmValue: number) => mmValue / MM_PER_PT;
 
-function nearTrim(widthMm: number, heightMm: number): boolean {
-  return (
-    Math.abs(widthMm / BOOKLET_TRIM_MM.widthMm - 1) <= PAGE_TOLERANCE &&
-    Math.abs(heightMm / BOOKLET_TRIM_MM.heightMm - 1) <= PAGE_TOLERANCE
-  );
+function nearTrim(widthMm: number, heightMm: number, trim: { widthMm: number; heightMm: number }): boolean {
+  return Math.abs(widthMm / trim.widthMm - 1) <= PAGE_TOLERANCE && Math.abs(heightMm / trim.heightMm - 1) <= PAGE_TOLERANCE;
 }
 
 /**
@@ -183,7 +221,11 @@ export function judgeBookletPdfPage(input: {
   trimBox?: BoxPt | null;
   bleedBox?: BoxPt | null;
   rotation: number;
+  /** Booklet orientation the page is judged for (default portrait). */
+  orientation?: BookletOrientation;
 }): PdfPageVerdict {
+  const trim = bookletTrimMm(input.orientation);
+  const other = otherOrientationReason(input.orientation ?? "portrait");
   const rotation = normRotation(input.rotation);
   const media = input.mediaBox;
   const shown = visualBox(input.cropBox ? intersect(input.cropBox, media) : media, media, rotation);
@@ -198,10 +240,10 @@ export function judgeBookletPdfPage(input: {
   if (explicitTrim && trimIsInside) {
     const tw = mm(explicitTrim.width);
     const th = mm(explicitTrim.height);
-    if (tw > th && nearTrim(th, tw)) {
-      return { ok: false, pageIndex: input.pageIndex, refusal: { reason: "landscape", widthMm: Math.round(tw * 10) / 10, heightMm: Math.round(th * 10) / 10 } };
+    if ((trim.widthMm > trim.heightMm ? tw < th : tw > th) && nearTrim(th, tw, trim)) {
+      return { ok: false, pageIndex: input.pageIndex, refusal: { reason: other, widthMm: Math.round(tw * 10) / 10, heightMm: Math.round(th * 10) / 10 } };
     }
-    if (!nearTrim(tw, th)) {
+    if (!nearTrim(tw, th, trim)) {
       return { ok: false, pageIndex: input.pageIndex, refusal: { reason: "size", widthMm: Math.round(tw * 10) / 10, heightMm: Math.round(th * 10) / 10 } };
     }
     const outer = input.bleedBox ? intersect(visualBox(intersect(input.bleedBox, media), media, rotation), shown) : shown;
@@ -221,8 +263,8 @@ export function judgeBookletPdfPage(input: {
   const w = mm(shown.width);
   const h = mm(shown.height);
   // An even bleed around a centred A5: both sides grow by the same amount.
-  const growW = w - BOOKLET_TRIM_MM.widthMm;
-  const growH = h - BOOKLET_TRIM_MM.heightMm;
+  const growW = w - trim.widthMm;
+  const growH = h - trim.heightMm;
   const bleed = (growW + growH) / 4;
   if (Math.abs(growW - growH) <= 1.5 && bleed >= MIN_BLEED_MM && bleed <= MAX_BLEED_MM) {
     const inset = pt(bleed);
@@ -235,11 +277,14 @@ export function judgeBookletPdfPage(input: {
       },
     };
   }
-  if (nearTrim(w, h)) {
+  if (nearTrim(w, h, trim)) {
     return { ok: true, page: { ...base, trim: shown, bleedMm: 0 } };
   }
-  const landscape = w > h && (nearTrim(h, w) || Math.abs(h - w + (BOOKLET_TRIM_MM.heightMm - BOOKLET_TRIM_MM.widthMm)) < 15);
-  return { ok: false, pageIndex: input.pageIndex, refusal: { reason: landscape ? "landscape" : "size", widthMm, heightMm } };
+  // The other orientation: turned A5, with or without an even bleed.
+  const turned =
+    (trim.widthMm > trim.heightMm ? w < h : w > h) &&
+    (nearTrim(h, w, trim) || Math.abs(w - h - (trim.heightMm - trim.widthMm)) < 15);
+  return { ok: false, pageIndex: input.pageIndex, refusal: { reason: turned ? other : "size", widthMm, heightMm } };
 }
 
 function boxOf(page: PDFPage, getter: "getMediaBox" | "getCropBox" | "getTrimBox" | "getBleedBox"): BoxPt {
@@ -261,24 +306,43 @@ export function bookletPdfFileVerdict(verdicts: readonly PdfPageVerdict[]): Book
   return { ok: true, pages: verdicts.flatMap((v) => (v.ok ? [v.page] : [])) };
 }
 
-/** Every page of a PDF judged (`PDFDocument.load` errors → one «unreadable»). */
-export async function measureBookletPdf(bytes: Uint8Array | ArrayBuffer): Promise<PdfPageVerdict[]> {
+/** The boxes of every PDF page, as {@link judgeBookletPdfPage} takes them (judged again on an orientation switch). */
+export type BookletPdfPageBoxes = Omit<Parameters<typeof judgeBookletPdfPage>[0], "orientation">;
+
+export type BookletPdfBoxesResult = { ok: true; pages: BookletPdfPageBoxes[] } | { ok: false; refusal: BookletRefusal };
+
+/** Read the page boxes of a PDF once (`PDFDocument.load` errors → «unreadable» / «encrypted»). */
+export async function readBookletPdfBoxes(bytes: Uint8Array | ArrayBuffer): Promise<BookletPdfBoxesResult> {
   let doc: PDFDocument;
   try {
     doc = await PDFDocument.load(bytes, { updateMetadata: false });
   } catch (error) {
     const encrypted = error instanceof Error && /encrypt/i.test(error.message);
-    return [{ ok: false, pageIndex: 0, refusal: { reason: encrypted ? "encrypted" : "unreadable" } }];
+    return { ok: false, refusal: { reason: encrypted ? "encrypted" : "unreadable" } };
   }
-  return doc.getPages().map((page, pageIndex) => {
-    const mediaBox = boxOf(page, "getMediaBox");
-    return judgeBookletPdfPage({
+  return {
+    ok: true,
+    pages: doc.getPages().map((page, pageIndex) => ({
       pageIndex,
-      mediaBox,
+      mediaBox: boxOf(page, "getMediaBox"),
       cropBox: page.node.CropBox() ? boxOf(page, "getCropBox") : null,
       trimBox: page.node.TrimBox() ? boxOf(page, "getTrimBox") : null,
       bleedBox: page.node.BleedBox() ? boxOf(page, "getBleedBox") : null,
       rotation: page.getRotation().angle,
-    });
-  });
+    })),
+  };
+}
+
+/** Every page judged for one orientation; an unreadable file is one «unreadable» verdict. */
+export function judgeBookletPdfBoxes(boxes: BookletPdfBoxesResult, orientation: BookletOrientation = "portrait"): PdfPageVerdict[] {
+  if (!boxes.ok) return [{ ok: false, pageIndex: 0, refusal: boxes.refusal }];
+  return boxes.pages.map((page) => judgeBookletPdfPage({ ...page, orientation }));
+}
+
+/** Every page of a PDF judged (`PDFDocument.load` errors → one «unreadable»). */
+export async function measureBookletPdf(
+  bytes: Uint8Array | ArrayBuffer,
+  orientation: BookletOrientation = "portrait",
+): Promise<PdfPageVerdict[]> {
+  return judgeBookletPdfBoxes(await readBookletPdfBoxes(bytes), orientation);
 }

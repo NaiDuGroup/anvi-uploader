@@ -3074,10 +3074,19 @@ export const ro: TranslationDictionary = {
     booklet: {
       title: "Broșură A5 pe spirală",
       subtitle:
-        "Încarcă paginile broșurii una câte una (PNG, JPG sau PDF; un PDF cu mai multe pagini se desface singur). Pagina 1 este coperta: hârtie groasă, fișier separat. Restul paginilor formează blocul, față-verso. Colile A4+ se montează ca flyerele A5: aceleași margini de tăiere și ramă, scară 100 %. În PDF nu e nicio pagină cu capul în jos. După imprimare — o tăiere și teancurile în ordine.",
+        "Încarcă paginile broșurii una câte una (PNG, JPG sau PDF; un PDF cu mai multe pagini se desface singur). Pagina 1 este coperta: hârtie groasă, fișier separat. Restul paginilor formează blocul, față-verso. Colile A4+ se montează ca flyerele A5: aceleași margini de tăiere și ramă, scară 100 %. După imprimare — o tăiere și teancurile în ordine.",
       dropHint: "Trage paginile aici sau apasă pentru a alege",
       dropHintActive: "Eliberează — adaug paginile la sfârșit",
-      limits: (max) => `A5 148 × 210 mm, poate cu bleed de 2–3 mm · PNG, JPG, PDF · până la ${max} pagini · mai multe fișiere se aranjează după nume`,
+      limits: (max, landscape) =>
+        `${landscape ? "A5 orizontal 210 × 148 mm" : "A5 148 × 210 mm"}, poate cu bleed de 2–3 mm · PNG, JPG, PDF · până la ${max} pagini · mai multe fișiere se aranjează după nume`,
+      orientationLabel: "Broșura",
+      orientationPortrait: "Verticală",
+      orientationLandscape: "Orizontală",
+      orientationHint: (landscape, fromCover) =>
+        `${landscape ? "A5 210 × 148, spirala în stânga pe latura scurtă" : "A5 148 × 210, spirala în stânga pe latura lungă"}${fromCover ? " · aleasă după copertă" : ""}`,
+      parkedNote: (count) =>
+        `${count === 1 ? "Această pagină nu intră" : "Aceste pagini nu intră"} în broșură: altă orientare. Comută «Verticală / Orizontală» sau elimină-${count === 1 ? "o" : "le"}.`,
+      parkedRemove: "Elimină",
       reading: (done, total) => `Citesc fișierele… ${done} / ${total}`,
       backCover: "Ultima pagină este coperta din spate",
       backCoverHint: "Se imprimă pe hârtie groasă împreună cu coperta, cu imprimarea în afară; partea interioară rămâne goală.",
@@ -3094,8 +3103,12 @@ export const ro: TranslationDictionary = {
       pdfNoBleed: "fără bleed — oglindesc marginea",
       refusedLandscape: (name, size) =>
         `${name}: pagină orizontală (${size}). Trebuie A5 vertical 148 × 210 mm — rotește-o în machetă și încarc-o din nou.`,
-      refusedSize: (name, size) =>
-        `${name}: dimensiunea ${size} nu este A5. Trebuie 148 × 210 mm (cu bleed 152 × 214 sau 154 × 216).`,
+      refusedPortrait: (name, size) =>
+        `${name}: pagină verticală (${size}). Trebuie A5 orizontal 210 × 148 mm — rotește-o în machetă și încarc-o din nou.`,
+      refusedSize: (name, size, landscape) =>
+        landscape
+          ? `${name}: dimensiunea ${size} nu este A5. Trebuie orizontal 210 × 148 mm (cu bleed 214 × 152 sau 216 × 154).`
+          : `${name}: dimensiunea ${size} nu este A5. Trebuie 148 × 210 mm (cu bleed 152 × 214 sau 154 × 216).`,
       refusedUnreadable: (name) => `${name}: fișierul nu poate fi citit`,
       refusedEncrypted: (name) => `${name}: PDF protejat — salvează-l fără parolă`,
       refusedType: (name) => `${name}: se acceptă doar PDF, PNG sau JPG`,
@@ -3120,8 +3133,10 @@ export const ro: TranslationDictionary = {
       summaryNoBlock: "Nu sunt pagini interioare — doar coperta",
       extraBook: (made) => `Vor ieși ${made} — unul în plus`,
       instrTitle: "Cum se imprimă și se asamblează",
-      instrBlock:
-        "Blocul (fișierul «block»): față-verso pe hârtia interioară, scară 100 % (mărime reală). Toate paginile PDF stau drept: versourile sunt așezate pentru întoarcerea colii de la stânga la dreapta, pe latura scurtă (nu ca la flyere).",
+      instrBlock: (landscape) =>
+        landscape
+          ? "Blocul (fișierul «block»): față-verso pe hârtia interioară, scară 100 % (mărime reală). Paginile orizontale stau culcate în PDF — fețele cu capul la dreapta, versourile cu capul la stânga, așa trebuie. Versourile sunt așezate pentru aceeași întoarcere a colii de la stânga la dreapta, pe latura scurtă (nu ca la flyere)."
+          : "Blocul (fișierul «block»): față-verso pe hârtia interioară, scară 100 % (mărime reală). Toate paginile PDF stau drept, niciuna cu capul în jos: versourile sunt așezate pentru întoarcerea colii de la stânga la dreapta, pe latura scurtă (nu ca la flyere).",
       instrDuplexManual:
         "Manual: imprimă fețele (paginile impare din PDF), pune teancul înapoi întors de la stânga la dreapta, apoi imprimă versourile (paginile pare). Verifică prima coală înainte de restul.",
       instrDuplexAuto: "Față-verso automat: «întoarcere pe latura scurtă».",
@@ -3143,8 +3158,10 @@ export const ro: TranslationDictionary = {
         backCover
           ? "Deasupra — coperta cu fața în sus, apoi blocul, dedesubt — coperta din spate cu imprimarea în afară (în jos), cu partea de sus spre partea de sus a broșurii. Apoi spirala."
           : "Deasupra — coperta cu fața în sus, sub ea blocul. Apoi spirala.",
-      instrSpine:
-        "Spirala e în stânga: textul la cel puțin 8 mm de marginea stângă a paginilor de față și de marginea dreaptă a versourilor (zona e marcată punctat pe miniaturi).",
+      instrSpine: (landscape) =>
+        landscape
+          ? "Spirala e în stânga, pe latura scurtă de 148 mm (în PDF e marginea de sus a paginilor): textul la cel puțin 8 mm de marginea stângă a paginilor de față și de marginea dreaptă a versourilor (zona e marcată punctat pe miniaturi)."
+          : "Spirala e în stânga: textul la cel puțin 8 mm de marginea stângă a paginilor de față și de marginea dreaptă a versourilor (zona e marcată punctat pe miniaturi).",
       cta: "Asamblează PDF",
       busy: (done, total) => `Asamblez… ${done} / ${total}`,
       downloadBlock: (sheets) => `Bloc — ${sheets} coli`,

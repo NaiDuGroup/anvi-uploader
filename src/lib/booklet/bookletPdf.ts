@@ -14,6 +14,10 @@
  * drawing the page again mirrored into the four edge strips and corners
  * (clipped), so the colour runs past the cut without shrinking the page.
  *
+ * A landscape booklet uses the same sheet, slots and page: its 210 × 148
+ * pages go into the slots unturned (fronts) or half-turned (backs); the
+ * turn comes from `contentTurn` and {@link slotMatrix} draws any of them.
+ *
  * Proportions are kept ({@link bookletPageFit}): a page within 1 % of the
  * A5 proportions is scaled over the trim as before; one further off (a PDF
  * page may be up to 3 % off on each side) is fitted whole and centred with
@@ -48,6 +52,7 @@ import {
   bookletSlugPlacement,
   bookletSlugText,
   contentTurn,
+  turnVector,
   type BookletGeometry,
   type BookletSheet,
   type BookletSlotContent,
@@ -110,7 +115,8 @@ export interface BookletPageFit {
 
 /**
  * How a page goes into its slot: a PDF page's trim onto the A5 trim, a
- * picture onto the trim plus its bleed. Within 1 % stretched over the box
+ * picture onto the trim plus its bleed (`geometry` = the upright page trim
+ * of the booklet's orientation). Within 1 % stretched over the box
  * (unnoticeable, and the page keeps reaching the cut), further off fitted
  * whole with one scale and centred. Pure.
  */
@@ -146,20 +152,33 @@ interface Embedded {
   bleedMm: number;
 }
 
-/** Page-local mm (trim top-left origin, y down) → portrait sheet pt (PDF, y up) for a slot. */
-function slotMatrix(geometry: BookletGeometry, slot: number, turn: QuarterTurn): Mat {
+/**
+ * Page-local mm (trim top-left origin, y down; the upright page trim of the
+ * geometry's orientation) → portrait sheet pt (PDF, y up) for a slot: the
+ * page centre on the slot centre, turned by `turn` (`turnVector`).
+ */
+export function slotMatrix(geometry: BookletGeometry, slot: number, turn: QuarterTurn): Mat {
   const rect = geometry.slots[slot]!;
   const cx = rect.xMm + rect.widthMm / 2;
   const cy = rect.yMm + rect.heightMm / 2;
   const H = geometry.sheetHeightMm;
   const a0 = geometry.trimWidthMm / 2;
   const b0 = geometry.trimHeightMm / 2;
-  // d = (a − a0, b − b0). CCW (−1): sheet = c + (d.y, −d.x); CW (+1): c + (−d.y, d.x).
+  // d = (a − a0, b − b0); sheet = c + R·d with R the turn (columns: where x and y go).
+  const ex = turnVector(turn, { x: 1, y: 0 });
+  const ey = turnVector(turn, { x: 0, y: 1 });
+  const [r11, r21, r12, r22] = [ex.x, ex.y, ey.x, ey.y];
   // PDF: X = k·x, Y = k·(H − y).
   const k = MM;
-  return turn === -1
-    ? [0, k, k, 0, k * (cx - b0), k * (H - cy - a0)]
-    : [0, -k, -k, 0, k * (cx + b0), k * (H - cy + a0)];
+  const z = (n: number) => n || 0;
+  return [
+    z(k * r11),
+    z(-k * r21),
+    z(k * r12),
+    z(-k * r22),
+    k * (cx - r11 * a0 - r12 * b0),
+    k * (H - cy + r21 * a0 + r22 * b0),
+  ];
 }
 
 /** EXIF orientation as a map of the normalised picture (y down): stored → visible. */
@@ -447,7 +466,7 @@ export async function buildBookletPdf(input: BuildBookletPdfInput): Promise<Uint
         if (!content || content.page == null) return;
         const e = embedded.get(content.page);
         if (!e) throw new Error(`booklet: page ${content.page + 1} not embedded`);
-        ops.push(...slotOperators(pdfPage, e, geometry, slot, contentTurn(content.side)));
+        ops.push(...slotOperators(pdfPage, e, geometry, slot, contentTurn(content.side, geometry.orientation)));
       });
       ops.push(...frameOperators(geometry));
       pdfPage.pushOperators(...ops);
@@ -456,7 +475,8 @@ export async function buildBookletPdf(input: BuildBookletPdfInput): Promise<Uint
           if (!content) return;
           const at = bookletSlugPlacement(geometry, slot);
           if (!at) return;
-          pdfPage.drawText(asciiSlug(bookletSlugText(content, { sheet: sheetIndex, sheets: sheets.length, pageCount: input.pageCount })), {
+          const ctx = { sheet: sheetIndex, sheets: sheets.length, pageCount: input.pageCount, orientation: geometry.orientation };
+          pdfPage.drawText(asciiSlug(bookletSlugText(content, ctx)), {
             x: at.xMm * MM,
             y: (geometry.sheetHeightMm - at.yMm) * MM,
             size: at.sizePt,

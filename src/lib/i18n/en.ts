@@ -3047,10 +3047,19 @@ export const en: TranslationDictionary = {
     booklet: {
       title: "A5 spiral booklet",
       subtitle:
-        "Upload the booklet pages one by one (PNG, JPG or PDF; a multi-page PDF is split by itself). Page 1 is the cover: thick paper, its own file. The other pages are the double-sided block. The A4+ sheets are laid out like A5 flyers: same bleed and frame, scale 100 %. No page in the PDF is upside down. After printing — one cut and the piles in order.",
+        "Upload the booklet pages one by one (PNG, JPG or PDF; a multi-page PDF is split by itself). Page 1 is the cover: thick paper, its own file. The other pages are the double-sided block. The A4+ sheets are laid out like A5 flyers: same bleed and frame, scale 100 %. After printing — one cut and the piles in order.",
       dropHint: "Drop the pages here or click to choose",
       dropHintActive: "Release — I will add the pages at the end",
-      limits: (max) => `A5 148 × 210 mm, may carry a 2–3 mm bleed · PNG, JPG, PDF · up to ${max} pages · several files are sorted by name`,
+      limits: (max, landscape) =>
+        `${landscape ? "A5 landscape 210 × 148 mm" : "A5 148 × 210 mm"}, may carry a 2–3 mm bleed · PNG, JPG, PDF · up to ${max} pages · several files are sorted by name`,
+      orientationLabel: "Booklet",
+      orientationPortrait: "Portrait",
+      orientationLandscape: "Landscape",
+      orientationHint: (landscape, fromCover) =>
+        `${landscape ? "A5 210 × 148, spiral on the left short edge" : "A5 148 × 210, spiral on the left long edge"}${fromCover ? " · chosen from the cover" : ""}`,
+      parkedNote: (count) =>
+        `${count === 1 ? "This page is" : "These pages are"} not in the booklet: other orientation. Switch «Portrait / Landscape» or remove ${count === 1 ? "it" : "them"}.`,
+      parkedRemove: "Remove",
       reading: (done, total) => `Reading files… ${done} / ${total}`,
       backCover: "Last page is the back cover",
       backCoverHint: "Printed on thick paper with the cover, print side out; its inner side stays blank.",
@@ -3067,8 +3076,12 @@ export const en: TranslationDictionary = {
       pdfNoBleed: "no bleed — edge mirrored",
       refusedLandscape: (name, size) =>
         `${name}: landscape page (${size}). It must be A5 portrait 148 × 210 mm — turn it in the layout and upload again.`,
-      refusedSize: (name, size) =>
-        `${name}: size ${size} is not A5. It must be 148 × 210 mm (with bleed 152 × 214 or 154 × 216).`,
+      refusedPortrait: (name, size) =>
+        `${name}: portrait page (${size}). It must be A5 landscape 210 × 148 mm — turn it in the layout and upload again.`,
+      refusedSize: (name, size, landscape) =>
+        landscape
+          ? `${name}: size ${size} is not A5. It must be landscape 210 × 148 mm (with bleed 214 × 152 or 216 × 154).`
+          : `${name}: size ${size} is not A5. It must be 148 × 210 mm (with bleed 152 × 214 or 154 × 216).`,
       refusedUnreadable: (name) => `${name}: the file cannot be read`,
       refusedEncrypted: (name) => `${name}: the PDF is protected — save it without a password`,
       refusedType: (name) => `${name}: only PDF, PNG or JPG`,
@@ -3093,8 +3106,10 @@ export const en: TranslationDictionary = {
       summaryNoBlock: "No inner pages — cover only",
       extraBook: (made) => `You will get ${made} — one extra`,
       instrTitle: "How to print and assemble",
-      instrBlock:
-        "Block («block» file): double-sided on the inner paper, scale 100 % (actual size). Every PDF page is upright: the backs are laid out for turning the sheet over left to right, on the short edge (not like flyers).",
+      instrBlock: (landscape) =>
+        landscape
+          ? "Block («block» file): double-sided on the inner paper, scale 100 % (actual size). Landscape pages lie on their side in the PDF — fronts head right, backs head left, as intended. The backs are laid out for the same turn of the sheet left to right, on the short edge (not like flyers)."
+          : "Block («block» file): double-sided on the inner paper, scale 100 % (actual size). Every PDF page is upright, none upside down: the backs are laid out for turning the sheet over left to right, on the short edge (not like flyers).",
       instrDuplexManual:
         "By hand: print the fronts (odd PDF pages), put the stack back turned over left to right, then print the backs (even pages). Check the first sheet before printing the rest.",
       instrDuplexAuto: "Automatic duplex: «flip on short edge».",
@@ -3116,8 +3131,10 @@ export const en: TranslationDictionary = {
         backCover
           ? "On top — the cover face up, then the block, at the bottom — the back cover print side out (down), its top to the top of the booklet. Then the spiral."
           : "On top — the cover face up, the block under it. Then the spiral.",
-      instrSpine:
-        "Spiral on the left: keep text at least 8 mm from the left edge of front pages and the right edge of backs (dashed zone on the thumbnails).",
+      instrSpine: (landscape) =>
+        landscape
+          ? "Spiral on the left, on the short 148 mm edge (the top edge of the pages in the PDF): keep text at least 8 mm from the left edge of front pages and the right edge of backs (dashed zone on the thumbnails)."
+          : "Spiral on the left: keep text at least 8 mm from the left edge of front pages and the right edge of backs (dashed zone on the thumbnails).",
       cta: "Build PDF",
       busy: (done, total) => `Building… ${done} / ${total}`,
       downloadBlock: (sheets) => `Block — ${sheets} sheets`,

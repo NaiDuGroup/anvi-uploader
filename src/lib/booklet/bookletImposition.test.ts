@@ -4,20 +4,25 @@ import {
   BACK_TURN,
   FRONT_TURN,
   UP,
+  LEFT,
+  RIGHT,
   backSlotsBehind,
   bookletFileName,
   bookletGeometry,
   bookletPageRoles,
   bookletSlugPlacement,
   bookletSlugText,
+  bookletTurns,
   contentTurn,
   planBooklet,
   spineDirection,
   turnVector,
   type BookletSlotContent,
+  type QuarterTurn,
   type RectMm,
   type Vec,
 } from "./bookletImposition";
+import type { BookletOrientation } from "./bookletSource";
 
 const geometry = bookletGeometry();
 
@@ -308,6 +313,153 @@ describe("imposition", () => {
     expect(plan.leaves.at(-1)).toEqual({ leaf: 5, front: 9, back: null });
     const last = plan.block!.sheets.find((s) => s.front.some((c) => c?.leaf === 5))!;
     expect(last.back!.find((c) => c?.leaf === 5)).toMatchObject({ page: null, side: "back" });
+  });
+});
+
+// ─── Both orientations: the leaf turned over its spiral ────────────────────
+
+/**
+ * The reader turns a leaf over its spiral: a rotation of half a turn about
+ * the spine, an axis parallel to the page's head. A direction in the leaf
+ * (front view) keeps its component along the axis, the rest flips.
+ */
+function turnLeafOver(axis: Vec, v: Vec): Vec {
+  const along = axis.x * v.x + axis.y * v.y;
+  return { x: 2 * along * axis.x - v.x || 0, y: 2 * along * axis.y - v.y || 0 };
+}
+
+/** Page direction (upright page coordinates) as drawn on its own PDF page. */
+const drawn = (turn: QuarterTurn, v: Vec): Vec => pageVector(turnVector(turn, v));
+
+/** Midpoint of the slot edge (PDF page, mm) in direction `dir` from the slot centre. */
+function edgeMidpoint(slot: number, dir: Vec): Vec {
+  const r = pageRect(geometry.slots[slot]!);
+  return { x: r.xMm + r.widthMm / 2 + (dir.x * r.widthMm) / 2, y: r.yMm + r.heightMm / 2 + (dir.y * r.heightMm) / 2 };
+}
+
+const ORIENTATIONS: BookletOrientation[] = ["portrait", "landscape"];
+
+describe("landscape booklet: same sheet, slots and PDF page; page unturned in its slot", () => {
+  const landscape = bookletGeometry("landscape");
+
+  it("only the upright page trim changes: 210 × 148, sheet and slots as the portrait booklet's", () => {
+    expect(landscape.orientation).toBe("landscape");
+    expect([landscape.trimWidthMm, landscape.trimHeightMm]).toEqual([210, 148]);
+    expect([geometry.trimWidthMm, geometry.trimHeightMm]).toEqual([148, 210]);
+    expect(landscape.slots).toEqual(geometry.slots);
+    expect(landscape.block).toEqual(geometry.block);
+    expect(backSlotsBehind(landscape)).toEqual([1, 0]);
+  });
+
+  it("derives the turns: front as it is (head right on the PDF page), back half a turn (head left)", () => {
+    expect(bookletTurns("portrait")).toEqual({ front: FRONT_TURN, back: BACK_TURN });
+    expect(bookletTurns("landscape")).toEqual({ front: 0, back: 2 });
+    expect(drawn(contentTurn("front", "landscape"), UP)).toEqual(PAGE_RIGHT);
+    expect(drawn(contentTurn("back", "landscape"), UP)).toEqual(PAGE_LEFT);
+    // Spine (left short edge) at the top of the PDF page on both sides.
+    expect(pageVector(spineDirection({ kind: "inner", side: "front" }, "landscape"))).toEqual(PAGE_UP);
+    expect(pageVector(spineDirection({ kind: "inner", side: "back" }, "landscape"))).toEqual(PAGE_UP);
+    // The page fills its slot unturned: 210 wide and 148 high on the portrait sheet.
+    const slot = landscape.slots[0];
+    expect(slot.widthMm - 2 * landscape.bleedMm).toBe(landscape.trimWidthMm);
+    expect(slot.heightMm - 2 * landscape.bleedMm).toBe(landscape.trimHeightMm);
+  });
+
+  it("the spiral edge is the 148 mm edge in a landscape booklet, the 210 mm edge in a portrait one", () => {
+    const spineEdgeLength = (o: BookletOrientation) => {
+      const g = bookletGeometry(o);
+      const spine = spineDirection({ kind: "inner", side: "front" }, o);
+      // The spine edge runs across the spine direction: its length is the slot's extent that way.
+      return Math.abs(spine.x) === 1 ? g.slots[0].heightMm - 2 * g.bleedMm : g.slots[0].widthMm - 2 * g.bleedMm;
+    };
+    expect(spineEdgeLength("landscape")).toBe(148);
+    expect(spineEdgeLength("portrait")).toBe(210);
+  });
+
+  it("slugs sit in the sheet margin, clear of every trim and bleed (same slots)", () => {
+    for (const slot of [0, 1]) {
+      const at = bookletSlugPlacement(landscape, slot)!;
+      expect(at).toEqual(bookletSlugPlacement(geometry, slot));
+      const ascent = (0.718 * at.sizePt * 25.4) / 72;
+      const descent = (0.207 * at.sizePt * 25.4) / 72;
+      for (const r of landscape.slots) {
+        const clear = at.yMm + descent <= r.yMm || at.yMm - ascent >= r.yMm + r.heightMm;
+        expect(clear).toBe(true);
+      }
+    }
+  });
+
+  it("landscape slug text and file names say so; portrait ones are unchanged", () => {
+    const content: BookletSlotContent = { kind: "inner", page: 3, leaf: 2, side: "back", pile: "A" };
+    expect(bookletSlugText(content, { sheet: 1, sheets: 6, pageCount: 12, orientation: "landscape" })).toBe(
+      "p.4 | leaf 2 back | sheet 2/6 | pile A | landscape booklet 12p, spiral on short edge",
+    );
+    expect(bookletSlugText(content, { sheet: 1, sheets: 6, pageCount: 12, orientation: "portrait" })).toBe(
+      "p.4 | leaf 2 back | sheet 2/6 | pile A | booklet 12p",
+    );
+    expect(bookletFileName({ pageCount: 12, copies: 1, part: "block", sheets: 3, orientation: "landscape" })).toBe(
+      "booklet-a5-landscape-12p-1pcs-block-3sheets.pdf",
+    );
+    expect(bookletFileName({ pageCount: 12, copies: 1, part: "block", sheets: 3, orientation: "portrait" })).toBe(
+      "booklet-a5-12p-1pcs-block-3sheets.pdf",
+    );
+  });
+});
+
+describe("duplex physics, both orientations: turn the leaf over its spiral and read the back", () => {
+  for (const orientation of ORIENTATIONS) {
+    for (const N of [3, 7, 12, 51] as const) {
+      for (const copies of [1, 2] as const) {
+        it(`${orientation} N=${N} copies=${copies}`, () => {
+          const plan = planBooklet({ pageCount: N, backCover: false, copies });
+          const turns = bookletTurns(orientation);
+          for (const sheet of plan.block!.sheets) {
+            geometry.slots.forEach((frontRect, frontSlot) => {
+              const front = sheet.front[frontSlot];
+              if (!front) return;
+              // (a) The back of this leaf is in the back-page slot behind this front slot.
+              const r = pageRect(frontRect);
+              const backSlot = slotAt(behindPoint({ x: r.xMm + r.widthMm / 2, y: r.yMm + r.heightMm / 2 }));
+              const back = sheet.back![backSlot]!;
+              expect(back).toMatchObject({ leaf: front.leaf, side: "back" });
+
+              // Front as the reader holds it: head = reader's up, right = reader's right.
+              const headFront = drawn(turns.front, UP);
+              const rightFront = drawn(turns.front, RIGHT);
+              const spineFront = pageVector(spineDirection(front, orientation));
+              // The spiral is on the reader's left of the front.
+              expect(spineFront).toEqual(drawn(turns.front, LEFT));
+
+              // (b) Turn the leaf over its spiral (axis parallel to the head): the back reads upright.
+              const seen = (v: Vec) => turnLeafOver(headFront, behindVector(drawn(turns.back, v)));
+              expect(seen(UP)).toEqual(headFront);
+              expect(seen(RIGHT)).toEqual(rightFront);
+
+              // (c) The binding edges coincide: same physical edge of the leaf, same place on the sheet.
+              const spineBack = pageVector(spineDirection(back, orientation));
+              expect(behindVector(spineBack)).toEqual(spineFront);
+              const frontEdge = edgeMidpoint(frontSlot, spineFront);
+              const backEdge = behindPoint(edgeMidpoint(backSlot, spineBack));
+              expect(backEdge.x).toBeCloseTo(frontEdge.x, 6);
+              expect(backEdge.y).toBeCloseTo(frontEdge.y, 6);
+            });
+          }
+        });
+      }
+    }
+  }
+
+  it("covers (one-sided): front cover spine on the reader's left, back cover (seen from outside) on the right", () => {
+    for (const orientation of ORIENTATIONS) {
+      const t = contentTurn("front", orientation);
+      expect(pageVector(spineDirection({ kind: "cover", side: "front" }, orientation))).toEqual(drawn(t, LEFT));
+      expect(pageVector(spineDirection({ kind: "backCover", side: "front" }, orientation))).toEqual(drawn(t, RIGHT));
+    }
+  });
+
+  it("cut and stack does not depend on the orientation: the plan has none", () => {
+    // Same slots, same piles: the leaves of slot 0 (pile A) go on top of slot 1 (pile B) either way.
+    expect(assembledLeaves(12, true, 1)).toEqual([[1, 2, 3, 4, 5]]);
   });
 });
 
