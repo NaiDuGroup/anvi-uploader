@@ -3,6 +3,8 @@ import {
   applyLfSizePresetOverride,
   findMatchingLfSizePreset,
   lfLineMayMatchSizePreset,
+  lfSizePresetIdForPricing,
+  lfSizePresetsApplyTo,
   selectLfSizePresetPriceMdl,
 } from "./lfPresetPricing";
 
@@ -125,7 +127,11 @@ describe("findMatchingLfSizePreset («прайс главнее»)", () => {
   it("matches the exact size in either orientation", () => {
     expect(findMatchingLfSizePreset(presets, 30, 42)?.id).toBe("b");
     expect(findMatchingLfSizePreset(presets, 42, 30)?.id).toBe("b");
-    expect(findMatchingLfSizePreset(presets, 30, 42, "dealer")?.id).toBe("b");
+    expect(findMatchingLfSizePreset(presets, 30, 42, "retail")?.id).toBe("b");
+  });
+  it("never matches for a dealer (billed per metre)", () => {
+    expect(findMatchingLfSizePreset(presets, 30, 42, "dealer")).toBeNull();
+    expect(findMatchingLfSizePreset(presets, 25, 38, "dealer")).toBeNull();
   });
   it("tolerates 0.05 cm, not more", () => {
     expect(findMatchingLfSizePreset(presets, 30.05, 41.95)?.id).toBe("b");
@@ -137,6 +143,13 @@ describe("findMatchingLfSizePreset («прайс главнее»)", () => {
     expect(findMatchingLfSizePreset(presets, 60, 80)).toBeNull();
     expect(findMatchingLfSizePreset(presets, 50, 70, "retail")?.id).toBe("c");
     expect(findMatchingLfSizePreset(presets, 50, 70, "dealer")).toBeNull();
+  });
+  it("lfSizePresetIdForPricing: the picked id for retail, none for a dealer", () => {
+    expect(lfSizePresetIdForPricing({ customerType: "retail", lfSizePresetId: "b" })).toBe("b");
+    expect(lfSizePresetIdForPricing({ customerType: "dealer", lfSizePresetId: "b" })).toBeNull();
+    expect(lfSizePresetIdForPricing({ customerType: "retail" })).toBeNull();
+    expect(lfSizePresetsApplyTo("retail")).toBe(true);
+    expect(lfSizePresetsApplyTo("dealer")).toBe(false);
   });
   it("prefers the same orientation over a turned duplicate", () => {
     const both = [

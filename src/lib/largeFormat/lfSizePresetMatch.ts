@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import type { AdminOrderLineInput } from "@/lib/validations";
 import { lineLfContourCut } from "./lfContourCut";
-import { findMatchingLfSizePreset, lfLineMayMatchSizePreset } from "./lfPresetPricing";
+import { findMatchingLfSizePreset, lfLineMayMatchSizePreset, lfSizePresetsApplyTo } from "./lfPresetPricing";
 import type { LargeFormatCustomerType } from "./types";
 
 /**
@@ -9,6 +9,7 @@ import type { LargeFormatCustomerType } from "./types";
  * custom size that is on the material's price list is billed as that size
  * preset — the same as if the preset had been picked. The server decides, so
  * typing «30 × 42» by hand never gets a lower price than the 30 × 42 preset.
+ * Retail only: dealers are always billed per metre (`lfSizePresetsApplyTo`).
  */
 
 /** The active preset of `materialId` with this size (either orientation), or null. */
@@ -18,6 +19,8 @@ export async function findMatchingActiveLfSizePreset(
   heightCm: number,
   customerType: LargeFormatCustomerType,
 ): Promise<{ id: string } | null> {
+  // Dealers are billed per metre: the price list never applies to them.
+  if (!lfSizePresetsApplyTo(customerType)) return null;
   const presets = await prisma.lfMaterialSizePreset.findMany({
     where: { materialId, isActive: true },
     orderBy: [{ sortOrder: "asc" }, { widthCm: "asc" }],
@@ -37,6 +40,7 @@ export async function withMatchedLfSizePresets<L extends AdminOrderLineInput>(li
     l.productType === "large_format_print" &&
     !l.lfSizePresetId &&
     !!l.customerType &&
+    lfSizePresetsApplyTo(l.customerType) &&
     Number.isFinite(l.printWidthCm) &&
     Number.isFinite(l.printHeightCm) &&
     lfLineMayMatchSizePreset({

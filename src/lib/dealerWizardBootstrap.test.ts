@@ -97,6 +97,14 @@ describe("dealer wizard bundle", () => {
     expect(d.printEconomics.inkStockMl).toBe(0);
   });
 
+  it("sends the wide-format size list without prices (dealers are billed per metre)", () => {
+    const b = bundle();
+    const preset = { id: "s1", materialId: "lf1", widthCm: 30, heightCm: 42, retailPriceMdl: 70, dealerPriceMdl: 70, sortOrder: 0, isActive: true };
+    b.lfMaterials = [{ id: "lf1", name: "PHOTO PAPER", sizePresets: [preset] } as unknown as WizardBootstrapData["lfMaterials"][number]];
+    const d = toDealerWizardBootstrap(b);
+    expect(d.lfMaterials[0]!.sizePresets).toEqual([{ ...preset, retailPriceMdl: 0, dealerPriceMdl: 0 }]);
+  });
+
   it("bakes the dealer ink markup into the ink rate", () => {
     const pe = toDealerWizardBootstrap(bundle()).printEconomics;
     expect(pe.avgInkCostPerMlMdl).toBeCloseTo(1.5);

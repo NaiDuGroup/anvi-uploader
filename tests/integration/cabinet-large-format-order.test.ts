@@ -254,7 +254,7 @@ describe.skipIf(!shouldRun)("integration: cabinet LF order create", () => {
     await prisma.order.delete({ where: { id: body.id } });
   });
 
-  it("dealer customer: dealer preset price derived from session", async () => {
+  it("dealer customer: a sent size preset is ignored, priced per metre (dealer tier from session)", async () => {
     const who = await createPortalCustomer({ isDealer: true, tag: `d${Date.now()}` });
     createdCustomerIds.push(who.customerId);
     createdUserIds.push(who.userId);
@@ -298,9 +298,18 @@ describe.skipIf(!shouldRun)("integration: cabinet LF order create", () => {
     };
     const line = body.orderLines[0]!;
     expect(line.largeFormatLineData.customerType).toBe("dealer");
-    // 290 dealer × 2 = 580.
-    expect(line.largeFormatLineData.totalSellPrice).toBe(580);
-    expect(Number(body.price)).toBe(580);
+    // Dealers: the size price list does not apply (owner rule 2026-12-22): not 290 × 2,
+    // the same per-metre price as the custom 30 × 42.
+    const perMetre = await resolveLargeFormatLine({
+      largeFormatMaterialId: material.id,
+      printWidthCm: 30,
+      printHeightCm: 42,
+      quantity: 2,
+      customerType: "dealer",
+    });
+    expect((line.largeFormatLineData as { sizePresetSnapshot?: unknown }).sizePresetSnapshot).toBeUndefined();
+    expect(line.largeFormatLineData.totalSellPrice).not.toBe(580);
+    expect(line.largeFormatLineData.totalSellPrice).toBe(perMetre.totalSellPriceMdl);
 
     await prisma.order.delete({ where: { id: body.id } });
   });
@@ -360,7 +369,20 @@ describe.skipIf(!shouldRun)("integration: cabinet LF order create", () => {
       customerType: "dealer",
       lfSizePresetId: preset.id,
     });
-    expect(dealerPreset.totalSellPriceMdl).toBe(580);
+    // Dealers: the size price list does not apply (owner rule 2026-12-22) — the
+    // sent preset id is ignored, the line is priced per metre like a custom size.
+    const dealerCustom = await resolveLargeFormatLine({
+      largeFormatMaterialId: material.id,
+      printWidthCm: 30,
+      printHeightCm: 42,
+      quantity: 2,
+      customerType: "dealer",
+      lfSizePresetId: null,
+    });
+    expect(dealerPreset.largeFormatLineData.sizePresetSnapshot).toBeUndefined();
+    expect(dealerPreset.totalSellPriceMdl).not.toBe(580);
+    expect(dealerPreset.totalSellPriceMdl).toBe(dealerCustom.totalSellPriceMdl);
+    expect(dealerPreset.calculatedLinearMeters).toBeGreaterThan(0);
 
     // Without a preset the price is driven by the per-meter rate (+ ink), so it
     // must be strictly positive and at least material rate × linear meters.

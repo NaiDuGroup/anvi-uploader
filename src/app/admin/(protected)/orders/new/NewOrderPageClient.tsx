@@ -189,6 +189,8 @@ import {
   applyLfSizePresetOverride,
   findMatchingLfSizePreset,
   lfLineMayMatchSizePreset,
+  lfSizePresetIdForPricing,
+  lfSizePresetsApplyTo,
 } from "@/lib/largeFormat/lfPresetPricing";
 import type { LfRollOrderEconomicsResult } from "@/lib/largeFormat/lfRollOrderEconomics";
 import {
@@ -2120,13 +2122,14 @@ function lfPricingFromSlotInputs(opts: {
  * counts as that preset (`auto: true`) — «прайс главнее», exactly as the
  * server (`findMatchingLfSizePreset` in `resolveLargeFormatLine` and before
  * same-material pooling): one concrete material, no «Резка по контуру», no
- * roll-up / X-banner set.
+ * roll-up / X-banner set. Never for a dealer: dealers are billed per metre
+ * (`lfSizePresetsApplyTo`), the size list only fills width / height.
  */
 function lfActivePresetForSlot(
   a: SlotAssign,
   lfById: Map<string, AdminLargeFormatMaterialJson>,
 ): null | { unitPriceMdl: number; widthCm: number; heightCm: number; presetId: string; auto: boolean } {
-  if (!a.lfMaterialId) return null;
+  if (!a.lfMaterialId || !lfSizePresetsApplyTo(a.lfCustomerType)) return null;
   const m = lfById.get(a.lfMaterialId);
   const list = m?.sizePresets ?? [];
   let found = a.lfSizePresetId ? list.find((p) => p.id === a.lfSizePresetId && p.isActive) : undefined;
@@ -2190,6 +2193,11 @@ function lfSlotPricing(
   return { lf, w, h, q };
 }
 
+/** The slot's picked size preset as it prices the line: none for a dealer (billed per metre). */
+function lfSlotPresetId(a: Pick<SlotAssign, "lfCustomerType" | "lfSizePresetId">): string | null {
+  return lfSizePresetIdForPricing({ customerType: a.lfCustomerType, lfSizePresetId: a.lfSizePresetId });
+}
+
 /**
  * Dealer mode: the `/api/large-format-quote` request that prices this row (or a
  * merged cut line on `quantity` pieces) — the server price, so the preview
@@ -2210,7 +2218,7 @@ function dealerLfQuoteRequest(a: SlotAssign, quantity?: number): Record<string, 
     printWidthCm: w,
     printHeightCm: h,
     quantity: q,
-    lfSizePresetId: a.lfSizePresetId ?? null,
+    lfSizePresetId: lfSlotPresetId(a),
     ...(a.lfContourCut ? { contourCut: a.lfContourCut } : {}),
   };
 }
@@ -3438,7 +3446,7 @@ async function buildAdminOrderUpdateLines(
         baseAssign.productType === "sublimation_print" ? requireSublimationInput(baseAssign) : undefined,
       lfSizePresetId:
         baseAssign.productType === "large_format_print"
-          ? baseAssign.lfSizePresetId
+          ? lfSlotPresetId(baseAssign)
           : undefined,
       // Storefront finishing / roll-up set: sent as loaded (the server keeps it either way).
       ...(baseAssign.productType === "large_format_print" && hasLfLineExtras(baseAssign.lfExtras)
@@ -5073,7 +5081,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       const concrete = sel.type === "material";
       if (!concrete && sel.type !== "family") continue;
       // Size presets lock the line price — never pooled (a typed size on the price list too).
-      if (concrete && (a.lfSizePresetId || lfActivePresetForSlot({ ...a, lfMaterialId: sel.id }, lfById))) continue;
+      if (concrete && (lfSlotPresetId(a) || lfActivePresetForSlot({ ...a, lfMaterialId: sel.id }, lfById))) continue;
       // «Резка по контуру»: priced by its own cut frames (server `groupLinesForPacking`).
       if (a.lfContourCut) continue;
 
@@ -7607,7 +7615,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
           printHeightCm: h,
           quantity: qty,
           customerType: a.lfCustomerType,
-          lfSizePresetId: a.lfSizePresetId ?? null,
+          lfSizePresetId: lfSlotPresetId(a),
           ...(hasLfLineExtras(a.lfExtras) ? { lfFinishing: a.lfExtras!.finishing ?? null, lfKit: a.lfExtras!.kit ?? null } : {}),
           ...(a.lfContourCut ? { contourCut: a.lfContourCut } : {}),
           ...(a.lfCanvasEdge === "white" ? { canvasEdge: "white" } : {}),
@@ -9927,6 +9935,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                       // Picked from the list: size locked. Typed size on the list: priced as it, still editable.
                                       const presetLocked = presetForPreview != null && !presetForPreview.auto;
                                       const presetAutoMatched = presetForPreview?.auto === true;
+                                      // Dealers: the list is a quick size picker only (no prices, billed per metre).
+                                      const presetPricesShown = lfSizePresetsApplyTo(a.lfCustomerType);
                                       const PRESET_CUSTOM_VALUE = "__custom__";
                                       return (
                                         <>
@@ -10009,23 +10019,32 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                           {activePresets.length > 0 ? (
                                             <div>
                                               <label className="mb-1 block text-[11px] font-medium text-gray-600">
-                                                {t.admin.newOrderPage.lfSizePresetLabel}
+                                                {presetPricesShown
+                                                  ? t.admin.newOrderPage.lfSizePresetLabel
+                                                  : t.admin.newOrderPage.lfSizeQuickPickLabel}
                                               </label>
                                               <MenuSelect<string>
-                                                ariaLabel={t.admin.newOrderPage.lfSizePresetLabel}
+                                                ariaLabel={
+                                                  presetPricesShown
+                                                    ? t.admin.newOrderPage.lfSizePresetLabel
+                                                    : t.admin.newOrderPage.lfSizeQuickPickLabel
+                                                }
                                                 className="w-full"
-                                                value={a.lfSizePresetId ?? presetForPreview?.presetId ?? PRESET_CUSTOM_VALUE}
+                                                value={
+                                                  presetPricesShown
+                                                    ? (a.lfSizePresetId ?? presetForPreview?.presetId ?? PRESET_CUSTOM_VALUE)
+                                                    : (findMatchingLfSizePreset(activePresets, wp, hp)?.id ?? PRESET_CUSTOM_VALUE)
+                                                }
                                                 options={[
                                                   ...activePresets.map((p) => ({
                                                     value: p.id,
-                                                    label:
-                                                      t.admin.newOrderPage.lfSizePresetOptionLabel(
-                                                        p.widthCm,
-                                                        p.heightCm,
-                                                        a.lfCustomerType === "dealer"
-                                                          ? p.dealerPriceMdl
-                                                          : p.retailPriceMdl,
-                                                      ),
+                                                    label: presetPricesShown
+                                                      ? t.admin.newOrderPage.lfSizePresetOptionLabel(
+                                                          p.widthCm,
+                                                          p.heightCm,
+                                                          p.retailPriceMdl,
+                                                        )
+                                                      : t.admin.newOrderPage.lfSizeOnlyOptionLabel(p.widthCm, p.heightCm),
                                                   })),
                                                   {
                                                     value: PRESET_CUSTOM_VALUE,
@@ -10043,13 +10062,14 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                                   );
                                                   if (!picked) return;
                                                   updateSlot(s.id, {
-                                                    lfSizePresetId: picked.id,
+                                                    // Dealer: only the size (the line stays a per-metre custom size).
+                                                    lfSizePresetId: presetPricesShown ? picked.id : null,
                                                     lfPrintWidthCmStr: String(picked.widthCm),
                                                     lfPrintHeightCmStr: String(picked.heightCm),
                                                   });
                                                 }}
                                               />
-                                              {presetLocked ? (
+                                              {!presetPricesShown ? null : presetLocked ? (
                                                 <p className="mt-1 text-[10px] leading-snug text-gray-500">
                                                   {t.admin.newOrderPage.lfSizePresetLockedHint}
                                                 </p>

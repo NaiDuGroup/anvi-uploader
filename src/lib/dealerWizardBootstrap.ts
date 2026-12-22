@@ -42,6 +42,8 @@ export function toDealerWizardBootstrap(data: WizardBootstrapData): WizardBootst
       costPerLinearMeter: 0,
       // Sheet materials (VATMAN A1): no purchase cost per sheet for dealers.
       costPerSheet: null,
+      // The size price list is retail only (dealers are billed per metre): sizes without prices.
+      sizePresets: (m.sizePresets ?? []).map((p) => ({ ...p, retailPriceMdl: 0, dealerPriceMdl: 0 })),
     })),
     sheetPapers: data.sheetPapers.map((p) => ({
       ...p,

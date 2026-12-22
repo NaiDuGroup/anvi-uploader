@@ -2408,10 +2408,13 @@ function LargeFormatSection({
                       : "border-gray-200 bg-white text-gray-700 hover:border-gray-300",
                   )}
                 >
-                  {p.widthCm}×{p.heightCm}{" "}
-                  <span className="tabular-nums text-gold">
-                    · {formatAmountMdl(p.priceMdl, currency)}
-                  </span>
+                  {p.widthCm}×{p.heightCm}
+                  {p.priceMdl != null ? (
+                    <span className="tabular-nums text-gold">
+                      {" "}
+                      · {formatAmountMdl(p.priceMdl, currency)}
+                    </span>
+                  ) : null}
                 </button>
               ))}
               <button

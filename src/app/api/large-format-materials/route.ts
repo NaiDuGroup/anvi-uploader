@@ -6,7 +6,7 @@ import { parseProductionCostsJson } from "@/lib/accounting/types";
 import { effectiveLfMaterialCostPerLinearMeterMdl } from "@/lib/largeFormat/lfRollOrderEconomics";
 import { findLfPricingMaterialsWithPresets } from "@/lib/largeFormat/lfMaterialStock";
 import { resolveLfSellRatesPerLinearMeterMdl } from "@/lib/largeFormat/lfResolveSellRates";
-import { selectLfSizePresetPriceMdl } from "@/lib/largeFormat/lfPresetPricing";
+import { lfSizePresetsApplyTo, selectLfSizePresetPriceMdl } from "@/lib/largeFormat/lfPresetPricing";
 import { resolveEffectivePrintableWidthMeters } from "@/lib/largeFormat/largeFormatRollConstants";
 import type { LargeFormatCustomerType } from "@/lib/largeFormat/types";
 import { lfMaterialSheetSpec, parseLfMaterialForm, resolveLfSellPricePerSheetMdl } from "@/lib/largeFormat/lfSheet";
@@ -14,7 +14,8 @@ import { lfMaterialSheetSpec, parseLfMaterialForm, resolveLfSellPricePerSheetMdl
 /**
  * Customer-facing large-format roll catalog. Returns only active materials and
  * exposes a single tier-correct sell rate (retail vs dealer) plus size presets
- * with the tier price — never raw cost / margin fields. Large-format ordering in
+ * with the retail price (null for dealers: they are billed per metre) — never
+ * raw cost / margin fields. Large-format ordering in
  * the cabinet is logged-in only, so an anonymous request is rejected.
  *
  * Printable width is derived the same way the server pricing pipeline does
@@ -83,7 +84,8 @@ export async function GET() {
           id: p.id,
           widthCm: p.widthCm,
           heightCm: p.heightCm,
-          priceMdl: selectLfSizePresetPriceMdl(p, customerType),
+          // Dealers are billed per metre: the size list is only a quick size picker for them.
+          priceMdl: lfSizePresetsApplyTo(customerType) ? selectLfSizePresetPriceMdl(p, customerType) : null,
         })),
     };
   });

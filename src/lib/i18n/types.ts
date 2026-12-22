@@ -802,6 +802,9 @@ export interface TranslationDictionary {
       lfSizePresetLockedHint: string;
       /** A typed size that is on the material's price list: priced as that preset. */
       lfSizePresetAutoMatchedHint: string;
+      /** Dealer: the material's sizes as a quick size picker (no price list for dealers). */
+      lfSizeQuickPickLabel: string;
+      lfSizeOnlyOptionLabel: (widthCm: number, heightCm: number) => string;
       lfWidthCm: string;
       lfHeightCm: string;
       lfQuantity: string;

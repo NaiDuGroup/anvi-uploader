@@ -686,6 +686,8 @@ export const ro: TranslationDictionary = {
       lfSizePresetOptionLabel: (w, h, p) => `${w}×${h} cm — ${p} lei`,
       lfSizePresetLockedHint: "Dimensiunea și prețul preluate din lista de preț a materialului",
       lfSizePresetAutoMatchedHint: "Această dimensiune este în lista de preț — prețul din listă",
+      lfSizeQuickPickLabel: "Dimensiune",
+      lfSizeOnlyOptionLabel: (w, h) => `${w}×${h} cm`,
       lfWidthCm: "Lățime tipărire (cm)",
       lfHeightCm: "Înălțime tipărire (cm)",
       lfQuantity: "Cantitate",

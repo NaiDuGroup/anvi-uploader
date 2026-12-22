@@ -717,6 +717,8 @@ export const ru: TranslationDictionary = {
       lfSizePresetOptionLabel: (w, h, p) => `${w}×${h} см — ${p} lei`,
       lfSizePresetLockedHint: "Размер и цена взяты из прайс-листа материала",
       lfSizePresetAutoMatchedHint: "Этот размер есть в прайсе — цена по прайсу",
+      lfSizeQuickPickLabel: "Размер",
+      lfSizeOnlyOptionLabel: (w, h) => `${w}×${h} см`,
       lfWidthCm: "Ширина печати (см)",
       lfHeightCm: "Высота печати (см)",
       lfQuantity: "Количество",

@@ -71,7 +71,10 @@ export function lfCutMergeKey(row: LfCutMergeRow): string | null {
   const a = row.assign;
   if (!a || row.bulk) return null;
   if (a.productType !== "large_format_print" || !a.lfContourCut) return null;
-  if (a.giftSet || a.linePriceStr.trim() !== "" || a.lfSizePresetId || a.lfExtras) return null;
+  // A dealer's preset id does not price the line (billed per metre, `lfSizePresetIdForPricing`):
+  // merged like a custom size.
+  const presetId = a.lfCustomerType === "dealer" ? null : a.lfSizePresetId;
+  if (a.giftSet || a.linePriceStr.trim() !== "" || presetId || a.lfExtras) return null;
   const sel = a.lfSelectionValue ?? (a.lfMaterialId ? `material:${a.lfMaterialId}` : null);
   const w = cmOf(a.lfPrintWidthCmStr);
   const h = cmOf(a.lfPrintHeightCmStr);

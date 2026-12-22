@@ -62,7 +62,8 @@ export type PublicLargeFormatSizePreset = {
   id: string;
   widthCm: number;
   heightCm: number;
-  priceMdl: number;
+  /** Price of this size for the customer; null for dealers (always billed per metre). */
+  priceMdl: number | null;
 };
 
 export type PublicLargeFormatMaterial = {

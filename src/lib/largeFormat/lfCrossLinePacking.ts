@@ -22,6 +22,7 @@ import { prisma } from "../prisma";
 import { resolveEffectivePrintableWidthMeters } from "./largeFormatRollConstants";
 import { AdminOrderResolveError, resolveLargeFormatLine, withLfLineExtras } from "../adminOrderCreateHelpers";
 import { lineLfContourCut } from "./lfContourCut";
+import { lfSizePresetIdForPricing } from "./lfPresetPricing";
 import { getOrCreateAccountingSettings } from "../accounting/accountingSettings";
 import { parseProductionCostsJson } from "../accounting/types";
 import { PrinterCode } from "../stock/unified/printerMath";
@@ -214,7 +215,8 @@ function materialGroupKey(materialId: string, customerType: string): string {
  *   by (material, customerType) when **two or more** share it, so they are
  *   packed on one layout and the retail minimum applies once per group. A lone
  *   line keeps the single-line path. Lines with a size preset are left out:
- *   their price is fixed by the preset.
+ *   their price is fixed by the preset (retail only — a dealer line with a
+ *   preset id is pooled like a custom size, `lfSizePresetIdForPricing`).
  */
 export function groupLinesForPacking(
   lines: AdminOrderLineInput[],
@@ -234,7 +236,7 @@ export function groupLinesForPacking(
     if (lineLfContourCut(line)) continue;
     if (line.materialFamilyKey) {
       key = familyGroupKey(line.materialFamilyKey, line.customerType);
-    } else if (line.largeFormatMaterialId && !line.lfSizePresetId) {
+    } else if (line.largeFormatMaterialId && !lfSizePresetIdForPricing(line)) {
       key = materialGroupKey(line.largeFormatMaterialId, line.customerType);
       materialKeys.add(key);
     } else {

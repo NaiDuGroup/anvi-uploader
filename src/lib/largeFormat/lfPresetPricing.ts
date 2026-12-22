@@ -60,6 +60,29 @@ export function applyLfSizePresetOverride(
   };
 }
 
+/**
+ * Owner rule (2026-12-22): the size price list (`LfMaterialSizePreset`) is for
+ * retail only. Dealers are always billed by the per-metre engine (roll metres
+ * × dealer rate + ink, pooled with other lines of the material) — a size picked
+ * from the list or typed by hand costs the same.
+ */
+export function lfSizePresetsApplyTo(customerType: LargeFormatCustomerType | null | undefined): boolean {
+  return customerType !== "dealer";
+}
+
+/**
+ * The size preset that prices a wide-format line: the picked `lfSizePresetId`,
+ * or null for a dealer line (an id sent for a dealer — old order, old client —
+ * is ignored, the line is priced per metre like a custom size). The one place
+ * every server entry point (create, edit, quote, cabinet form) reads it from.
+ */
+export function lfSizePresetIdForPricing(line: {
+  customerType?: LargeFormatCustomerType | null;
+  lfSizePresetId?: string | null;
+}): string | null {
+  return lfSizePresetsApplyTo(line.customerType) ? (line.lfSizePresetId ?? null) : null;
+}
+
 /** Helper: pick the correct preset price field by customer type. */
 export function selectLfSizePresetPriceMdl(
   preset: { retailPriceMdl: number; dealerPriceMdl: number },
@@ -82,7 +105,8 @@ export const LF_SIZE_PRESET_MATCH_TOLERANCE_CM = 0.05;
  * billed as that preset — the same size never costs two prices. With
  * `customerType`, a preset without a price for that tier (0) is not matched
  * (the line keeps its per-metre price). Same orientation wins over a turned
- * one; otherwise the list order (sort order) decides.
+ * one; otherwise the list order (sort order) decides. Never matched for a
+ * dealer ({@link lfSizePresetsApplyTo}).
  */
 export function findMatchingLfSizePreset<
   P extends { widthCm: number; heightCm: number; isActive?: boolean; retailPriceMdl?: number; dealerPriceMdl?: number },
@@ -92,6 +116,7 @@ export function findMatchingLfSizePreset<
   heightCm: number,
   customerType?: LargeFormatCustomerType,
 ): P | null {
+  if (!lfSizePresetsApplyTo(customerType)) return null;
   if (!Number.isFinite(widthCm) || !Number.isFinite(heightCm) || widthCm <= 0 || heightCm <= 0) return null;
   const tol = LF_SIZE_PRESET_MATCH_TOLERANCE_CM + 1e-9;
   const near = (a: number, b: number): boolean => Math.abs(a - b) <= tol;

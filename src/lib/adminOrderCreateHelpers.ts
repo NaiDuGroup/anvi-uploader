@@ -75,6 +75,7 @@ import type {
 } from "@/lib/largeFormat/types";
 import {
   applyLfSizePresetOverride,
+  lfSizePresetIdForPricing,
   selectLfSizePresetPriceMdl,
 } from "@/lib/largeFormat/lfPresetPricing";
 import { findMatchingActiveLfSizePreset } from "@/lib/largeFormat/lfSizePresetMatch";
@@ -1038,15 +1039,18 @@ export async function resolveLargeFormatLine(input: {
     }
   }
   const contourCut: LfContourCutInput | null = input.contourCut ?? null;
+  // Dealers: the size price list does not apply — a sent preset id is ignored,
+  // the line is priced per metre like a custom size (`lfSizePresetIdForPricing`).
+  const pickedPresetId: string | null = lfSizePresetIdForPricing(input);
   if (contourCut) {
     if (!isLfContourCutFamily(familyKey ?? m.name)) throw new AdminOrderResolveError("lf_contour_cut_material");
     if (m.materialForm === "sheet") throw new AdminOrderResolveError("lf_contour_cut_sheet");
-    if (input.lfSizePresetId) throw new AdminOrderResolveError("lf_contour_cut_with_preset");
+    if (pickedPresetId) throw new AdminOrderResolveError("lf_contour_cut_with_preset");
   }
-  // «Прайс главнее»: a custom size equal to a preset of this material is billed as
-  // the preset. One concrete material only (a family line is billed on the cheapest
-  // roll, its presets belong to one roll); never with «Резка по контуру».
-  let sizePresetId: string | null = input.lfSizePresetId ?? null;
+  // «Прайс главнее» (retail): a custom size equal to a preset of this material is billed
+  // as the preset. One concrete material only (a family line is billed on the cheapest
+  // roll, its presets belong to one roll); never with «Резка по контуру»; never for dealers.
+  let sizePresetId: string | null = pickedPresetId;
   if (!sizePresetId && !useFamilyBilling && !contourCut && input.autoMatchSizePreset !== false) {
     sizePresetId =
       (await findMatchingActiveLfSizePreset(m.id, input.printWidthCm, input.printHeightCm, input.customerType))?.id ??
