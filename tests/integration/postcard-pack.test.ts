@@ -495,4 +495,68 @@ describe.skipIf(!isLocalDb)("integration: postcard «Пакет файлов»",
       expect(stack).toEqual(Array.from({ length: 24 }, (_, i) => frontRgb(0, i % 4)));
     }
   });
+
+  it("«Точный размер» and «Головой вверх, как книга»: kept by an edit, told in the history, refused where they mean nothing; the price stays", async () => {
+    as("admin");
+    // A trim-size pair, 5.5 × 8 at 300 dpi: a black band at the head.
+    const art2 = async (rgb: Rgb) =>
+      sharp({ create: { width: 650, height: 945, channels: 3, background: { r: rgb[0], g: rgb[1], b: rgb[2] } } })
+        .composite([{ input: { create: { width: 650, height: 200, channels: 3, background: { r: 0, g: 0, b: 0 } } }, left: 0, top: 0 }])
+        .png()
+        .toBuffer();
+    const [front, back] = [key("cover.png"), key("cover - inlay.png")];
+    await saveLocalFile(front, await art2([200, 60, 60]));
+    await saveLocalFile(back, await art2([60, 60, 200]));
+    const card = { front, back: back as string | null, copies: 10, group: "" };
+    const files = [front, back].map((fileUrl, i) => ({ fileName: i ? "cover - inlay.png" : "cover.png", fileUrl, copies: 10, color: "color", paperType: i ? "business_card_back" : "business_card_front" }));
+    const line = (extra: Record<string, unknown>, over: Record<string, unknown> = {}) => packLine({ quantity: 10, files, postcard: { ...options, pack: { separateSets: true, cards: [card], ...extra } }, ...over });
+    const make = async (l: Record<string, unknown>) => answer(await createAdminOrder(req({ phone: `+3736${stamp}1`, lines: [l] })));
+    expect(JSON.stringify((await make(line({ exactSize: "yes" }))).body)).toContain("exactSize");
+    expect(JSON.stringify((await make(line({ headUpBacks: true, cards: [{ ...card, back: null }] }, { cardSides: "one", files: files.slice(0, 1) }))).body)).toContain("postcard_pack_head_up");
+
+    const off = await make(line({}));
+    expect(off.status, JSON.stringify(off.body)).toBe(201);
+    orderIds.push(off.body.id as string);
+    const db = await prisma.orderLine.findFirstOrThrow({ where: { orderId: off.body.id as string } });
+    const first = await stored(db.id);
+    expect(first.data.postcard!.pack).toEqual({ separateSets: true, cards: [card] });
+    const save = async (extra: Record<string, unknown>) => {
+      as("admin");
+      const l = line(extra, { orderLineId: db.id, files: first.files.map((f) => ({ fileId: f.id, copies: f.copies, paperType: f.paperType })) });
+      const r = await answer(await editAdminOrder(req({ phone: `+3736${stamp}1`, lines: [l] }, "PATCH"), ctx(off.body.id as string)));
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      return stored(db.id);
+    };
+    const print = async () => {
+      as("workshop");
+      const r = await answer(await sheetLayout(req({ orderLineId: db.id })));
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      const doc = await pdfOf(r.body.downloadUrl as string);
+      return { hash: (r.body.part as { planHash: string }).planHash, front: await pageRaster(doc, 0), back: await pageRaster(doc, 1) };
+    };
+    const both = { exactSize: true, headUpBacks: true };
+    const plainPrint = await print();
+    const on = await save(both);
+    expect(on.data.postcard!.pack).toEqual({ separateSets: true, cards: [card], ...both });
+    expect([on.data.totalSellPriceMdl, on.data.sheetsUsed]).toEqual([first.data.totalSellPriceMdl, first.data.sheetsUsed]);
+    const log = await prisma.orderLog.findFirstOrThrow({ where: { orderId: off.body.id as string, field: "order_structure" }, orderBy: { createdAt: "desc" } });
+    expect(JSON.stringify(describeOrderChanges(parseOrderEditChanges(log.metadata), ru))).toMatch(/точно в размер.*головой вверх, как в книге/);
+    // Saved again as it is: still there.
+    expect((await save(both)).data.postcard!.pack).toMatchObject(both);
+    const printed = await print();
+    expect(printed.hash).not.toBe(plainPrint.hash);
+    // 5.5 × 8 on A4+ stands turned (8.4 × 5.9): the head to the left on the front, behind it on the back.
+    const [x0, y0] = [(22.5 - 16.8) / 2, (32 - 29.5) / 2 + 2.9];
+    // Exactly at the trim: 2 cm of the head band, from the 2 mm bleed on.
+    const band = (at: (x: number, y: number) => Rgb) => [0.1, 1.8, 2.05].map((d) => at(x0 + d, y0).join() === "0,0,0");
+    expect(band(printed.front.at)).toEqual([true, true, false]);
+    expect(band((x, y) => printed.back.at(22.5 - x, y))).toEqual([true, true, false]);
+
+    const board = await fetchWorkshopBoardData({ id: users.workshop!.id, name: "w", role: "workshop" }, { search: String(off.body.orderNumber) });
+    const shown = board.sections.flatMap((s) => s.groups.flatMap((g) => g.lines)).find((l) => l.orderLineId === db.id)!;
+    expect(shown.facts.kind === "sheet_product" && shown.facts.data.postcard!.pack).toMatchObject(both);
+    // Switched off: the very fingerprint of the pack before.
+    expect((await save({})).data.postcard!.pack).toEqual(first.data.postcard!.pack);
+    expect((await print()).hash).toBe(plainPrint.hash);
+  });
 });

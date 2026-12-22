@@ -64,6 +64,15 @@ export function artworkLacksBleed(
   return toTrim <= ASPECT_LOG_TOLERANCE && toTrim < toFootprint;
 }
 
+/** The file has the proportions of the trim, or of the trim with its bleed (≈2 %, either way round). */
+export function artworkFitsTrim(width: number, height: number, trim: TrimSizeCm, bleedCm: number): boolean {
+  const ratio = longOverShort(width, height);
+  const footprint = sheetFootprintFromTrim(trim.widthCm, trim.heightCm, bleedCm);
+  return [longOverShort(trim.widthCm, trim.heightCm), longOverShort(footprint.cardWidthCm, footprint.cardHeightCm)].some(
+    (r) => logDistance(ratio, r) <= ASPECT_LOG_TOLERANCE,
+  );
+}
+
 /**
  * The picture `addMissingBleed` makes of a file drawn at the trim size, in the
  * file's own (EXIF-upright) pixels: a canvas of trim + bleed, the file shrunk
@@ -122,6 +131,61 @@ export function missingBleedGeometry(
       width: contentW,
       height: contentH,
     },
+  };
+}
+
+/** Trim and footprint proportions closer than this (log) are within pixel rounding: they say nothing of the bleed. */
+const SAME_PROPORTIONS_LOG = 0.004;
+/** «The file's real size is this one»: a share of the bleed, so trim and footprint (two bleeds apart) never both match. */
+const SIZE_MATCH_BLEEDS = 0.75;
+
+/**
+ * «Точный размер, не ужимать»: the file was made at the trim size. As
+ * {@link artworkLacksBleed}, but a nearly square size (120 × 120), whose
+ * proportions are the same with and without the bleed, is judged by the file's
+ * real size (`sizeMm` = pixels ÷ dpi, a PDF's page): the footprint → it carries
+ * the bleed; anything else, or no real size → the trim.
+ */
+export function exactArtworkLacksBleed(
+  widthPx: number,
+  heightPx: number,
+  trim: TrimSizeCm,
+  bleedCm: number,
+  sizeMm: { widthMm: number; heightMm: number } | null,
+): boolean {
+  if (!(bleedCm > 0) || !(widthPx > 0) || !(heightPx > 0) || !(trim.widthCm > 0) || !(trim.heightCm > 0)) return false;
+  const footprint = sheetFootprintFromTrim(trim.widthCm, trim.heightCm, bleedCm);
+  const [w, h] = [footprint.cardWidthCm, footprint.cardHeightCm];
+  if (logDistance(longOverShort(trim.widthCm, trim.heightCm), longOverShort(w, h)) >= SAME_PROPORTIONS_LOG) {
+    return artworkLacksBleed(widthPx, heightPx, trim, bleedCm);
+  }
+  if (!sizeMm) return true;
+  const near = (mm: number, cm: number): boolean => Math.abs(mm / 10 - cm) <= bleedCm * SIZE_MATCH_BLEEDS;
+  const carriesBleed =
+    near(Math.max(sizeMm.widthMm, sizeMm.heightMm), Math.max(w, h)) && near(Math.min(sizeMm.widthMm, sizeMm.heightMm), Math.min(w, h));
+  return !carriesBleed;
+}
+
+/**
+ * «Точный размер, не ужимать»: the file whole at the trim size, the bleed
+ * around it (in the file's own pixels, as {@link MissingBleedGeometry}); null
+ * when it already carries the bleed.
+ */
+export function exactBleedGeometry(
+  widthPx: number,
+  heightPx: number,
+  trim: TrimSizeCm,
+  bleedCm: number,
+  sizeMm: { widthMm: number; heightMm: number } | null,
+): MissingBleedGeometry | null {
+  if (!exactArtworkLacksBleed(widthPx, heightPx, trim, bleedCm, sizeMm)) return null;
+  const [long, short] = [Math.max(trim.widthCm, trim.heightCm), Math.min(trim.widthCm, trim.heightCm)];
+  const left = (widthPx * bleedCm) / (widthPx >= heightPx ? long : short);
+  const top = (heightPx * bleedCm) / (widthPx >= heightPx ? short : long);
+  return {
+    widthPx: widthPx + 2 * left,
+    heightPx: heightPx + 2 * top,
+    content: { left, top, width: widthPx, height: heightPx },
   };
 }
 
@@ -192,9 +256,15 @@ export function placedSheetArtwork(
     artworkFit: BusinessCardArtworkFit;
     /** The product generates a missing bleed (flyers, postcards). */
     generatesMissingBleed: boolean;
+    /** «Точный размер, не ужимать»: the file's real size, null = not known ({@link exactBleedGeometry}); absent = shrunk as ever. */
+    exactSize?: { sizeMm: { widthMm: number; heightMm: number } | null };
   },
 ): { trimSized: boolean; bleed: MissingBleedGeometry | null; turn: boolean } {
-  const bleed = input.generatesMissingBleed ? missingBleedGeometry(srcW, srcH, input.trim, input.bleedCm) : null;
+  const bleed = !input.generatesMissingBleed
+    ? null
+    : input.exactSize
+      ? exactBleedGeometry(srcW, srcH, input.trim, input.bleedCm, input.exactSize.sizeMm)
+      : missingBleedGeometry(srcW, srcH, input.trim, input.bleedCm);
   const turn = shouldTurnSheetArtwork(bleed ? bleed.widthPx : srcW, bleed ? bleed.heightPx : srcH, input.placement, input.artworkFit);
   return { trimSized: bleed != null, bleed, turn };
 }

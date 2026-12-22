@@ -134,7 +134,7 @@ function dealerEditPostcardPack(raw: unknown): Json {
   return {
     pack: {
       separateSets: pack.separateSets !== false,
-      ...pick(pack, ["assembly"]),
+      ...pick(pack, ["assembly", "exactSize", "headUpBacks"]),
       cards: (pack.cards as unknown[]).map((c) => {
         const card = obj(c);
         return { front: "", back: card?.back == null ? null : "", ...pick(card, ["copies", "group"]) };

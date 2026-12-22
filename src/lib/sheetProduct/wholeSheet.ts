@@ -69,6 +69,13 @@ export function declaredPictureSizeMm(p: PictureFacts): { widthMm: number; heigh
   return { widthMm: p.widthMm ?? mm(p.pixelWidth, p.dpi), heightMm: p.heightMm ?? mm(p.pixelHeight, p.dpi) };
 }
 
+/** The real size of any file: the page of a PDF, else {@link declaredPictureSizeMm}. */
+export function fileRealSizeMm(m: PictureFacts | null | undefined): { widthMm: number; heightMm: number } | null {
+  if (!m) return null;
+  if (!m.pixelWidth && m.widthMm && m.heightMm) return { widthMm: m.widthMm, heightMm: m.heightMm };
+  return declaredPictureSizeMm(m);
+}
+
 /** Pixels of exactly A4 / A3 at a usual export dpi. */
 function paperSizeByPixels(widthPx: number, heightPx: number): SizeCm | null {
   const near = (px: number, cm: number, dpi: number): boolean => Math.abs(px - (cm / 2.54) * dpi) <= PAPER_TOLERANCE_PX;

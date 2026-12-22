@@ -5,7 +5,10 @@ import { ChevronLeft, ChevronRight, Download, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { planPostcardPack, postcardAssemblyFacts, postcardPackGroups, postcardPackPieces, type PostcardPackSheet } from "@/lib/postcard/postcardPack";
-import { placedSheetArtwork } from "@/lib/sheetProduct/sheetArtworkPlacement";
+import { PackCardPicture } from "@/app/admin/_components/postcardPack/PackCardPicture";
+import { useFileMetaMap } from "@/lib/files/useFileMeta";
+import type { FileMetaJson } from "@/lib/files/fileMetaFormat";
+import { fileRealSizeMm } from "@/lib/sheetProduct/wholeSheet";
 import { isLegacyBoardLine } from "@/lib/workshopBoard/lineStatusClient";
 import type { PostcardPackFacts, SheetProductLineFacts, WorkshopBoardFile, WorkshopBoardLine } from "@/lib/workshopBoard/types";
 import { useLanguageStore } from "@/stores/useLanguageStore";
@@ -89,16 +92,23 @@ function useCardPictures(fileIds: readonly string[], enabled: boolean): Readonly
 function PackSheetSvg({
   facts,
   postcard,
+  pack,
   cells,
+  isBack = false,
   pictures,
+  metas,
   label,
   pileLabel = null,
 }: {
   facts: SheetProductLineFacts;
   postcard: PostcardFacts;
+  pack: PostcardPackFacts;
   /** File per slot: an id, "" = printed without a picture yet (no preview / missing), null = blank slot. */
   cells: ReadonlyArray<string | null>;
+  isBack?: boolean;
   pictures: ReadonlyMap<string, CardPicture>;
+  /** «Точный размер, не ужимать»: the real sizes of the files. */
+  metas: ReadonlyMap<string, FileMetaJson | null>;
   label: string;
   /** «Собрать в календарь»: the slots carry the numbers of the piles they give after the cut. */
   pileLabel?: ((n: number) => string) | null;
@@ -116,24 +126,21 @@ function PackSheetSvg({
         const pic = id ? pictures.get(id) : undefined;
         // The grid is turned when the card's own footprint is (as frozen on the line).
         const rotated = Math.abs(facts.cardWidthCm - w) > 0.001;
-        const turn =
-          pic != null &&
-          placedSheetArtwork(pic.width, pic.height, {
-            placement: { widthCm: w, heightCm: h, rotated },
-            trim: { widthCm: facts.cardTrimWidthCm, heightCm: facts.cardTrimHeightCm },
-            bleedCm: (facts.cardWidthCm - facts.cardTrimWidthCm) / 2,
-            artworkFit: "fill",
-            generatesMissingBleed: true,
-          }).turn;
         return (
           <g key={i}>
             {pic ? (
-              <image
-                href={pic.url}
-                width={turn ? h : w}
-                height={turn ? w : h}
-                preserveAspectRatio="none"
-                transform={turn ? `translate(${x} ${y + h}) rotate(-90)` : `translate(${x} ${y})`}
+              <PackCardPicture
+                picture={pic}
+                slot={{ xCm: x, yCm: y, widthCm: w, heightCm: h, rotated }}
+                laying={{
+                  trim: { widthCm: facts.cardTrimWidthCm, heightCm: facts.cardTrimHeightCm },
+                  bleedCm: (facts.cardWidthCm - facts.cardTrimWidthCm) / 2,
+                  exactSize: pack.exactSize === true,
+                  headUpBacks: pack.headUpBacks === true,
+                  assembled: pack.assembly != null,
+                }}
+                sizeMm={fileRealSizeMm(id ? metas.get(id) : null)}
+                isBack={isBack}
               />
             ) : null}
             <rect
@@ -200,6 +207,8 @@ export function PostcardPackBoardPreview({
   const backCells = twoSided ? side(true) : null;
   const wanted = [...new Set([...frontCells, ...(backCells ?? [])].filter((id): id is string => Boolean(id)))];
   const pictures = useCardPictures(wanted, seen);
+  const metaKey = pack.exactSize && seen ? wanted.join(",") : "";
+  const metas = useFileMetaMap(useMemo(() => (metaKey ? metaKey.split(",") : []), [metaKey]));
 
   const multiSet = groups.length > 1;
   const book = postcardAssemblyFacts(pack);
@@ -240,17 +249,31 @@ export function PostcardPackBoardPreview({
       >
         {p.printOnce(facts.sheetsUsed)}
       </p>
+      {pack.exactSize || pack.headUpBacks ? (
+        <p className="flex flex-wrap gap-1" data-testid={`postcard-pack-chips-${line.orderLineId}`}>
+          {([
+            [pack.exactSize, p.exactSizeChip, p.exactSizeTitle],
+            [pack.headUpBacks, p.headUpChip, p.headUpTitle],
+          ] as const).map(([on, chip, title]) =>
+            on ? (
+              <span key={chip} title={title} className="rounded-full border border-violet-200 bg-violet-50 px-1.5 py-0.5 text-[10px] font-semibold text-violet-900">
+                {chip}
+              </span>
+            ) : null,
+          )}
+        </p>
+      ) : null}
       {multiSet && !book ? <p className="text-gray-600">{pack.separateSets ? p.setsSeparate : p.setsMixed}</p> : null}
       {sheet ? (
         <>
           <div className="flex items-start gap-3" title={backCells ? p.backTitle : undefined}>
             <figure className="shrink-0">
-              <PackSheetSvg facts={facts} postcard={postcard} cells={frontCells} pictures={pictures} label={`${sheetLabel} · ${p.front}`} pileLabel={book && facts.cardsPerSheet > 1 ? p.pile : null} />
+              <PackSheetSvg facts={facts} postcard={postcard} pack={pack} cells={frontCells} pictures={pictures} metas={metas} label={`${sheetLabel} · ${p.front}`} pileLabel={book && facts.cardsPerSheet > 1 ? p.pile : null} />
               {backCells ? <figcaption className="text-center text-[10px] text-gray-500">{p.front}</figcaption> : null}
             </figure>
             {backCells ? (
               <figure className="shrink-0">
-                <PackSheetSvg facts={facts} postcard={postcard} cells={backCells} pictures={pictures} label={`${sheetLabel} · ${p.back}`} />
+                <PackSheetSvg facts={facts} postcard={postcard} pack={pack} cells={backCells} isBack pictures={pictures} metas={metas} label={`${sheetLabel} · ${p.back}`} />
                 <figcaption className="text-center text-[10px] text-gray-500">{p.back}</figcaption>
               </figure>
             ) : null}
@@ -352,7 +375,7 @@ interface PackPartJson {
 export function packPlanKey(facts: SheetProductLineFacts): string {
   const pack = facts.postcard?.pack;
   return pack
-    ? JSON.stringify([facts.cardTrimWidthCm, facts.cardTrimHeightCm, facts.cardsPerSheet, facts.sheetsUsed, pack.separateSets, pack.assembly ?? null, pack.cards.map((c) => [c.copies, c.group, c.hasBack])])
+    ? JSON.stringify([facts.cardTrimWidthCm, facts.cardTrimHeightCm, facts.cardsPerSheet, facts.sheetsUsed, pack.separateSets, pack.assembly ?? null, pack.exactSize ?? false, pack.headUpBacks ?? false, pack.cards.map((c) => [c.copies, c.group, c.hasBack])])
     : "";
 }
 

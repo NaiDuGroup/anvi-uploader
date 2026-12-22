@@ -8227,7 +8227,10 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     return lfBulkErrorText(e.code, t.admin.newOrderPage.lfBulk);
   }
 
-  /** «Пакет файлов (карточки и листы)»: the pick becomes one row, on top or in the first empty one. */
+  /**
+   * «Пакет файлов (карточки и листы)»: the pick becomes one row — one for each
+   * size of an archive that holds several — on top or in the first empty one.
+   */
   async function onCardPackPick(picked: File[]): Promise<void> {
     if (picked.length === 0) return;
     if (slots.length >= MAX_WIZARD_SLOTS) {
@@ -8240,9 +8243,15 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       setBulkPickState({ busy: false, error: cardPackErrorText(read) });
       return;
     }
-    setBulkPickState({ busy: false, error: read.skipped > 0 ? t.postcardPack.skipped(read.skipped) : "" });
     const emptyRow = slots.find((s) => isEmptyArtworkRow(s) && !s.missingFileName && s.sourceOrderLineId == null);
-    const sid: string = emptyRow?.id ?? newSlotId();
+    const reads = [read, ...read.others];
+    const free = MAX_WIZARD_SLOTS - slots.length + (emptyRow ? 1 : 0);
+    if (reads.length > free) {
+      setBulkPickState({ busy: false, error: t.postcardPack.splitNoRoom(reads.length, free) });
+      return;
+    }
+    setBulkPickState({ busy: false, error: read.skipped > 0 ? t.postcardPack.skipped(read.skipped) : "" });
+    const emptyId = emptyRow?.id ?? null;
     const base: SlotAssign = defaultAssign(
       mugProductItems,
       notebookProductItems,
@@ -8251,22 +8260,24 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       customer.customerType,
       bcDefaultSheetPaperId,
     );
-    const row: AdminWizardSlot = { id: sid, cardPackName: read.title || t.postcardPack.rowName, sourceOrderLineId: null };
-    setAssignBySlot((prev) => ({ ...prev, [sid]: cardPackAssign(base, read) }));
-    markSlotTyped(sid);
-    setSlots((prev) =>
-      prev.some((s) => s.id === sid)
-        ? prev.map((s) => (s.id === sid ? row : s))
-        : prev.length >= MAX_WIZARD_SLOTS
-          ? prev
-          : [row, ...prev],
+    const rows = reads.map(
+      (r, i): AdminWizardSlot => ({ id: (i === 0 ? emptyId : null) ?? newSlotId(), cardPackName: r.title || t.postcardPack.rowName, sourceOrderLineId: null }),
     );
+    setAssignBySlot((prev) => ({ ...prev, ...Object.fromEntries(rows.map((row, i) => [row.id, cardPackAssign(base, reads[i]!)])) }));
+    for (const row of rows) markSlotTyped(row.id);
+    setSlots((prev) => {
+      const replaces = prev.some((s) => s.id === emptyId);
+      if (prev.length + rows.length - (replaces ? 1 : 0) > MAX_WIZARD_SLOTS) return prev;
+      return replaces ? prev.flatMap((s) => (s.id === emptyId ? rows : [s])) : [...rows, ...prev];
+    });
   }
 
   /**
    * «Открыть как пакет карточек»: the archive or the PDF of an ordinary row
    * (picked, stored or reused) becomes its pack; what its names do not say is
-   * read from the order comment. `assembly` = the row is a calendar.
+   * read from the order comment. `assembly` = the row is a calendar. An archive
+   * of several sizes: the row takes the first one, the others are new rows
+   * right after it.
    */
   async function openRowAsPack(slotId: string, assembly: PostcardPackAssembly | null = null): Promise<void> {
     const s = slots.find((x) => x.id === slotId);
@@ -8290,14 +8301,27 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       state(false, cardPackErrorText(read));
       return;
     }
+    const free = MAX_WIZARD_SLOTS - slots.length;
+    if (read.others.length > free) {
+      state(false, t.postcardPack.splitNoRoom(read.others.length + 1, free + 1));
+      return;
+    }
     state(false, "");
+    const otherRows = read.others.map(
+      (r): AdminWizardSlot => ({ id: newSlotId(), cardPackName: r.title || t.postcardPack.rowName, sourceOrderLineId: null }),
+    );
     markSlotTouched(slotId);
-    markSlotTyped(slotId);
-    setAssignBySlot((prev) => (prev[slotId] ? { ...prev, [slotId]: cardPackAssign(prev[slotId]!, read, assembly) } : prev));
+    for (const id of [slotId, ...otherRows.map((r) => r.id)]) markSlotTyped(id);
+    setAssignBySlot((prev) => {
+      const own = prev[slotId];
+      if (!own) return prev;
+      const others = otherRows.map((r, i) => [r.id, cardPackAssign(own, read.others[i]!, assembly)] as const);
+      return { ...prev, [slotId]: cardPackAssign(own, read, assembly), ...Object.fromEntries(others) };
+    });
     setSlots((prev) => {
       const sourceOrderLineId = packRowLineId(prev, slotId);
-      return prev.map((x) =>
-        x.id === slotId ? { id: x.id, sourceOrderLineId, cardPackName: read.title || t.postcardPack.rowName } : x,
+      return prev.flatMap((x) =>
+        x.id === slotId ? [{ id: x.id, sourceOrderLineId, cardPackName: read.title || t.postcardPack.rowName }, ...otherRows] : [x],
       );
     });
   }

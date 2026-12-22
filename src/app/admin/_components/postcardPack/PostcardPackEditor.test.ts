@@ -8,9 +8,10 @@ import type { TranslationDictionary } from "@/lib/i18n/types";
 import type { FileMetaJson } from "@/lib/files/fileMetaFormat";
 import { quotePostcardPack } from "@/lib/postcard/postcard";
 import { computePostcardLayout } from "@/lib/postcard/postcard";
-import { cardPackData, cardPackAllFronts, cardPackFromPicks, setCardPackAssembly, setCardPackCopies, type CardPackDraft, type CardPackFile } from "@/lib/postcard/postcardPackDraft";
+import { cardPackData, cardPackAllFronts, cardPackFromPicks, setCardPackAssembly, setCardPackCopies, presetCardPackForInlay, type CardPackDraft, type CardPackFile } from "@/lib/postcard/postcardPackDraft";
 import { checkCardPackFiles, type PackFileFact } from "@/lib/postcard/postcardPackCheck";
 import { PostcardPackEditor, type PostcardPackQuote } from "./PostcardPackEditor";
+import { PackCardPicture, packCardUpsideDown, type PackCardLaying } from "./PackCardPicture";
 import { spiralLine } from "./PostcardPackSheetPreview";
 
 const TRIM = { trimWidthCm: 5.5, trimHeightCm: 8 };
@@ -173,5 +174,52 @@ describe("PostcardPackEditor", () => {
     // A quarter turn counter-clockwise: the head of the page is on the left, its left side at the bottom.
     expect(spiralLine(slot, "top", true)).toMatchObject({ x1: 2.2, x2: 2.2 });
     expect(spiralLine(slot, "left", true)).toMatchObject({ y1: 20.8, y2: 20.8 });
+  });
+});
+
+describe("«Точный размер» and the back direction in the editor", () => {
+  const covers = (paths: string[]) => packOf("Covers 5,5x8cm.rar", paths);
+
+  it("the box is always there and off; the back direction only for loose cards with backs", () => {
+    const one = html(covers(["1.jpg", "2.jpg"]));
+    expect(one).toContain("card-pack-exact-size");
+    expect(one).toMatch(/data-testid="card-pack-exact-size"(?![^>]*checked)/);
+    expect(one).not.toContain("card-pack-back-turn");
+    const two = covers(["1.jpg", "1 inaly.jpg"]);
+    expect(html(two)).toContain("card-pack-back-turn");
+    expect(html(two)).toContain("Обороты взяты из названий (1 макет) — проверьте");
+    expect(html(setCardPackAssembly(two, { binding: "spiral", edge: "top" }))).not.toContain("card-pack-back-turn");
+  });
+
+  it("says what was switched on for a CD inlay and why, and which sizes the archive was split into", () => {
+    const d = presetCardPackForInlay(covers(["1.jpg", "1 inaly.jpg"]));
+    d.names!.splitSizes = [{ presetId: "custom", widthCm: 24, heightCm: 12 }, { presetId: "custom", widthCm: 5.5, heightCm: 8 }];
+    const out = html(d);
+    expect(out).toContain("В архиве есть вкладыш CD (inlay) вместе с лицом");
+    expect(out).toContain("«Точный размер, не ужимать» и оборот «Головой вверх, как книга»");
+    expect(out).toContain("В архиве разные размеры (24×12, 5,5×8 см)");
+    // Switched off by the manager: no longer claimed.
+    expect(html({ ...d, exactSize: undefined, headUpBacks: undefined })).not.toContain("вкладыш CD");
+    for (const t of [ro, en]) expect(html(d, t)).toContain("inlay");
+  });
+
+  it("the preview lays the file where the print lays it, and turns the back as it prints", () => {
+    const laying: PackCardLaying = { trim: { widthCm: 15.1, heightCm: 11.8 }, bleedCm: 0.2, exactSize: true, headUpBacks: false, assembled: false };
+    const slot = { xCm: 1, yCm: 2, widthCm: 15.5, heightCm: 12.2, rotated: false };
+    const draw = (l: PackCardLaying, isBack = false, width = 1783, height = 1394) =>
+      renderToStaticMarkup(createElement(PackCardPicture, { picture: { url: "x", width, height }, slot, laying: l, sizeMm: null, isBack }));
+    const middle = (out: string) => /<svg x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)" viewBox="0 0 1783 1394"/.exec(out)!.slice(1).map((n) => Math.round(Number(n) * 100) / 100);
+    expect(middle(draw(laying))).toEqual([0.2, 0.2, 15.1, 11.8]);
+    const [left, , width] = middle(draw({ ...laying, exactSize: false }));
+    expect(left).toBeGreaterThanOrEqual(0.4);
+    expect(width).toBeLessThanOrEqual(14.71);
+    // With its bleed drawn: the whole slot, as one picture.
+    expect(draw(laying, false, 1831, 1442)).not.toContain("<svg");
+    expect(draw(laying)).not.toContain("rotate(180");
+    expect(draw(laying, true)).toContain("rotate(180");
+    expect(draw({ ...laying, headUpBacks: true }, true)).not.toContain("rotate(180");
+    // Behind a turned card the back is head to head anyway: both ways print the same.
+    expect([true, false].map((headUpBacks) => packCardUpsideDown({ ...laying, headUpBacks }, true, true))).toEqual([true, true]);
+    expect(packCardUpsideDown({ ...laying, assembled: true }, true, false)).toBe(false);
   });
 });

@@ -82,6 +82,25 @@ export interface PostcardPackDictionary {
   previewTitle: string;
   previewFront: string;
   previewBack: string;
+  /** Under the back preview: how the backs stand there. */
+  previewBackHint: string;
+  /** Beside the dashed line of the preview. */
+  cutLine: string;
+  /** «Точный размер, не ужимать». */
+  exactSize: string;
+  exactSizeHint: string;
+  /** Which way the back turns: «Через верх» / «Головой вверх, как книга». */
+  backTurn: string;
+  backOverTop: string;
+  backOverTopHint: string;
+  backHeadUp: string;
+  backHeadUpHint: string;
+  /** The archive held several sizes: a row for each. */
+  splitBySize: (sizes: string) => string;
+  /** The rows do not fit the order: nothing was added. */
+  splitNoRoom: (sizes: number, free: number) => string;
+  /** A CD inlay was found: which options were switched on for it. */
+  inlayPreset: (exactSize: boolean, headUp: boolean) => string;
   sheetOf: (n: number, total: number) => string;
   sheetTimes: (count: number) => string;
   prevSheet: string;
@@ -123,7 +142,8 @@ export interface PostcardPackDictionary {
     | "postcard_pack_cards"
     | "postcard_pack_card_copies"
     | "postcard_pack_assembly_copies"
-    | "postcard_pack_spiral_too_thick",
+    | "postcard_pack_spiral_too_thick"
+    | "postcard_pack_head_up",
     string
   >;
   /** «Собрать в календарь / блок». */

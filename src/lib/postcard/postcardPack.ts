@@ -66,6 +66,24 @@ export interface PostcardPackData {
   cards: PostcardPackCard[];
   /** Cards are the leaves of a calendar / block; absent = loose cards. Copies are then all equal: the number of books. */
   assembly?: PostcardPackAssembly;
+  /**
+   * «Точный размер, не ужимать»: a file made at the trim size prints 1:1 and its
+   * edge colour is carried out over the bleed; absent = it is shrunk one bleed
+   * inside the cut, as every postcard. Neither this nor `headUpBacks` changes
+   * the sheets or the price.
+   */
+  exactSize?: true;
+  /**
+   * «Головой вверх, как книга»: the head of a back lies behind the head of its
+   * front, whichever way the grid is turned; absent = «через верх», the backs as
+   * the grid turns them. Two-sided loose cards only: a calendar / block does it by itself.
+   */
+  headUpBacks?: true;
+}
+
+/** The back stands head to head with its front: a calendar / block always, loose cards when asked. */
+export function packBacksHeadUp(pack: Pick<PostcardPackData, "assembly" | "headUpBacks">): boolean {
+  return pack.assembly != null || pack.headUpBacks === true;
 }
 
 /** What the plan needs from a card. */

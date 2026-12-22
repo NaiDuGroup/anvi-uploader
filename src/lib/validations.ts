@@ -467,6 +467,9 @@ export const postcardPackSchema = z.object({
     .max(POSTCARD_PACK_MAX_CARDS, "postcard_pack_cards"),
   /** «Собрать в календарь / блок»; absent = loose cards. */
   assembly: z.object({ binding: z.enum(POSTCARD_BINDINGS), edge: z.enum(POSTCARD_BINDING_EDGES) }).optional(),
+  /** «Точный размер, не ужимать» / «Головой вверх, как книга»: on or absent. */
+  exactSize: z.literal(true).optional(),
+  headUpBacks: z.literal(true).optional(),
 });
 
 /** «Открытки и карточки»: purpose, sheet, whole-sheet mode and finishing (size / paper / sides as flyers). */

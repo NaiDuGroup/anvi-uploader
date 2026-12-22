@@ -259,6 +259,8 @@ function packTexts(c: Of<"line_pack">, t: T): string[] {
     ...(renamed.length > MAX_RENAMED_SETS ? [h.renamedMany(renamed.length)] : renamed.map((r) => h.renamed(text(r.from), text(r.to)))),
     ...(count(d.regrouped) ? [h.regrouped(count(d.regrouped))] : []),
     ...(typeof d.mixed === "boolean" ? [h.mixed(d.mixed)] : []),
+    ...(typeof d.exactSize === "boolean" ? [h.exactSize(d.exactSize)] : []),
+    ...(typeof d.headUpBacks === "boolean" ? [h.headUpBacks(d.headUpBacks)] : []),
     ...(d.reordered === true ? [h.reordered] : []),
   ];
 }

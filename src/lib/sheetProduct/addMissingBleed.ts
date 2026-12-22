@@ -116,6 +116,43 @@ export async function addMissingBleed(
   return { buffer: extended, generated: true };
 }
 
+/** Outermost pixels of the finished picture the carried-out edge replaces: the seam of an exported file. */
+const EXACT_SEAM_PX = 2;
+/** The seam of a low-resolution file is wider on paper; no more than this is given up for it. */
+const EXACT_SEAM_MAX_PX = 4;
+
+/**
+ * «Точный размер, не ужимать»: the picture laid whole on `content` of a
+ * `width × height` card (px of the sheet) and its edge colour carried straight
+ * out over the bleed — a sharp copy of the edge, never a mirror: that put
+ * slivers of mirrored letters next to the cut (#12045). The edge is taken just
+ * inside the outermost pixels ({@link EXACT_SEAM_PX}). `picture` is upright and
+ * opaque.
+ */
+export async function carryEdgeOut(
+  picture: sharp.Sharp,
+  srcWidthPx: number,
+  card: { width: number; height: number; content: { left: number; top: number; width: number; height: number } },
+): Promise<Buffer> {
+  const { left, top, width, height } = card.content;
+  const seam = Math.min(EXACT_SEAM_MAX_PX, Math.max(EXACT_SEAM_PX, Math.ceil((EXACT_SEAM_PX * width) / srcWidthPx)));
+  const laid = await picture.resize(width, height, { fit: "fill" }).flatten({ background: WHITE }).removeAlpha().png().toBuffer();
+  const inner = await sharp(laid, SHARP_OPTS)
+    .extract({ left: seam, top: seam, width: width - 2 * seam, height: height - 2 * seam })
+    .png()
+    .toBuffer();
+  return sharp(inner, SHARP_OPTS)
+    .extend({
+      left: left + seam,
+      top: top + seam,
+      right: card.width - width - left + seam,
+      bottom: card.height - height - top + seam,
+      extendWith: "copy",
+    })
+    .png()
+    .toBuffer();
+}
+
 /** Pixels added on each side of a picture. */
 interface Padding {
   left: number;

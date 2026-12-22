@@ -137,6 +137,8 @@ export const orderHistoryRo: OrderHistoryDictionary = {
       mixed: (together) => (together ? "seturile sunt acum împreună pe foi" : "fiecare set e acum pe foile lui"),
       reordered: "s-a schimbat ordinea machetelor",
       apart: "nu se mai asamblează în calendar / bloc",
+      exactSize: (on) => (on ? "imaginile se tipăresc exact la dimensiune, fără micșorare" : "imaginile se micșorează din nou puțin pentru tăiere"),
+      headUpBacks: (on) => (on ? "versoul e acum cu capul în sus, ca la carte" : "versoul se întoarce acum peste marginea de sus"),
     },
     options: "s-au schimbat parametrii de imprimare",
     optionsMore: "s-au schimbat și alți parametri de imprimare",

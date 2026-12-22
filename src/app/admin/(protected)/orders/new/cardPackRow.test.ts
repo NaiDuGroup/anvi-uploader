@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { strToU8, zipSync } from "fflate";
 import { PDFDocument } from "pdf-lib";
+import sharp from "sharp";
 import {
   cardPackBackToFront,
   cardPackFromStored,
@@ -227,5 +228,58 @@ describe("rowArchiveName", () => {
     expect(rowArchiveName({ reuse: { fileName: "x.zip" } })).toBe("x.zip");
     expect(rowArchiveName({ existingFile: { fileName: "x.pdf" } })).toBeNull();
     expect(rowArchiveName({})).toBeNull();
+  });
+});
+
+describe("an archive of several sizes", () => {
+  const jpg = async (w: number, h: number): Promise<Uint8Array> =>
+    new Uint8Array(await sharp({ create: { width: w, height: h, channels: 3, background: "#456" } }).withMetadata({ density: 300 }).jpeg().toBuffer());
+  const archive = async (entries: Record<string, [number, number]>, name = "Новая папка.zip") => {
+    const out: Record<string, Uint8Array> = {};
+    for (const [path, [w, h]] of Object.entries(entries)) out[path] = await jpg(w, h);
+    return new File([zipSync(out)], name);
+  };
+  const covers = (n: number): Record<string, [number, number]> => ({
+    [`Новая папка/Covers ${n} — копия/240x120.jpg`]: [2835, 1417],
+    [`Новая папка/Covers ${n} — копия/151x118/151x118.jpg`]: [1783, 1394],
+    [`Новая папка/Covers ${n} — копия/151x118/151x118 - inaly.jpg`]: [1783, 1394],
+  });
+  const readAll = async (files: File[]) => {
+    const r = await readCardPack(files);
+    if (!r.ok) throw new Error(r.code);
+    return [r, ...r.others];
+  };
+
+  it("#12045: a row for each size, each with its own fields, the inlay options on where they are needed", async () => {
+    const reads = await readAll([await archive({ ...covers(1), ...covers(2) })]);
+    expect(reads.map((r) => r.title)).toEqual(["Новая папка · 24×12", "Новая папка · 15,1×11,8"]);
+    expect(reads.map(cardPackRowSettings)).toMatchObject([
+      { presetId: "custom", trimWidthStr: "24", trimHeightStr: "12" },
+      { presetId: "custom", trimWidthStr: "15.1", trimHeightStr: "11.8" },
+    ]);
+    expect(reads.map((r) => [r.draft.cards.length, r.draft.cards.every((c) => c.back != null), r.draft.exactSize, r.draft.headUpBacks])).toEqual([
+      [2, false, true, undefined],
+      [2, true, true, true],
+    ]);
+    for (const r of reads) {
+      expect(r.draft.names).toMatchObject({ sizesDiffer: false, inlay: true });
+      expect(r.draft.names!.splitSizes).toHaveLength(2);
+    }
+  });
+
+  it("the options go on only for the archive that has the inlay", async () => {
+    const reads = await readAll([await archive(covers(1), "covers.zip"), await archive({ "85x55/1.jpg": [1004, 650] }, "cards.zip")]);
+    expect(Object.fromEntries(reads.map((r) => [cardPackRowSettings(r).trimWidthStr, r.draft.exactSize]))).toEqual({ "8.5": undefined, "24": true, "15.1": true });
+  });
+
+  it("stays one pack with the warning when a file has no size, or its picture is another one", async () => {
+    for (const extra of [{ "Новая папка/logo.jpg": [900, 900] }, { "Новая папка/100x50.jpg": [900, 900] }] as Record<string, [number, number]>[]) {
+      const reads = await readAll([await archive({ ...covers(1), ...extra })]);
+      expect(reads).toHaveLength(1);
+      expect(reads[0]!.draft.names!.splitSizes).toBeUndefined();
+    }
+    const numbered = await readAll([await archive({ "a3.jpg": [1063, 591], "a4.jpg": [1063, 591] }, "9x5cm.zip")]);
+    expect(numbered).toHaveLength(1);
+    expect(numbered[0]!.draft.names).toMatchObject({ sizesDiffer: true });
   });
 });

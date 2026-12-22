@@ -21,7 +21,11 @@
  * still comes in parts, in order and collated. Its backs stand head to head
  * with their fronts ({@link upsideDownCard}): the leaf turned like a page of a
  * book bound on the left, or the desk calendar seen from its other side, reads
- * upright, whichever way the grid is turned.
+ * upright, whichever way the grid is turned. Loose cards do the same with
+ * «Головой вверх, как книга» (`headUpBacks`).
+ *
+ * «Точный размер, не ужимать» (`exactSize`): a file at the trim size prints 1:1
+ * and its edge colour is carried out over the bleed (`carryEdgeOut`).
  */
 
 import { createHash } from "node:crypto";
@@ -33,7 +37,7 @@ import type { SheetPdfPage } from "@/lib/businessCard/businessCardSheetPdf";
 import { readOrderFileBuffer } from "@/lib/largeFormat/readOrderFileBuffer";
 import { postcardPackSheetsOfLine } from "@/lib/postcard/postcard";
 import { guillotineSlugPlacement, postcardSizeSlug } from "@/lib/postcard/postcardGang";
-import type { PostcardPackData, PostcardPackSheet } from "@/lib/postcard/postcardPack";
+import { packBacksHeadUp, type PostcardPackData, type PostcardPackSheet } from "@/lib/postcard/postcardPack";
 import { POSTCARD_DUPLEX_FLIP, backSlotsBehindFronts, postcardPackSheetFiles, postcardPackSlugText, type PostcardPackSheetFiles } from "@/lib/postcard/postcardPackSheets";
 import { SheetPrintError, cardBlockRectMm, helveticaWidthMm, type SheetLineGeometry, type SheetPrintLine } from "./lineSheetPrint";
 import { isPdfArtwork } from "./pdfArtworkToPng";
@@ -66,15 +70,18 @@ type PlannedSheet = PostcardPackSheet & { files: PostcardPackSheetFiles };
 
 /**
  * Fingerprint of a pack whose first `printed` distinct sheets are already
- * downloaded: the whole plan (grid, cells, copies, sets) and the very
+ * downloaded: the whole plan (grid, cells, copies, sets), how its cards are laid
+ * (`exactSize`, `headUpBacks`) and the very
  * files of those sheets. A file replaced on a sheet still to come changes
  * nothing, so a download stopped by a bad file goes on after the fix.
  */
-function packPlanHash(plan: readonly PlannedSheet[], printed: number, layout: SheetLineGeometry["layout"]): string {
+function packPlanHash(plan: readonly PlannedSheet[], printed: number, layout: SheetLineGeometry["layout"], pack: PostcardPackData): string {
   const payload = JSON.stringify([
     [layout.sheetWidthCm, layout.sheetHeightCm, layout.slotWidthCm, layout.slotHeightCm],
     plan.map((s) => [s.cells, s.count, s.group, s.files.back?.map((b) => b != null) ?? null]),
     plan.slice(0, printed).map((s) => [s.files.front, s.files.back]),
+    ...(pack.exactSize ? ["exactSize"] : []),
+    ...(pack.headUpBacks ? ["headUpBacks"] : []),
   ]);
   return createHash("sha256").update(payload).digest("hex").slice(0, 16);
 }
@@ -136,7 +143,7 @@ export async function renderPackPart(input: {
   const sheets = plan.map((s) => ({ ...s, files: postcardPackSheetFiles(s, pack, behind, otherFlip) }));
   if (
     input.fromSheet > 0 &&
-    (input.fromSheet >= sheets.length || input.planHash !== packPlanHash(sheets, input.fromSheet, layout))
+    (input.fromSheet >= sheets.length || input.planHash !== packPlanHash(sheets, input.fromSheet, layout, pack))
   ) {
     throw new SheetPrintError("postcard_pack_changed", "Пакет изменился — скачайте макет заново");
   }
@@ -147,7 +154,7 @@ export async function renderPackPart(input: {
     artworkFit: data.artworkFit ?? "fill",
     // One design: exactly the ordinary line. Many: a missing bleed is the edge
     // carried outwards, not the content-aware fill (15–60 s a file).
-    generateMissingBleed: config.generatesMissingBleed && bleedCm > 0 ? { trim, bleedCm, contentAware: one } : undefined,
+    generateMissingBleed: config.generatesMissingBleed && bleedCm > 0 ? { trim, bleedCm, contentAware: one, ...(pack.exactSize ? { exactSize: true } : {}) } : undefined,
     bleedCm,
   });
 
@@ -190,6 +197,7 @@ export async function renderPackPart(input: {
     }
   };
   const books = pack.assembly != null;
+  const headToHead = packBacksHeadUp(pack);
   const maxBytes = input.maxBytes ?? PACK_PART_MAX_BYTES;
   const outOfTime = (): boolean => now() - startedAt >= (input.maxMs ?? (books ? PACK_BOOK_PART_MAX_MS : PACK_PART_MAX_MS));
   const filesOf = (s: PlannedSheet): string[] => [...s.files.front, ...(s.files.back ?? [])].filter((u): u is string => u != null);
@@ -218,7 +226,7 @@ export async function renderPackPart(input: {
     const cardOf = (url: string): SheetCardRaster => {
       const card = cards.get(url)!;
       // Behind an upright card the back comes out upside down (made for a flip over the top), behind a turned one head to head.
-      return books && isBack && !card.turned ? upsideDownCard(card) : card;
+      return headToHead && isBack && !card.turned ? upsideDownCard(card) : card;
     };
     const png = await builder.sheet(
       cells.map((u) => (u == null ? null : cardOf(u))),
@@ -275,7 +283,7 @@ export async function renderPackPart(input: {
     distinctSheets: sheets.length,
     printedSheets: printed - firstPrintedSheet + 1,
     firstPrintedSheet,
-    planHash: packPlanHash(sheets, i, layout),
+    planHash: packPlanHash(sheets, i, layout, pack),
   };
 }
 

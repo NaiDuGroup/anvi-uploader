@@ -119,4 +119,18 @@ describe("board card of a pack", () => {
     expect(planKey(rawLine({ files: swapped } as never))).toBe(planKey(rawLine()));
     expect(planKey(rawLine({}, false))).not.toBe(planKey(rawLine()));
   });
+
+  it("short chips for «Точный размер» and the head-up back, only when they are on; both are in the download key", () => {
+    const data = quoted(true);
+    const withPack = (extra: object) => boardLine(rawLine({ businessCardLineData: { ...data, postcard: { ...data.postcard!, pack: { ...data.postcard!.pack!, ...extra } } } } as never));
+    const show = (line: WorkshopBoardLine) =>
+      renderToStaticMarkup(createElement(ServerLocaleProvider, { locale: "ru" }, createElement(BoardLineFacts, { line })));
+    expect(show(boardLine())).not.toContain("postcard-pack-chips");
+    const both = withPack({ exactSize: true, headUpBacks: true });
+    expect(show(both)).toContain("Точный размер 1:1");
+    expect(show(both)).toContain("Оборот как в книге");
+    expect(show(withPack({ exactSize: true }))).not.toContain("Оборот как в книге");
+    const key = (l: WorkshopBoardLine) => packPlanKey(l.facts.data as never);
+    expect(new Set([boardLine(), both, withPack({ exactSize: true }), withPack({ headUpBacks: true })].map(key)).size).toBe(4);
+  });
 });

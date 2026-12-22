@@ -23,6 +23,11 @@ export interface PostcardPackBoardDictionary {
   back: string;
   /** The back preview shows every back at its own front's place. */
   backTitle: string;
+  /** Chips: «Точный размер, не ужимать» and «Головой вверх, как книга», with what they mean. */
+  exactSizeChip: string;
+  exactSizeTitle: string;
+  headUpChip: string;
+  headUpTitle: string;
   /** Set without a name / pack without folders. */
   noSet: string;
   /** «8 макетов · 32 шт · листы 1–4». */

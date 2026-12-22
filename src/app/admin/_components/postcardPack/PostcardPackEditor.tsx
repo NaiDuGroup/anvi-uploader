@@ -12,6 +12,7 @@ import type { checkCardPackFiles, PackFileFact, PackFileProblem } from "@/lib/po
 import { POSTCARD_PACK_MAX_CARDS, isPostcardCalendar, postcardAssemblyFacts, type PostcardPackAssembly, type PostcardPackSheet } from "@/lib/postcard/postcardPack";
 import {
   canSplitCardPack,
+  canTurnCardPackBacks,
   cardPackAllFronts,
   cardPackBackFiles,
   cardPackBackToFront,
@@ -28,6 +29,8 @@ import {
   setCardPackAssembly,
   setCardPackBack,
   setCardPackCopies,
+  setCardPackExactSize,
+  setCardPackHeadUpBacks,
   splitCardPackByOrder,
   type CardPackCard,
   type CardPackDraft,
@@ -205,6 +208,7 @@ export function PostcardPackEditor({
   manualPrice,
   paperGsmMissing,
   check,
+  factOf,
   t,
 }: {
   draft: CardPackDraft;
@@ -287,6 +291,7 @@ export function PostcardPackEditor({
   const offerSheetOfEach = eachCopies != null && uncheckedCopies > 0 && same(draft.cards.map((c) => c.copies)) !== eachCopies;
   const missing = draft.missingFiles ?? [];
   const { assembly } = draft;
+  const turnsBacks = canTurnCardPackBacks(draft);
   const book = assembly ? postcardAssemblyFacts(cardPackData(draft)) : null;
   const calendar = assembly == null || isPostcardCalendar(assembly);
 
@@ -307,6 +312,12 @@ export function PostcardPackEditor({
     : null;
 
   const notes: ReactElement[] = [];
+  if (names?.splitSizes) {
+    notes.push(<Note key="splitSizes">{p.splitBySize(names.splitSizes.map((s) => size(s)).join(", "))}</Note>);
+  }
+  if (names?.inlay && (draft.exactSize || (draft.headUpBacks && turnsBacks))) {
+    notes.push(<Note key="inlay">{p.inlayPreset(draft.exactSize === true, draft.headUpBacks === true && turnsBacks)}</Note>);
+  }
   if (missing.length > 0) {
     notes.push(<Note key="missing">{p.missingFiles(missing.slice(0, 5).join(", "), Math.max(0, missing.length - 5))}</Note>);
   }
@@ -481,6 +492,46 @@ export function PostcardPackEditor({
               ) : null}
             </div>
           ) : null}
+          <div className="space-y-2 rounded-md border border-gray-200 px-2.5 py-2">
+            <label className="flex cursor-pointer items-start gap-2">
+              <input
+                type="checkbox"
+                className="mt-0.5 size-4 shrink-0 accent-gold"
+                data-testid="card-pack-exact-size"
+                checked={draft.exactSize === true}
+                onChange={(e) => edit((d) => setCardPackExactSize(d, e.target.checked))}
+              />
+              <span className="min-w-0">
+                <span className="block font-medium">{p.exactSize}</span>
+                <span className="block text-xs text-gray-600">{p.exactSizeHint}</span>
+              </span>
+            </label>
+            {turnsBacks ? (
+              <div className="space-y-1 pl-6" role="group" aria-label={p.backTurn} data-testid="card-pack-back-turn">
+                <span className={LABEL}>{p.backTurn}</span>
+                <span className="flex flex-wrap gap-1">
+                  {([false, true] as const).map((headUp) => {
+                    const on = (draft.headUpBacks === true) === headUp;
+                    return (
+                      <button
+                        key={String(headUp)}
+                        type="button"
+                        aria-pressed={on}
+                        onClick={() => edit((d) => setCardPackHeadUpBacks(d, headUp))}
+                        className={cn(
+                          "min-h-8 rounded-md border px-2 text-xs font-medium",
+                          on ? "border-gold bg-amber-50 text-amber-950" : "border-gray-200 bg-white text-gray-700 hover:border-gray-300",
+                        )}
+                      >
+                        {headUp ? p.backHeadUp : p.backOverTop}
+                      </button>
+                    );
+                  })}
+                </span>
+                <span className="block text-xs text-gray-600">{draft.headUpBacks ? p.backHeadUpHint : p.backOverTopHint}</span>
+              </div>
+            ) : null}
+          </div>
           <div className="flex flex-wrap items-end gap-x-4 gap-y-2">
             {assembly ? null : (
               <label className="flex flex-col gap-1">
@@ -627,7 +678,7 @@ export function PostcardPackEditor({
             </label>
           ) : null}
           {quote && trim ? (
-            <PostcardPackSheetPreview draft={draft} layout={quote.layout} sheets={quote.sheets} trim={trim} t={t} />
+            <PostcardPackSheetPreview draft={draft} layout={quote.layout} sheets={quote.sheets} trim={trim} factOf={factOf} t={t} />
           ) : null}
         </div>
       </div>

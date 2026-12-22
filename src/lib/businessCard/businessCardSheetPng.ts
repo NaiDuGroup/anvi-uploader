@@ -10,10 +10,10 @@ import sharp from "sharp";
 import { cmToPx } from "@/lib/printDimensions";
 import { rasterMeta } from "@/lib/files/fileMeta";
 import { detectRasterKind } from "@/lib/largeFormat/rollLayoutPdfCore";
-import { addMissingBleed, artworkLacksBleed, type TrimSizeCm } from "@/lib/sheetProduct/addMissingBleed";
-import { shouldTurnSheetArtwork, type BusinessCardArtworkFit } from "@/lib/sheetProduct/sheetArtworkPlacement";
+import { addMissingBleed, artworkLacksBleed, carryEdgeOut, type TrimSizeCm } from "@/lib/sheetProduct/addMissingBleed";
+import { exactBleedGeometry, shouldTurnSheetArtwork, type BusinessCardArtworkFit, type MissingBleedGeometry } from "@/lib/sheetProduct/sheetArtworkPlacement";
 import { shapedTrim, shapedTrimPrint } from "@/lib/sheetProduct/shapedTrim";
-import { pictureSizeOnSheet, printsAtRealSize, wholeSheetPictureSize } from "@/lib/sheetProduct/wholeSheet";
+import { declaredPictureSizeMm, pictureSizeOnSheet, printsAtRealSize, wholeSheetPictureSize } from "@/lib/sheetProduct/wholeSheet";
 import type { ButtSheetGeometry } from "@/lib/sheetProduct/buttCut";
 import { isPdfArtwork, pdfArtworkToPng } from "@/lib/sheetProduct/pdfArtworkToPng";
 import type { BusinessCardSheetLayout } from "./businessCardSheetLayout";
@@ -66,6 +66,8 @@ export interface BusinessCardSheetPngInput {
     byShape?: boolean;
     /** False: the generated band is the edge carried outwards only (`addMissingBleed`), quick enough for many files. */
     contentAware?: boolean;
+    /** «Точный размер, не ужимать»: the file 1:1 at the trim size, its edge colour carried out over the bleed (`carryEdgeOut`). */
+    exactSize?: boolean;
   };
   /**
    * How the artwork is scaled onto each card: `fill` stretches it (default,
@@ -190,6 +192,15 @@ async function centredOnWhite(picture: Buffer, width: number, height: number): P
     .toBuffer();
 }
 
+/** «Точный размер, не ужимать»: where the file lies on its card (its own pixels); null = it carries the bleed already. */
+async function exactGeometry(source: Buffer, isPdf: boolean, trim: TrimSizeCm, bleedCm: number): Promise<MissingBleedGeometry | null> {
+  const meta = await rasterMeta(source);
+  const mm = (px: number): number => (px / BUSINESS_CARD_SHEET_DPI) * 25.4;
+  const [w, h] = [meta.pixelWidth ?? 0, meta.pixelHeight ?? 0];
+  // A PDF was rendered at the sheet's dpi: its page is its real size.
+  return exactBleedGeometry(w, h, trim, bleedCm, isPdf ? { widthMm: mm(w), heightMm: mm(h) } : declaredPictureSizeMm(meta));
+}
+
 /** One artwork ready for the grid: the card at any slot size, turned and with its bleed. */
 export interface SheetCardRaster {
   (width: number, height: number): Promise<Buffer>;
@@ -207,20 +218,23 @@ async function sheetCardRaster(
 ): Promise<SheetCardRaster> {
   const source = await sideSourceRaster(side, withBleed);
 
-  const artwork = generateMissingBleed
+  const firstPlacement = layout.placements[0]!;
+  const isPdf = isPdfArtwork(side.buffer);
+  const exactSize = generateMissingBleed?.exactSize === true;
+  const exact = generateMissingBleed && exactSize ? await exactGeometry(source, isPdf, generateMissingBleed.trim, generateMissingBleed.bleedCm) : null;
+
+  const artwork = generateMissingBleed && !exactSize
     ? ((await shapeWithBleed(source, generateMissingBleed)) ??
       (await addMissingBleed(source, generateMissingBleed.trim, generateMissingBleed.bleedCm, { contentAware: generateMissingBleed.contentAware })).buffer)
     : source;
 
-  const firstPlacement = layout.placements[0]!;
-  const isPdf = isPdfArtwork(side.buffer);
   const realPicture = withBleed || isPdf ? null : await realSizePicture(source, firstPlacement);
 
   // Bake EXIF orientation so the pixel axes match the visible artwork.
   const normalized =
     realPicture ?? (await sharp(artwork, SHARP_OPTS).rotate().flatten({ background: WHITE }).toBuffer());
   const meta = await sharp(normalized, SHARP_OPTS).metadata();
-  const turnArtwork = shouldTurnSheetArtwork(meta.width ?? 0, meta.height ?? 0, firstPlacement, artworkFit);
+  const turnArtwork = shouldTurnSheetArtwork(exact?.widthPx ?? meta.width ?? 0, exact?.heightPx ?? meta.height ?? 0, firstPlacement, artworkFit);
 
   // A whole-sheet file is a drawing with real sizes: 10 cm in the file is 10 cm on paper.
   const pxCm = (px: number | undefined): number => ((px ?? 0) / BUSINESS_CARD_SHEET_DPI) * 2.54;
@@ -237,6 +251,15 @@ async function sheetCardRaster(
       let pipeline = sharp(normalized, SHARP_OPTS);
       // Counter-clockwise, matching the PDF layouts' 90° draw rotation.
       if (turnArtwork) pipeline = pipeline.rotate(270);
+      if (exact) {
+        raster = carryEdgeOut(pipeline, turnArtwork ? meta.height! : meta.width!, {
+          width,
+          height,
+          content: trimOfSlotPx(firstPlacement, width, height, generateMissingBleed!.bleedCm),
+        });
+        cardBySize.set(key, raster);
+        return raster;
+      }
       raster = realSize
         ? pipeline
             .png()
@@ -252,6 +275,13 @@ async function sheetCardRaster(
     return raster;
   };
   return Object.assign(card, { turned: turnArtwork });
+}
+
+/** The trim inside a slot of `width × height` px. */
+function trimOfSlotPx(slot: { widthCm: number; heightCm: number }, width: number, height: number, bleedCm: number): PxRect {
+  const trimW = cmToPx(slot.widthCm - 2 * bleedCm, BUSINESS_CARD_SHEET_DPI);
+  const trimH = cmToPx(slot.heightCm - 2 * bleedCm, BUSINESS_CARD_SHEET_DPI);
+  return { left: Math.round((width - trimW) / 2), top: Math.round((height - trimH) / 2), width: trimW, height: trimH };
 }
 
 /** The same card upside down in its slot. */

@@ -9,11 +9,14 @@ import {
   cardPackFromPicks,
   cardPackLine,
   cardPackUploads,
+  presetCardPackForInlay,
   type CardPackDraft,
   type CardPackLineFile,
 } from "@/lib/postcard/postcardPackDraft";
 import { POSTCARD_PACK_MAX_CARDS, type PostcardPackData } from "@/lib/postcard/postcardPack";
-import type { PackNamesFallback, PostcardPackNames } from "@/lib/postcard/postcardPackNames";
+import { packNamesSeveralSizes, splitPackBySize, type PackFileShape, type PackNamesFallback, type PackSizePart, type PostcardPackNames } from "@/lib/postcard/postcardPackNames";
+import { readLocalFileMetaCached } from "@/lib/files/useLocalFileMeta";
+import { fileRealSizeMm } from "@/lib/sheetProduct/wholeSheet";
 import { splitPageName, splitPdfPages } from "@/lib/pdf/splitPdfPages";
 import {
   LF_BULK_MAX_FILES,
@@ -39,6 +42,8 @@ export interface CardPackRead {
   hintText: string;
   /** The same with the order comment: the finish of the paper («200g mat»). */
   paperText: string;
+  /** An archive of several sizes: the packs of the other ones, each a row of its own after this one. */
+  others: CardPackRead[];
 }
 
 export type CardPackReadError =
@@ -87,7 +92,27 @@ async function splitPickedPdfs(picks: readonly PackPick[]): Promise<{ ok: true; 
   return { ok: true, picks: out, split };
 }
 
-/** Picked files / archives → the pack the names propose. */
+/** Proportions and real size of a picked file; null = nothing is known of it. */
+async function shapeOf(file: File): Promise<PackFileShape | null> {
+  const meta = await readLocalFileMetaCached(file).catch(() => null);
+  const sizeMm = fileRealSizeMm(meta);
+  if (meta?.pixelWidth && meta.pixelHeight) return { width: meta.pixelWidth, height: meta.pixelHeight, sizeMm };
+  return sizeMm && { width: sizeMm.widthMm, height: sizeMm.heightMm, sizeMm };
+}
+
+/** The picks by size when their names plainly state several (`splitPackBySize`), else null. */
+async function sizeParts(picks: readonly PackPick[]): Promise<PackSizePart[] | null> {
+  if (!packNamesSeveralSizes(picks)) return null;
+  return splitPackBySize(picks, await runUploadPool(picks, ({ file }) => shapeOf(file), { attempts: 1 }));
+}
+
+/** «Новая папка · 15,1×11,8 см»: the rows of a split archive are told apart. */
+function partTitle(title: string, { size }: PackSizePart): string {
+  const cm = (n: number): string => String(n).replace(".", ",");
+  return [title, `${cm(size.widthCm)}×${cm(size.heightCm)}`].filter(Boolean).join(" · ");
+}
+
+/** Picked files / archives → the pack the names propose, or one for each size they plainly state (`others`). */
 export async function readCardPack(
   picked: readonly File[],
   opts: { sevenZipBytes?: SevenZipExtract; fallback?: PackNamesFallback } = {},
@@ -97,21 +122,39 @@ export async function readCardPack(
   const pages = await splitPickedPdfs(res.files.map((file, i) => ({ file, path: res.paths[i]!, archive: res.archives[i] ?? null })));
   if (!pages.ok) return pages;
   if (pages.picks.length > LF_BULK_MAX_FILES) return { ok: false, code: "tooMany" };
-  const { draft, names } = cardPackFromPicks(pages.picks, opts.fallback);
+  const parts = await sizeParts(pages.picks);
+  const read = parts
+    ? parts.map((part) => ({ part, picks: part.files.map((i) => pages.picks[i]!) }))
+    : [{ part: null, picks: pages.picks }];
+  const packs = read.map(({ part, picks }) => ({
+    part,
+    picks,
+    ...cardPackFromPicks(picks, opts.fallback, part && { size: part.size, all: pages.picks }),
+  }));
+  // A CD inlay with its front: every row of that archive is to be cut to the very size (#12045).
+  const inlayArchives = new Set(packs.flatMap((x) => x.names.inlays.map((i) => x.picks[i]!.archive)));
   const archives = [...new Set(res.archives.filter((a): a is string => a != null))];
   const onlyPdf = res.files.length === 1 && pages.split.length === 1 ? pages.split : [];
   const folders = [...new Set(res.paths.map((p) => p.split("/").slice(0, -1).join(" ")).filter(Boolean))];
   const hintText = [...archives, ...folders].join(" ; ");
-  if (draft.names) draft.names.creaseLines = parseHintPrefill("postcard", { fileNames: [hintText] }).creaseLines ?? 0;
-  return {
-    ok: true,
-    draft,
-    names,
-    skipped: res.skipped,
-    title: (archives.length > 0 ? archives : onlyPdf).map((a) => a.replace(/\.[a-z0-9]{2,3}$/i, "")).join(", "),
-    hintText,
-    paperText: [hintText, opts.fallback?.notes ?? ""].filter(Boolean).join(" ; "),
-  };
+  const creaseLines = parseHintPrefill("postcard", { fileNames: [hintText] }).creaseLines ?? 0;
+  const title = (archives.length > 0 ? archives : onlyPdf).map((a) => a.replace(/\.[a-z0-9]{2,3}$/i, "")).join(", ");
+  const [first, ...others] = packs.map(({ part, picks, draft, names }): CardPackRead => {
+    if (draft.names) {
+      draft.names.creaseLines = creaseLines;
+      if (parts) draft.names.splitSizes = parts.map((x) => x.size);
+    }
+    return {
+      draft: picks.some((x) => inlayArchives.has(x.archive)) ? presetCardPackForInlay(draft) : draft,
+      names,
+      skipped: res.skipped,
+      title: part ? partTitle(title, part) : title,
+      hintText,
+      paperText: [hintText, opts.fallback?.notes ?? ""].filter(Boolean).join(" ; "),
+      others: [],
+    };
+  });
+  return { ok: true, ...first!, others };
 }
 
 /** Row settings the names give: size (fields of the row), purpose, crease. */

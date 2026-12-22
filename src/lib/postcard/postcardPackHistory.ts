@@ -11,6 +11,8 @@ import { postcardAssemblyFacts, type PostcardAssemblyFacts, type PostcardPackDat
 export interface PostcardPackSnapshot {
   separateSets: boolean;
   assembly?: PostcardPackData["assembly"];
+  exactSize?: true;
+  headUpBacks?: true;
   cards: { front: string; back: string | null; copies: number; group: string; name: string }[];
 }
 
@@ -39,6 +41,10 @@ export interface PostcardPackChange {
   reordered?: true;
   /** «Собрать в календарь / блок»: what it is now (books, leaves, spiral); null = loose cards again. */
   assembly?: PostcardAssemblyFacts | null;
+  /** «Точный размер, не ужимать» switched on / off. */
+  exactSize?: boolean;
+  /** Backs head up as in a book (true) / turned over the top (false). */
+  headUpBacks?: boolean;
 }
 
 export function postcardPackSnapshot(
@@ -46,7 +52,13 @@ export function postcardPackSnapshot(
   files: readonly { fileUrl: string; fileName: string }[],
 ): PostcardPackSnapshot {
   const names = new Map(files.map((f) => [f.fileUrl, f.fileName]));
-  return { separateSets: pack.separateSets, ...(pack.assembly ? { assembly: pack.assembly } : {}), cards: pack.cards.map((c) => ({ ...c, name: names.get(c.front) ?? "" })) };
+  return {
+    separateSets: pack.separateSets,
+    ...(pack.assembly ? { assembly: pack.assembly } : {}),
+    ...(pack.exactSize ? { exactSize: true as const } : {}),
+    ...(pack.headUpBacks ? { headUpBacks: true as const } : {}),
+    cards: pack.cards.map((c) => ({ ...c, name: names.get(c.front) ?? "" })),
+  };
 }
 
 type Card = PostcardPackSnapshot["cards"][number];
@@ -116,7 +128,14 @@ export function diffPostcardPack(
 ): PostcardPackChange | null {
   if (!before && !after) return null;
   const book = after ? postcardAssemblyFacts(after) : null;
-  if (!before) return { became: after!.cards.length, ...(book ? { assembly: book } : {}) };
+  if (!before) {
+    return {
+      became: after!.cards.length,
+      ...(book ? { assembly: book } : {}),
+      ...(after!.exactSize ? { exactSize: true } : {}),
+      ...(after!.headUpBacks ? { headUpBacks: true } : {}),
+    };
+  }
   if (!after) return { ended: true };
   const rebuilt = JSON.stringify(postcardAssemblyFacts(before)) !== JSON.stringify(book);
   const { pairs, removed, added } = pairCards(before.cards, after.cards);
@@ -146,6 +165,11 @@ export function diffPostcardPack(
     // One set on the sheets either way: the switch changes nothing anyone would see.
     ...(before.separateSets !== after.separateSets && newNames.size > 1 && !book ? { mixed: !after.separateSets } : {}),
     ...(rebuilt ? { assembly: book } : {}),
+    ...((before.exactSize ?? false) !== (after.exactSize ?? false) ? { exactSize: after.exactSize ?? false } : {}),
+    // Without backs, or in a calendar, there is nothing to turn.
+    ...((before.headUpBacks ?? false) !== (after.headUpBacks ?? false) && !book && after.cards.some((c) => c.back != null)
+      ? { headUpBacks: after.headUpBacks ?? false }
+      : {}),
   };
   if (Object.keys(change).length > 0) return change;
   return reordered ? { reordered: true } : null;

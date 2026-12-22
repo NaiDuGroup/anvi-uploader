@@ -766,6 +766,8 @@ function freezePack(pack: PostcardPackData): PostcardPackData {
     separateSets: pack.separateSets,
     cards: pack.cards.map((c) => ({ front: c.front, back: c.back, copies: c.copies, group: c.group })),
     ...(assembly ? { assembly: { binding: assembly.binding, edge: assembly.edge } } : {}),
+    ...(pack.exactSize ? { exactSize: true as const } : {}),
+    ...(pack.headUpBacks ? { headUpBacks: true as const } : {}),
   };
 }
 

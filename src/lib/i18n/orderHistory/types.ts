@@ -137,6 +137,10 @@ export interface OrderHistoryDictionary {
       reordered: string;
       /** No longer collated into a calendar / block. */
       apart: string;
+      /** «Точный размер, не ужимать» on / off. */
+      exactSize: (on: boolean) => string;
+      /** Backs head up as in a book / turned over the top. */
+      headUpBacks: (on: boolean) => string;
     };
     /** Print options changed, which ones is not known. */
     options: string;

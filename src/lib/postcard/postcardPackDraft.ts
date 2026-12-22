@@ -9,7 +9,7 @@
 import { BUSINESS_CARD_BACK_PAPER_TYPE, BUSINESS_CARD_FRONT_PAPER_TYPE } from "@/lib/businessCard/businessCardConstants";
 import { packCopies, postcardPackGroups, postcardPackPieces, type PostcardPackAssembly, type PostcardPackData } from "./postcardPack";
 import { POSTCARD_PACK_MAX_COPIES, postcardPackFileCopies } from "./postcardPackFiles";
-import { packStoredFileNames, readPostcardPackNames, type PackNamesFallback, type PostcardPackNames } from "./postcardPackNames";
+import { packStoredFileNames, readPostcardPackNames, type PackNamesFallback, type PackNamesSize, type PostcardPackNames } from "./postcardPackNames";
 
 /** A file of the pack: picked now, already on the order, or reused from storage. */
 export interface CardPackFile {
@@ -44,6 +44,10 @@ export type CardPackNamesInfo = Pick<
 > & {
   /** Crease lines read from the names (0 = none). */
   creaseLines?: number;
+  /** The archive was split by size: every size it holds, this row's among them. */
+  splitSizes?: PackNamesSize[];
+  /** A CD inlay with its front is in the archive: why `exactSize` / `headUpBacks` were switched on. */
+  inlay?: true;
 };
 
 export interface CardPackDraft {
@@ -53,6 +57,10 @@ export interface CardPackDraft {
   separateSets: boolean;
   /** «Собрать в календарь / блок»: the cards are the leaves, in order, all with the same copies (the number of books). */
   assembly?: PostcardPackAssembly;
+  /** «Точный размер, не ужимать». */
+  exactSize?: true;
+  /** «Головой вверх, как книга»; sent only while the pack is two-sided and not a calendar / block. */
+  headUpBacks?: true;
   /** Fresh picks only. */
   names?: CardPackNamesInfo;
   /** The paper was chosen by hand: nothing more to say about its weight. */
@@ -72,12 +80,13 @@ export interface CardPackPick {
   archive: string | null;
 }
 
-/** Picked files → the row, as the names propose it. */
+/** Picked files → the row, as the names propose it. `part`: they are one size of the split pick `all`. */
 export function cardPackFromPicks(
   picks: readonly CardPackPick[],
   fallback: PackNamesFallback = {},
+  part: { size: PackNamesSize; all: readonly CardPackPick[] } | null = null,
 ): { draft: CardPackDraft; names: PostcardPackNames } {
-  const names = readPostcardPackNames(picks.map((p) => ({ path: p.path, archive: p.archive })), fallback);
+  const names = readPostcardPackNames(picks, fallback, part);
   const keyOf = (i: number) => `f${i}`;
   return {
     names,
@@ -150,7 +159,15 @@ export function cardPackFromStored(
     const front = keyFor(c.front, c.group);
     return front ? [{ front, back, copies: packCopies(c.copies), group: c.group }] : [];
   });
-  return { files: out, cards, separateSets: pack.separateSets, ...(pack.assembly ? { assembly: pack.assembly } : {}), ...(missing.length > 0 ? { missingFiles: missing } : {}) };
+  return {
+    files: out,
+    cards,
+    separateSets: pack.separateSets,
+    ...(pack.assembly ? { assembly: pack.assembly } : {}),
+    ...(pack.exactSize ? { exactSize: true } : {}),
+    ...(pack.headUpBacks ? { headUpBacks: true } : {}),
+    ...(missing.length > 0 ? { missingFiles: missing } : {}),
+  };
 }
 
 // ── What the row holds ──────────────────────────────────────────────────────
@@ -177,7 +194,14 @@ function packDataWith(d: CardPackDraft, urlOf: (key: string) => string): Postcar
       group: c.group,
     })),
     ...(d.assembly ? { assembly: d.assembly } : {}),
+    ...(d.exactSize ? { exactSize: true as const } : {}),
+    ...(d.headUpBacks && canTurnCardPackBacks(d) ? { headUpBacks: true as const } : {}),
   };
+}
+
+/** Loose cards with backs: which way the back turns is a choice (a calendar / block has its own way). */
+export function canTurnCardPackBacks(d: CardPackDraft): boolean {
+  return !d.assembly && cardPackSides(d) === "two";
 }
 
 export function cardPackPieces(d: CardPackDraft): number {
@@ -240,6 +264,22 @@ export function setCardPackAssembly(d: CardPackDraft, assembly: PostcardPackAsse
   if (d.assembly || !first) return { ...d, assembly };
   const checked = d.cards.every((c) => c.copies === first.copies && !c.copiesGuessed);
   return mapCards({ ...d, assembly, separateSets: true }, (c) => ({ ...c, copies: first.copies, copiesGuessed: checked ? undefined : true }));
+}
+
+/** «Точный размер, не ужимать» on / off. */
+export function setCardPackExactSize(d: CardPackDraft, on: boolean): CardPackDraft {
+  return { ...d, exactSize: on ? true : undefined };
+}
+
+/** «Головой вверх, как книга» / «Через верх». */
+export function setCardPackHeadUpBacks(d: CardPackDraft, on: boolean): CardPackDraft {
+  return { ...d, headUpBacks: on ? true : undefined };
+}
+
+/** A CD inlay in the archive: its rows print at the exact size, the two-sided ones head up; the row says so. */
+export function presetCardPackForInlay(d: CardPackDraft): CardPackDraft {
+  const next = setCardPackExactSize({ ...d, names: d.names && { ...d.names, inlay: true } }, true);
+  return canTurnCardPackBacks(next) ? setCardPackHeadUpBacks(next, true) : next;
 }
 
 /** `back` null = blank back; a file that is a front is refused. */

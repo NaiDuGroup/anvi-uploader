@@ -134,6 +134,10 @@ export interface PostcardPackFacts {
   separateSets: boolean;
   /** «Собрать в календарь / блок»: the cards are the leaves of one book. */
   assembly?: PostcardPackAssembly;
+  /** «Точный размер, не ужимать». */
+  exactSize?: true;
+  /** «Головой вверх, как книга»: backs head to head with their fronts. */
+  headUpBacks?: true;
   cards: Array<{ frontId: string | null; backId: string | null; hasBack: boolean; copies: number; group: string }>;
 }
 

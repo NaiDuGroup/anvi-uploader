@@ -130,6 +130,8 @@ export const orderHistoryEn: OrderHistoryDictionary = {
       mixed: (together) => (together ? "sets are now together on the sheets" : "each set is now on its own sheets"),
       reordered: "designs are in another order",
       apart: "no longer made into a calendar / pad",
+      exactSize: (on) => (on ? "pictures print at the exact size, not shrunk" : "pictures are shrunk a little for the cut again"),
+      headUpBacks: (on) => (on ? "backs are now head up, like a book" : "backs now turn over the top"),
     },
     options: "print settings changed",
     optionsMore: "other print settings changed too",

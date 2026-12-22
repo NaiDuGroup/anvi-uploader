@@ -8,7 +8,9 @@ import type { BusinessCardSheetLayout } from "@/lib/businessCard/businessCardShe
 import { POSTCARD_BLEED_CM } from "@/lib/postcard/postcard";
 import { POSTCARD_SPIRAL_ZONE_MM, type PostcardPackSheet } from "@/lib/postcard/postcardPack";
 import type { CardPackDraft, CardPackFile } from "@/lib/postcard/postcardPackDraft";
-import { placedSheetArtwork } from "@/lib/sheetProduct/sheetArtworkPlacement";
+import type { PackFileFact } from "@/lib/postcard/postcardPackCheck";
+import { fileRealSizeMm } from "@/lib/sheetProduct/wholeSheet";
+import { PackCardPicture, packCardPlacement, type PackCardLaying } from "./PackCardPicture";
 import { usePackThumbs } from "./packThumbs";
 
 /** Edge of the spiral zone in a slot (sheet cm): `edge` is an edge of the page as read; a turned page lies a quarter turn counter-clockwise. */
@@ -28,7 +30,8 @@ export function spiralLine(
 /**
  * The distinct sheets of the pack, one at a time: which design sits in which
  * cell, turned in its slot as the sheet raster turns it. «Оборот» shows the
- * back of the very card in each cell, not the mirrored back of the sheet. In a
+ * back of the very card in each cell, not the mirrored back of the sheet, and
+ * loose cards stand there as they are printed: head up or upside down. In a
  * calendar / block every cell says which page of the book it is, and a dashed
  * line shows where the spiral goes (here only, never in the print).
  */
@@ -37,12 +40,15 @@ export function PostcardPackSheetPreview({
   layout,
   sheets,
   trim,
+  factOf,
   t,
 }: {
   draft: CardPackDraft;
   layout: BusinessCardSheetLayout;
   sheets: readonly PostcardPackSheet[];
   trim: { widthCm: number; heightCm: number };
+  /** What is known of each file: its real size tells a nearly square trim from one with the bleed. */
+  factOf?: (f: CardPackFile) => PackFileFact | undefined;
   t: TranslationDictionary;
 }): ReactElement | null {
   const p = t.postcardPack;
@@ -73,6 +79,13 @@ export function PostcardPackSheetPreview({
     });
   }, [draft.cards]);
   if (!sheet) return null;
+  const laying: PackCardLaying = {
+    trim,
+    bleedCm: POSTCARD_BLEED_CM,
+    exactSize: draft.exactSize === true,
+    headUpBacks: draft.headUpBacks === true,
+    assembled: assembly != null,
+  };
 
   const button = "flex h-8 w-8 items-center justify-center rounded-md border border-gray-200 bg-white text-gray-700 hover:border-gray-300 disabled:opacity-40";
   return (
@@ -87,15 +100,8 @@ export function PostcardPackSheetPreview({
         {layout.placements.map((slot, i) => {
           const file = cells[i] ?? null;
           const thumb = file ? thumbs.get(file.key) : undefined;
-          const turn =
-            thumb != null &&
-            placedSheetArtwork(thumb.width, thumb.height, {
-              placement: slot,
-              trim,
-              bleedCm: POSTCARD_BLEED_CM,
-              artworkFit: "fill",
-              generatesMissingBleed: true,
-            }).turn;
+          const sizeMm = file ? fileRealSizeMm(factOf?.(file)?.meta) : null;
+          const turn = thumb != null && packCardPlacement(thumb, slot, laying, sizeMm).turn;
           const empty = sheet.cells[i] == null;
           return (
             <g key={i}>
@@ -110,14 +116,7 @@ export function PostcardPackSheetPreview({
                 strokeDasharray={empty ? "0.3 0.2" : undefined}
               />
               {thumb ? (
-                <image
-                  href={thumb.url}
-                  width={turn ? slot.heightCm : slot.widthCm}
-                  height={turn ? slot.widthCm : slot.heightCm}
-                  preserveAspectRatio="none"
-                  // Counter-clockwise, as printed.
-                  transform={turn ? `translate(${slot.xCm} ${slot.yCm + slot.heightCm}) rotate(-90)` : `translate(${slot.xCm} ${slot.yCm})`}
-                />
+                <PackCardPicture picture={thumb} slot={slot} laying={laying} sizeMm={sizeMm} isBack={showBack} />
               ) : file && !assembly ? (
                 <text
                   x={slot.xCm + slot.widthCm / 2}
@@ -129,6 +128,19 @@ export function PostcardPackSheetPreview({
                 >
                   {file.name.slice(0, 12)}
                 </text>
+              ) : null}
+              {!assembly && !empty ? (
+                // The cut.
+                <rect
+                  x={slot.xCm + POSTCARD_BLEED_CM}
+                  y={slot.yCm + POSTCARD_BLEED_CM}
+                  width={slot.widthCm - 2 * POSTCARD_BLEED_CM}
+                  height={slot.heightCm - 2 * POSTCARD_BLEED_CM}
+                  fill="none"
+                  stroke="#0284c7"
+                  strokeWidth={0.05}
+                  strokeDasharray="0.3 0.2"
+                />
               ) : null}
               {assembly && !empty ? (
                 <>
@@ -165,6 +177,12 @@ export function PostcardPackSheetPreview({
           {p.assembly.spiralZone}
         </p>
       ) : null}
+      {assembly ? null : (
+        <p className="flex items-center gap-1.5 text-xs text-gray-600">
+          <span className="w-5 border-t border-dashed border-sky-600" aria-hidden />
+          {p.cutLine}
+        </p>
+      )}
       <div className="flex flex-wrap items-center justify-center gap-2 text-xs text-gray-700">
         <button type="button" className={button} aria-label={p.prevSheet} disabled={at === 0} onClick={() => setPage(at - 1)}>
           <ChevronLeft className="h-4 w-4" aria-hidden />
@@ -184,7 +202,7 @@ export function PostcardPackSheetPreview({
         </button>
       </div>
       {twoSided ? (
-        <div className="flex gap-1">
+        <div className="flex flex-wrap justify-center gap-1">
           {([false, true] as const).map((side) => (
             <button
               key={String(side)}
@@ -199,6 +217,7 @@ export function PostcardPackSheetPreview({
               {side ? p.previewBack : p.previewFront}
             </button>
           ))}
+          {showBack && !assembly ? <p className="basis-full text-center text-xs text-gray-600">{p.previewBackHint}</p> : null}
         </div>
       ) : null}
     </div>

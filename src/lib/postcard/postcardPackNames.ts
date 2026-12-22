@@ -10,7 +10,8 @@
  */
 import { normalizeHintText, parseGsm } from "@/lib/orderTypeHint/orderTypeHint";
 import { stickerCopiesFromPath, stickerNaturalCompare } from "@/lib/stickerSheet/stickerSheetFiles";
-import { POSTCARD_FOLDED_PRESET_ID, POSTCARD_PRESETS, type PostcardPresetId } from "./postcard";
+import { artworkFitsTrim } from "@/lib/sheetProduct/sheetArtworkPlacement";
+import { POSTCARD_BLEED_CM, POSTCARD_FOLDED_PRESET_ID, POSTCARD_PRESETS, type PostcardPresetId } from "./postcard";
 
 /** One picked file: its path inside the archive (or picked folder) and the archive's own name. */
 export interface PackNameFile {
@@ -48,6 +49,8 @@ export interface PostcardPackNames {
   cards: PackNamesCard[];
   /** Files taken for backs (used or not), in the same order. */
   backs: number[];
+  /** Backs among them that are a CD inlay («inlay», «inaly») next to its own front. */
+  inlays: number[];
   /** Set of every input file. */
   groups: string[];
   /** Every input file in print order. */
@@ -112,7 +115,8 @@ function sizeOf(widthCm: number, heightCm: number): PackNamesSize {
   return { presetId: preset?.id ?? "custom", widthCm, heightCm };
 }
 
-function sizeInText(text: string): PackNamesSize | null {
+/** `paper`: said as a format («A4»), which may also be plain numbering. */
+function namedSizeInText(text: string): { size: PackNamesSize; paper: boolean } | null {
   for (const m of text.matchAll(PAIR)) {
     const a = num(m[1]!);
     const b = num(m[3]!);
@@ -120,11 +124,15 @@ function sizeInText(text: string): PackNamesSize | null {
     const mm = unit === "mm" || unit === "мм" || (unit == null && Math.max(a, b) > 50);
     const w = mm ? a / 10 : a;
     const h = mm ? b / 10 : b;
-    if (Math.min(w, h) >= 1 && Math.max(w, h) <= 50) return sizeOf(Math.round(w * 100) / 100, Math.round(h * 100) / 100);
+    if (Math.min(w, h) >= 1 && Math.max(w, h) <= 50) return { size: sizeOf(Math.round(w * 100) / 100, Math.round(h * 100) / 100), paper: false };
   }
   const named = [...text.matchAll(FORMAT)][0]?.[1];
   const preset = named ? POSTCARD_PRESETS.find((p) => "name" in p && p.name.toLowerCase() === named) : undefined;
-  return preset ? { presetId: preset.id, widthCm: preset.trimWidthCm, heightCm: preset.trimHeightCm } : null;
+  return preset ? { size: { presetId: preset.id, widthCm: preset.trimWidthCm, heightCm: preset.trimHeightCm }, paper: true } : null;
+}
+
+function sizeInText(text: string): PackNamesSize | null {
+  return namedSizeInText(text)?.size ?? null;
 }
 
 const sizeKey = (s: PackNamesSize): string => [s.widthCm, s.heightCm].sort((a, b) => a - b).join("x");
@@ -143,6 +151,77 @@ function agreed<T>(levels: string[][], read: (text: string) => T | null, key: (v
     return { value: null, differ: true };
   }
   return { value: null, differ: false };
+}
+
+// ── Several sizes in one archive ────────────────────────────────────────────
+
+/** What is known of a picked file: its proportions (upright px, or a PDF's page) and its real size. */
+export interface PackFileShape {
+  width: number;
+  height: number;
+  /** Pixels ÷ dpi, a PDF's page; null = the file does not say. */
+  sizeMm: { widthMm: number; heightMm: number } | null;
+}
+
+/** The files of one size of an archive that holds several (prod #12045: CD booklets 240x120 and tray cards 151x118). */
+export interface PackSizePart {
+  size: PackNamesSize;
+  /** Indexes into the input files. */
+  files: number[];
+}
+
+/** The size a file is named with: its own name, else the nearest folder, else the archive. */
+function fileNamedSize(f: PackNameFile): { size: PackNamesSize; paper: boolean; own: boolean } | null {
+  const [base = "", ...folders] = segments(f.path).reverse();
+  const own = namedSizeInText(textOf(base));
+  if (own) return { ...own, own: true };
+  for (const name of [...folders.map((x) => `${x}.jpg`), ...(f.archive ? [f.archive] : [])]) {
+    const found = namedSizeInText(textOf(name));
+    if (found) return { ...found, own: false };
+  }
+  return null;
+}
+
+/** «a3.jpg», «a4.jpg» may be numbering: a format in the file's own name counts only when the file really is that big (with or without a bleed). */
+function isReallyThatBig(shape: PackFileShape | null, size: PackNamesSize): boolean {
+  if (!shape?.sizeMm) return false;
+  const { widthMm: w, heightMm: h } = shape.sizeMm;
+  const near = (mm: number, cm: number): boolean => mm >= cm * 10 - 3 && mm <= cm * 10 + 12;
+  return near(Math.max(w, h), Math.max(size.widthCm, size.heightCm)) && near(Math.min(w, h), Math.min(size.widthCm, size.heightCm));
+}
+
+/** Every file is named with a size and there are at least two of them: worth looking into the files. */
+export function packNamesSeveralSizes(input: readonly PackNameFile[]): boolean {
+  const sizes = input.map(fileNamedSize);
+  return sizes.every((s) => s != null) && new Set(sizes.map((s) => sizeKey(s!.size))).size > 1;
+}
+
+/**
+ * The archive by size, in print order of the files; null = it stays one pack
+ * (one size, a file without one, or a name the file itself does not bear out).
+ * `shapes[i]` null = nothing is known of the file.
+ */
+export function splitPackBySize(input: readonly PackNameFile[], shapes: readonly (PackFileShape | null)[]): PackSizePart[] | null {
+  if (!packNamesSeveralSizes(input)) return null;
+  const parts = new Map<string, PackSizePart>();
+  const place = input.map((f) => {
+    const folders = segments(f.path);
+    const base = folders.pop() ?? "";
+    return { folders: [f.archive ?? "", ...folders].join(" / "), base };
+  });
+  const order = input
+    .map((_, i) => i)
+    .sort((a, b) => stickerNaturalCompare(place[a]!.folders, place[b]!.folders) || stickerNaturalCompare(place[a]!.base, place[b]!.base) || a - b);
+  for (const i of order) {
+    const { size, paper, own } = fileNamedSize(input[i]!)!;
+    const shape = shapes[i] ?? null;
+    if (own && paper && !isReallyThatBig(shape, size)) return null;
+    if (shape && !artworkFitsTrim(shape.width, shape.height, size, POSTCARD_BLEED_CM)) return null;
+    const part = parts.get(sizeKey(size)) ?? { size, files: [] };
+    part.files.push(i);
+    parts.set(sizeKey(size), part);
+  }
+  return [...parts.values()];
 }
 
 // ── Copies ──────────────────────────────────────────────────────────────────
@@ -224,6 +303,8 @@ function numberedNames(siblings: ReadonlyMap<string, ReadonlySet<string>>): { nu
 const BACK_WORD =
   /(?<![a-zа-я])(?:back(?! to )(?:side)?|verso|spate(?:le)?|revers[eo]?|r(?:u|ue)ckseite|оборот(?:к[аи]|ы|н[а-я]*)?|обратн[а-я]*(?: сторон[а-я]*)?|тыл(?:ьн[а-я]*)?|задн[а-я]*(?: сторон[а-я]*)?)(?![a-zа-я])/;
 const FRONT_WORD = /(?<![a-zа-я])(?:front(?:side)?|fata|recto|vorderseite|лиц[оа]|лицев[а-я]*(?: сторон[а-я]*)?|перед(?:н[а-я]*)?)(?![a-zа-я])/;
+/** The tray card of a CD case: a back only next to a front of the same name («151x118.jpg» + «151x118 - inaly.jpg»). */
+const INLAY_WORD = /(?<![a-zа-я])(?:in[ -]?lay|inaly|inlya|inlai|inley|инл[аеэ]й)(?: ?card)?(?![a-zа-я])/;
 /** «la toate», «для всех», «общий»: one back for everything. */
 const FOR_ALL = /(?<![a-zа-я])(?:la|pentru|p\/u|for) (?:toate|toti|all)(?![a-zа-я])|(?<![a-zа-я])(?:всем|всех|все|общ[а-я]*|на все|comun[a-z]*)(?![a-zа-я])/;
 
@@ -329,7 +410,16 @@ export function shortSetNames(names: readonly string[]): Map<string, string> {
 
 // ── The proposal ────────────────────────────────────────────────────────────
 
-export function readPostcardPackNames(input: readonly PackNameFile[], fallback: PackNamesFallback = {}): PostcardPackNames {
+/**
+ * `part`: `input` is one size of a split archive ({@link splitPackBySize}) with
+ * the files `all`: its size is known, and a number that counts the whole
+ * archive («36 buc in final») says nothing of this part.
+ */
+export function readPostcardPackNames(
+  input: readonly PackNameFile[],
+  fallback: PackNamesFallback = {},
+  part: { size: PackNamesSize; all: readonly PackNameFile[] } | null = null,
+): PostcardPackNames {
   const files = input.map((f) => {
     const parts = segments(f.path);
     const base = parts.pop() ?? "";
@@ -365,7 +455,7 @@ export function readPostcardPackNames(input: readonly PackNameFile[], fallback: 
     names.folder.map((f) => [...f].reverse().map((x) => textOf(`${x}.jpg`)).join("\n")),
     names.archive.map((a) => textOf(`${a}.zip`)),
   ];
-  const size = agreed(levels, nearest(sizeInText), sizeKey);
+  const size = part ? { value: part.size, differ: false } : agreed(levels, nearest(sizeInText), sizeKey);
   const gsm = agreed(levels, nearest(parseGsm), String);
   // The order comment («Календарь вертикальный на а4, 7 штук, 200g mat»): one more level below the names.
   const notesText = fallback.notes ? textOf(`${fallback.notes}.txt`) : "";
@@ -394,7 +484,8 @@ export function readPostcardPackNames(input: readonly PackNameFile[], fallback: 
     const own = namedSide(text);
     // «fata/1.jpg» + «verso/1.jpg»; a side in the file's own name wins.
     const side: NamedSide = own.side ?? f.folderSide;
-    return { text, group: rawGroups[i]!, side, key: own.key };
+    const inlay = side == null && INLAY_WORD.test(text);
+    return { text, group: rawGroups[i]!, side, inlay, key: inlay ? keyOf(text.replace(INLAY_WORD, " ")) : own.key };
   });
   const backOf = new Map<number, number | null>(files.map((_, i) => [i, null]));
   let backs: number[] = [];
@@ -427,6 +518,24 @@ export function readPostcardPackNames(input: readonly PackNameFile[], fallback: 
     for (const i of fronts) if (backOf.get(i) == null) backOf.set(i, forAll);
     if (rootOnly) rootBack = forAll;
   }
+  // A CD inlay: only beside the one front of its name and size, in a set without named backs.
+  const inlays: number[] = [];
+  const sizeKeyOf = (i: number): string => {
+    const named = fileNamedSize(input[i]!);
+    return named ? sizeKey(named.size) : "";
+  };
+  for (const g of oneSided ? [] : groupList) {
+    const list = inGroup(g);
+    if (list.some((i) => info[i]!.side === "back")) continue;
+    for (const b of list.filter((i) => info[i]!.inlay)) {
+      const same = list.filter((i) => info[i]!.key === info[b]!.key && sizeKeyOf(i) === sizeKeyOf(b));
+      const front = same.find((i) => !info[i]!.inlay);
+      if (same.length !== 2 || front == null) continue;
+      backOf.set(front, b);
+      inlays.push(b);
+    }
+  }
+  backs.push(...inlays);
   const isBack = new Set(backs);
   if (rootBack != null) {
     for (const i of order) if (!isBack.has(i) && backOf.get(i) == null) backOf.set(i, rootBack);
@@ -448,8 +557,8 @@ export function readPostcardPackNames(input: readonly PackNameFile[], fallback: 
 
   // Copies: the file, its folders, then the archive name.
   const siblings = new Map<string, Set<string>>();
-  for (const f of files) {
-    const chain = [f.archive ?? "", ...f.allFolders, f.base];
+  const chainOf = (f: PackNameFile): string[] => [f.archive ? withoutExt(f.archive.normalize("NFC")) : "", ...segments(f.path)];
+  for (const chain of (part?.all ?? input).map(chainOf)) {
     for (let i = 1; i < chain.length; i++) {
       const parent = chain.slice(0, i).join("/");
       siblings.set(parent, (siblings.get(parent) ?? new Set()).add(chain[i]!));
@@ -458,8 +567,13 @@ export function readPostcardPackNames(input: readonly PackNameFile[], fallback: 
   const numbered = numberedNames(siblings);
   const archiveCopies = new Map(names.archive.map((a) => [a, copiesInName(`${a}.zip`)]));
   const jobTexts = [...levels[2]!, ...new Set(levels[1]!.flatMap((t) => t.split("\n")))];
-  const firstNumber = (re: RegExp[]): number | null => {
-    for (const t of jobTexts) {
+  const inPart = new Set(input);
+  /** Archive and folder names the other sizes of the archive are under too. */
+  const sharedTexts = new Set(
+    (part?.all ?? []).filter((f) => !inPart.has(f)).flatMap((f) => chainOf(f).slice(0, -1).map((name) => textOf(`${name}.jpg`))),
+  );
+  const firstNumber = (re: RegExp[], texts: readonly string[] = jobTexts): number | null => {
+    for (const t of texts) {
       for (const r of re) {
         const n = Number(r.exec(t.replace(PAIR, " "))?.[1]);
         if (Number.isInteger(n) && n > 0) return n;
@@ -467,7 +581,7 @@ export function readPostcardPackNames(input: readonly PackNameFile[], fallback: 
     }
     return null;
   };
-  const totalPieces = firstNumber(TOTAL);
+  const totalPieces = firstNumber(TOTAL, jobTexts.filter((t) => !sharedTexts.has(t)));
   const sheetsOfEach = firstNumber([SHEETS_OF_EACH]);
   const evenShare = totalPieces != null && fronts.length > 0 && totalPieces % fronts.length === 0 ? totalPieces / fronts.length : null;
   const copiesOf = (i: number): { copies: number; guessed: boolean } => {
@@ -499,6 +613,7 @@ export function readPostcardPackNames(input: readonly PackNameFile[], fallback: 
     fromNotes: notesSize != null || notesGsm != null,
     cards,
     backs: order.filter((i) => isBack.has(i)),
+    inlays: order.filter((i) => inlays.includes(i)),
     groups,
     order,
     backMode,

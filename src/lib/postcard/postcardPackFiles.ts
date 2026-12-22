@@ -30,6 +30,8 @@ export type PostcardPackIssue =
   | "postcard_pack_whole_sheet"
   /** «Собрать в календарь»: the pages do not all have the same number of copies. */
   | "postcard_pack_assembly_copies"
+  /** «Головой вверх, как книга» without backs, or on a calendar / block. */
+  | "postcard_pack_head_up"
   /** Dealers, cabinet and shop cannot create packs. */
   | "postcard_pack_staff_only";
 
@@ -60,6 +62,7 @@ export function postcardPackIssue(
   if (line.quantity != null && line.quantity !== postcardPackPieces(pack.cards)) return "postcard_pack_quantity";
   if ((line.cardSides ?? "one") !== (pack.cards.some((c) => c.back != null) ? "two" : "one")) return "postcard_pack_sides";
   if (pack.assembly && pack.cards.some((c) => packCopies(c.copies) !== packCopies(pack.cards[0]!.copies))) return "postcard_pack_assembly_copies";
+  if (pack.headUpBacks && (pack.assembly || pack.cards.every((c) => c.back == null))) return "postcard_pack_head_up";
   if (!line.files) return null;
   const { fronts, backs } = postcardPackFileCopies(pack);
   const seen = { fronts: new Set<string>(), backs: new Set<string>() };
