@@ -185,7 +185,11 @@ import {
   applyGroupMinimumSellTotal,
   applyLfMinimumLineSellTotalMdl,
 } from "@/lib/largeFormat/lfMinimumLineSell";
-import { applyLfSizePresetOverride } from "@/lib/largeFormat/lfPresetPricing";
+import {
+  applyLfSizePresetOverride,
+  findMatchingLfSizePreset,
+  lfLineMayMatchSizePreset,
+} from "@/lib/largeFormat/lfPresetPricing";
 import type { LfRollOrderEconomicsResult } from "@/lib/largeFormat/lfRollOrderEconomics";
 import {
   LF_ROLL_PACK_MAX_QUANTITY,
@@ -2109,17 +2113,37 @@ function lfPricingFromSlotInputs(opts: {
 
 /**
  * Locate the active preset for a slot and return its per-piece price for the
- * chosen customer type. Returns null when no preset is selected or it is not
- * usable (deleted / inactive / wrong material).
+ * chosen customer type. Returns null when no preset applies or the picked one
+ * is not usable (deleted / inactive / wrong material).
+ *
+ * Without a picked preset, a typed size that is on the material's price list
+ * counts as that preset (`auto: true`) — «прайс главнее», exactly as the
+ * server (`findMatchingLfSizePreset` in `resolveLargeFormatLine` and before
+ * same-material pooling): one concrete material, no «Резка по контуру», no
+ * roll-up / X-banner set.
  */
 function lfActivePresetForSlot(
   a: SlotAssign,
   lfById: Map<string, AdminLargeFormatMaterialJson>,
-): null | { unitPriceMdl: number; widthCm: number; heightCm: number; presetId: string } {
-  if (!a.lfMaterialId || !a.lfSizePresetId) return null;
+): null | { unitPriceMdl: number; widthCm: number; heightCm: number; presetId: string; auto: boolean } {
+  if (!a.lfMaterialId) return null;
   const m = lfById.get(a.lfMaterialId);
   const list = m?.sizePresets ?? [];
-  const found = list.find((p) => p.id === a.lfSizePresetId && p.isActive);
+  let found = a.lfSizePresetId ? list.find((p) => p.id === a.lfSizePresetId && p.isActive) : undefined;
+  if (!a.lfSizePresetId) {
+    const sel = parseSelectionValue(a.lfSelectionValue ?? `material:${a.lfMaterialId}`);
+    const eligible = lfLineMayMatchSizePreset({
+      largeFormatMaterialId: sel.type === "material" ? a.lfMaterialId : null,
+      materialFamilyKey: sel.type === "family" ? sel.id : null,
+      contourCut: a.lfContourCut ?? null,
+      lfKit: a.lfExtras?.kit ?? null,
+    });
+    if (eligible) {
+      const w = parseFloat(a.lfPrintWidthCmStr.replace(",", "."));
+      const h = parseFloat(a.lfPrintHeightCmStr.replace(",", "."));
+      found = findMatchingLfSizePreset(list, w, h, a.lfCustomerType) ?? undefined;
+    }
+  }
   if (!found) return null;
   const unit = a.lfCustomerType === "dealer" ? found.dealerPriceMdl : found.retailPriceMdl;
   return {
@@ -2127,6 +2151,7 @@ function lfActivePresetForSlot(
     widthCm: found.widthCm,
     heightCm: found.heightCm,
     presetId: found.id,
+    auto: !a.lfSizePresetId,
   };
 }
 
@@ -5047,8 +5072,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       if (!sel.id) continue;
       const concrete = sel.type === "material";
       if (!concrete && sel.type !== "family") continue;
-      // Size presets lock the line price — never pooled.
-      if (concrete && a.lfSizePresetId) continue;
+      // Size presets lock the line price — never pooled (a typed size on the price list too).
+      if (concrete && (a.lfSizePresetId || lfActivePresetForSlot({ ...a, lfMaterialId: sel.id }, lfById))) continue;
       // «Резка по контуру»: priced by its own cut frames (server `groupLinesForPacking`).
       if (a.lfContourCut) continue;
 
@@ -5251,6 +5276,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     slots,
     assignBySlot,
     lfMaterialItems,
+    lfById,
     lfPrintEconomicsPayload,
     lfMinimumLineTotalMdlEffective,
   ]);
@@ -9898,7 +9924,9 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                       const activePresets = (matForLayout.sizePresets ?? []).filter(
                                         (p) => p.isActive,
                                       );
-                                      const presetLocked = presetForPreview != null;
+                                      // Picked from the list: size locked. Typed size on the list: priced as it, still editable.
+                                      const presetLocked = presetForPreview != null && !presetForPreview.auto;
+                                      const presetAutoMatched = presetForPreview?.auto === true;
                                       const PRESET_CUSTOM_VALUE = "__custom__";
                                       return (
                                         <>
@@ -9986,7 +10014,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                               <MenuSelect<string>
                                                 ariaLabel={t.admin.newOrderPage.lfSizePresetLabel}
                                                 className="w-full"
-                                                value={a.lfSizePresetId ?? PRESET_CUSTOM_VALUE}
+                                                value={a.lfSizePresetId ?? presetForPreview?.presetId ?? PRESET_CUSTOM_VALUE}
                                                 options={[
                                                   ...activePresets.map((p) => ({
                                                     value: p.id,
@@ -10024,6 +10052,10 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                               {presetLocked ? (
                                                 <p className="mt-1 text-[10px] leading-snug text-gray-500">
                                                   {t.admin.newOrderPage.lfSizePresetLockedHint}
+                                                </p>
+                                              ) : presetAutoMatched ? (
+                                                <p className="mt-1 text-[10px] leading-snug text-gray-500">
+                                                  {t.admin.newOrderPage.lfSizePresetAutoMatchedHint}
                                                 </p>
                                               ) : null}
                                             </div>

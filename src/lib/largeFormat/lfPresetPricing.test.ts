@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   applyLfSizePresetOverride,
+  findMatchingLfSizePreset,
+  lfLineMayMatchSizePreset,
   selectLfSizePresetPriceMdl,
 } from "./lfPresetPricing";
 
@@ -110,5 +112,51 @@ describe("applyLfSizePresetOverride", () => {
       quantity: 1,
     });
     expect(out.totalSellPrice).toBe(310);
+  });
+});
+
+describe("findMatchingLfSizePreset («прайс главнее»)", () => {
+  const presets = [
+    { id: "a", widthCm: 25, heightCm: 38, retailPriceMdl: 40, dealerPriceMdl: 30, isActive: true },
+    { id: "b", widthCm: 30, heightCm: 42, retailPriceMdl: 90, dealerPriceMdl: 70, isActive: true },
+    { id: "c", widthCm: 50, heightCm: 70, retailPriceMdl: 160, dealerPriceMdl: 0, isActive: true },
+    { id: "d", widthCm: 60, heightCm: 80, retailPriceMdl: 220, dealerPriceMdl: 180, isActive: false },
+  ];
+  it("matches the exact size in either orientation", () => {
+    expect(findMatchingLfSizePreset(presets, 30, 42)?.id).toBe("b");
+    expect(findMatchingLfSizePreset(presets, 42, 30)?.id).toBe("b");
+    expect(findMatchingLfSizePreset(presets, 30, 42, "dealer")?.id).toBe("b");
+  });
+  it("tolerates 0.05 cm, not more", () => {
+    expect(findMatchingLfSizePreset(presets, 30.05, 41.95)?.id).toBe("b");
+    expect(findMatchingLfSizePreset(presets, 30, 42.1)).toBeNull();
+    expect(findMatchingLfSizePreset(presets, 30, 43)).toBeNull();
+    expect(findMatchingLfSizePreset(presets, 29, 42)).toBeNull();
+  });
+  it("skips inactive presets and presets without a price for the tier", () => {
+    expect(findMatchingLfSizePreset(presets, 60, 80)).toBeNull();
+    expect(findMatchingLfSizePreset(presets, 50, 70, "retail")?.id).toBe("c");
+    expect(findMatchingLfSizePreset(presets, 50, 70, "dealer")).toBeNull();
+  });
+  it("prefers the same orientation over a turned duplicate", () => {
+    const both = [
+      { id: "turned", widthCm: 42, heightCm: 30 },
+      { id: "same", widthCm: 30, heightCm: 42 },
+    ];
+    expect(findMatchingLfSizePreset(both, 30, 42)?.id).toBe("same");
+    expect(findMatchingLfSizePreset(both, 42, 30)?.id).toBe("turned");
+  });
+  it("ignores invalid sizes", () => {
+    expect(findMatchingLfSizePreset(presets, Number.NaN, 42)).toBeNull();
+    expect(findMatchingLfSizePreset(presets, 0, 42)).toBeNull();
+  });
+});
+
+describe("lfLineMayMatchSizePreset", () => {
+  it("only one concrete material, no contour cut, no roll-up set", () => {
+    expect(lfLineMayMatchSizePreset({ largeFormatMaterialId: "m" })).toBe(true);
+    expect(lfLineMayMatchSizePreset({ materialFamilyKey: "ORACAL MATT" })).toBe(false);
+    expect(lfLineMayMatchSizePreset({ largeFormatMaterialId: "m", contourCut: { enabled: true } })).toBe(false);
+    expect(lfLineMayMatchSizePreset({ largeFormatMaterialId: "m", lfKit: "rollup_80x200" })).toBe(false);
   });
 });

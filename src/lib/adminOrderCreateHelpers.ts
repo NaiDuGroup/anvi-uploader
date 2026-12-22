@@ -77,6 +77,7 @@ import {
   applyLfSizePresetOverride,
   selectLfSizePresetPriceMdl,
 } from "@/lib/largeFormat/lfPresetPricing";
+import { findMatchingActiveLfSizePreset } from "@/lib/largeFormat/lfSizePresetMatch";
 import {
   isWholeSheetQuantity,
   snapQuantityToWholeSheets,
@@ -416,6 +417,8 @@ export async function resolveAdminOrderLineProducts(
       quantity: line.quantity!,
       customerType: line.customerType!,
       lfSizePresetId: line.lfSizePresetId ?? null,
+      // A roll-up / X-banner set has its own price: its size is never matched to a preset.
+      autoMatchSizePreset: !line.lfKit,
       // Staff «ручная цена» prices a sheet material that has no price per sheet.
       allowUnpriced: line.manualLineTotalMdl != null,
       contourCut: lineLfContourCut(line),
@@ -929,6 +932,12 @@ export async function resolveLargeFormatLine(input: {
   customerType: LargeFormatCustomerType;
   lfSizePresetId?: string | null;
   /**
+   * Without a picked preset, a size that is on the material's price list is
+   * billed as that preset («прайс главнее», `lfSizePresetMatch.ts`). Off for
+   * roll-up / X-banner set lines (the set has its own price). Default on.
+   */
+  autoMatchSizePreset?: boolean;
+  /**
    * Sheet material without a price per sheet: let the line through (staff typed
    * a manual line total). Otherwise it fails with `lf_sheet_no_price`.
    */
@@ -1034,9 +1043,18 @@ export async function resolveLargeFormatLine(input: {
     if (m.materialForm === "sheet") throw new AdminOrderResolveError("lf_contour_cut_sheet");
     if (input.lfSizePresetId) throw new AdminOrderResolveError("lf_contour_cut_with_preset");
   }
+  // «Прайс главнее»: a custom size equal to a preset of this material is billed as
+  // the preset. One concrete material only (a family line is billed on the cheapest
+  // roll, its presets belong to one roll); never with «Резка по контуру».
+  let sizePresetId: string | null = input.lfSizePresetId ?? null;
+  if (!sizePresetId && !useFamilyBilling && !contourCut && input.autoMatchSizePreset !== false) {
+    sizePresetId =
+      (await findMatchingActiveLfSizePreset(m.id, input.printWidthCm, input.printHeightCm, input.customerType))?.id ??
+      null;
+  }
   // Sheet material (VATMAN A1): whole sheets, price per sheet, no roll layout.
   if (m.materialForm === "sheet") {
-    return resolveLargeFormatSheetLine(m, input);
+    return resolveLargeFormatSheetLine(m, { ...input, lfSizePresetId: sizePresetId });
   }
   const printableM = resolveEffectivePrintableWidthMeters({
     printableWidthMeters: m.printableWidthMeters?.toString() ?? null,
@@ -1116,9 +1134,9 @@ export async function resolveLargeFormatLine(input: {
 
   /** When a size preset is supplied, fetch + validate it; otherwise null. */
   let presetSnapshot: LfSizePresetSnapshot | undefined;
-  if (input.lfSizePresetId) {
+  if (sizePresetId) {
     const preset = await prisma.lfMaterialSizePreset.findUnique({
-      where: { id: input.lfSizePresetId },
+      where: { id: sizePresetId },
     });
     if (!preset || preset.materialId !== m.id || !preset.isActive) {
       throw new AdminOrderResolveError("lf_size_preset_invalid");

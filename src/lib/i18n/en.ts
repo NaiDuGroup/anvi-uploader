@@ -677,6 +677,7 @@ export const en: TranslationDictionary = {
       lfSizePresetCustomOption: "Custom size",
       lfSizePresetOptionLabel: (w, h, p) => `${w}×${h} cm — ${p} lei`,
       lfSizePresetLockedHint: "Size and price taken from material price list",
+      lfSizePresetAutoMatchedHint: "This size is on the price list — price list applies",
       lfWidthCm: "Print width (cm)",
       lfHeightCm: "Print height (cm)",
       lfQuantity: "Quantity",

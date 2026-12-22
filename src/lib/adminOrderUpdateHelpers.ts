@@ -42,6 +42,7 @@ import {
   groupLinesForPacking,
   resolveLargeFormatLineGroup,
 } from "@/lib/largeFormat/lfCrossLinePacking";
+import { withMatchedLfSizePresets } from "@/lib/largeFormat/lfSizePresetMatch";
 import {
   businessCardTrimSize,
   parseBusinessCardLineData,
@@ -405,7 +406,8 @@ export async function resolveLinesForAdminOrderUpdate(
   // exactly as on order create — otherwise an edit would re-price them one by
   // one and the total would jump.
   const resolved: ResolvedAdminOrderLine[] = new Array(lineInputs.length);
-  for (const [, lineIndices] of groupLinesForPacking(lineInputs)) {
+  // A custom size on the material's price list is billed as that preset, on its own (not pooled).
+  for (const [, lineIndices] of groupLinesForPacking(await withMatchedLfSizePresets(lineInputs))) {
     const groupResults = await resolveLargeFormatLineGroup(
       lineIndices.map((i) => ({ lineIndex: i, input: lineInputs[i]! })),
     );

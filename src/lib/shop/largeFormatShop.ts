@@ -9,6 +9,7 @@ import { findLfPricingMaterials, type LfPricingMaterial } from "@/lib/largeForma
 import { LF_KITS } from "@/lib/largeFormat/lfKits";
 import { resolveGalleryWrapCm } from "@/lib/largeFormat/lfLayoutBorder";
 import { lfMaterialFamilyKey } from "@/lib/largeFormat/lfMaterialFamily";
+import { findMatchingLfSizePreset } from "@/lib/largeFormat/lfPresetPricing";
 import type { LargeFormatLineData } from "@/lib/largeFormat/types";
 import { resolveOrderLines } from "@/lib/orderCreate/orderLines";
 import { prisma } from "@/lib/prisma";
@@ -143,17 +144,17 @@ function plainLineInput(line: ShopLfQuote, materials: ShopLfMaterials): Partial<
   if (Math.min(w, h) + 2 * info.wrapCm > info.maxPrintableWidthCm + 1e-9) throw new ShopLfLineError("lf_too_wide");
   let lfSizePresetId: string | null = null;
   let roll: ShopLfRoll | null = null;
-  if (line.preset) {
-    for (const r of info.rolls) {
-      const p = r.presets.find((x) => (x.widthCm === w && x.heightCm === h) || (x.widthCm === h && x.heightCm === w));
-      if (p) {
-        lfSizePresetId = p.id;
-        roll = r;
-        break;
-      }
+  // A fixed size, or «Altă mărime» typed as a size of the price list: billed as that
+  // preset («прайс главнее» — one size, one price; `findMatchingLfSizePreset`).
+  for (const r of info.rolls) {
+    const p = findMatchingLfSizePreset(r.presets, w, h, line.preset ? undefined : "retail");
+    if (p) {
+      lfSizePresetId = p.id;
+      roll = r;
+      break;
     }
-    if (!lfSizePresetId) throw new ShopLfLineError("lf_preset_unknown");
   }
+  if (line.preset && !lfSizePresetId) throw new ShopLfLineError("lf_preset_unknown");
   // A preset belongs to one roll; a family of several rolls is priced on its cheapest roll (wizard «семейство»).
   const target =
     roll != null
@@ -273,7 +274,8 @@ export async function resolveShopLfLine(
   }
   let data = resolved.largeFormatExtras?.largeFormatLineData as unknown as LargeFormatLineData | undefined;
   if (!data) throw new ShopLfLineError("lf_resolve_failed");
-  if (!line.kit && !line.preset) {
+  // Custom size off the price list: whole lei per piece. A preset (picked or matched) keeps its price.
+  if (!line.kit && !line.preset && !data.sizePresetSnapshot) {
     const ctx = await loadShopLfPricingContext(input);
     const piece = { widthCm: line.widthCm!, heightCm: line.heightCm!, finishing: line.finishing ?? null };
     const unit: number | null = ctx ? lfShopUnitPriceMdl((k) => lfShopLineTotalMdl(ctx, piece, k), line.quantity) : null;

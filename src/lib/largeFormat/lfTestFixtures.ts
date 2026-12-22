@@ -134,6 +134,16 @@ export function lfTestDb() {
     },
     lfMaterialSizePreset: {
       findUnique: async (args: { where: { id: string } }) => LF_TEST_PRESETS.find((p) => p.id === args.where.id) ?? null,
+      // Already in sort order (the real query orders by sortOrder).
+      findMany: async (args: { where?: { materialId?: string | { in: string[] }; isActive?: boolean } } = {}) =>
+        LF_TEST_PRESETS.filter((p) => {
+          const w = args.where;
+          if (!w) return true;
+          if (w.isActive != null && p.isActive !== w.isActive) return false;
+          if (typeof w.materialId === "string" && p.materialId !== w.materialId) return false;
+          if (w.materialId && typeof w.materialId === "object" && !w.materialId.in.includes(p.materialId)) return false;
+          return true;
+        }),
     },
   };
 }

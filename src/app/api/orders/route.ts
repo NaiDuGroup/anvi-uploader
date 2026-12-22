@@ -71,6 +71,7 @@ import {
   groupLinesForPacking,
   resolveLargeFormatLineGroup,
 } from "@/lib/largeFormat/lfCrossLinePacking";
+import { withMatchedLfSizePresets } from "@/lib/largeFormat/lfSizePresetMatch";
 import type { BusinessCardLineData } from "@/lib/businessCard/types";
 import type { AdminOrderLineInput, CabinetOrderLineInput } from "@/lib/validations";
 import type { LargeFormatCustomerType } from "@/lib/largeFormat/types";
@@ -1019,7 +1020,8 @@ async function createCabinetMultiLineOrder(params: {
     }));
 
     // Group LF lines by material family for cross-line packing.
-    const lfGroups = groupLinesForPacking(adminLines);
+    // A custom size on the material's price list is billed as that preset, on its own (not pooled).
+    const lfGroups = groupLinesForPacking(await withMatchedLfSizePresets(adminLines));
 
     // Track which lines have been resolved via cross-line packing.
     const resolvedIndices = new Set<number>();

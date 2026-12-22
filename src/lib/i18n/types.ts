@@ -800,6 +800,8 @@ export interface TranslationDictionary {
         priceMdl: number,
       ) => string;
       lfSizePresetLockedHint: string;
+      /** A typed size that is on the material's price list: priced as that preset. */
+      lfSizePresetAutoMatchedHint: string;
       lfWidthCm: string;
       lfHeightCm: string;
       lfQuantity: string;

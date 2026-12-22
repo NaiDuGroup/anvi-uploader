@@ -245,6 +245,15 @@ describe("QA 2026-11-05: whole lei per piece, never more per piece for more piec
     expect(big.ok && big.total).toBeGreaterThanOrEqual(370);
   });
 
+  it("«Altă mărime» typed as a price-list size is that size (30×42 and 42×30 = 70, preset frozen on the line)", async () => {
+    for (const [widthCm, heightCm] of [[30, 42], [42, 30]] as const) {
+      const r = await resolveShopLfLine({ kind: "largeFormat", product: "poster", material: "photo_200", widthCm, heightCm, quantity: 2 } as ShopLfQuote);
+      expect(r.totalMdl).toBe(140);
+      expect(r.data.sizePresetSnapshot?.unitPriceMdl).toBe(70);
+      expect(r.data.shopUnitPriceMdl).toBeUndefined();
+    }
+  });
+
   it("Oracal mat takes exactly 157 cm on the short side (the hint says «până la 157 cm»)", async () => {
     expect((await quote({ kind: "largeFormat", product: "autocolant", material: "oracal_matt", widthCm: 157, heightCm: 157, quantity: 1 })).ok).toBe(true);
     expect((await quote({ kind: "largeFormat", product: "autocolant", material: "oracal_matt", widthCm: 157, heightCm: 200, quantity: 1 })).ok).toBe(true);

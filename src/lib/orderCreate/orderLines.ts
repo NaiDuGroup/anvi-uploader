@@ -14,6 +14,7 @@ import {
   groupLinesForPacking,
   resolveLargeFormatLineGroup,
 } from "@/lib/largeFormat/lfCrossLinePacking";
+import { withMatchedLfSizePresets } from "@/lib/largeFormat/lfSizePresetMatch";
 import { isSheetProductType } from "@/lib/sheetProduct/sheetProductConfig";
 import { newLineProductionFields } from "@/lib/orderLineStatusSync";
 import type { AdminOrderLineInput } from "@/lib/validations";
@@ -51,7 +52,8 @@ export async function resolveOrderLines(
   const resolved: ResolvedAdminOrderLine[] = new Array(lineInputs.length);
   const lfLineTotalsMdl = new Map<number, number>();
 
-  for (const [, lineIndices] of groupLinesForPacking(lineInputs)) {
+  // A custom size on the material's price list is billed as that preset, on its own (not pooled).
+  for (const [, lineIndices] of groupLinesForPacking(await withMatchedLfSizePresets(lineInputs))) {
     if (lineIndices.length < 1) continue;
     const groupResults = await resolveLargeFormatLineGroup(
       lineIndices.map((i) => ({ lineIndex: i, input: lineInputs[i]! })),
