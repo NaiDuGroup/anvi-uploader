@@ -1,5 +1,6 @@
 import { lfLineCanvasEdge, type LfCanvasEdge } from "./canvasEdge";
-import { lfContourCutSummaryRu } from "./lfContourCut";
+import { lfContourCutSummaryRu, storedLfContourCutInput } from "./lfContourCut";
+import type { LfContourCutInput } from "./lfContourCutTypes";
 import { lfFinishingSummaryRu } from "./lfFinishing";
 import { lfKitTitleRu } from "./lfKits";
 import { parseLargeFormatLineData } from "./parseLargeFormatLineData";
@@ -20,6 +21,8 @@ export interface LfLineSummaryParts {
   sheetsLabel?: string | null;
   /** «Край холста»: set only for a canvas line with white sides (the mirror is the norm). */
   canvasEdge?: LfCanvasEdge;
+  /** «Резка по контуру» as chosen (shape, radius, outline) — the dealer cabinet shows it in its language. */
+  contourCut?: LfContourCutInput;
 }
 
 /** Compact LF line facts for admin order list rows (material + size + qty). */
@@ -37,6 +40,10 @@ export function lfLineSummaryPartsFromRaw(raw: unknown): LfLineSummaryParts | nu
     quantity: data.quantity,
     extrasRu: lfLineExtrasRu(data),
     ...(lfLineCanvasEdge(data) === "white" ? { canvasEdge: "white" as const } : {}),
+    ...((): { contourCut?: LfContourCutInput } => {
+      const cut = storedLfContourCutInput(data.contourCut);
+      return cut ? { contourCut: cut } : {};
+    })(),
     ...(data.sheetLayout
       ? { sheetsLabel: lfSheetsCountRu(data.sheetLayout.sheetsCount, data.sheetLayout) }
       : {}),

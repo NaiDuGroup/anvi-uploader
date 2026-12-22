@@ -825,6 +825,8 @@ export interface TranslationDictionary {
       /** Derived printable width across roll (cm), after trim / optional override. */
       lfEffectivePrintableWidthCm: (cm: number) => string;
       lfPackPreviewTitle: string;
+      /** Row of a shared roll layout: its price is a share; what it would cost alone. */
+      lfPooledShareNote: (groupSize: number, aloneMdl: number, currency: string) => string;
       lfPackDoesNotFit: string;
       /** «Пакет файлов» (large format): many artworks on one line, one print each. */
       lfBulk: {

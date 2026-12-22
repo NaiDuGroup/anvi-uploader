@@ -1105,6 +1105,12 @@ export const createAdminOrderSchema = z
      * order from line" flow can be one-shot.
      */
     fromInvoiceLineItemId: z.string().uuid().optional(),
+    /**
+     * «Срочно» of an order for a DEALER client — the dealer's own urgency, the
+     * same as the cabinet checkbox: the fee comes from the dealer's card / the
+     * global setting (never from the request) and is added to `price`.
+     */
+    urgent: z.boolean().optional(),
   })
   .superRefine((data, ctx) => {
     const hasLines = (data.lines?.length ?? 0) > 0;
@@ -1198,7 +1204,9 @@ export const dealerWizardOrderSchema = z
     /** «Срочно»: the server checks the dealer's card and adds its fee (a client amount is never read). */
     urgent: z.boolean().optional(),
     lines: z
-      .array(adminOrderLineSchema.omit({ customerType: true, designId: true, manualLineTotalMdl: true, manualUnitPriceMdl: true, contourCut: true, lfFileBatch: true }))
+      // «Резка по контуру» is open to dealers (same options and dealer rates as staff ordering for a
+      // dealer); «Пакет файлов» (`lfFileBatch`) stays staff-only.
+      .array(adminOrderLineSchema.omit({ customerType: true, designId: true, manualLineTotalMdl: true, manualUnitPriceMdl: true, lfFileBatch: true }))
       .min(1)
       .max(50),
   })
@@ -1208,6 +1216,7 @@ export const dealerWizardOrderSchema = z
       refineProductSelectionAtPath(withTier, ctx, ["lines", i]);
       refineLineFilesAtPath(withTier, ctx, ["lines", i]);
       refineLargeFormatLineAtPath(withTier, ctx, ["lines", i]);
+      refineLfContourAndBatchAtPath(withTier, ctx, ["lines", i]);
       refineSheetProductLineAtPath(withTier, ctx, ["lines", i]);
       refuseDealerPostcardPack(line, ctx, ["lines", i]);
       refineDtfLineAtPath(withTier, ctx, ["lines", i], true);
@@ -1353,7 +1362,8 @@ export const dealerOrderUpdateSchema = z
     /** «Срочно» on / off; omitted = unchanged. Staff urgency is never removed by the dealer. */
     urgent: z.boolean().optional(),
     lines: z
-      .array(adminOrderUpdateLineSchema.omit({ customerType: true, designId: true, manualLineTotalMdl: true, manualUnitPriceMdl: true, shopTotalMdl: true, contourCut: true, lfFileBatch: true }))
+      // «Резка по контуру» open to dealers like on create; `null` turns a stored cut off.
+      .array(adminOrderUpdateLineSchema.omit({ customerType: true, designId: true, manualLineTotalMdl: true, manualUnitPriceMdl: true, shopTotalMdl: true, lfFileBatch: true }))
       .min(1)
       .max(50),
   })
@@ -1363,6 +1373,7 @@ export const dealerOrderUpdateSchema = z
       refineProductSelectionAtPath(withTier, ctx, ["lines", i]);
       refineLineFilesAtPath(withTier, ctx, ["lines", i]);
       refineLfDuplicateFilesAtPath(withTier, ctx, ["lines", i]);
+      refineLfContourAndBatchAtPath(withTier, ctx, ["lines", i]);
       refineSheetProductLineAtPath(withTier, ctx, ["lines", i]);
       refuseDealerPostcardPack(line, ctx, ["lines", i]);
       refineDtfLineAtPath(withTier, ctx, ["lines", i], true);

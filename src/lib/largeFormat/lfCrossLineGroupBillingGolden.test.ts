@@ -214,17 +214,22 @@ describe("computeLargeFormatLineGroupBilling (golden)", () => {
     //   Total inner tile area = 90² + 3×20² = 8100 + 1200 = 9300 (cm²).
     //   90×90 share = 8100/9300 ≈ 87.10% → LM ≈ 1.12 × 0.871 = 0.9754.
     //   Each 20×20 share = 400/9300 ≈ 4.30% → LM ≈ 1.12 × 0.043 = 0.04817.
-    // Line prices (rounded MDL): materialSell = LM × 8.
-    //   90×90: 0.9754 × 8 = 7.80 → 8 MDL.
-    //   20×20 (each): 0.04817 × 8 = 0.385 → 0 MDL.
+    // Pooled line prices by area (rounded MDL): 90×90 0.9754 × 8 = 7.80 → 8,
+    // each 20×20 0.04817 × 8 = 0.385 → 0 — pooled total 8 MDL.
+    // Since 2026-12-22 the pooled total is split by each line's price ALONE
+    // (`lfPooledAllocation.ts`): 90×90 alone 0.91 × 8 = 7.28 → 7, each 20×20
+    // alone 0.21 × 8 = 1.68 → 2 (sum 13 > 8, so the pool wins and is split):
+    // 8 × 7/13 = 4.31, 8 × 2/13 = 1.23 → 4 + 1 + 1 + 1 = 7, the last lei to the
+    // largest remainder (90×90) → 5 + 1 + 1 + 1 = 8. Metres stay by area.
     // Dealer exempt from 100 MDL minimum.
     expect(results[1]!.calculatedLinearMeters).toBeCloseTo(0.9754, 3);
     expect(results[0]!.calculatedLinearMeters).toBeCloseTo(0.04817, 3);
 
-    expect(results[1]!.totalSellPriceMdl).toBe(8);
-    expect(results[0]!.totalSellPriceMdl).toBe(0);
-    expect(results[2]!.totalSellPriceMdl).toBe(0);
-    expect(results[3]!.totalSellPriceMdl).toBe(0);
+    expect(results[1]!.totalSellPriceMdl).toBe(5);
+    expect(results[0]!.totalSellPriceMdl).toBe(1);
+    expect(results[2]!.totalSellPriceMdl).toBe(1);
+    expect(results[3]!.totalSellPriceMdl).toBe(1);
+    expect(results.map((r) => r.standaloneTotalSellPriceMdl)).toEqual([2, 7, 2, 2]);
 
     // Group total sums to 8 MDL for dealer (no minimum uplift).
     const groupTotal = results.reduce((s, r) => s + r.totalSellPriceMdl, 0);
@@ -424,5 +429,74 @@ describe("computeLargeFormatLineGroupBilling — concrete roll (familyKey null)"
     // Both tiles share one row of the layout.
     const lm = results.reduce((s, r) => s + r.calculatedLinearMeters, 0);
     expect(lm).toBeLessThan(0.5);
+  });
+});
+
+// ─── Shared layout never costs a line more than alone (2026-12-22) ──────────
+
+describe("computeLargeFormatLineGroupBilling — split by standalone price", () => {
+  const paper = (): LfPricingMaterial[] => [
+    {
+      ...makeMattRoll({
+        id: "paper-107",
+        rollWidthM: "1.07",
+        printableWidthM: "1.02",
+        retailSellPerLm: 250,
+        dealerSellPerLm: 180,
+        costPerLm: 60,
+      }),
+      name: "PHOTO PAPER 200G 1.07*75m",
+    } as LfPricingMaterial,
+  ];
+  const lines = [
+    { lineIndex: 0, printWidthCm: 30, printHeightCm: 42, quantity: 1 },
+    { lineIndex: 1, printWidthCm: 60, printHeightCm: 90, quantity: 1 },
+  ];
+
+  it("photo paper 30×42 + 60×90 (dealer): each line ≤ alone, sum = pooled total", () => {
+    const base = { familyKey: null, materials: paper(), customerType: "dealer" as const, prod: prod(), avgInkCostPerMlMdl: 0 };
+    const alone = lines.map((l) => computeLargeFormatLineGroupBilling({ ...base, lines: [l] })[0]!.totalSellPriceMdl);
+    // Old split by area (pass the pooled totals as «standalone» = no re-split): the 60×90 went UP.
+    const byArea = computeLargeFormatLineGroupBilling({ ...base, lines, standaloneTotalsMdl: [null, null] });
+    expect(byArea[1]!.totalSellPriceMdl).toBeGreaterThan(alone[1]!);
+    const pooledTotal = byArea.reduce((s, r) => s + r.totalSellPriceMdl, 0);
+
+    const results = computeLargeFormatLineGroupBilling({ ...base, lines });
+    expect(results.reduce((s, r) => s + r.totalSellPriceMdl, 0)).toBe(Math.min(pooledTotal, alone[0]! + alone[1]!));
+    results.forEach((r, i) => {
+      expect(r.totalSellPriceMdl).toBeLessThanOrEqual(alone[i]!);
+      expect(r.standaloneTotalSellPriceMdl).toBe(alone[i]);
+      // Metres stay split by tile area.
+      expect(r.calculatedLinearMeters).toBeCloseTo(byArea[i]!.calculatedLinearMeters, 6);
+      expect(r.largeFormatLineData.totalSellPrice).toBe(r.totalSellPriceMdl);
+    });
+  });
+
+  it("caller's standalone prices win (one concrete roll: the one-line price)", () => {
+    const results = computeLargeFormatLineGroupBilling({
+      familyKey: null,
+      materials: paper(),
+      customerType: "dealer",
+      prod: prod(),
+      avgInkCostPerMlMdl: 0,
+      lines,
+      standaloneTotalsMdl: [54, 123],
+    });
+    const total = results.reduce((s, r) => s + r.totalSellPriceMdl, 0);
+    expect(results[0]!.totalSellPriceMdl).toBeLessThanOrEqual(54);
+    expect(results[1]!.totalSellPriceMdl).toBeLessThanOrEqual(123);
+    expect(total).toBeLessThanOrEqual(177);
+  });
+
+  it("a single line is unchanged (no standalone field)", () => {
+    const [r] = computeLargeFormatLineGroupBilling({
+      familyKey: null,
+      materials: paper(),
+      customerType: "dealer",
+      prod: prod(),
+      avgInkCostPerMlMdl: 0,
+      lines: [lines[1]!],
+    });
+    expect(r!.standaloneTotalSellPriceMdl).toBeUndefined();
   });
 });

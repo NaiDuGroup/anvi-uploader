@@ -27,6 +27,8 @@ export interface ResolvedOrderLines {
   resolved: ResolvedAdminOrderLine[];
   /** Sell total of each large-format line (by line index), from the shared roll packing. */
   lfLineTotalsMdl: Map<number, number>;
+  /** Lines of a shared layout (two or more): their price alone, by line index (`lfPooledAllocation.ts`). */
+  lfStandaloneTotalsMdl: Map<number, number>;
 }
 
 /**
@@ -51,6 +53,7 @@ export async function resolveOrderLines(
   }
   const resolved: ResolvedAdminOrderLine[] = new Array(lineInputs.length);
   const lfLineTotalsMdl = new Map<number, number>();
+  const lfStandaloneTotalsMdl = new Map<number, number>();
 
   // A custom size on the material's price list is billed as that preset, on its own (not pooled).
   for (const [, lineIndices] of groupLinesForPacking(await withMatchedLfSizePresets(lineInputs))) {
@@ -69,6 +72,9 @@ export async function resolveOrderLines(
         },
       };
       lfLineTotalsMdl.set(lineIndex, result.totalSellPriceMdl);
+      if (result.standaloneTotalSellPriceMdl !== undefined) {
+        lfStandaloneTotalsMdl.set(lineIndex, result.standaloneTotalSellPriceMdl);
+      }
     }
   }
 
@@ -82,7 +88,7 @@ export async function resolveOrderLines(
   // «Набор»: template check + set price (staff manual set price: applied again by the admin route).
   await applyGiftSetsToResolved(resolved, { allowManualPrice: false, storedPrices: opts?.storedGiftSetPrices });
 
-  return { resolved, lfLineTotalsMdl };
+  return { resolved, lfLineTotalsMdl, lfStandaloneTotalsMdl };
 }
 
 const ORDER_WITH_LINES_INCLUDE = {

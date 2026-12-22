@@ -693,6 +693,7 @@ export const en: TranslationDictionary = {
       lfEffectivePrintableWidthCm: (cm) =>
         `Printable width (across roll): ${Number.isInteger(cm) ? cm : cm.toFixed(1)} cm`,
       lfPackPreviewTitle: "Roll layout (schematic)",
+      lfPooledShareNote: (n, alone, cur) => `Part of a shared roll layout (${n} items) · alone it would be ${alone} ${cur}`,
       lfPackDoesNotFit: "This print size does not fit the material’s printable width (try rotating dimensions or another roll).",
       lfBulk: {
         pickButton: "File batch (wide format)",

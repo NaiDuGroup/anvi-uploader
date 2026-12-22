@@ -204,6 +204,7 @@ function CabinetLineDigestBody({
           parts={line.largeFormatSummary}
           fileCount={files.length}
           showQuantity
+          showContourCut
           className="mb-0"
         />
       ) : null;

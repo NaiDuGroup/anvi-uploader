@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   createOrderSchema,
   dealerWizardOrderSchema,
+  dealerOrderUpdateSchema,
   createAdminOrderSchema,
   updateAdminOrderSchema,
   updateOrderSchema,
@@ -765,6 +766,32 @@ describe("large format «Резка по контуру» and «Пакет фа�
       lines: [{ ...lfLine({ printWidthCm: 0.8, contourCut: { ...cut, insetMm: 4 } }) }],
     });
     expect(JSON.stringify(upd.error?.issues)).toContain("lf_contour_cut_inset_too_large");
+  });
+
+  it("dealer cabinet create / edit accept «Резка по контуру» (same checks), not «Пакет файлов»", () => {
+    const dealerLine: Record<string, unknown> = lfLine({ contourCut: cut });
+    delete dealerLine.customerType;
+    const created = dealerWizardOrderSchema.safeParse({ lines: [dealerLine] });
+    expect(created.success).toBe(true);
+    expect(created.data?.lines[0]?.contourCut).toEqual(cut);
+    const edited = dealerOrderUpdateSchema.safeParse({ lines: [dealerLine] });
+    expect(edited.success).toBe(true);
+    expect(edited.data?.lines[0]?.contourCut).toEqual(cut);
+    // `null` turns a stored cut off on edit.
+    expect(dealerOrderUpdateSchema.safeParse({ lines: [{ ...dealerLine, contourCut: null }] }).data?.lines[0]?.contourCut).toBeNull();
+    // Same rules as staff: ORACAL MATT / GLOSS only, a piece big enough to cut.
+    const banner = dealerWizardOrderSchema.safeParse({ lines: [{ ...dealerLine, materialFamilyKey: "BANNER FRONTLIT" }] });
+    expect(JSON.stringify(banner.error?.issues)).toContain("lf_contour_cut_family");
+    const small = dealerWizardOrderSchema.safeParse({ lines: [{ ...dealerLine, printWidthCm: 0.4 }] });
+    expect(JSON.stringify(small.error?.issues)).toContain("lf_contour_cut_too_small");
+    // «Пакет файлов» stays staff-only: the key is dropped.
+    const batch = dealerWizardOrderSchema.safeParse({ lines: [{ ...dealerLine, lfFileBatch: true }] });
+    expect(batch.data?.lines[0]).not.toHaveProperty("lfFileBatch");
+  });
+
+  it("staff create takes «Срочно» (dealer urgency) as a flag only", () => {
+    expect(createAdminOrderSchema.safeParse({ ...order(lfLine()), urgent: true }).data?.urgent).toBe(true);
+    expect(createAdminOrderSchema.safeParse({ ...order(lfLine()), urgent: "yes" }).success).toBe(false);
   });
 
   it("update lines take a material family key (as create), not both with a roll", () => {

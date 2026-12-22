@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import { cn } from "@/lib/utils";
+import { lfContourCutLabel } from "@/app/admin/(protected)/orders/new/lfContourCutWizard";
 import { formatPaperTypeLabel } from "@/lib/paperTypeLabel";
 import { parseDtfLineData } from "@/lib/dtf/parseDtfLineData";
 import { dtfZoneIdFromPaperType } from "@/lib/dtf/dtfConstants";
@@ -405,12 +406,15 @@ export const LfLineSummaryView = memo(function LfLineSummaryView({
   parts,
   fileCount,
   showQuantity = false,
+  showContourCut = false,
   className,
 }: {
   parts: LfLineSummaryParts;
   fileCount?: number;
   /** The staff list shows copies on each file instead. */
   showQuantity?: boolean;
+  /** Dealer cabinet: «Резка по контуру: …» chip (staff see it in «Отделка»). */
+  showContourCut?: boolean;
   className?: string;
 }) {
   const t = useLanguageStore((s) => s.t);
@@ -442,6 +446,14 @@ export const LfLineSummaryView = memo(function LfLineSummaryView({
         </>
       ) : null}
       {parts.canvasEdge === "white" ? <WhiteEdgeBadge /> : null}
+      {showContourCut && parts.contourCut ? (
+        <span
+          data-testid="lf-line-contour-cut"
+          className="inline-flex shrink-0 items-center rounded-md border border-sky-200 bg-white px-1.5 py-0.5 text-[11px] font-medium leading-none text-sky-900"
+        >
+          {lfContourCutLabel(parts.contourCut, t.admin.newOrderPage.lfContourCut)}
+        </span>
+      ) : null}
       {showQuantity && parts.quantity > 1 && (
         <>
           <span className="text-gray-300" aria-hidden>·</span>

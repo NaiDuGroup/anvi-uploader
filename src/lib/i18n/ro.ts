@@ -701,6 +701,7 @@ export const ro: TranslationDictionary = {
       lfEffectivePrintableWidthCm: (cm) =>
         `Lățime imprimabilă (pe lățimea ruloului): ${Number.isInteger(cm) ? cm : cm.toFixed(1)} cm`,
       lfPackPreviewTitle: "Aranjament pe rolă (schematic)",
+      lfPooledShareNote: (n, alone, cur) => `Parte din aranjamentul comun pe rolă (${n} poz.) · separat ar fi ${alone} ${cur}`,
       lfPackDoesNotFit:
         "Dimensiunea nu încape în lățimea imprimabilă a materialului (încercați altă orientare sau alt rulou).",
       lfBulk: {

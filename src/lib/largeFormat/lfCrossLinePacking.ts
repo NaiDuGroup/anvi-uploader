@@ -39,6 +39,7 @@ import {
   computeLfInkSellPriceMdl,
 } from "./lfInkSellPricing";
 import { applyGroupMinimumSellTotal } from "./lfMinimumLineSell";
+import { allocatePooledPricingsByStandalone } from "./lfPooledAllocation";
 import { fetchFamilyRolls, type LfFamilyRollCandidate } from "./lfFamilyBilling";
 import { findLfPricingMaterials, type LfPricingMaterial } from "./lfMaterialStock";
 import type { ProductionCostsConfig } from "../accounting/types";
@@ -49,6 +50,11 @@ export interface CrossLinePackResult {
   largeFormatLineData: LargeFormatLineData;
   totalSellPriceMdl: number;
   calculatedLinearMeters: number;
+  /**
+   * Shared layout of two or more lines: what this line costs priced alone (the
+   * weight of its share, `lfPooledAllocation.ts`). Not stored on the line.
+   */
+  standaloneTotalSellPriceMdl?: number;
 }
 
 /**
@@ -282,6 +288,13 @@ export function computeLargeFormatLineGroupBilling(params: {
   prod: ProductionCostsConfig;
   avgInkCostPerMlMdl: number;
   lines: readonly LargeFormatLineGroupLineInput[];
+  /**
+   * Price of each line ordered alone (same order as `lines`). Two or more
+   * lines split the pooled total in proportion to these, never above them
+   * (`allocatePooledPricingsByStandalone`). Omitted: each line priced alone by
+   * this same group billing (family lines — a lone family line is billed so).
+   */
+  standaloneTotalsMdl?: readonly (number | null)[];
 }): CrossLinePackResult[] {
   const { familyKey, materials, customerType, prod, avgInkCostPerMlMdl, lines } =
     params;
@@ -424,10 +437,34 @@ export function computeLargeFormatLineGroupBilling(params: {
 
   const effectiveMinTotalMdl =
     customerType === "dealer" ? 0 : prod.lfMinimumLineTotalMdl;
-  const { pricings: adjustedPricings } = applyGroupMinimumSellTotal(
+  const { pricings: minimumPricings } = applyGroupMinimumSellTotal(
     intermediates.map((r) => r.pricing),
     effectiveMinTotalMdl,
   );
+
+  // ── Phase 2b: split the pooled total by the lines' standalone prices ──
+  // A line never costs more in the shared layout than alone; the shares add
+  // up to the pooled total (or each line keeps its standalone price when the
+  // pool is not cheaper).
+  const standaloneTotals: (number | null)[] | null =
+    lines.length < 2
+      ? null
+      : params.standaloneTotalsMdl
+        ? [...params.standaloneTotalsMdl]
+        : lines.map((l) => {
+            try {
+              return computeLargeFormatLineGroupBilling({
+                ...params,
+                lines: [l],
+                standaloneTotalsMdl: undefined,
+              })[0]!.totalSellPriceMdl;
+            } catch {
+              return null;
+            }
+          });
+  const adjustedPricings = standaloneTotals
+    ? allocatePooledPricingsByStandalone(minimumPricings, standaloneTotals)
+    : minimumPricings;
 
   // ── Phase 3: build final results ──
 
@@ -487,6 +524,9 @@ export function computeLargeFormatLineGroupBilling(params: {
       largeFormatLineData: lineData,
       totalSellPriceMdl: finalPricing.totalSellPrice,
       calculatedLinearMeters: finalPricing.calculatedLinearMeters,
+      ...(standaloneTotals && typeof standaloneTotals[i] === "number"
+        ? { standaloneTotalSellPriceMdl: standaloneTotals[i]! }
+        : {}),
     });
   }
 
@@ -602,12 +642,38 @@ export async function resolveLargeFormatLineGroup(
   const prod = parseProductionCostsJson(acct.productionCosts);
   const avgInkCostPerMl: number = (await printerInkCostPerMl(prisma, PrinterCode.LargeFormat)) ?? 0;
 
+  // One concrete roll: a line alone takes the one-line path (`resolveLargeFormatLine`,
+  // own roll pack + per-line retail minimum) — that is the price it must never exceed.
+  // Family lines alone are billed by this group billing itself (computed inside).
+  const standaloneTotalsMdl: (number | null)[] | undefined =
+    familyKey || inputs.length < 2
+      ? undefined
+      : await Promise.all(
+          inputs.map(async ({ input }) => {
+            try {
+              const alone = await resolveLargeFormatLine({
+                largeFormatMaterialId: input.largeFormatMaterialId!,
+                printWidthCm: input.printWidthCm!,
+                printHeightCm: input.printHeightCm!,
+                quantity: input.quantity!,
+                customerType: input.customerType!,
+                lfSizePresetId: input.lfSizePresetId ?? null,
+              });
+              return alone.totalSellPriceMdl;
+            } catch (error) {
+              if (error instanceof AdminOrderResolveError) return null;
+              throw error;
+            }
+          }),
+        );
+
   const results = computeLargeFormatLineGroupBilling({
     familyKey,
     materials: orderedMaterials,
     customerType,
     prod,
     avgInkCostPerMlMdl: avgInkCostPerMl,
+    standaloneTotalsMdl,
     lines: inputs.map(({ lineIndex, input }) => ({
       lineIndex,
       printWidthCm: input.printWidthCm!,

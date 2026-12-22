@@ -250,7 +250,8 @@ export function AdminCustomerForm({
 
         <div className="min-w-0 sm:col-span-8 lg:col-span-9">
           <label className="block text-sm font-medium mb-1.5">
-            {t.upload.notesLabel}
+            {/* Order.notes — the same field the dealer fills in the cabinet, the same name. */}
+            {t.cabinet.newOrder.wizardNotesTitle}
           </label>
           <textarea
             value={value.notes}

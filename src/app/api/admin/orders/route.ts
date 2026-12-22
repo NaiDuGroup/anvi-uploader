@@ -30,6 +30,8 @@ import {
 import { logNameHintsLeft } from "@/lib/orderNameHintsLog";
 import { isStaffOrderFileUrl, orderFileUrlIssues } from "@/lib/library/libraryKeys";
 import { recordLibraryUse } from "@/lib/library/libraryUsage";
+import { loadDealerUrgencyOffer } from "@/lib/dealerUrgencyServer";
+import { dealerUrgencyOnColumns, priceWithUrgencyFee, URGENCY_LOG_ACTIONS } from "@/lib/dealerUrgency";
 
 const staffOrder: OrderAnswer = (o) => serializeOrderWithPrice(o);
 
@@ -98,6 +100,20 @@ export async function POST(request: NextRequest) {
       if (linked) clientId = linked;
     }
 
+    // «Срочно» for a dealer client: the dealer's own urgency, exactly as the cabinet
+    // checkbox (fee from the dealer's card / the global setting, added to the price).
+    let urgencyFee: number | null = null;
+    if (validated.urgent === true) {
+      const offer = clientId ? await loadDealerUrgencyOffer(prisma, clientId) : { available: false as const };
+      if (!offer.available) {
+        return NextResponse.json(
+          { error: "Urgency is not available for this client", code: "urgency_unavailable" },
+          { status: 400 },
+        );
+      }
+      urgencyFee = offer.feeMdl;
+    }
+
     const lineInputs = normalizeAdminOrderLineInputs(validated);
     const { resolved } = await resolveOrderLines(lineInputs);
     await assertArtworkOfLines(resolved);
@@ -117,8 +133,11 @@ export async function POST(request: NextRequest) {
         clientName: clientNameForOrder,
         clientId: clientId ?? undefined,
         notes: validated.notes,
-        price: toOrderPriceDecimal(validated.price) ?? undefined,
+        // Staff type the goods price; with dealer urgency the stored price is goods + fee
+        // (`staffPriceToStored`), as on a cabinet order.
+        price: toOrderPriceDecimal(priceWithUrgencyFee(validated.price ?? null, urgencyFee)) ?? undefined,
         ...denorm,
+        ...(urgencyFee !== null ? dealerUrgencyOnColumns(urgencyFee, user.id, new Date()) : {}),
         status: "SENT_TO_WORKSHOP",
         isWorkshop: true,
         createdBy: user.id,
@@ -131,6 +150,19 @@ export async function POST(request: NextRequest) {
       actorId: user.id,
       afterCreate: async (tx, out) => {
         await logNameHintsLeft(tx, { orderId: out.id, userId: user.id, before: null, after: out });
+        if (urgencyFee !== null) {
+          await tx.orderLog.create({
+            data: {
+              orderId: out.id,
+              userId: user.id,
+              action: URGENCY_LOG_ACTIONS.dealerOn,
+              field: "isPrio",
+              oldValue: "false",
+              newValue: "true",
+              metadata: { feeMdl: urgencyFee, goodsTotalMdl: validated.price ?? null, byStaff: true },
+            },
+          });
+        }
         // «Из библиотеки»: count one use of each library file the order reuses.
         await recordLibraryUse(tx, resolved.flatMap((r) => r.input.files.map((f) => f.fileUrl)));
         if (!validated.fromInvoiceLineItemId) return;

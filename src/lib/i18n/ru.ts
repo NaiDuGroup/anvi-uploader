@@ -732,6 +732,7 @@ export const ru: TranslationDictionary = {
       lfEffectivePrintableWidthCm: (cm) =>
         `Полезная ширина (поперёк рулона): ${Number.isInteger(cm) ? cm : cm.toFixed(1)} см`,
       lfPackPreviewTitle: "Раскладка на рулоне (схема)",
+      lfPooledShareNote: (n, alone, cur) => `Часть общей раскладки рулона (${n} поз.) · отдельно было бы ${alone} ${cur}`,
       lfPackDoesNotFit:
         "Размер не помещается в полезную ширину материала (попробуйте другую ориентацию или рулон).",
       lfBulk: {

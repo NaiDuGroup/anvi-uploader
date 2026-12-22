@@ -339,6 +339,8 @@ import {
 } from "@/lib/largeFormat/lfContourCut";
 import { lfContourCutLabel, lfContourCutPieceMessage, lfRollPickQuantity, lfSelectionAllowsContourCut } from "./lfContourCutWizard";
 import { LfBulkSlotNote, LfContourCutFields } from "./LfContourCutFields";
+import { allocatePooledPricingsByStandalone } from "@/lib/largeFormat/lfPooledAllocation";
+import { resolveDealerUrgencyOffer } from "@/lib/dealerUrgency";
 import { allocateLineTotalByQuantity, lfCutGroupQuantity, lfCutMergeGroups, lfCutRowCopies } from "./lfCutMergeRows";
 import {
   expandLfBulkSelection,
@@ -3633,9 +3635,45 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
   const [staffUrgencyFeeMdl, setStaffUrgencyFeeMdl] = useState(0);
   /** Edit: the order was made by staff (`createdByStaff` of the GET) — «Без цены» rules of staff goods orders. */
   const [editCreatedByStaff, setEditCreatedByStaff] = useState(true);
-  /** Dealer mode: «Срочно» checkbox (initialised once from the order / the first quote). */
+  /** Dealer mode: «Срочно» checkbox (initialised once from the order / the first quote). Staff for a dealer: the same box. */
   const [dealerUrgent, setDealerUrgent] = useState(false);
   const dealerUrgentInitRef = useRef(false);
+  /**
+   * Staff creating an order for a dealer client: the dealer's «Срочно» offer (fee
+   * from their card / the global setting), the same checkbox as in the cabinet.
+   * Null = not a dealer / urgency unavailable / still loading.
+   */
+  const [staffUrgencyOffer, setStaffUrgencyOffer] = useState<{ clientId: string; feeMdl: number } | null>(null);
+  const staffUrgencyClientId: string | null =
+    !dealerMode && !editOrderId && customer.selectedClient?.isDealer === true ? customer.selectedClient.id : null;
+  useEffect(() => {
+    if (!staffUrgencyClientId) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await fetch(`/api/admin/clients/${staffUrgencyClientId}`);
+        if (!res.ok) return;
+        const c = (await res.json()) as {
+          isDealer?: boolean;
+          urgencyDisabled?: boolean | null;
+          dealerUrgency?: { amountMdl?: number | null; globalFeeMdl?: number | null };
+        };
+        const offer = resolveDealerUrgencyOffer(
+          { globalFeeMdl: c.dealerUrgency?.globalFeeMdl ?? 0 },
+          { isDealer: c.isDealer === true, urgencyFeeMdl: c.dealerUrgency?.amountMdl ?? null, urgencyDisabled: c.urgencyDisabled },
+        );
+        if (!cancelled) setStaffUrgencyOffer(offer.available ? { clientId: staffUrgencyClientId, feeMdl: offer.feeMdl } : null);
+      } catch {
+        // No offer: no checkbox (the order is made without urgency).
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [staffUrgencyClientId]);
+  /** Fee of the staff «Срочно» checkbox for the picked dealer, or null (no checkbox). */
+  const staffUrgencyOfferFeeMdl: number | null =
+    staffUrgencyClientId && staffUrgencyOffer?.clientId === staffUrgencyClientId ? staffUrgencyOffer.feeMdl : null;
 
   const mugProductItems = bootstrap.mugProducts;
   const notebookProductItems = bootstrap.notebookProducts;
@@ -4805,8 +4843,13 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
   // Dealer wizard: a row that appears without an assign (added, or a dropped file —
   // hydrated rows come with theirs) starts without a type. Runs before the
   // default assign of `syncAssignForSlots` lands, so it sees the new rows.
+  // Staff ordering for a dealer (dealer price tier) gets the same rule — owner 2026-12-22:
+  // staff for a dealer = the dealer's cabinet (see the effect below for rows made before).
+  const rowsStartUntyped: boolean =
+    dealerMode ||
+    (customer.customerType === "dealer" && !editOrderId && !repeatOrderId && !(searchParams.get("designs") ?? initialDesigns));
   useEffect(() => {
-    if (!dealerMode) return;
+    if (!rowsStartUntyped) return;
     const fresh = slots.filter((x) => !assignBySlot[x.id]).map((x) => x.id);
     const gone = [...untypedSlotIds].filter((id) => !slots.some((x) => x.id === id));
     if (fresh.length === 0 && gone.length === 0) return;
@@ -4817,7 +4860,36 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       for (const id of gone) next.delete(id);
       return next;
     });
-  }, [dealerMode, slots, assignBySlot, untypedSlotIds]);
+  }, [rowsStartUntyped, slots, assignBySlot, untypedSlotIds]);
+
+  // Staff wizard: rows made before a dealer was picked still carry the default
+  // «Печать на бумаге» nobody chose — they become untyped like the cabinet's; back
+  // to a retail client they show their default type again (staff retail unchanged).
+  useEffect(() => {
+    if (dealerMode) return;
+    if (rowsStartUntyped) {
+      const stale = slots.filter((x) => {
+        const a = assignBySlot[x.id];
+        return (
+          a != null &&
+          a.productType === "paper_print" &&
+          !a.designId &&
+          !x.sourceOrderLineId &&
+          !isBulkSlot(x) &&
+          !touchedSlotIds.has(x.id) &&
+          !untypedSlotIds.has(x.id)
+        );
+      });
+      if (stale.length === 0) return;
+      setUntypedSlotIds((prev) => {
+        const next = new Set(prev);
+        for (const x of stale) next.add(x.id);
+        return next;
+      });
+    } else if (untypedSlotIds.size > 0) {
+      setUntypedSlotIds(new Set());
+    }
+  }, [dealerMode, rowsStartUntyped, slots, assignBySlot, touchedSlotIds, untypedSlotIds]);
 
   useEffect(() => {
     syncAssignForSlots();
@@ -5039,6 +5111,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     };
     groupSize: number;
     slotTotalPriceMdl: number;
+    /** Two or more rows: this row's price alone (its share never exceeds it). */
+    standaloneTotalMdl?: number;
     /**
      * The concrete roll picked for this group (cheapest total sell). Wizard
      * uses this to render "рассчитано по рулону X м" so the label always
@@ -5058,6 +5132,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       effH: number;
       quantity: number;
       customerType: LargeFormatCustomerType;
+      /** The row as entered (its price alone: `lfSlotPricing`). */
+      assign: SlotAssign;
     };
 
     const familyGroupsMap = new Map<
@@ -5121,11 +5197,12 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
           effH,
           quantity: q,
           customerType: a.lfCustomerType,
+          assign: a,
         });
       } else {
         familyGroupsMap.set(groupKey, {
           infos: [
-            { slotId: s.id, effW, effH, quantity: q, customerType: a.lfCustomerType },
+            { slotId: s.id, effW, effH, quantity: q, customerType: a.lfCustomerType, assign: a },
           ],
           members,
           concrete,
@@ -5133,13 +5210,14 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       }
     }
 
-    for (const [, { infos, members, concrete }] of familyGroupsMap) {
-      // Include single-line families too — cheapest-roll may still differ
-      // from the narrowest sufficient (e.g. rotation-friendly wider roll).
-      // A lone concrete-roll slot keeps its own single-line price.
-      if (infos.length === 0) continue;
-      if (concrete && infos.length < 2) continue;
-
+    /**
+     * One shared layout, step for step like the server's
+     * `computeLargeFormatLineGroupBilling`: cheapest roll of the members, metres
+     * by tile area, each slot priced (material + ink, each rounded per slot),
+     * the group lifted to the retail minimum. Rounding the group total once
+     * instead drifts a few MDL from the price the server stores.
+     */
+    const priceGroup = (infos: readonly SlotInfo[], members: readonly AdminLargeFormatMaterialJson[]) => {
       const customerType = infos[0]!.customerType;
 
       // Build tiles once (identical for every candidate roll).
@@ -5189,11 +5267,11 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
           best = { mat: cand, printableCm, pack, totalLm, materialSellMdl };
         }
       }
-      if (!best) continue;
+      if (!best) return null;
 
-      const { mat: groupMat, printableCm, pack, totalLm } = best;
+      const { mat: groupMat, pack, totalLm } = best;
       const totalArea = pack.placements.reduce(
-        (s, p) => s + p.widthCm * p.heightCm,
+        (sum, p) => sum + p.widthCm * p.heightCm,
         0,
       );
 
@@ -5202,11 +5280,6 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         avgCostPerLm: groupMat.avgPurchaseCostPerLinearMeter,
       });
 
-      // Per-slot pricing, step for step like the server's
-      // `computeLargeFormatLineGroupBilling`: allocate LM by tile area, price
-      // each slot (material + ink, each rounded per slot), then lift the group
-      // to the retail minimum. Rounding the group total once instead drifts
-      // a few MDL from the price the server stores.
       const pe = lfPrintEconomicsPayload;
       const slotPricings: LfMaterialPricingResult[] = infos.map((info, idx) => {
         const slotArea = pack.placements
@@ -5247,10 +5320,47 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
           computeLfInkSellPriceMdl(econ.inkCostMdl, customerType, pe),
         );
       });
-      const { pricings: finalPricings } = applyGroupMinimumSellTotal(
+      const { pricings } = applyGroupMinimumSellTotal(
         slotPricings,
         customerType === "dealer" ? 0 : lfMinimumLineTotalMdlEffective,
       );
+      return { best, pricings };
+    };
+
+    for (const [, { infos, members, concrete }] of familyGroupsMap) {
+      // Include single-line families too — cheapest-roll may still differ
+      // from the narrowest sufficient (e.g. rotation-friendly wider roll).
+      // A lone concrete-roll slot keeps its own single-line price.
+      if (infos.length === 0) continue;
+      if (concrete && infos.length < 2) continue;
+
+      const priced = priceGroup(infos, members);
+      if (!priced) continue;
+      const { best, pricings: pooledPricings } = priced;
+      const { mat: groupMat, printableCm, pack } = best;
+
+      // Two or more rows: the pooled total split by each row's price alone, never
+      // above it (`lfPooledAllocation.ts`, like the server). Alone = the one-line
+      // price on a concrete roll; a family row alone = this group billing on it.
+      const standaloneTotals: (number | null)[] | null =
+        infos.length < 2
+          ? null
+          : infos.map((info) => {
+              if (concrete) {
+                const alone = lfSlotPricing(
+                  info.assign,
+                  lfById,
+                  lfMaterialItems,
+                  lfPrintEconomicsPayload,
+                  lfMinimumLineTotalMdlEffective,
+                );
+                return alone?.lf.ok ? alone.lf.pricing.totalSellPrice : null;
+              }
+              return priceGroup([info], members)?.pricings[0]?.totalSellPrice ?? null;
+            });
+      const finalPricings = standaloneTotals
+        ? allocatePooledPricingsByStandalone(pooledPricings, standaloneTotals)
+        : pooledPricings;
 
       const diagram = {
         printableWidthCm: printableCm,
@@ -5267,11 +5377,13 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       for (let idx = 0; idx < infos.length; idx++) {
         const info = infos[idx]!;
         const slotPrice = finalPricings[idx]!.totalSellPrice;
+        const alone = standaloneTotals?.[idx];
 
         result.set(info.slotId, {
           diagram,
           groupSize: infos.length,
           slotTotalPriceMdl: slotPrice,
+          ...(typeof alone === "number" ? { standaloneTotalMdl: alone } : {}),
           billingMaterialId: groupMat.id,
           billingMaterialName: groupMat.name,
           billingRollWidthMeters: Number(groupMat.rollWidthMeters),
@@ -5290,24 +5402,90 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
   ]);
 
   /**
-   * Dealer mode: server prices of LF lines (`/api/large-format-quote`, request
-   * JSON → total; null = failed). The dealer bundle has the ink SELL rate only,
-   * and the server rounds ink cost to whole lei before the markup, so a local
-   * total can be 1 lei off; the preview shows the server's figure once loaded.
+   * Dealer mode: the server prices of ALL the order's wide-format lines at once
+   * (`/api/large-format-quote/order` — the same resolver as order create, shared
+   * roll layouts included). The dealer bundle has the ink SELL rate only and the
+   * server rounds ink cost to whole lei before the markup, so a local total can
+   * be 1 lei off: step 1 shows the server's figures once loaded, the same the
+   * confirm step and the saved order get.
    */
-  const [dealerLfQuotes, setDealerLfQuotes] = useState<Record<string, number | null>>({});
-  const dealerLfQuotesRef = useRef(dealerLfQuotes);
-  dealerLfQuotesRef.current = dealerLfQuotes;
-  /** Dealer mode: the server total of this row / merged cut line, when loaded. */
+  const dealerLfOrderQuoteLines = useMemo((): { slotId: string; req: Record<string, unknown> }[] => {
+    if (!dealerMode) return [];
+    const out: { slotId: string; req: Record<string, unknown> }[] = [];
+    const cutGroups = wizardLfCutMergeGroups(slots, assignBySlot);
+    for (const s of slots) {
+      const a = assignBySlot[s.id];
+      if (!a || a.productType !== "large_format_print" || untypedSlotIds.has(s.id)) continue;
+      // A merged «Резка по контуру» line is one order line: quoted on its first row, all pieces.
+      const group = cutGroups.get(s.id);
+      if (group && group[0] !== s.id) continue;
+      const req = dealerLfQuoteRequest(a, group ? lfCutGroupQuantity(group, assignBySlot) : undefined);
+      if (req) out.push({ slotId: s.id, req });
+    }
+    return out;
+  }, [dealerMode, slots, assignBySlot, untypedSlotIds]);
+  const dealerLfOrderQuoteKey: string = useMemo(
+    () => JSON.stringify(dealerLfOrderQuoteLines.map((l) => l.req)),
+    [dealerLfOrderQuoteLines],
+  );
+  /** Answers by request key (one per line set; null = the request failed). */
+  const [dealerLfOrderQuotes, setDealerLfOrderQuotes] = useState<
+    Record<string, ({ totalSellPriceMdl: number; standaloneSellPriceMdl?: number } | null)[] | null>
+  >({});
+  const dealerLfOrderQuotesRef = useRef(dealerLfOrderQuotes);
+  dealerLfOrderQuotesRef.current = dealerLfOrderQuotes;
+  useEffect(() => {
+    if (dealerLfOrderQuoteLines.length === 0) return;
+    const key = dealerLfOrderQuoteKey;
+    if (key in dealerLfOrderQuotesRef.current) return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        let lines: ({ totalSellPriceMdl: number; standaloneSellPriceMdl?: number } | null)[] | null = null;
+        try {
+          const res = await fetch("/api/large-format-quote/order", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ lines: JSON.parse(key) as unknown[] }),
+          });
+          const json = (await res.json().catch(() => null)) as { ok?: boolean; lines?: unknown } | null;
+          if (res.ok && json?.ok && Array.isArray(json.lines)) {
+            lines = json.lines.map((l) => {
+              const v = l as { totalSellPriceMdl?: unknown; standaloneSellPriceMdl?: unknown } | null;
+              if (!v || typeof v.totalSellPriceMdl !== "number") return null;
+              return {
+                totalSellPriceMdl: v.totalSellPriceMdl,
+                ...(typeof v.standaloneSellPriceMdl === "number" ? { standaloneSellPriceMdl: v.standaloneSellPriceMdl } : {}),
+              };
+            });
+          }
+        } catch {
+          lines = null;
+        }
+        if (cancelled) return;
+        setDealerLfOrderQuotes((prev) => ({ ...prev, [key]: lines }));
+      })();
+    }, 400);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [dealerLfOrderQuoteLines, dealerLfOrderQuoteKey]);
+  /** Dealer mode: the server price of each quoted row (a merged cut line: on its first row), when loaded. */
+  const dealerLfServerBySlot = useMemo((): Map<string, { totalSellPriceMdl: number; standaloneSellPriceMdl?: number }> => {
+    const out = new Map<string, { totalSellPriceMdl: number; standaloneSellPriceMdl?: number }>();
+    const answer = dealerLfOrderQuotes[dealerLfOrderQuoteKey];
+    if (!answer) return out;
+    dealerLfOrderQuoteLines.forEach((l, i) => {
+      const v = answer[i];
+      if (v) out.set(l.slotId, v);
+    });
+    return out;
+  }, [dealerLfOrderQuotes, dealerLfOrderQuoteKey, dealerLfOrderQuoteLines]);
+  /** Dealer mode: the server total of this row / merged cut line (its first row), when loaded. */
   const dealerLfServerTotal = useCallback(
-    (a: SlotAssign, quantity?: number): number | undefined => {
-      if (!dealerMode) return undefined;
-      const req = dealerLfQuoteRequest(a, quantity);
-      if (!req) return undefined;
-      const v = dealerLfQuotes[JSON.stringify(req)];
-      return typeof v === "number" ? v : undefined;
-    },
-    [dealerMode, dealerLfQuotes],
+    (slotId: string): number | undefined => dealerLfServerBySlot.get(slotId)?.totalSellPriceMdl,
+    [dealerLfServerBySlot],
   );
 
   /**
@@ -5332,7 +5510,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       if (!lead) continue;
       const quantity = lfCutGroupQuantity(ids, assignBySlot);
       const lineTotalMdl =
-        dealerLfServerTotal(lead, quantity) ??
+        dealerLfServerTotal(ids[0]!) ??
         lfComputedLineTotalMdl(
           { ...lead, copiesStr: String(quantity) },
           lfById,
@@ -5355,56 +5533,6 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     }
     return result;
   }, [slots, assignBySlot, lfById, lfMaterialItems, lfPrintEconomicsPayload, lfMinimumLineTotalMdlEffective, dealerLfServerTotal]);
-
-  /** Dealer mode: the quote requests of the LF lines priced alone (not a pooled family group). */
-  const dealerLfQuoteKeys = useMemo((): string[] => {
-    if (!dealerMode) return [];
-    const keys = new Set<string>();
-    const cutGroups = wizardLfCutMergeGroups(slots, assignBySlot);
-    for (const s of slots) {
-      const a = assignBySlot[s.id];
-      if (!a || a.productType !== "large_format_print") continue;
-      const group = cutGroups.get(s.id);
-      if (group && group[0] !== s.id) continue;
-      // Family / pooled rows are billed by the order's roll grouping, which the
-      // one-line quote does not do: they keep the local price (server on confirm).
-      if (!group && lfFamilyGroupData.has(s.id)) continue;
-      const req = dealerLfQuoteRequest(a, group ? lfCutGroupQuantity(group, assignBySlot) : undefined);
-      if (req) keys.add(JSON.stringify(req));
-    }
-    return [...keys];
-  }, [dealerMode, slots, assignBySlot, lfFamilyGroupData]);
-
-  useEffect(() => {
-    const missing = dealerLfQuoteKeys.filter((k) => !(k in dealerLfQuotesRef.current));
-    if (missing.length === 0) return;
-    let cancelled = false;
-    const timer = window.setTimeout(() => {
-      void (async () => {
-        for (const key of missing) {
-          if (cancelled) return;
-          let total: number | null = null;
-          try {
-            const res = await fetch("/api/large-format-quote", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: key,
-            });
-            const json = (await res.json().catch(() => null)) as { ok?: boolean; totalSellPriceMdl?: unknown } | null;
-            if (res.ok && json?.ok && typeof json.totalSellPriceMdl === "number") total = json.totalSellPriceMdl;
-          } catch {
-            total = null;
-          }
-          if (cancelled) return;
-          setDealerLfQuotes((prev) => ({ ...prev, [key]: total }));
-        }
-      })();
-    }, 400);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [dealerLfQuoteKeys]);
 
   const editPageBlocking =
     Boolean(editOrderId) && !editLoadError && editLoading;
@@ -5448,9 +5576,9 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       const cutGroup = lfCutGroupData.get(slotId);
       if (cutGroup) return cutGroup.slotTotalPriceMdl;
       const groupData = lfFamilyGroupData.get(slotId);
-      // Dealer: the server's price of a line priced alone (not roll-grouped), once loaded.
-      if (!groupData) {
-        const serverTotal = dealerLfServerTotal(a);
+      // Dealer: the server's price of the line (shared roll layouts included), once loaded.
+      if (a.productType === "large_format_print") {
+        const serverTotal = dealerLfServerTotal(slotId);
         if (serverTotal !== undefined) return serverTotal;
       }
       if (
@@ -7926,6 +8054,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         notes: customer.notes.trim() || undefined,
         price: priceField,
         fromInvoiceLineItemId: fromInvoiceLineItemId ?? undefined,
+        // Dealer client: «Срочно» as in the cabinet (the server adds the dealer's fee).
+        ...(staffUrgencyOfferFeeMdl != null && dealerUrgent ? { urgent: true } : {}),
       };
       const submitId: string = await contentSubmitId(
         dealerMode ? { notes: customer.notes.trim(), urgent: dealerUrgentForSubmit() === true } : staffForm,
@@ -9262,10 +9392,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                             : "";
                         }
                         if (a.productType === "large_format_print") {
-                          const dealerServerLf =
-                            !cutGroupSlot && !familyGroupSlot
-                              ? dealerLfServerTotal(a)
-                              : undefined;
+                          const dealerServerLf = !cutGroupSlot ? dealerLfServerTotal(s.id) : undefined;
                           const autoLf = cutGroupSlot
                             ? cutGroupSlot.slotTotalPriceMdl
                             : dealerServerLf !== undefined
@@ -9935,20 +10062,27 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                           contourCutSettings: lfPrintEconomicsPayload?.lfContourCut ?? null,
                                         });
                                       }
-                                      // «Line total» = print + storefront finishing / roll-up set (same as the line price).
+                                      // «Line total» = print + storefront finishing / roll-up set (same as the line price),
+                                      // the same in the cabinet and in the staff wizard: a merged cut line its total,
+                                      // a row of a shared roll layout its share (the row price), else the line alone.
                                       // Dealer: the server's line price once loaded (local ink rounding can be 1 lei off).
-                                      const dealerBreakdownTotal: number | undefined = !dealerMode
-                                        ? undefined
-                                        : cutGroupSlot
-                                          ? cutGroupSlot.lineTotalMdl
-                                          : !familyGroupSlot
-                                            ? dealerLfServerTotal(a)
-                                            : // Roll-grouped row: its share, as the row price.
-                                              familyGroupSlot.slotTotalPriceMdl;
+                                      const breakdownTotal: number | undefined = cutGroupSlot
+                                        ? cutGroupSlot.lineTotalMdl
+                                        : ((dealerMode ? dealerLfServerTotal(s.id) : undefined) ??
+                                          familyGroupSlot?.slotTotalPriceMdl);
+                                      // Shared roll layout of 2+ rows: «часть общей раскладки рулона · отдельно N».
+                                      const pooledStandaloneMdl: number | null =
+                                        !cutGroupSlot && familyGroupSlot && familyGroupSlot.groupSize > 1
+                                          ? ((dealerMode
+                                              ? dealerLfServerBySlot.get(s.id)?.standaloneSellPriceMdl
+                                              : undefined) ??
+                                            familyGroupSlot.standaloneTotalMdl ??
+                                            null)
+                                          : null;
                                       const lfTotals =
                                         lfResult && lfResult.ok && qCop !== null
                                           ? lfWizardLineTotalBreakdownMdl(
-                                              dealerBreakdownTotal ?? lfResult.pricing.totalSellPrice,
+                                              breakdownTotal ?? lfResult.pricing.totalSellPrice,
                                               { widthCm: wp, heightCm: hp, quantity: qCop },
                                               a.lfExtras,
                                             )
@@ -10008,9 +10142,9 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                               }}
                                             />
                                           </div>
-                                          {!dealerMode &&
-                                          (a.lfContourCut ||
-                                            lfSelectionAllowsContourCut(a.lfSelectionValue, a.lfMaterialId, lfMaterialItems)) ? (
+                                          {/* «Резка по контуру»: the same options for the dealer in the cabinet and for staff. */}
+                                          {a.lfContourCut ||
+                                          lfSelectionAllowsContourCut(a.lfSelectionValue, a.lfMaterialId, lfMaterialItems) ? (
                                             <LfContourCutFields
                                               value={a.lfContourCut ?? null}
                                               onChange={(lfContourCut) => updateSlot(s.id, { lfContourCut })}
@@ -10352,6 +10486,18 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                                             {lfTotals?.totalMdl ?? lfResult.pricing.totalSellPrice}{" "}
                                                             {t.admin.currency}
                                                           </span>
+                                                          {pooledStandaloneMdl != null && familyGroupSlot ? (
+                                                            <span
+                                                              className="col-span-2 text-[10px] leading-snug text-gray-500"
+                                                              data-testid="lf-pooled-share-note"
+                                                            >
+                                                              {t.admin.newOrderPage.lfPooledShareNote(
+                                                                familyGroupSlot.groupSize,
+                                                                pooledStandaloneMdl,
+                                                                t.admin.currency,
+                                                              )}
+                                                            </span>
+                                                          ) : null}
                                                           {printEconomics &&
                                                           lfResult.rollEconomics ? (
                                                             (() => {
@@ -10514,7 +10660,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                                                   </span>
                                                                   <span className="text-right tabular-nums">
                                                                     {roundMoneyMdl(
-                                                                      (dealerBreakdownTotal ?? lfResult.pricing.totalSellPrice) /
+                                                                      (breakdownTotal ?? lfResult.pricing.totalSellPrice) /
                                                                         lfResult.rollEconomics
                                                                           .usefulAreaSqm,
                                                                     )}{" "}
@@ -10553,6 +10699,18 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                                             {lfTotals?.totalMdl ?? lfResult.pricing.totalSellPrice}{" "}
                                                             {t.admin.currency}
                                                           </span>
+                                                          {pooledStandaloneMdl != null && familyGroupSlot ? (
+                                                            <span
+                                                              className="col-span-2 text-[10px] leading-snug text-gray-500"
+                                                              data-testid="lf-pooled-share-note"
+                                                            >
+                                                              {t.admin.newOrderPage.lfPooledShareNote(
+                                                                familyGroupSlot.groupSize,
+                                                                pooledStandaloneMdl,
+                                                                t.admin.currency,
+                                                              )}
+                                                            </span>
+                                                          ) : null}
                                                         </>
                                                       )}
                                                     </div>
@@ -11165,6 +11323,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
             dealerQuote={dealerMode ? dealerQuote : null}
             dealerUrgent={dealerUrgent}
             onDealerUrgentChange={setDealerUrgent}
+            staffUrgencyFeeMdl={staffUrgencyOfferFeeMdl}
             shopPrice={shopEdit}
           />
         )}
@@ -11495,6 +11654,49 @@ interface ConfirmLine {
   cutGroup?: { first: boolean; label: string };
 }
 
+/**
+ * «Срочно» of a dealer order: the dealer's own checkbox in the cabinet, and the
+ * same checkbox for staff ordering for a dealer (same fee, same effect).
+ */
+function DealerUrgencyCheckbox({
+  t,
+  checked,
+  feeMdl,
+  onChange,
+}: {
+  t: ReturnType<typeof useLanguageStore.getState>["t"];
+  checked: boolean;
+  feeMdl: number;
+  onChange: (next: boolean) => void;
+}) {
+  return (
+                <label
+                  className={cn(
+                    "flex cursor-pointer items-start gap-3 rounded-lg border px-3 py-2.5 transition-colors",
+                    checked ? "border-red-300 bg-red-50/60" : "border-gray-200 hover:bg-gray-50",
+                  )}
+                >
+                  <input
+                    type="checkbox"
+                    data-testid="dealer-urgent-checkbox"
+                    className="mt-0.5 h-4 w-4 shrink-0 accent-red-600"
+                    checked={checked}
+                    onChange={(e) => onChange(e.target.checked)}
+                  />
+                  <span className="min-w-0">
+                    <span className="flex flex-wrap items-center gap-x-2 text-sm font-semibold text-gray-900">
+                      <Flame className={cn("h-4 w-4", checked ? "text-red-600" : "text-gray-400")} aria-hidden />
+                      {t.dealerUrgency.checkboxLabel}
+                      <span className="font-medium tabular-nums text-gray-600">
+                        {t.dealerUrgency.feeShort(feeMdl)}
+                      </span>
+                    </span>
+                    <span className="mt-0.5 block text-xs text-gray-500">{t.dealerUrgency.checkboxHint}</span>
+                  </span>
+                </label>
+  );
+}
+
 function MultiConfirmStep({
   t,
   editing = false,
@@ -11503,6 +11705,7 @@ function MultiConfirmStep({
   dealerQuote = null,
   dealerUrgent = false,
   onDealerUrgentChange,
+  staffUrgencyFeeMdl = null,
   shopPrice = null,
 }: {
   t: ReturnType<typeof useLanguageStore.getState>["t"];
@@ -11516,6 +11719,11 @@ function MultiConfirmStep({
   dealerQuote?: DealerQuoteState | null;
   dealerUrgent?: boolean;
   onDealerUrgentChange?: (next: boolean) => void;
+  /**
+   * Staff ordering for a dealer whose card offers «Срочно»: the same checkbox as
+   * the dealer's (this fee, `dealerUrgent` state); null = not offered.
+   */
+  staffUrgencyFeeMdl?: number | null;
 }) {
   const urgency = dealerQuote?.status === "ok" ? dealerQuote.urgency : null;
   const showUrgency = urgency != null && (urgency.available || urgency.state !== "off");
@@ -11649,30 +11857,12 @@ function MultiConfirmStep({
                   {t.dealerUrgency.staffSet}
                 </p>
               ) : (
-                <label
-                  className={cn(
-                    "flex cursor-pointer items-start gap-3 rounded-lg border px-3 py-2.5 transition-colors",
-                    dealerUrgent ? "border-red-300 bg-red-50/60" : "border-gray-200 hover:bg-gray-50",
-                  )}
-                >
-                  <input
-                    type="checkbox"
-                    data-testid="dealer-urgent-checkbox"
-                    className="mt-0.5 h-4 w-4 shrink-0 accent-red-600"
-                    checked={dealerUrgent}
-                    onChange={(e) => onDealerUrgentChange?.(e.target.checked)}
-                  />
-                  <span className="min-w-0">
-                    <span className="flex flex-wrap items-center gap-x-2 text-sm font-semibold text-gray-900">
-                      <Flame className={cn("h-4 w-4", dealerUrgent ? "text-red-600" : "text-gray-400")} aria-hidden />
-                      {t.dealerUrgency.checkboxLabel}
-                      <span className="font-medium tabular-nums text-gray-600">
-                        {t.dealerUrgency.feeShort(urgencyFee)}
-                      </span>
-                    </span>
-                    <span className="mt-0.5 block text-xs text-gray-500">{t.dealerUrgency.checkboxHint}</span>
-                  </span>
-                </label>
+                <DealerUrgencyCheckbox
+                  t={t}
+                  checked={dealerUrgent}
+                  feeMdl={urgencyFee}
+                  onChange={(next) => onDealerUrgentChange?.(next)}
+                />
               )}
             </div>
           ) : null}
@@ -11722,11 +11912,29 @@ function MultiConfirmStep({
               })}
             </dd>
           ) : null}
+          {staffUrgencyFeeMdl != null && dealerUrgent && staffUrgencyFeeMdl > 0 ? (
+            <dd data-testid="confirm-staff-urgency-price-hint" className="mt-0.5 text-xs text-gray-600">
+              {t.dealerUrgency.priceHint(
+                staffUrgencyFeeMdl,
+                Math.round(((parseAmountMdl(customer.priceStr) ?? 0) + staffUrgencyFeeMdl) * 100) / 100,
+              )}
+            </dd>
+          ) : null}
         </div>
+        {staffUrgencyFeeMdl != null ? (
+          <div className="sm:col-span-2" data-testid="staff-dealer-urgency-box">
+            <DealerUrgencyCheckbox
+              t={t}
+              checked={dealerUrgent}
+              feeMdl={staffUrgencyFeeMdl}
+              onChange={(next) => onDealerUrgentChange?.(next)}
+            />
+          </div>
+        ) : null}
         {customer.notes && (
           <div className="sm:col-span-2">
             <dt className="text-xs uppercase tracking-wide text-gray-400">
-              {t.upload.notesLabel}
+              {t.cabinet.newOrder.wizardNotesTitle}
             </dt>
             <dd className="mt-1 text-sm whitespace-pre-line text-gray-800">
               {customer.notes}
