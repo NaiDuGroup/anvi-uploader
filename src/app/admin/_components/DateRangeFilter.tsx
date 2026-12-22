@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   CalendarDays,
   ChevronDown,
@@ -37,6 +37,8 @@ const LOCALE_MAP: Record<string, string> = {
   en: "en-US",
 };
 
+const POPOVER_WIDTH = 280;
+
 export const DateRangeFilter = memo(function DateRangeFilter({
   dateFrom,
   dateTo,
@@ -59,6 +61,14 @@ export const DateRangeFilter = memo(function DateRangeFilter({
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
   const hasValue = !!(dateFrom || dateTo);
+  /** Open the calendar to the left when there is no room on the right (trigger near the screen edge). */
+  const [alignRight, setAlignRight] = useState(false);
+  useLayoutEffect(() => {
+    if (!open || !wrapRef.current) return;
+    const rect = wrapRef.current.getBoundingClientRect();
+    const viewport = document.documentElement.clientWidth;
+    setAlignRight(rect.left + POPOVER_WIDTH > viewport - 8 && rect.right - POPOVER_WIDTH >= 8);
+  }, [open]);
 
   const today = new Date();
   const [viewYear, setViewYear] = useState(today.getFullYear());
@@ -180,7 +190,7 @@ export const DateRangeFilter = memo(function DateRangeFilter({
       </button>
 
       {open && (
-        <div className={cn("absolute left-0 z-50 mt-1 w-[280px] select-none rounded-xl border border-gray-200 bg-white p-3 shadow-lg", phoneFill && "max-sm:left-auto max-sm:right-0")}>
+        <div className={cn("absolute z-50 mt-1 w-[280px] select-none rounded-xl border border-gray-200 bg-white p-3 shadow-lg", alignRight ? "right-0" : "left-0", phoneFill && "max-sm:left-auto max-sm:right-0")}>
           <div className="mb-2 flex items-center justify-between">
             <button
               type="button"
