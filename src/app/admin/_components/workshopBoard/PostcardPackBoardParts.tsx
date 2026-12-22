@@ -238,7 +238,7 @@ export function PostcardPackBoardPreview({
     );
 
   return (
-    <div ref={ref} className="basis-full space-y-1 text-[11px] text-gray-700" data-testid={`postcard-pack-${line.orderLineId}`}>
+    <div ref={ref} className="min-w-0 basis-full space-y-1 text-[11px] text-gray-700" data-testid={`postcard-pack-${line.orderLineId}`}>
       <p className="font-semibold text-gray-900">
         {book ? p.assembly(book) : p.summary(pack.cards.length, groups.length, postcardPackPieces(pack.cards), facts.sheetsUsed)}
       </p>
