@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { isLfFileBatchLine, wizardLineZoneIds, wizardRowFilesForLine } from "./adminOrderWizardHydrate";
 import { UV_LINE_DATA_VERSION } from "@/lib/uv/types";
-import { buildStickerSheetLineData, stickerFileSizeColumns } from "@/lib/stickerSheet/stickerSheet";
-import { stickerDraftFromLineData, stickerDraftSizeMm } from "@/lib/stickerSheet/stickerSheetDraft";
+import { buildStickerSheetLineData, stickerFileSizeColumns, stickerPerSheetOf } from "@/lib/stickerSheet/stickerSheet";
+import { stickerDraftFromLineData, stickerDraftLineInput, stickerDraftSizeMm } from "@/lib/stickerSheet/stickerSheetDraft";
 import { parseBusinessCardLineData } from "@/lib/businessCard/parseBusinessCardLineData";
-import { pooledSizesFromStored } from "./stickerPooledRow";
+import { pooledCopiesFromSheets, pooledSheetsFromStored, pooledSizesFromStored } from "./stickerPooledRow";
 
 const front = { id: "bbbb", paperType: "business_card_front" } as const;
 const back = { id: "aaaa", paperType: "business_card_back" } as const;
@@ -286,3 +286,62 @@ describe("pooled stickers of mixed sizes: edit round trip", () => {
     );
   });
 });
+
+describe("sticker pack «листов» (prod #12112): edit round trip", () => {
+  it("reopens «листов» with 5 / 5 / 5 / 5 sheets and saves the same line again (pieces, sheets, 400 lei)", () => {
+    const paper = { id: "p", name: "Самоклейка", sheetWidthCm: 32, sheetHeightCm: 45, costPerSheet: 5 } as never;
+    const designs = [
+      { name: "stickere_3x3_cm_taiere_contur_5_foi_A4.png", d: 30, copies: 230 },
+      { name: "stickere_3x3_cm_taiere_conttur_5_foi_A4.png", d: 30, copies: 230 },
+      { name: "stickere_4x4_cm_taiere_contur_5_foi_A4.png", d: 40, copies: 120 },
+      { name: "stickere_4x4_cm_taiere_conttur_5_foi_A4.png", d: 40, copies: 120 },
+    ];
+    const buildFrom = (copies: number[]) =>
+      buildStickerSheetLineData({
+        paperSnapshot: paper,
+        avgPaperCostPerSheet: null,
+        shape: "circle",
+        widthMm: 30,
+        heightMm: 30,
+        cut: true,
+        format: "A4+",
+        quantityMode: "sheets",
+        quantity: copies.reduce((s2, c) => s2 + c, 0),
+        customerType: "retail",
+        pooled: true,
+        designs: designs.map((x, i) => ({ widthMm: x.d, heightMm: x.d, copies: copies[i]! })),
+      });
+    const built = buildFrom(designs.map((x) => x.copies));
+    if (!built.ok) throw new Error(built.code);
+    expect(built.data.totalSellPriceMdl).toBe(400);
+    const stored = designs.map((x, i) => ({
+      id: `f${i}`,
+      fileName: x.name,
+      paperType: "business_card_front",
+      copies: built.designCopies![i]!,
+      ...stickerFileSizeColumns(built.data, { widthMm: x.d, heightMm: x.d }),
+    }));
+    const data = parseBusinessCardLineData(JSON.parse(JSON.stringify(built.data)))!;
+    const rows = wizardRowFilesForLine("sticker_sheet", [...stored].reverse(), { stickerPooled: data.stickerSheet?.pooled === true });
+    const files = rows.lfBatchFiles!;
+    expect(files.map((f) => f.id)).toEqual(["f1", "f0", "f3", "f2"]);
+    const draft = stickerDraftFromLineData(data)!;
+    expect([draft.pooled, draft.packBySheets, draft.format]).toEqual([true, true, "A4+"]);
+    const rowSize = stickerDraftSizeMm(draft);
+    const own = pooledSizesFromStored(files, rowSize);
+    const perSheet = (i: number) => {
+      const size = own[i] ?? rowSize!;
+      return stickerPerSheetOf({ format: draft.format, shape: draft.shape, cut: draft.cut, marginMm: 5, gapMm: 3, widthMm: size.widthMm, heightMm: size.heightMm });
+    };
+    const sheets = pooledSheetsFromStored(files, perSheet);
+    expect(sheets).toEqual([5, 5, 5, 5]);
+    // Saved again: the same pieces per file, the same line.
+    const copies = pooledCopiesFromSheets(sheets, perSheet);
+    expect(copies).toEqual(files.map((f) => f.copies));
+    expect(stickerDraftLineInput(draft, { trimWidthCm: 3, trimHeightCm: 3 }).quantityMode).toBe("sheets");
+    const again = buildFrom([230, 230, 120, 120]);
+    if (!again.ok) throw new Error(again.code);
+    expect([again.data.sheetsUsed, again.data.quantity, again.data.totalSellPriceMdl]).toEqual([20, 700, 400]);
+  });
+});
+

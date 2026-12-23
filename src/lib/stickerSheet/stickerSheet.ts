@@ -529,6 +529,19 @@ export interface StickerMixedLayout {
   grid: StickerSheetLayout | null;
   /** Which packing won (mixed only). */
   strategy: string;
+  /**
+   * «Листов» pack ({@link computeStickerSheetsModeLayout}): every design with
+   * its whole sheets of the format (A4+: halves) and its own grid count per
+   * sheet, in print order. Absent in «штук».
+   */
+  designSheets?: StickerPackDesignSheets[];
+}
+
+/** One design of a «листов» pack: its sheets of the format (A4+: halves) and stickers per sheet (0 = does not fit). */
+export interface StickerPackDesignSheets {
+  id: string;
+  sheets: number;
+  perSheet: number;
 }
 
 const SAME_SIZE_MM = 0.05;
@@ -557,10 +570,70 @@ export function stickerPackSizes(
     .map(({ widthMm, heightMm, pieces, designs: n }) => ({ widthMm, heightMm, pieces, designs: n }));
 }
 
-/** What a mixed pack's sheets depend on: its sizes and their pieces («» for a line of one size). */
-export function stickerPackSizesKey(st: { mixedSizes?: boolean; sizes?: ReadonlyArray<{ widthMm: number; heightMm: number; pieces: number }> } | null | undefined): string {
-  if (!st?.mixedSizes) return "";
-  return (st.sizes ?? []).map((s) => `${Math.round(s.widthMm * 10) / 10}x${Math.round(s.heightMm * 10) / 10}*${s.pieces}`).join(",");
+/**
+ * What a pack's sheets depend on besides its pieces: a mixed pack its sizes
+ * and their pieces, a «листов» pack («sheets:» + the same) its mode — «» for
+ * a line of one size counted in pieces (unchanged for every line saved before).
+ */
+export function stickerPackSizesKey(
+  st:
+    | {
+        mixedSizes?: boolean;
+        sizes?: ReadonlyArray<{ widthMm: number; heightMm: number; pieces: number }>;
+        pooled?: boolean;
+        quantityMode?: StickerQuantityMode;
+      }
+    | null
+    | undefined,
+): string {
+  const bySheets = st?.pooled === true && st.quantityMode === "sheets";
+  if (!st?.mixedSizes && !bySheets) return "";
+  const sizes = st?.mixedSizes
+    ? (st.sizes ?? []).map((s) => `${Math.round(s.widthMm * 10) / 10}x${Math.round(s.heightMm * 10) / 10}*${s.pieces}`).join(",")
+    : "";
+  return bySheets ? `sheets:${sizes}` : sizes;
+}
+
+/** A «Пакет файлов» counted in whole sheets («листов»): each sheet holds one design only. */
+export function stickerLineBySheets(st: { pooled?: boolean; quantityMode?: StickerQuantityMode } | null | undefined): boolean {
+  return st?.pooled === true && st.quantityMode === "sheets";
+}
+
+/**
+ * Stickers of one size on one sheet of the format (A4+: one half) — the
+ * single-size grid of {@link computeStickerSheetLayout}; 0 = does not fit.
+ * The «листов» count of a pack's design: sheets × this.
+ */
+export function stickerPerSheetOf(input: {
+  format: StickerSheetFormat;
+  shape: StickerShape;
+  cut: boolean;
+  kaymaMm?: number;
+  marginMm: number;
+  gapMm: number;
+  widthMm: number;
+  heightMm: number;
+}): number {
+  const fp = stickerFootprintMm(input.shape, input.widthMm, input.heightMm);
+  return computeStickerSheetLayout({
+    format: input.format,
+    widthMm: fp.widthMm,
+    heightMm: fp.heightMm,
+    marginMm: input.marginMm,
+    gapMm: input.gapMm,
+    cut: input.cut,
+    shape: input.shape,
+    kaymaMm: input.kaymaMm ?? 0,
+  }).cardsPerSheet;
+}
+
+/**
+ * Whole sheets of a «листов» design from its stored pieces: pieces ÷ its
+ * count per sheet, rounded up, at least 1 (0 when the size does not fit).
+ */
+export function stickerSheetsFromCopies(copies: number | null | undefined, perSheet: number): number {
+  if (!(perSheet > 0)) return 0;
+  return Math.max(1, Math.ceil(Math.max(1, Math.floor(copies ?? 1)) / perSheet));
 }
 
 /** True when the designs of a pack are not all of one size (a circle compares diameters). */
@@ -588,6 +661,9 @@ export function stickerPackIsMixed(shape: StickerShape, designs: ReadonlyArray<{
  *   The page count depends only on the sizes and their counts.
  *
  * `minSheets`: never fewer sheets than this (a stored line), empty pages appended.
+ *
+ * `quantityMode: "sheets"` («листов»): every sheet holds ONE design in its
+ * own grid ({@link computeStickerSheetsModeLayout}); absent / «pieces»: as above.
  */
 export function computeStickerMixedLayout(input: {
   format: StickerSheetFormat;
@@ -598,7 +674,9 @@ export function computeStickerMixedLayout(input: {
   kaymaMm?: number;
   designs: readonly StickerPackDesign[];
   minSheets?: number;
+  quantityMode?: StickerQuantityMode;
 }): StickerMixedLayout {
+  if (input.quantityMode === "sheets") return computeStickerSheetsModeLayout(input);
   const format = input.format;
   const k = Math.max(0, input.kaymaMm ?? 0);
   const { W, PH, H, half, keepOut } = stickerLayoutRegion({ format, cut: input.cut });
@@ -693,6 +771,104 @@ export function computeStickerMixedLayout(input: {
   );
   const sheets = withMin(half ? stickerRoundSheets(packed.bins.length, format) : packed.bins.length);
   return { ...base, mixed: true, pages: padPages(pages, sheets), sheets, unfit, grid: null, strategy: packed.strategy };
+}
+
+/**
+ * «Пакет файлов» counted in whole sheets («листов», the client buys sheets:
+ * «5 foi A4» = five A4 sheets of that design, as many stickers as fit). Every
+ * sheet of the format holds ONE design in that design's own single-size grid
+ * ({@link computeStickerSheetLayout}: same margins, gap, kayma footprint,
+ * keep-out zones for the CameraCut marks and the sheet number); a design gets
+ * ⌈copies ÷ its count per sheet⌉ sheets (at least 1), every one filled full.
+ * Designs take their sheets one after another in the given print order.
+ *
+ * A3+: a design's sheet = one A3 page. A4+: a sheet = one half of the A3 page
+ * (the top half of page p is sheet 2p, the bottom half sheet 2p + 1), so the
+ * two halves of a page may hold different designs of different sizes — each
+ * half its own grid, the guillotine clearance kept on both; an odd count of
+ * halves leaves the last bottom half empty (A4+ is printed and priced in pairs).
+ *
+ * `mixed`: the designs are not all of one size; `grid`: the one grid of a
+ * one-size pack; `designSheets`: each design's sheets and count per sheet.
+ */
+export function computeStickerSheetsModeLayout(input: {
+  format: StickerSheetFormat;
+  marginMm: number;
+  gapMm: number;
+  cut: boolean;
+  shape: StickerShape;
+  kaymaMm?: number;
+  designs: readonly StickerPackDesign[];
+  minSheets?: number;
+}): StickerMixedLayout {
+  const format = input.format;
+  const k = Math.max(0, input.kaymaMm ?? 0);
+  const page = STICKER_LAYOUT_PAGE_MM[format];
+  const designs = input.designs.map((d) => ({
+    id: d.id,
+    copies: Math.max(1, Math.floor(d.copies)),
+    ...stickerFootprintMm(input.shape, d.widthMm, d.heightMm),
+  }));
+  // One grid per size (a pack usually has one or two).
+  const grids: Array<{ widthMm: number; heightMm: number; grid: StickerSheetLayout }> = [];
+  const gridOf = (d: { widthMm: number; heightMm: number }): StickerSheetLayout => {
+    const hit = grids.find((g) => sameSize(g, d));
+    if (hit) return hit.grid;
+    const grid = computeStickerSheetLayout({
+      format,
+      widthMm: d.widthMm,
+      heightMm: d.heightMm,
+      marginMm: input.marginMm,
+      gapMm: input.gapMm,
+      cut: input.cut,
+      shape: input.shape,
+      kaymaMm: k,
+    });
+    grids.push({ widthMm: d.widthMm, heightMm: d.heightMm, grid });
+    return grid;
+  };
+  const perDesign = designs.map((d) => {
+    const grid = gridOf(d);
+    const perSheet = grid.cardsPerSheet;
+    return { id: d.id, grid, perSheet, sheets: stickerSheetsFromCopies(d.copies, perSheet) };
+  });
+  const unfit = perDesign.filter((d) => d.perSheet === 0).map((d) => d.id);
+  // The sheets in print order: a design's sheets one after another.
+  const units = perDesign.flatMap((d) => Array.from({ length: d.sheets }, () => d));
+  const placed = (d: (typeof perDesign)[number], slots: StickerSheetLayout["pagePlacements"]): StickerMixedPlacement[] =>
+    slots.map((p) => ({ fileId: d.id, xMm: p.xMm, yMm: p.yMm, widthMm: p.widthMm, heightMm: p.heightMm, rotated: p.rotated }));
+  const pages: StickerMixedPlacement[][] = [];
+  if (format === "A4+") {
+    // `pagePlacements` of an A4+ grid: the top half first (`perSheet` stickers), then the bottom half.
+    for (let p = 0; p < Math.ceil(units.length / 2); p++) {
+      const top = units[2 * p]!;
+      const bottom = units[2 * p + 1];
+      pages.push([
+        ...placed(top, top.grid.pagePlacements.slice(0, top.perSheet)),
+        ...(bottom ? placed(bottom, bottom.grid.pagePlacements.slice(bottom.perSheet, 2 * bottom.perSheet)) : []),
+      ]);
+    }
+  } else {
+    for (const u of units) pages.push(placed(u, u.grid.pagePlacements.slice(0, u.perSheet)));
+  }
+  const counted = stickerRoundSheets(units.length, format);
+  const sheets = Math.max(counted, input.minSheets && input.minSheets > 0 ? stickerRoundSheets(input.minSheets, format) : 0);
+  const wantPages = stickerPagesForSheets(sheets, format);
+  while (pages.length < wantPages) pages.push([]);
+  const mixed = stickerPackIsMixed(input.shape, designs);
+  return {
+    mixed,
+    pages,
+    sheets,
+    pieces: perDesign.reduce((s, d) => s + d.sheets * d.perSheet, 0),
+    unfit,
+    sheetWidthCm: page.widthMm / 10,
+    sheetHeightCm: page.heightMm / 10,
+    kaymaMm: k,
+    grid: !mixed && perDesign[0] && perDesign[0].perSheet > 0 ? perDesign[0].grid : null,
+    strategy: "sheets",
+    designSheets: perDesign.map((d) => ({ id: d.id, sheets: d.sheets, perSheet: d.perSheet })),
+  };
 }
 
 /**
@@ -803,7 +979,12 @@ export interface StickerSheetLineInfo {
   /** Sticker size (mm); a circle stores its diameter in both. */
   widthMm: number;
   heightMm: number;
-  /** How staff typed the run; the stored `quantity` is always pieces. */
+  /**
+   * How staff typed the run; the stored `quantity` is always pieces. A
+   * «Пакет файлов» with «sheets» is laid out by whole sheets, one design per
+   * sheet ({@link computeStickerSheetsModeLayout}); each file's `copies` =
+   * its sheets × its own count per sheet.
+   */
   quantityMode: StickerQuantityMode;
   /** Margin inside the layout page (mm); lines without `layoutPage` stored it from the SRA3+ paper edge. */
   marginMm: number;
@@ -884,7 +1065,13 @@ export function stickerSheetSummaryRu(info: StickerSheetLineInfo): string {
           : `резка: по форме${auto}`;
   // A pack of mixed sizes: «прямоугольник · разные размеры: …», else «прямоугольник 65×65 мм».
   const shapeSize = info.mixedSizes && info.sizes && info.sizes.length > 0 ? `${STICKER_SHAPE_LABEL_RU[info.shape]} · ${size}` : `${STICKER_SHAPE_LABEL_RU[info.shape]} ${size}`;
-  return [normalizeStickerSheetFormat(info.format) === "A4+" ? "A4+ (2 на A3+)" : info.format, shapeSize, cut].join(" · ");
+  return [
+    normalizeStickerSheetFormat(info.format) === "A4+" ? "A4+ (2 на A3+)" : info.format,
+    shapeSize,
+    cut,
+    // «Листов» pack: the client bought whole sheets, one design on each.
+    ...(stickerLineBySheets(info) ? ["по листам: 1 макет на лист"] : []),
+  ].join(" · ");
 }
 
 /** Paper (A3+ sticker sheets) a stored line consumes; other sheet lines: their sheets. */
@@ -958,6 +1145,7 @@ export interface StickerSheetBuildInput {
   heightMm: number;
   cut: boolean;
   format: StickerSheetFormat;
+  /** A pooled line with «sheets»: one design per sheet, pieces recomputed from the sheets (`designCopies`). */
   quantityMode: StickerQuantityMode;
   /** Stickers (pieces). In «sheets» mode the caller sends sheets × per sheet. */
   quantity: number;
@@ -1005,7 +1193,16 @@ export function stickerLineKaymaMm(st: Pick<StickerSheetLineInfo, "shape" | "cut
 export function buildStickerSheetLineData(
   input: StickerSheetBuildInput,
 ):
-  | { ok: true; data: BusinessCardLineData }
+  | {
+      ok: true;
+      data: BusinessCardLineData;
+      /**
+       * «Листов» pack: each design's pieces as laid out (its whole sheets × its
+       * own count per sheet), in `designs` order — what its file's `copies`
+       * must be (the server stores these, never the sent ones).
+       */
+      designCopies?: number[];
+    }
   | { ok: false; code: StickerSheetBuildError; /** The size that is out of range / does not fit (mixed packs: that design's). */ sizeMm?: { widthMm: number; heightMm: number } } {
   const settings = input.settings ?? STICKER_SHEET_DEFAULTS;
   const inRange = (v: number) => Number.isFinite(v) && v >= STICKER_MIN_SIDE_MM && v <= STICKER_MAX_SIDE_MM;
@@ -1015,7 +1212,7 @@ export function buildStickerSheetLineData(
   if (input.quantity > STICKER_MAX_QUANTITY) return { ok: false, code: "bc_quantity_max" };
 
   // «Пакет файлов»: every design at its own size (absent = the line's).
-  const designs: StickerPackDesign[] | null =
+  let designs: StickerPackDesign[] | null =
     input.pooled && input.designs && input.designs.length > 0
       ? input.designs.map((d, i) => ({
           id: `d${i}`,
@@ -1026,10 +1223,6 @@ export function buildStickerSheetLineData(
   for (const d of designs ?? []) {
     if (!inRange(d.widthMm) || !inRange(d.heightMm)) return { ok: false, code: "sticker_size_invalid", sizeMm: { widthMm: d.widthMm, heightMm: d.heightMm } };
   }
-  const mixed = designs != null && stickerPackIsMixed(input.shape, designs);
-  const sizes = designs ? stickerPackSizes(input.shape, designs) : null;
-  // One size for every design: that size is the line's (a pack whose files all say 50×50 is a 50×50 line).
-  const fp = designs && sizes && sizes.length > 0 ? { widthMm: sizes[0]!.widthMm, heightMm: sizes[0]!.heightMm } : lineFp;
 
   const cutMode = stickerCutModeOf({
     shape: input.shape,
@@ -1038,6 +1231,30 @@ export function buildStickerSheetLineData(
     cutModeResolved: input.cutModeResolved,
     kaymaMm: settings.kaymaMm,
   });
+  // «Листов» pack: one design per sheet, each sheet full — the pieces follow from the sheets.
+  let bySheetsLayout: StickerMixedLayout | null = null;
+  if (designs && input.quantityMode === "sheets") {
+    bySheetsLayout = computeStickerSheetsModeLayout({
+      format: input.format,
+      marginMm: settings.marginMm,
+      gapMm: settings.gapMm,
+      cut: input.cut,
+      shape: input.shape,
+      kaymaMm: cutMode.kaymaMm,
+      designs,
+    });
+    const bad = designs.find((d) => bySheetsLayout!.unfit.includes(d.id));
+    if (bad || bySheetsLayout.sheets === 0) {
+      return { ok: false, code: "sticker_does_not_fit_sheet", sizeMm: bad ? { widthMm: bad.widthMm, heightMm: bad.heightMm } : lineFp };
+    }
+    const sheetsOf = bySheetsLayout.designSheets!;
+    designs = designs.map((d, i) => ({ ...d, copies: sheetsOf[i]!.sheets * sheetsOf[i]!.perSheet }));
+    if (bySheetsLayout.pieces > STICKER_MAX_QUANTITY) return { ok: false, code: "bc_quantity_max" };
+  }
+  const mixed = designs != null && stickerPackIsMixed(input.shape, designs);
+  const sizes = designs ? stickerPackSizes(input.shape, designs) : null;
+  // One size for every design: that size is the line's (a pack whose files all say 50×50 is a 50×50 line).
+  const fp = designs && sizes && sizes.length > 0 ? { widthMm: sizes[0]!.widthMm, heightMm: sizes[0]!.heightMm } : lineFp;
   const gridOf = (size: { widthMm: number; heightMm: number }) =>
     computeStickerSheetLayout({
       format: input.format,
@@ -1054,7 +1271,13 @@ export function buildStickerSheetLineData(
 
   let sheetsUsed: number;
   let cardsPerSheet = layout.cardsPerSheet;
-  if (mixed && designs && sizes) {
+  // «Листов»: the stored run is what the sheets hold (Σ sheets × per sheet), never the sent pieces.
+  const quantity = bySheetsLayout ? bySheetsLayout.pieces : input.quantity;
+  if (bySheetsLayout) {
+    sheetsUsed = bySheetsLayout.sheets;
+    // Mixed sizes: only the average per sheet (counts come from the layout); one size: its grid.
+    if (mixed) cardsPerSheet = Math.ceil(quantity / sheetsUsed);
+  } else if (mixed && designs && sizes) {
     // Every size must fit the page by itself (with the marks / number / A4+ clearance).
     for (const sz of sizes) {
       if (gridOf(sz).cardsPerSheet === 0) return { ok: false, code: "sticker_does_not_fit_sheet", sizeMm: { widthMm: sz.widthMm, heightMm: sz.heightMm } };
@@ -1097,7 +1320,7 @@ export function buildStickerSheetLineData(
     cardTrimHeightCm: fp.heightMm / 10,
     bleedCm: 0,
     sides: "one",
-    quantity: input.quantity,
+    quantity,
     cardsPerSheet,
     sheetsUsed,
     customerType: input.customerType,
@@ -1124,7 +1347,8 @@ export function buildStickerSheetLineData(
       format: input.format,
       widthMm: fp.widthMm,
       heightMm: fp.heightMm,
-      quantityMode: input.quantityMode,
+      // A pack sent «листов» without its designs cannot be laid out by sheets: counted in pieces.
+      quantityMode: input.pooled && input.quantityMode === "sheets" && !bySheetsLayout ? "pieces" : input.quantityMode,
       marginMm: settings.marginMm,
       gapMm: settings.gapMm,
       layoutPage: STICKER_LAYOUT_PAGE_MM[input.format].name,
@@ -1137,7 +1361,7 @@ export function buildStickerSheetLineData(
       ...(!mixed && layout.skippedCells.length > 0 ? { skippedCells: layout.skippedCells } : {}),
     },
   };
-  return { ok: true, data };
+  return bySheetsLayout && designs ? { ok: true, data, designCopies: designs.map((d) => d.copies) } : { ok: true, data };
 }
 
 /** What the small sheet preview draws (layout page to scale, camera marks, sticker grid). */
@@ -1180,6 +1404,10 @@ export interface StickerSheetPreviewData {
   mixedSizes?: boolean;
   /** Mixed sizes: every printed page with the file of each sticker (absent when the files were not at hand). */
   mixedPages?: StickerMixedPlacement[][];
+  /** «Листов» pack: every sheet holds one design (`mixedPages` are its pages). */
+  bySheets?: boolean;
+  /** «Листов» pack: each file's sheets of the format (A4+: halves) and stickers per sheet. */
+  designSheets?: StickerPackDesignSheets[];
   /** Printed A3 pages (A4+: two sheets a page). */
   pages?: number;
   /** false: an A4+ page that is NOT two sticker halves (postcards) — no middle line. */
@@ -1218,12 +1446,14 @@ export function stickerPackDesignsOfLine(
 }
 
 /**
- * The layout of a stored «Пакет файлов» of different sizes, from its files
- * (never fewer sheets than stored); null for other lines or without files.
+ * The layout of a stored «Пакет файлов» of different sizes or counted
+ * «листов» (one design per sheet), from its files (never fewer sheets than
+ * stored); null for other lines or without files.
  */
 export function stickerLineMixedLayout(data: BusinessCardLineData, files: readonly StickerLineFile[] | null | undefined): StickerMixedLayout | null {
   const st = data.stickerSheet;
-  if (!st?.mixedSizes || !files || files.length === 0) return null;
+  const bySheets = stickerLineBySheets(st);
+  if (!st || (!st.mixedSizes && !bySheets) || !files || files.length === 0) return null;
   return computeStickerMixedLayout({
     format: normalizeStickerSheetFormat(st.format) ?? "A3+",
     marginMm: stickerLineLayoutMarginMm(st),
@@ -1233,6 +1463,7 @@ export function stickerLineMixedLayout(data: BusinessCardLineData, files: readon
     kaymaMm: stickerLineKaymaMm(st),
     designs: stickerPackDesignsOfLine(st, files),
     minSheets: data.sheetsUsed,
+    ...(bySheets ? { quantityMode: "sheets" as const } : {}),
   });
 }
 
@@ -1256,8 +1487,9 @@ export function stickerFileSizeColumns(
  * with the current rule (A3 / A4 page, marks kept clear — lines saved before
  * it may hold another count per sheet now) and the sheets that takes (never
  * fewer than stored, never fewer than needed). A «Пакет файлов» of different
- * sizes (`mixedSizes`) is laid out from its `files` (`mixed`); `layout` is
- * then the grid of its main size only, and without the files the stored sheets stand.
+ * sizes (`mixedSizes`) or counted «листов» (one design per sheet) is laid out
+ * from its `files` (`mixed`); `layout` is then the grid of its main size only,
+ * and without the files the stored sheets stand.
  */
 export function stickerSheetPrintLayout(
   data: BusinessCardLineData,
@@ -1285,7 +1517,7 @@ export function stickerSheetPrintLayout(
     kaymaMm: stickerLineKaymaMm(st),
   });
   if (layout.cardsPerSheet === 0) return null;
-  if (st.mixedSizes) {
+  if (st.mixedSizes || stickerLineBySheets(st)) {
     const mixed = stickerLineMixedLayout(data, files);
     return { layout, format, sheets: mixed ? mixed.sheets : data.sheetsUsed, perSheetChanged: false, mixed };
   }
@@ -1332,6 +1564,8 @@ export function stickerPreviewFromLineData(
     ...(st.pooled ? { pooled: true } : {}),
     ...(st.mixedSizes ? { mixedSizes: true } : {}),
     ...(mixed ? { mixedPages: mixed.pages } : {}),
+    ...(stickerLineBySheets(st) ? { bySheets: true } : {}),
+    ...(mixed?.designSheets ? { designSheets: mixed.designSheets } : {}),
     pages: mixed ? mixed.pages.length : stickerPagesForSheets(printed.sheets, format),
   };
 }

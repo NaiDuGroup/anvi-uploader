@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   defaultStickerDraft,
+  stickerCopiesStrFromLineData,
   stickerDraftFromLineData,
   stickerDraftLineInput,
   stickerDraftPieces,
@@ -149,4 +150,33 @@ describe("«Резка» and «Пакет файлов» ↔ line data", () => {
     const sticker = stickerDraftLineInput({ ...defaultStickerDraft(), shape: "contour", pooled: true }, trim);
     expect(stickerLineInputSchema.safeParse(sticker).success).toBe(true);
   });
+
+  it("«Пакет файлов» «листов»: the pack's mode goes to the line and comes back; the row's run stays its pieces", () => {
+    const trim = { trimWidthCm: 3, trimHeightCm: 3 };
+    const d = { ...defaultStickerDraft(), shape: "circle" as const, widthStr: "30", heightStr: "30", format: "A4+" as const, pooled: true, packBySheets: true };
+    expect(stickerDraftLineInput(d, trim)).toMatchObject({ quantityMode: "sheets", pooled: true, format: "A4+" });
+    expect(stickerDraftLineInput({ ...d, packBySheets: undefined }, trim).quantityMode).toBe("pieces");
+    // A single line ignores the pack flag.
+    expect(stickerDraftLineInput({ ...d, pooled: undefined, quantityMode: "pieces" }, trim).quantityMode).toBe("pieces");
+    const stored = build({
+      shape: "circle",
+      widthMm: 30,
+      heightMm: 30,
+      format: "A4+",
+      quantityMode: "sheets",
+      quantity: 460,
+      pooled: true,
+      designs: [{ copies: 230 }, { copies: 230 }],
+    });
+    expect(stored.stickerSheet?.quantityMode).toBe("sheets");
+    const back = stickerDraftFromLineData(stored)!;
+    expect([back.pooled, back.packBySheets, back.quantityMode]).toEqual([true, true, "pieces"]);
+    // The row's quantity field holds the pack's pieces, not its sheets.
+    expect(stickerCopiesStrFromLineData(stored)).toBe("460");
+    // A single sticker line typed in sheets still reopens in sheets.
+    const single = build({ shape: "circle", widthMm: 30, heightMm: 30, format: "A4+", quantityMode: "sheets", quantity: 92 });
+    expect(stickerCopiesStrFromLineData(single)).toBe(String(single.sheetsUsed));
+    expect(stickerDraftFromLineData(single)?.packBySheets).toBeUndefined();
+  });
 });
+

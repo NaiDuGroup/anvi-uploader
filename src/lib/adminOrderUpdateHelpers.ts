@@ -643,6 +643,19 @@ export type AdminOrderScalarPatch = {
 };
 
 /**
+ * A sticker «Пакет файлов» counted «листов»: each file's pieces as the
+ * resolver laid them out (its sheets × its own count per sheet, the line
+ * input's files one to one with the payload's); null for every other line.
+ */
+export function stickerPackResolvedCopies(r: ResolvedAdminOrderLine | undefined, fileCount: number): number[] | null {
+  if (!r || r.input.productType !== "sticker_sheet") return null;
+  const st = (r.businessCardExtras?.businessCardLineData as { stickerSheet?: { pooled?: boolean; quantityMode?: string } } | undefined)
+    ?.stickerSheet;
+  if (st?.pooled !== true || st.quantityMode !== "sheets" || r.input.files.length !== fileCount) return null;
+  return r.input.files.map((f) => f.copies);
+}
+
+/**
  * Applies validated multi-line snapshot inside an existing transaction.
  */
 export async function syncAdminOrderStructureInTx(
@@ -785,7 +798,11 @@ export async function syncAdminOrderStructureInTx(
     newUrlsByLine.set(prismaLineId, lineUrls);
     // Sticker «Пакет файлов» of mixed sizes: every design keeps its own size on its row.
     const lineData = resolved[li]?.businessCardExtras?.businessCardLineData;
+    // «Листов» pack: the pieces the server laid out (sheets × per sheet), never the sent ones.
+    const packCopies = stickerPackResolvedCopies(resolved[li], validated.lines[li].files.length);
+    let fileIndex = -1;
     for (const spec of validated.lines[li].files) {
+      fileIndex += 1;
       if ("fileId" in spec) {
         const dbf = filesById.get(spec.fileId);
         if (!dbf || dbf.orderId !== order.id) {
@@ -796,7 +813,7 @@ export async function syncAdminOrderStructureInTx(
         lineUrls.push(merged.fileUrl);
         const data = {
           orderLineId: prismaLineId,
-          copies: merged.copies,
+          copies: packCopies?.[fileIndex] ?? merged.copies,
           color: merged.color,
           paperType: merged.paperType ?? null,
           pageCount: merged.pageCount ?? null,
@@ -818,7 +835,7 @@ export async function syncAdminOrderStructureInTx(
           orderLineId: prismaLineId,
           fileName: spec.fileName,
           fileUrl: spec.fileUrl,
-          copies: spec.copies,
+          copies: packCopies?.[fileIndex] ?? spec.copies,
           color: spec.color,
           paperType: spec.paperType ?? null,
           pageCount: spec.pageCount ?? null,

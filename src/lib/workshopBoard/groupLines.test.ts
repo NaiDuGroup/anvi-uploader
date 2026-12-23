@@ -1482,3 +1482,49 @@ describe("sticker pack of mixed sizes on the board", () => {
     expect(st?.summaryRu).toBe("A3+ · прямоугольник · разные размеры: 10×9 см ×42 · 7×11 ×16 · 9×13 ×16 · с резкой");
   });
 });
+
+describe("sticker pack «листов» on the board (prod #12112)", () => {
+  it("one design per A4 half, 10 pages, sheets per file and «по листам» in the summary", () => {
+    const sizes = [
+      { id: "a", d: 30, copies: 230 },
+      { id: "b", d: 40, copies: 120 },
+      { id: "c", d: 40, copies: 120 },
+      { id: "d", d: 30, copies: 230 },
+    ];
+    const built = buildStickerSheetLineData({
+      paperSnapshot: { id: "p", name: "Самоклейка", sheetWidthCm: 32, sheetHeightCm: 45, costPerSheet: 5 } as never,
+      avgPaperCostPerSheet: null,
+      shape: "circle",
+      widthMm: 30,
+      heightMm: 30,
+      cut: true,
+      format: "A4+",
+      quantityMode: "sheets",
+      quantity: 700,
+      customerType: "retail",
+      pooled: true,
+      designs: sizes.map((x) => ({ widthMm: x.d, heightMm: x.d, copies: x.copies })),
+    });
+    if (!built.ok) throw new Error(built.code);
+    const files = sizes.map((x, i) =>
+      file(x.id, "st", x.copies, { fileName: `${i + 1}.png`, paperType: "business_card_front", stickerWidthMm: x.d, stickerHeightMm: x.d }),
+    );
+    const sections = groupLines([
+      makeOrder({ orderLines: [makeLine({ id: "st", productType: "sticker_sheet", businessCardLineData: built.data })], files }),
+    ]);
+    const line = sections.flatMap((s) => s.groups.flatMap((g) => g.lines))[0]!;
+    const st = line.facts.kind === "sheet_product" ? line.facts.data.sticker : undefined;
+    expect(st?.bySheets).toBe(true);
+    expect(st?.printSheets).toBe(20);
+    expect(st?.pages).toBe(10);
+    expect(st?.mixedPages).toHaveLength(10);
+    expect(st?.designSheets?.map((x) => x.sheets)).toEqual([5, 5, 5, 5]);
+    expect(st?.summaryRu).toContain("по листам");
+    for (const page of st!.mixedPages!) {
+      const top = new Set(page.filter((p) => p.yMm < 210).map((p) => p.fileId));
+      const bottom = new Set(page.filter((p) => p.yMm >= 210).map((p) => p.fileId));
+      expect(top.size).toBe(1);
+      expect(bottom.size).toBe(1);
+    }
+  });
+});

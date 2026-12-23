@@ -8,7 +8,9 @@
  * «10x9cm, 2 buc de fiecare, …»): «N buc», «N buc fiecare», «N buc de
  * fiecare», «N шт», «N pcs», «x N» / «N x» (not a size), «N copii». The
  * file's own name wins over its folders (nearest folder first). Size
- * «10x9cm» / «100x90 mm» prefills the line size.
+ * «10x9cm» / «100x90 mm» / «3x3_cm» prefills the line size. Whole sheets
+ * («5 foi A4», «5 листов A3») switch the pack to «листов» ({@link stickerSheetsFromPath})
+ * and are never read as pieces.
  */
 
 /** Max designs on one pooled line (same cap as the large-format «Пакет файлов»). */
@@ -48,6 +50,16 @@ export function stickerPooledPages(
   return Array.from({ length: pages }, (_, p) => pieces.slice(p * perPage, (p + 1) * perPage));
 }
 
+/**
+ * Whole sheets stated in a name — the client buys sheets, as many stickers as
+ * fit (prod #12112 «stickere_3x3_cm_taiere_contur_5_foi_A4.png»): «5 foi A4»,
+ * «5_foi_A4», «5 foi», «1 foaie», «5 coli A4», «5 file A4» (ro; «file» only
+ * with the format), «5 листов A4», «5 листа», «1 лист», «5 sheets A3». The
+ * format after it: A4 / A3 (the line's A4+ / A3+ sheet).
+ */
+const SHEETS_PATTERN =
+  /(?:^|[^\d.,x×a-zа-я])(\d{1,3})[\s_\-]*(?:foi|foaie|coli|coal[aă]|листов|листа|лист|sheets?|file(?=[\s_\-]*[aа][34](?!\d)))(?![a-zа-яăâîșț])(?:[\s_\-]*([aа][34])(?!\d))?/i;
+
 const NUM = String.raw`(\d{1,4})`;
 const COPY_PATTERNS: RegExp[] = [
   // «5 buc», «5 buc fiecare», «5 buc de fiecare», «5 buc.», «5buc»
@@ -65,7 +77,8 @@ const COPY_PATTERNS: RegExp[] = [
 ];
 
 function copiesInSegment(segment: string): number | null {
-  const name = segment.replace(/\.[a-z0-9]{2,4}$/i, "");
+  // A sheet count («5 foi A4», «x 5 листов») is never a count of pieces.
+  const name = segment.replace(/\.[a-z0-9]{2,4}$/i, "").replace(new RegExp(SHEETS_PATTERN.source, "gi"), " ");
   for (const re of COPY_PATTERNS) {
     const m = re.exec(name);
     if (m) {
@@ -92,10 +105,10 @@ export function stickerCopiesFromPath(path: string): { copies: number; from: "fi
   return null;
 }
 
-/** Sticker size stated in a path («10x9cm», «100 x 90 mm», «10×9 см»), mm; nearest segment first. */
+/** Sticker size stated in a path («10x9cm», «100 x 90 mm», «10×9 см», «3x3_cm»), mm; nearest segment first. */
 export function stickerSizeFromPath(path: string): { widthMm: number; heightMm: number } | null {
   const parts = path.split(/[/\\]/).filter(Boolean).reverse();
-  const re = /(\d{1,3}(?:[.,]\d)?)\s*[x×х]\s*(\d{1,3}(?:[.,]\d)?)\s*(cm|mm|см|мм)/i;
+  const re = /(\d{1,3}(?:[.,]\d)?)[\s_]*[x×х][\s_]*(\d{1,3}(?:[.,]\d)?)[\s_]*(cm|mm|см|мм)/i;
   for (const p of parts) {
     const m = re.exec(p);
     if (!m) continue;
@@ -103,6 +116,34 @@ export function stickerSizeFromPath(path: string): { widthMm: number; heightMm: 
     const w = Number.parseFloat(m[1]!.replace(",", ".")) * k;
     const h = Number.parseFloat(m[2]!.replace(",", ".")) * k;
     if (w > 0 && h > 0) return { widthMm: w, heightMm: h };
+  }
+  return null;
+}
+
+/** Sheets and format (null = not stated) in one path segment. */
+function sheetsInSegment(segment: string): { sheets: number; format: "A4" | "A3" | null } | null {
+  const name = segment.replace(/\.[a-z0-9]{2,4}$/i, "");
+  const m = SHEETS_PATTERN.exec(name);
+  if (!m) return null;
+  const n = Number.parseInt(m[1]!, 10);
+  if (!Number.isInteger(n) || n < 1 || n > 999) return null;
+  // «A4» / «А4» (Cyrillic А too).
+  const format = m[2] ? (m[2].endsWith("4") ? "A4" : "A3") : null;
+  return { sheets: n, format };
+}
+
+/**
+ * Sheets stated in a file's path («folder/sub/name.png»): its own name first,
+ * then the folders from the nearest. Null when nothing is stated.
+ */
+export function stickerSheetsFromPath(path: string): { sheets: number; format: "A4" | "A3" | null; from: "file" | "folder" } | null {
+  const parts = path.split(/[/\\]/).filter(Boolean);
+  const own = parts.pop() ?? "";
+  const fromFile = sheetsInSegment(own);
+  if (fromFile) return { ...fromFile, from: "file" };
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const r = sheetsInSegment(parts[i]!);
+    if (r) return { ...r, from: "folder" };
   }
   return null;
 }

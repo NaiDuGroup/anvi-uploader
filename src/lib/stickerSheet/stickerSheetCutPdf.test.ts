@@ -2,10 +2,11 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { inflateSync } from "node:zlib";
 import sharp from "sharp";
+import { PDFArray, PDFDocument, PDFRawStream, decodePDFRawStream } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import { MM_TO_PT } from "@/lib/largeFormat/cutFramePdf";
 import { alphaPng, ribbonBannerPng } from "@/lib/cutContour/testShapes";
-import { buildStickerSheetLineData, stickerSheetPrintLayout, type StickerShape } from "./stickerSheet";
+import { buildStickerSheetLineData, computeStickerSheetLayout, stickerFileSizeColumns, stickerSheetPrintLayout, type StickerShape } from "./stickerSheet";
 import { CutArtworkUnsupportedError } from "@/lib/cutContour/artwork";
 import { StickerSheetPdfError, buildStickerSheetPdf, stickerSheetPdfFileName, stickerTraceRequest } from "./stickerSheetCutPdf";
 import { stickerOutlineCloseRadiusMm } from "./stickerSheet";
@@ -50,6 +51,27 @@ function line(shape: StickerShape, w: number, h: number, quantity: number, cut =
   });
   if (!r.ok) throw new Error(r.code);
   return r.data;
+}
+
+/** Every page's content stream(s), inflated (pdf-lib), in page order. */
+async function pageContents(bytes: Uint8Array): Promise<string[]> {
+  const doc = await PDFDocument.load(bytes);
+  return doc.getPages().map((pg) => {
+    const c = pg.node.Contents();
+    const streams = c instanceof PDFArray ? c.asArray().map((r) => doc.context.lookup(r)) : [c];
+    return streams.map((st) => Buffer.from(decodePDFRawStream(st as PDFRawStream).decode()).toString("latin1")).join("\n");
+  });
+}
+
+/** Artwork drawn on a PRINT page: its rect in mm from the page top (unrotated placements). */
+function drawnArt(content: string, pageHeightMm: number): Array<{ x: number; y: number; w: number; h: number }> {
+  const k = MM_TO_PT;
+  const n = String.raw`(-?[\d.]+)`;
+  const re = new RegExp(String.raw`${n} ${n} ${n} ${n} ${n} ${n} cm\n/CutArt[^\s]* Do`, "g");
+  return [...content.matchAll(re)].map((m) => {
+    const [a, , , d, e, f] = m.slice(1, 7).map(Number) as [number, number, number, number, number, number];
+    return { x: e / k, y: pageHeightMm - (f + d) / k, w: a / k, h: d / k };
+  });
 }
 
 async function opaquePng(w: number, h: number): Promise<Buffer> {
@@ -474,4 +496,77 @@ describe("sticker sheet PDFs", () => {
     const discs = boxes.filter(([a, b]) => Math.abs(a! - 47.4) < 1 && Math.abs(b! - 47.4) < 1);
     expect([banners.length, discs.length]).toEqual([7, 6]);
   });
+
+  it("«листов» pack on A4+: each A4 half one design in its own grid — sizes per half, odd half empty; CUT matches PRINT", async () => {
+    // a: 3 cm ×2 sheets, b: 4 cm ×1, c: 3.5 cm ×2 → 5 halves → 6 A4+ (3 A3 pages), the last bottom half empty.
+    const designs = [
+      { id: "a", d: 30, sheets: 2 },
+      { id: "b", d: 40, sheets: 1 },
+      { id: "c", d: 35, sheets: 2 },
+    ];
+    const per = (d: number) =>
+      computeStickerSheetLayout({ format: "A4+", widthMm: d, heightMm: d, marginMm: 5, gapMm: 3, cut: true, shape: "circle" }).cardsPerSheet;
+    const r = buildStickerSheetLineData({
+      paperSnapshot: { id: "p", name: "Самоклейка", sheetWidthCm: 32, sheetHeightCm: 45, costPerSheet: 5 } as never,
+      avgPaperCostPerSheet: null,
+      shape: "circle",
+      widthMm: 30,
+      heightMm: 30,
+      cut: true,
+      format: "A4+",
+      quantityMode: "sheets",
+      quantity: designs.reduce((s2, x) => s2 + x.sheets * per(x.d), 0),
+      customerType: "retail",
+      pooled: true,
+      designs: designs.map((x) => ({ widthMm: x.d, heightMm: x.d, copies: x.sheets * per(x.d) })),
+    });
+    if (!r.ok) throw new Error(r.code);
+    expect(r.data.sheetsUsed).toBe(6);
+    const files = await Promise.all(
+      designs.map(async (x, i) => ({
+        id: x.id,
+        fileName: `${i + 1}.png`,
+        copies: r.designCopies![i]!,
+        ...stickerFileSizeColumns(r.data, { widthMm: x.d, heightMm: x.d }),
+        buffer: await opaquePng(x.d * 4, x.d * 4),
+      })),
+    );
+    const common = { data: r.data, orderNumber: 12112, lineNumber: 1, orderLineId: "l", files };
+    const print = await buildStickerSheetPdf({ ...common, kind: "print" });
+    expect(print.pages).toBe(3);
+    expect(print.fileName).toBe("stickers-12112-1-A4plus-6sheets-print.pdf");
+    const H = 420;
+    const pages = (await pageContents(print.bytes)).map((c) => drawnArt(c, H));
+    expect(pages).toHaveLength(3);
+    // [top size, top count, bottom size, bottom count] per page.
+    const halvesOf = (arts: ReturnType<typeof drawnArt>) => {
+      const top = arts.filter((a) => a.y + a.h <= H / 2 - 3 + 1e-3);
+      const bottom = arts.filter((a) => a.y >= H / 2 + 3 - 1e-3);
+      expect(top.length + bottom.length).toBe(arts.length);
+      const size = (xs: typeof arts) => [...new Set(xs.map((a) => Math.round(a.w)))];
+      return [size(top), top.length, size(bottom), bottom.length];
+    };
+    expect(pages.map(halvesOf)).toEqual([
+      [[30], per(30), [30], per(30)],
+      [[40], per(40), [35], per(35)],
+      [[35], per(35), [], 0],
+    ]);
+    expect(pdfText(print.bytes)).toContain(Buffer.from("12112-1 3/3").toString("hex").toUpperCase());
+    // CUT: a page per PRINT page, one closed red path per sticker, in the same halves.
+    const cut = await buildStickerSheetPdf({ ...common, kind: "cut" });
+    const cutPages = await pageContents(cut.bytes);
+    expect(cutPages).toHaveLength(3);
+    const n = String.raw`(-?[\d.]+)`;
+    const cutHalves = cutPages.map((c) => {
+      const starts = [...c.matchAll(new RegExp(String.raw`${n} ${n} m\n`, "g"))].map((m) => H - Number(m[2]) / MM_TO_PT);
+      expect((c.match(/\bh\n/g) ?? []).length).toBe(starts.length);
+      return [starts.filter((y) => y < H / 2).length, starts.filter((y) => y >= H / 2).length];
+    });
+    expect(cutHalves).toEqual([
+      [per(30), per(30)],
+      [per(40), per(35)],
+      [per(35), 0],
+    ]);
+  });
 });
+

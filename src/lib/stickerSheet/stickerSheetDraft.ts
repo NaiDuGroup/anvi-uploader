@@ -37,6 +37,13 @@ export interface StickerDraft {
   /** «Пакет файлов»: several designs on the line, each with its own copies (pieces only). */
   pooled?: boolean;
   /**
+   * «Пакет файлов» counted «листов»: each file is ordered in whole sheets of
+   * the format (A4 halves for A4+), one design per sheet, its pieces = sheets ×
+   * its own count per sheet (the row's quantity field still holds Σ pieces).
+   * `quantityMode` stays «pieces» on a pooled row.
+   */
+  packBySheets?: boolean;
+  /**
    * «Пакет файлов»: each file's own size (mm; null = the row size above) and
    * copies, in the row's file order — kept in step with the row's files by the
    * wizard. Different sizes are laid out together (`computeStickerMixedLayout`).
@@ -63,6 +70,7 @@ export function stickerDraftFromLineData(data: BusinessCardLineData): StickerDra
     cutMode: st.cutModeChoice ?? st.cutMode ?? "shape",
     cutModeResolved: st.cutMode ?? null,
     ...(st.pooled ? { pooled: true } : {}),
+    ...(st.pooled && st.quantityMode === "sheets" ? { packBySheets: true } : {}),
   };
 }
 
@@ -80,9 +88,14 @@ export function stickerDraftCutFields(d: StickerDraft): {
   };
 }
 
-/** Typed run of a stored line in its own mode (sheets or pieces). */
+/** Typed run of a stored line in its own mode (sheets or pieces); a pack: its pieces (Σ copies, also «листов»). */
 export function stickerCopiesStrFromLineData(data: BusinessCardLineData): string {
-  return data.stickerSheet?.quantityMode === "sheets" ? String(data.sheetsUsed) : String(data.quantity);
+  return data.stickerSheet?.quantityMode === "sheets" && !data.stickerSheet.pooled ? String(data.sheetsUsed) : String(data.quantity);
+}
+
+/** The line's `quantityMode` from a row draft: a pack «штук» / «листов», a single line as typed. */
+export function stickerDraftLineQuantityMode(d: StickerDraft): StickerQuantityMode {
+  return d.pooled ? (d.packBySheets ? "sheets" : "pieces") : d.quantityMode;
 }
 
 /** The `sticker` block of an order line from the row draft and its resolved size (cm). */
@@ -96,7 +109,7 @@ export function stickerDraftLineInput(
     heightMm: Math.round(trim.trimHeightCm * 100) / 10,
     cut: d.cut,
     format: d.format,
-    quantityMode: d.pooled ? "pieces" : d.quantityMode,
+    quantityMode: stickerDraftLineQuantityMode(d),
     ...stickerDraftCutFields(d),
   };
 }

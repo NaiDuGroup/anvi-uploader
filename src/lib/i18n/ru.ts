@@ -538,6 +538,19 @@ export const ru: TranslationDictionary = {
       heightDefaultMm: "Высота по умолчанию, мм",
       diameterDefaultMm: "Диаметр по умолчанию, мм",
       mixedSheetsSummary: (sheets) => `Разные размеры → ${sheets} ${sheets % 10 === 1 && sheets % 100 !== 11 ? "лист" : sheets % 10 >= 2 && sheets % 10 <= 4 && (sheets % 100 < 12 || sheets % 100 > 14) ? "листа" : "листов"}`,
+      pooledColSheets: "Листов",
+      pooledCheckSheets: "проверьте листы",
+      pooledSheetsPieces: (sheets, pieces) => `${sheets} л. = ${pieces} шт`,
+      pooledSheetsTotal: (sheets, format) => {
+        const pl = (n: number) => (n % 10 === 1 && n % 100 !== 11 ? "лист" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? "листа" : "листов");
+        if (format === "A3+") return `${sheets} ${pl(sheets)} A3+`;
+        const a3 = Math.ceil(sheets / 2);
+        return `${sheets} ${pl(sheets)} A4 = ${a3} ${pl(a3)} A3+`;
+      },
+      pooledSheetsOdd: "Нечётное число листов A4: нижняя половина последнего A3+ останется пустой (A4+ печатается и считается парами)",
+      pooledBySheetsHint: "Каждый лист — один макет, наклеек столько, сколько влезает. Штуки считаются сами.",
+      mixedSizesHintBySheets: "У каждого файла свой размер (колонка «Размер, см»): каждый лист раскладывается сеткой своего макета. Поля выше — размер файлов без своего.",
+      boardFileSheets: (sheets, pieces) => `${sheets} л. · ${pieces} шт`,
     },
     sheetManualPriceNote: (computed) => computed != null ? `Ручная цена · по расчёту ${computed} MDL` : "Ручная цена",
     manualUnitPriceNote: (computed) => computed != null ? `Ручная цена за шт. · по расчёту ${computed} MDL` : "Ручная цена за шт.",

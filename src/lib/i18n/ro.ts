@@ -511,6 +511,19 @@ export const ro: TranslationDictionary = {
       heightDefaultMm: "Înălțime implicită, mm",
       diameterDefaultMm: "Diametru implicit, mm",
       mixedSheetsSummary: (sheets) => `Mărimi diferite → ${sheets} ${sheets === 1 ? "coală" : "coli"}`,
+      pooledColSheets: "Coli",
+      pooledCheckSheets: "verificați colile",
+      pooledSheetsPieces: (sheets, pieces) => `${sheets} coli = ${pieces} buc`,
+      pooledSheetsTotal: (sheets, format) => {
+        const pl = (n: number) => (n === 1 ? "coală" : "coli");
+        if (format === "A3+") return `${sheets} ${pl(sheets)} A3+`;
+        const a3 = Math.ceil(sheets / 2);
+        return `${sheets} ${pl(sheets)} A4 = ${a3} ${pl(a3)} A3+`;
+      },
+      pooledSheetsOdd: "Număr impar de coli A4: jumătatea de jos a ultimei coli A3+ rămâne goală (A4+ se tipărește și se socotește în perechi)",
+      pooledBySheetsHint: "Pe fiecare coală — o singură machetă, câte stickere încap. Bucățile se calculează singure.",
+      mixedSizesHintBySheets: "Fiecare fișier are mărimea sa (coloana «Mărime, cm»): fiecare coală se așază cu grila machetei sale. Câmpurile de mai sus — mărimea fișierelor fără mărime proprie.",
+      boardFileSheets: (sheets, pieces) => `${sheets} coli · ${pieces} buc`,
     },
     sheetManualPriceNote: (computed) => computed != null ? `Preț manual · calculat ${computed} MDL` : "Preț manual",
     manualUnitPriceNote: (computed) => computed != null ? `Preț manual per buc. · calculat ${computed} MDL` : "Preț manual per buc.",

@@ -442,6 +442,16 @@ export async function resolveAdminOrderLineProducts(
         ? line.files.map((f) => ({ widthMm: f.stickerSize?.widthMm, heightMm: f.stickerSize?.heightMm, copies: f.copies }))
         : undefined,
     });
+    // «Листов» pack: each file's pieces are its sheets × its own count per sheet, as
+    // laid out on the server (the sent pieces are never trusted); the files store these.
+    if (res.designCopies && res.designCopies.length === line.files.length) {
+      const copies = res.designCopies;
+      line = {
+        ...line,
+        quantity: copies.reduce((sum, c) => sum + c, 0),
+        files: line.files.map((f, i) => ({ ...f, copies: copies[i]! })),
+      };
+    }
     businessCardExtras = {
       sheetPaperId: res.sheetPaperId,
       businessCardLineData: res.businessCardLineData as unknown as Prisma.InputJsonValue,
@@ -804,6 +814,8 @@ export async function resolveStickerSheetLine(input: {
   businessCardLineData: BusinessCardLineData;
   totalSellPriceMdl: number;
   sheetsUsed: number;
+  /** «Листов» pack: each design's pieces as laid out (sheets × its count per sheet), in `designs` order. */
+  designCopies?: number[];
 }> {
   const paper = await findSheetPaperPricing(prisma, input.sheetPaperId);
   // A3+-only paper (textured, 32×45) is printed only as postcards on whole A3+ sheets.
@@ -850,6 +862,7 @@ export async function resolveStickerSheetLine(input: {
     businessCardLineData: built.data,
     totalSellPriceMdl: built.data.totalSellPriceMdl,
     sheetsUsed: built.data.sheetsUsed,
+    ...(built.designCopies ? { designCopies: built.designCopies } : {}),
   };
 }
 

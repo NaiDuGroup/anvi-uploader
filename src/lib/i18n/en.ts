@@ -503,6 +503,19 @@ export const en: TranslationDictionary = {
       heightDefaultMm: "Default height, mm",
       diameterDefaultMm: "Default diameter, mm",
       mixedSheetsSummary: (sheets) => `Mixed sizes → ${sheets} ${sheets === 1 ? "sheet" : "sheets"}`,
+      pooledColSheets: "Sheets",
+      pooledCheckSheets: "check the sheets",
+      pooledSheetsPieces: (sheets, pieces) => `${sheets} sh. = ${pieces} pcs`,
+      pooledSheetsTotal: (sheets, format) => {
+        const pl = (n: number) => (n === 1 ? "sheet" : "sheets");
+        if (format === "A3+") return `${sheets} ${pl(sheets)} A3+`;
+        const a3 = Math.ceil(sheets / 2);
+        return `${sheets} ${pl(sheets)} A4 = ${a3} ${pl(a3)} A3+`;
+      },
+      pooledSheetsOdd: "Odd number of A4 sheets: the bottom half of the last A3+ stays empty (A4+ is printed and priced in pairs)",
+      pooledBySheetsHint: "Each sheet holds one design, as many stickers as fit. Pieces are counted automatically.",
+      mixedSizesHintBySheets: "Each file has its own size (the «Size, cm» column): every sheet is laid out in its own design's grid. The fields above are the size of files without their own.",
+      boardFileSheets: (sheets, pieces) => `${sheets} sh. · ${pieces} pcs`,
     },
     sheetManualPriceNote: (computed) => computed != null ? `Manual price · calculated ${computed} MDL` : "Manual price",
     manualUnitPriceNote: (computed) => computed != null ? `Manual price per piece · calculated ${computed} MDL` : "Manual price per piece",

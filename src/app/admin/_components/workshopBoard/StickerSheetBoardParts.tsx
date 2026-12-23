@@ -125,6 +125,8 @@ export function StickerSheetBoardPreview({ line, sticker }: { line: WorkshopBoar
     : undefined;
   const shownData = mixedPages ? { ...sticker, pagePlacements: mixedPages[shownPage] ?? [] } : sticker;
   const pieces = pooled ? stickerPooledPieces(ordered) : 0;
+  // «Листов» pack: each file's sheets of the format (A4+: A4 halves), one design per sheet.
+  const sheetsById = new Map((sticker.designSheets ?? []).map((d) => [d.id, d] as const));
   const listed = showAllFiles ? ordered : ordered.slice(0, 5);
   // Ready sheet: how many stickers the knife goes around (one design only, each file has its own number).
   const eachCount = traced && sticker.cutMode === "each" && !pooled ? (current?.cutCount ?? null) : null;
@@ -170,7 +172,13 @@ export function StickerSheetBoardPreview({ line, sticker }: { line: WorkshopBoar
                 <span className="min-w-0 flex-1 truncate" title={f.fileName}>
                   {f.fileName}
                 </span>
-                <span className="shrink-0 tabular-nums">× {f.copies}</span>
+                {sticker.bySheets && sheetsById.get(f.id) ? (
+                  <span className="shrink-0 tabular-nums" data-testid="sticker-board-file-sheets">
+                    {s.boardFileSheets(sheetsById.get(f.id)!.sheets, f.copies)}
+                  </span>
+                ) : (
+                  <span className="shrink-0 tabular-nums">× {f.copies}</span>
+                )}
               </li>
             ))}
           </ul>

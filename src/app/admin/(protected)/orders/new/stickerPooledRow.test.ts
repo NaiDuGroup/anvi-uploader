@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   parsePooledSizeCm,
   pooledCopiesFromPaths,
+  pooledCopiesFromSheets,
+  pooledSheetsFromPaths,
+  pooledSheetsFromStored,
   pooledPathTail,
   pooledSizeCmText,
   pooledSizeFromPaths,
@@ -107,3 +110,34 @@ describe("sticker «Пакет файлов» row", () => {
     expect(samePooledDesigns(undefined, undefined)).toBe(true);
   });
 });
+
+describe("«Пакет файлов» «листов» from names (prod #12112)", () => {
+  const paths = [
+    "stickere_3x3_cm_taiere_contur_5_foi_A4.png",
+    "stickere_4x4_cm_taiere_conttur_5_foi_A4.png",
+    "stickere_4x4_cm_taiere_contur_5_foi_A4.png",
+    "stickere_3x3_cm_taiere_conttur_5_foi_A4.png",
+  ];
+  it("every file 5 A4 sheets → «листов» on A4+; sizes 3 / 4 cm; no file is read as 5 pieces", () => {
+    expect(pooledSheetsFromPaths(paths)).toEqual({ any: true, sheets: [5, 5, 5, 5], guessed: [false, false, false, false], format: "A4+" });
+    expect(pooledCopiesFromPaths(paths)).toEqual({ copies: [1, 1, 1, 1], guessed: [true, true, true, true] });
+    const named = pooledSizesFromPaths(paths);
+    expect(named.rowSize).toEqual({ widthMm: 30, heightMm: 30 });
+    expect(named.sizes).toEqual([null, { widthMm: 40, heightMm: 40 }, { widthMm: 40, heightMm: 40 }, null]);
+  });
+  it("A3 → A3+; formats that disagree or are not stated → no format; a file without sheets gets 1, flagged", () => {
+    expect(pooledSheetsFromPaths(["a 2 coli A3.png", "b 3 foi.png"]).format).toBe("A3+");
+    expect(pooledSheetsFromPaths(["a 2 foi A3.png", "b 3 foi A4.png"]).format).toBeNull();
+    expect(pooledSheetsFromPaths(["a 2 foi A4.png", "b.png"])).toEqual({ any: true, sheets: [2, 1], guessed: [false, true], format: "A4+" });
+    expect(pooledSheetsFromPaths(["a 5 buc.png"]).any).toBe(false);
+  });
+  it("pieces = sheets × each file's count per sheet; stored pieces → sheets (rounded up, at least 1)", () => {
+    const per = [46, 24, 24, 46];
+    expect(pooledCopiesFromSheets([5, 5, 5, 5], (i) => per[i]!)).toEqual([230, 120, 120, 230]);
+    // A size that fits no sheet keeps its sheets as the count (the row reports it does not fit).
+    expect(pooledCopiesFromSheets([2], () => 0)).toEqual([2]);
+    expect(pooledSheetsFromStored([{ copies: 230 }, { copies: 120 }, { copies: 121 }, { copies: 1 }], (i) => per[i]!)).toEqual([5, 5, 6, 1]);
+    expect(pooledSheetsFromStored([{ copies: 7 }], () => 0)).toEqual([1]);
+  });
+});
+

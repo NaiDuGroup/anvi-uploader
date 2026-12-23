@@ -573,6 +573,18 @@ export interface TranslationDictionary {
       heightDefaultMm: string;
       diameterDefaultMm: string;
       mixedSheetsSummary: (sheets: number) => string;
+      /** «Пакет файлов» counted in whole sheets («Количество: штук / листов»). */
+      pooledColSheets: string;
+      pooledCheckSheets: string;
+      /** «5 л. = 230 шт»: a file's sheets and the stickers they hold. */
+      pooledSheetsPieces: (sheets: number, pieces: number) => string;
+      /** «20 листов A4 = 10 листов A3+» (A4+) / «10 листов A3+». */
+      pooledSheetsTotal: (sheets: number, format: "A3+" | "A4+") => string;
+      pooledSheetsOdd: string;
+      pooledBySheetsHint: string;
+      mixedSizesHintBySheets: string;
+      /** Board: «5 л. · 230 шт» next to a file of a «листов» pack. */
+      boardFileSheets: (sheets: number, pieces: number) => string;
     };
     /** Sheet line with a staff manual price: shown under the row's total. */
     sheetManualPriceNote: (computedMdl: number | null) => string;

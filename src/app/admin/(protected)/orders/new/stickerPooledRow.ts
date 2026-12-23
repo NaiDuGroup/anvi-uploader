@@ -2,12 +2,61 @@
  * Sticker «Пакет файлов» row of the order wizard: copies and size read from
  * the picked paths, and the copies of a stored pooled line. Pure.
  */
-import { stickerCopiesFromPath, stickerSizeFromPath } from "@/lib/stickerSheet/stickerSheetFiles";
+import { stickerCopiesFromPath, stickerSheetsFromPath, stickerSizeFromPath } from "@/lib/stickerSheet/stickerSheetFiles";
+import { stickerSheetsFromCopies, type StickerSheetFormat } from "@/lib/stickerSheet/stickerSheet";
 
 /** Copies of each picked file from its path (file name first, then folders); unread → 1, flagged. */
 export function pooledCopiesFromPaths(paths: readonly string[]): { copies: number[]; guessed: boolean[] } {
   const read = paths.map((p) => stickerCopiesFromPath(p));
   return { copies: read.map((r) => r?.copies ?? 1), guessed: read.map((r) => r == null) };
+}
+
+/**
+ * Whole sheets of each picked file from its path («5 foi A4», «5 листов»):
+ * `any` = at least one name states sheets (the pack is then counted «листов»;
+ * a file that states none gets 1 sheet, flagged). `format`: the sheet the
+ * names state when they all agree — A4 → A4+ (two A4 halves on one A3+ page),
+ * A3 → A3+; null when none states one or they disagree.
+ */
+export function pooledSheetsFromPaths(paths: readonly string[]): {
+  any: boolean;
+  sheets: number[];
+  guessed: boolean[];
+  format: StickerSheetFormat | null;
+} {
+  const read = paths.map((p) => stickerSheetsFromPath(p));
+  const formats = new Set(read.flatMap((r) => (r?.format ? [r.format] : [])));
+  const only = formats.size === 1 ? [...formats][0]! : null;
+  return {
+    any: read.some((r) => r != null),
+    sheets: read.map((r) => r?.sheets ?? 1),
+    guessed: read.map((r) => r == null),
+    format: only === "A4" ? "A4+" : only === "A3" ? "A3+" : null,
+  };
+}
+
+/**
+ * «Листов» pack: the whole sheets of stored files from their pieces (`copies`
+ * ÷ the design's count per sheet, rounded up, at least 1). `perSheetOf(i)`:
+ * stickers of file i's size on one sheet of the line's format (0 = does not fit → 1 sheet).
+ */
+export function pooledSheetsFromStored(
+  files: ReadonlyArray<{ copies?: number | null }>,
+  perSheetOf: (index: number) => number,
+): number[] {
+  return files.map((f, i) => Math.max(1, stickerSheetsFromCopies(f.copies, perSheetOf(i))));
+}
+
+/**
+ * «Листов» pack: each file's pieces = its sheets × its count per sheet (a size
+ * that does not fit, 0 per sheet: its sheets, so the row stays countable).
+ */
+export function pooledCopiesFromSheets(sheets: readonly number[], perSheetOf: (index: number) => number): number[] {
+  return sheets.map((n, i) => {
+    const sh = Number.isInteger(n) && n >= 1 ? n : 1;
+    const per = perSheetOf(i);
+    return per > 0 ? sh * per : sh;
+  });
 }
 
 /**

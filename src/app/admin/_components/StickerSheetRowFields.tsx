@@ -69,6 +69,13 @@ export interface StickerPooledRowFiles {
   onSizeChange: (index: number, size: PooledSize | null) => void;
   /** «Всем один размер»: every file takes the row size. */
   onAllToRowSize: () => void;
+  /** «Листов» (`StickerDraft.packBySheets`): each file's whole sheets of the format (A4+: A4 halves). */
+  sheets: number[];
+  /** True = the sheets were not read from a name (default 1): highlighted to check. */
+  sheetsGuessed: boolean[];
+  onSheetsChange: (index: number, sheets: number) => void;
+  /** «Количество: штук / листов» of the pack. */
+  onBySheetsChange: (bySheets: boolean) => void;
 }
 
 /** The fields of a draft the size does not depend on (to read a size from shape + sides). */
@@ -171,12 +178,15 @@ function PooledTable({
   t,
   rowSize,
   shape,
+  bySheets = null,
 }: {
   pooled: StickerPooledRowFiles;
   t: TranslationDictionary;
   /** The row size (mm) files without their own size take; null while it is not valid. */
   rowSize: PooledSize | null;
   shape: StickerShape;
+  /** «Листов»: each file's sheets and stickers per sheet (by index; null while the layout is unknown). */
+  bySheets?: { perSheet: (index: number) => number | null } | null;
 }): ReactElement {
   const s = t.admin.stickerSheet;
   const [showAll, setShowAll] = useState(false);
@@ -208,12 +218,14 @@ function PooledTable({
             <th className="w-9 py-0.5" />
             <th className="py-0.5">{s.pooledColFile}</th>
             <th className="w-[4.75rem] py-0.5 text-right">{s.pooledColSize}</th>
-            <th className="w-[4.25rem] py-0.5 text-right">{s.pooledColCopies}</th>
+            <th className={cn("py-0.5 text-right", bySheets ? "w-[5.5rem]" : "w-[4.25rem]")}>{bySheets ? s.pooledColSheets : s.pooledColCopies}</th>
           </tr>
         </thead>
         <tbody>
           {pooled.names.slice(0, shownCount).map((name, i) => {
-            const guessed = pooled.guessed[i] === true;
+            const guessed = bySheets ? pooled.sheetsGuessed[i] === true : pooled.guessed[i] === true;
+            const sheetsOf = pooled.sheets[i] ?? 1;
+            const perSheet = bySheets ? bySheets.perSheet(i) : null;
             const own = pooled.sizes[i] ?? null;
             const size = own ?? rowSize;
             const fp = size ? stickerFootprintMm(shape, size.widthMm, size.heightMm) : null;
@@ -248,7 +260,9 @@ function PooledTable({
                   {name.includes("/") ? (
                     <span className="block truncate text-[10px] text-gray-500">{name.split("/").slice(0, -1).join("/")}</span>
                   ) : null}
-                  {guessed ? <span className="block text-[10px] font-medium text-amber-800">{s.pooledCheckCopies}</span> : null}
+                  {guessed ? (
+                    <span className="block text-[10px] font-medium text-amber-800">{bySheets ? s.pooledCheckSheets : s.pooledCheckCopies}</span>
+                  ) : null}
                   {aspectOff ? (
                     <span className="block text-[10px] font-medium text-amber-800" data-testid="sticker-pooled-aspect">
                       {s.pooledAspect}
@@ -269,13 +283,26 @@ function PooledTable({
                   </div>
                 </td>
                 <td className="py-0.5 text-right">
-                  <div className="flex justify-end">
-                    <CopiesInput
-                      value={pooled.copies[i] ?? 1}
-                      ariaLabel={`${s.pooledColCopies}: ${name}`}
-                      onChange={(n) => pooled.onCopiesChange(i, n)}
-                    />
-                  </div>
+                  {bySheets ? (
+                    <div className="flex flex-col items-end" data-testid="sticker-pooled-sheets">
+                      <CopiesInput
+                        value={sheetsOf}
+                        ariaLabel={`${s.pooledColSheets}: ${name}`}
+                        onChange={(n) => pooled.onSheetsChange(i, n)}
+                      />
+                      <span className="whitespace-nowrap text-[10px] tabular-nums text-gray-600" data-testid="sticker-pooled-sheet-pieces">
+                        {perSheet != null && perSheet > 0 ? s.pooledSheetsPieces(sheetsOf, sheetsOf * perSheet) : "—"}
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="flex justify-end">
+                      <CopiesInput
+                        value={pooled.copies[i] ?? 1}
+                        ariaLabel={`${s.pooledColCopies}: ${name}`}
+                        onChange={(n) => pooled.onCopiesChange(i, n)}
+                      />
+                    </div>
+                  )}
                 </td>
               </tr>
             );
@@ -504,7 +531,20 @@ export function StickerSheetRowFields({
     ["each", s.cutModeEach, s.cutModeEachHint],
   ];
   const cutsEach = draft.cutMode === "each" || (draft.cutMode === "auto" && draft.cutModeResolved === "each");
-  const pooledPieces = pooled ? pooled.copies.reduce((sum, c) => sum + Math.max(1, c), 0) : 0;
+  // «Листов» pack: each file's sheets × its own count per sheet (from the pack's layout).
+  const bySheets = pooled != null && draft.packBySheets === true;
+  const designSheets = bySheets ? (mixed?.designSheets ?? null) : null;
+  const packCopies = pooled
+    ? pooled.names.map((_, i) => {
+        if (!bySheets) return Math.max(1, pooled.copies[i] ?? 1);
+        const sheets = pooled.sheets[i] ?? 1;
+        const per = designSheets?.[i]?.perSheet ?? 0;
+        return per > 0 ? sheets * per : sheets;
+      })
+    : [];
+  const pooledPieces = packCopies.reduce((sum, c) => sum + c, 0);
+  // Sheets of the format the files ask for (A4+: A4 halves, before pairing).
+  const packSheets = bySheets && pooled ? pooled.sheets.reduce((sum, n) => sum + Math.max(1, n ?? 1), 0) : 0;
   const applyNamesSize = () => {
     const sz = pooled?.sizeFromNames;
     if (!sz) return;
@@ -525,7 +565,7 @@ export function StickerSheetRowFields({
           draft.shape,
           stickerPackSizes(
             draft.shape,
-            pooled.copies.map((c, i) => ({
+            packCopies.map((c, i) => ({
               widthMm: pooled.sizes[i]?.widthMm ?? sizeMm.widthMm,
               heightMm: pooled.sizes[i]?.heightMm ?? sizeMm.heightMm,
               copies: c,
@@ -551,9 +591,10 @@ export function StickerSheetRowFields({
         ? stickerRoundSheets(typed, draft.format) * perSheet
         : typed
       : 0;
-  // A4+ goes in pairs: the sheets as typed / counted before rounding up to even.
-  const rawSheets =
-    Number.isInteger(typed) && typed > 0 && perSheet > 0
+  // A4+ goes in pairs: the sheets as typed / counted before rounding up to even («листов» pack: Σ files' sheets).
+  const rawSheets = bySheets
+    ? packSheets
+    : Number.isInteger(typed) && typed > 0 && perSheet > 0
       ? draft.quantityMode === "sheets"
         ? typed
         : Math.ceil(typed / perSheet)
@@ -649,6 +690,18 @@ export function StickerSheetRowFields({
       {pooled ? (
         <div className="space-y-1.5 rounded-lg border border-gray-100 p-2">
           <p className="text-[11px] font-semibold text-gray-800">{s.pooledTotal(pooled.names.length, pooledPieces)}</p>
+          <div data-testid="sticker-pooled-mode">
+            <label className="mb-1 block text-[11px] font-medium text-gray-600">{s.quantityLabel}</label>
+            <Toggle
+              value={bySheets ? "sheets" : "pieces"}
+              options={[
+                ["pieces", s.modePieces],
+                ["sheets", s.modeSheets],
+              ]}
+              onChange={(mode) => pooled.onBySheetsChange(mode === "sheets")}
+            />
+            {bySheets ? <p className="mt-1 text-[10px] leading-snug text-gray-500">{s.pooledBySheetsHint}</p> : null}
+          </div>
           {pooled.sizeFromNames && namesSizeDiffers ? (
             <div className="flex flex-wrap items-center gap-2 text-[11px] text-gray-700">
               <span>{s.pooledSizeFromNames(pooled.sizeFromNames.widthMm, pooled.sizeFromNames.heightMm)}</span>
@@ -674,10 +727,26 @@ export function StickerSheetRowFields({
                   {s.allOneSize}
                 </button>
               </div>
-              <p className="text-[10px] leading-snug text-amber-900">{s.mixedSizesHint}</p>
+              <p className="text-[10px] leading-snug text-amber-900">{bySheets ? s.mixedSizesHintBySheets : s.mixedSizesHint}</p>
             </div>
           ) : null}
-          <PooledTable pooled={pooled} t={t} rowSize={sizeMm} shape={draft.shape} />
+          <PooledTable
+            pooled={pooled}
+            t={t}
+            rowSize={sizeMm}
+            shape={draft.shape}
+            bySheets={bySheets ? { perSheet: (i) => designSheets?.[i]?.perSheet ?? null } : null}
+          />
+          {bySheets && packSheets > 0 ? (
+            <div className="space-y-0.5 text-[11px]" data-testid="sticker-pooled-sheets-total">
+              <p className="font-semibold text-gray-800">{s.pooledSheetsTotal(packSheets, draft.format)}</p>
+              {draft.format === "A4+" && packSheets % 2 === 1 ? (
+                <p className="text-[10px] font-medium text-amber-800" data-testid="sticker-pooled-sheets-odd">
+                  {s.pooledSheetsOdd}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       ) : (
         <div>
@@ -739,6 +808,10 @@ export function StickerSheetRowFields({
         <div className="flex min-w-0 flex-col gap-0.5">
           {layout && tooManyPieces ? (
             <p className="font-medium text-amber-800">{s.tooManyPieces(STICKER_MAX_QUANTITY)}</p>
+          ) : layout && mixed && bySheets ? (
+            <p className="font-medium" data-testid="sticker-mixed-summary">
+              {s.pooledSheetsTotal(pricing?.sheetsUsed ?? mixed.sheets, draft.format)}
+            </p>
           ) : layout && mixed ? (
             <p className="font-medium" data-testid="sticker-mixed-summary">
               {s.mixedSheetsSummary(pricing?.sheetsUsed ?? mixed.sheets)}

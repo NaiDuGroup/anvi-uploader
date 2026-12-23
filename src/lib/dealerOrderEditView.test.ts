@@ -16,6 +16,7 @@ import { parseOrderLineSetData } from "@/lib/giftSet/giftSet";
 import { postcardDraftFromLineData } from "@/lib/postcard/postcardDraft";
 import { stickerCopiesStrFromLineData, stickerDraftFromLineData } from "@/lib/stickerSheet/stickerSheetDraft";
 import { stickerLineInputSchema, postcardLineInputSchema } from "@/lib/validations";
+import { stickerPerSheetOf, stickerSheetsFromCopies } from "@/lib/stickerSheet/stickerSheet";
 
 /** Money / production figures that must never reach the dealer. */
 const SECRET_KEY = /cost|purchase|margin|profit|consumption|ink|sellPrice|dealerPrice|unitPrice|totalSell|price/i;
@@ -346,6 +347,42 @@ describe("toDealerEditLine: sheet lines (cards, postcards, stickers)", () => {
       [70, 110],
       [null, null],
     ]);
+    expect(leakedPaths(line)).toEqual([]);
+  });
+
+  it("a staff «Пакет файлов» counted «листов» reopens «листов» with the same sheets per file", () => {
+    const pack = {
+      ...stickerSheet,
+      shape: "circle",
+      format: "A4+",
+      widthMm: 30,
+      heightMm: 30,
+      quantityMode: "sheets",
+      pooled: true,
+      mixedSizes: true,
+      sizes: [
+        { widthMm: 30, heightMm: 30, pieces: 460, designs: 2 },
+        { widthMm: 40, heightMm: 40, pieces: 240, designs: 2 },
+      ],
+    };
+    const file = (id: string, copies: number, d: number) => ({
+      id, fileName: `${id}.png`, copies, color: "color", paperType: "business_card_front", pageCount: null, stickerWidthMm: d, stickerHeightMm: d,
+    });
+    const line = toDealerEditLine(
+      source({
+        productType: "sticker_sheet",
+        businessCardLineData: { ...bcFull, stickerSheet: pack },
+        files: [file("a", 230, 30), file("b", 120, 40), file("c", 120, 40), file("d", 230, 30)],
+      }),
+    );
+    const data = parseBusinessCardLineData(line.businessCardLineData)!;
+    expect([data.stickerSheet?.pooled, data.stickerSheet?.quantityMode]).toEqual([true, "sheets"]);
+    const draft = stickerDraftFromLineData(data)!;
+    expect([draft.pooled, draft.packBySheets]).toEqual([true, true]);
+    // The dealer's wizard derives the sheets from the pieces with its own settings: 5 / 5 / 5 / 5.
+    const per = (d: number) => stickerPerSheetOf({ format: "A4+", shape: "circle", cut: true, marginMm: 5, gapMm: 3, widthMm: d, heightMm: d });
+    expect(line.files.map((f) => stickerSheetsFromCopies(f.copies, per(f.stickerWidthMm!)))).toEqual([5, 5, 5, 5]);
+    expect(stickerLineInputSchema.safeParse({ ...data.stickerSheet, quantityMode: "sheets" }).data?.quantityMode).toBe("sheets");
     expect(leakedPaths(line)).toEqual([]);
   });
 
