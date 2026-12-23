@@ -149,7 +149,11 @@ function LineFactsSummary({ line, onSheetSaved }: { line: WorkshopBoardLine; onS
         return (
           <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-gray-600">
             <Sticker className="h-3 w-3 shrink-0 text-lime-700" aria-hidden />
-            <span className="shrink-0 rounded-md border border-lime-200 bg-lime-50 px-1.5 py-0.5 text-[11px] font-semibold leading-none text-lime-800">
+            {/* Long summaries (mixed sizes, «по листам») wrap inside the card instead of running past its edge. */}
+            <span
+              className="min-w-0 max-w-full break-words rounded-md border border-lime-200 bg-lime-50 px-1.5 py-0.5 text-[11px] font-semibold leading-tight text-lime-800"
+              data-testid={`sticker-summary-${line.orderLineId}`}
+            >
               {sticker.summaryRu}
             </span>
             <span className="shrink-0 inline-flex items-center gap-0.5 rounded-md border border-teal-200 bg-teal-50 px-1.5 py-0.5 text-[11px] font-semibold leading-none text-teal-800">
