@@ -125,6 +125,8 @@ export const uvEn: UvDictionary = {
       printArea: (size) => `print ${size} cm`,
       noPrintArea: "print size not set",
       includedPrint: (size) => `price incl. a ${size} cm print`,
+      paperFilter: "Paper type",
+      paperKinds: { squared: "Squared", ruled: "Ruled", dated: "Dated" },
     },
     breakdown: {
       directCostStickers: "Direct costs (film + ink)",

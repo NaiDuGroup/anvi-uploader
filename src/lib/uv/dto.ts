@@ -2,6 +2,7 @@ import type { GarmentPriceTier } from "@/lib/dtf/garmentPriceTiers";
 import type { UvSettings } from "@/lib/printMethods/uvSettings";
 import type { UvInkCosts, UvPrintArea } from "@/lib/uv/uvLineCalc";
 import type { UvPrintNorms } from "@/lib/uv/uvPrintNorms";
+import type { NotebookPaperKind } from "@/lib/notebook/notebookPaperKind";
 
 export interface UvLocalizedNames {
   ro: string;
@@ -53,6 +54,8 @@ export interface UvStockItemJson {
   secondSidePriceMdl?: number | null;
   /** Notebooks: dealer surcharge for the back cover; absent = the studio prices a dealer's two-sided line. */
   secondSideDealerPriceMdl?: number | null;
+  /** Notebooks: paper inside (`attributes.paperKind`) for the picker's paper filter; absent on other items. */
+  paperKind?: NotebookPaperKind;
 }
 
 /** Everything the order editor needs to build a UV line. */

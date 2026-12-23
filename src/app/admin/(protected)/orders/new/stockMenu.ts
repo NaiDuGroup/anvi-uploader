@@ -114,6 +114,7 @@ function itemEntry(item: UvStockItemJson, method: StockMethod): StockMenuEntry {
           ? item.printArea
           : null,
     methods: [method],
+    ...(item.paperKind ? { paperKind: item.paperKind } : {}),
     ...(method === "uv_print" && item.printNorms?.transfer ? { uvDtf: true } : {}),
   };
 }

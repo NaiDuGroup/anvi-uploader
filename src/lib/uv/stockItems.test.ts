@@ -47,6 +47,18 @@ const item = (id: string, cat: ReturnType<typeof category>, variants: UvStockIte
 });
 
 describe("uvStockItemsFromStockItems", () => {
+  it("passes the notebook paper kind (default «Линейка») and only for notebooks", () => {
+    const rows = [
+      item("sq", category("notebooks", ["uv"], 2), [variant("n1")], { attributes: { paperKind: "squared" } }),
+      item("old", category("notebooks", ["uv"], 2), [variant("n2")], { attributes: {} }),
+      item("pen", category("pens", ["uv"], 1), [variant("p1")], { attributes: { paperKind: "dated" } }),
+    ];
+    const out = uvStockItemsFromStockItems(rows);
+    expect(Object.fromEntries(out.map((i) => [i.id, i.paperKind]))).toEqual({ p1: undefined, n1: "squared", n2: "ruled" });
+    expect("paperKind" in out.find((i) => i.id === "p1")!).toBe(false);
+  });
+
+
   it("lists active variants of active items in UV categories, by category order", () => {
     const rows = [
       item("nb", category("notebooks", ["uv"], 2), [variant("n1", { options: { color: "Синий", size: "A5" }, priceTiers: [{ minQty: 1, priceMdl: 150 }, { minQty: 10, priceMdl: 120 }] })]),

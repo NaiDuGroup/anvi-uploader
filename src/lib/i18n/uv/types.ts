@@ -1,3 +1,4 @@
+import type { NotebookPaperKind } from "@/lib/notebook/notebookPaperKind";
 import type { UvItemSource, UvPlacement, UvTechnique } from "@/lib/uv/uvConstants";
 import type { UvErrorCode } from "@/lib/uv/uvErrors";
 
@@ -109,6 +110,9 @@ export interface UvDictionary {
       noPrintArea: string;
       /** Under a garment price that already holds a print («с логотипом до 5×9 см»). */
       includedPrint: (size: string) => string;
+      /** Notebook paper chips under the category tabs («Все · Клетка · Линейка · Датированные»). */
+      paperFilter: string;
+      paperKinds: Record<NotebookPaperKind, string>;
     };
     breakdown: {
       directCostStickers: string;

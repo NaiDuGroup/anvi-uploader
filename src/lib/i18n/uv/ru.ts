@@ -125,6 +125,8 @@ export const uvRu: UvDictionary = {
       printArea: (size) => `печать ${size} см`,
       noPrintArea: "размер печати не задан",
       includedPrint: (size) => `цена с печатью ${size} см`,
+      paperFilter: "Тип бумаги",
+      paperKinds: { squared: "Клетка", ruled: "Линейка", dated: "Датированные" },
     },
     breakdown: {
       directCostStickers: "Прямые затраты (плёнка + чернила)",

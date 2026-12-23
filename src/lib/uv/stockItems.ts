@@ -1,6 +1,8 @@
 import { dtfVariantPriceTiers, localizedDtfName } from "@/lib/dtf/stockGarments";
 import { DEFAULT_LOCALE } from "@/lib/i18n/types";
 import { publicAssetUrlFromStorageKey } from "@/lib/mug/publicAssetUrl";
+import { coerceNotebookPaperKind, type NotebookPaperKind } from "@/lib/notebook/notebookPaperKind";
+import { NOTEBOOKS_CATEGORY_CODE } from "@/lib/notebook/notebookVariant";
 import { itemPrintsWith } from "@/lib/stock/unified/printMethods";
 import { shopFallbackPrintAreaCm } from "@/lib/storefront/catalogStock";
 import { UV_PRINT_HEIGHT_KEY, UV_PRINT_METHOD, UV_PRINT_SIZE_EDITABLE_KEY, UV_PRINT_WIDTH_KEY } from "@/lib/uv/uvConstants";
@@ -127,6 +129,15 @@ export function stockVariantImageKey(
   return variant.imageUrl?.trim() || item.imageUrl?.trim() || null;
 }
 
+/** Notebooks: paper kind of the item (same default as the «Блокноты» page); null for other categories. */
+function notebookPaperKindOf(item: Pick<UvStockItemRow, "attributes" | "category">): NotebookPaperKind | null {
+  if (item.category.code !== NOTEBOOKS_CATEGORY_CODE) return null;
+  const attrs: unknown = item.attributes;
+  const raw: unknown =
+    attrs != null && typeof attrs === "object" && !Array.isArray(attrs) ? (attrs as Record<string, unknown>).paperKind : undefined;
+  return coerceNotebookPaperKind(raw);
+}
+
 /** Active variants of one stock item; empty when the item or its category is not printable. */
 export function uvStockItemsFromStockItem(item: UvStockItemRow): UvStockItemJson[] {
   return printableStockItemsFromStockItem(item, UV_PRINT_METHOD);
@@ -142,6 +153,7 @@ export function printableStockItemsFromStockItem(item: UvStockItemRow, method: s
   const printArea: UvPrintArea | null = sizeEditable ? null : cardArea;
   const fallback = sizeEditable ? cardArea : printArea ? null : shopFallbackPrintAreaCm(item.sku);
   const printNorms: UvPrintNorms = parseUvPrintNorms(item.attributes);
+  const paperKind: NotebookPaperKind | null = notebookPaperKindOf(item);
   return item.variants
     .filter((v) => v.isActive)
     .sort((a, b) => a.sortOrder - b.sortOrder)
@@ -171,6 +183,7 @@ export function printableStockItemsFromStockItem(item: UvStockItemRow, method: s
         printNorms,
         ...(second != null && second >= 0 ? { secondSidePriceMdl: second } : {}),
         ...(secondDealer != null && secondDealer >= 0 ? { secondSideDealerPriceMdl: secondDealer } : {}),
+        ...(paperKind ? { paperKind } : {}),
       };
     });
 }

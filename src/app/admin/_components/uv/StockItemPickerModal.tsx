@@ -8,6 +8,9 @@ import type { TranslationDictionary } from "@/lib/i18n/types";
 import type { UvStockItemJson } from "@/lib/uv/dto";
 import { cn } from "@/lib/utils";
 import { lockBodyScroll } from "@/hooks/useBodyScrollLock";
+import type { NotebookPaperKind } from "@/lib/notebook/notebookPaperKind";
+import { NOTEBOOKS_CATEGORY_CODE } from "@/lib/notebook/notebookVariant";
+import { filterByPaperKind, pickerPaperChips, type PickerPaperChip } from "./stockPickerPaperFilter";
 
 function formatNumber(value: number, locale: string): string {
   return value.toLocaleString(locale, { maximumFractionDigits: 2 });
@@ -31,6 +34,7 @@ export type StockPickerItem = Pick<
   | "stockQuantity"
   | "priceTiers"
   | "printArea"
+  | "paperKind"
 > & {
   /** Dealer price per piece; dealers pay it when it is below the retail tier. */
   dealerPriceMdl?: number | null;
@@ -201,6 +205,8 @@ function PickerDialog({
   const [category, setCategory] = useState<string | null>(
     initialCategory != null && items.some((i) => i.categoryCode === initialCategory) ? initialCategory : null,
   );
+  /** Notebook paper chip (null = «Все»); back to «Все» whenever the category changes. */
+  const [paperKind, setPaperKind] = useState<NotebookPaperKind | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -236,10 +242,22 @@ function PickerDialog({
     return [...byCode.values()];
   }, [items, locale]);
 
+  /** Notebooks in view: their category tab is on, or they are the only category (no tabs). */
+  const notebookGroup: Group | undefined = groups.find((g) => g.code === NOTEBOOKS_CATEGORY_CODE);
+  const notebooksInView: boolean =
+    notebookGroup != null && (category === NOTEBOOKS_CATEGORY_CODE || groups.length === 1);
+  const paperChips: PickerPaperChip[] = useMemo(
+    () => (notebooksInView && notebookGroup ? pickerPaperChips(notebookGroup.items) : []),
+    [notebooksInView, notebookGroup],
+  );
+  const activePaper: NotebookPaperKind | null =
+    paperKind != null && paperChips.some((c) => c.kind === paperKind) ? paperKind : null;
+
   const visibleGroups: Group[] = useMemo(() => {
     const words: string[] = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
     return groups
       .filter((g) => category == null || g.code === category)
+      .map((g) => (g.code === NOTEBOOKS_CATEGORY_CODE && activePaper ? { ...g, items: filterByPaperKind(g.items, activePaper) } : g))
       .map((g) => ({
         ...g,
         items: words.length
@@ -259,7 +277,7 @@ function PickerDialog({
           : g.items,
       }))
       .filter((g) => g.items.length > 0);
-  }, [groups, category, query]);
+  }, [groups, category, query, activePaper]);
 
   const firstVisible: StockPickerItem | undefined = visibleGroups[0]?.items[0];
 
@@ -268,9 +286,13 @@ function PickerDialog({
     onClose();
   }
 
-  function setFilter(next: { query?: string; category?: string | null }): void {
+  function setFilter(next: { query?: string; category?: string | null; paperKind?: NotebookPaperKind | null }): void {
     if (next.query !== undefined) setQuery(next.query);
-    if (next.category !== undefined) setCategory(next.category);
+    if (next.category !== undefined) {
+      setCategory(next.category);
+      setPaperKind(null);
+    }
+    if (next.paperKind !== undefined) setPaperKind(next.paperKind);
     scrollRef.current?.scrollTo({ top: 0 });
   }
 
@@ -438,6 +460,28 @@ function PickerDialog({
                   </span>
                 </button>
               ))}
+            </div>
+          )}
+          {paperChips.length > 0 && (
+            <div className="flex gap-1.5 overflow-x-auto pb-0.5" role="group" aria-label={p.paperFilter}>
+              {paperChips.map((chip) => {
+                const on: boolean = activePaper === chip.kind;
+                return (
+                  <button
+                    key={chip.kind ?? "_all"}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => setFilter({ paperKind: chip.kind })}
+                    className={cn(
+                      "shrink-0 rounded-full px-2.5 py-1 text-[12px] font-medium transition-colors",
+                      on ? "bg-gray-900 text-white" : "bg-gray-100 text-gray-600 hover:bg-gray-200 hover:text-gray-900",
+                    )}
+                  >
+                    {chip.kind == null ? p.all : p.paperKinds[chip.kind]}
+                    <span className={cn("ml-1.5 tabular-nums", on ? "text-white/60" : "text-gray-400")}>{chip.count}</span>
+                  </button>
+                );
+              })}
             </div>
           )}
         </div>

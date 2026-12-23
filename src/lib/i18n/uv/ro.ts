@@ -125,6 +125,8 @@ export const uvRo: UvDictionary = {
       printArea: (size) => `imprimare ${size} cm`,
       noPrintArea: "mărimea imprimării nu e setată",
       includedPrint: (size) => `preț cu imprimare ${size} cm`,
+      paperFilter: "Tip hârtie",
+      paperKinds: { squared: "Pătrăţele", ruled: "Linii", dated: "Datate" },
     },
     breakdown: {
       directCostStickers: "Costuri directe (film + cerneală)",
