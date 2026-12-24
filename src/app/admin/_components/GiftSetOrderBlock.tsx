@@ -235,11 +235,14 @@ export function GiftSetBlockItemRow({
     <tr data-testid={testId ?? "gift-set-row"} data-gift-set-group={groupId}>
       <td colSpan={6} className="px-3 py-0">
         <div className={cn(BLOCK_CELL, "@container border-x border-t border-t-fuchsia-100 bg-white", BLOCK_BORDER)}>
-          <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-2 px-3 py-2.5 @3xl:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)_8.5rem]">
-            <div className="min-w-0">{item}</div>
-            <div className="col-span-2 row-start-2 min-w-0 @3xl:col-span-1 @3xl:col-start-2 @3xl:row-start-1">{file}</div>
-            <div className="flex min-w-0 items-start justify-end gap-1 text-right tabular-nums @3xl:col-start-3 @3xl:row-start-1">
-              <div className="min-w-0">{price}</div>
+          {/* Narrow (phone): item + remove, then the price on its own line, then the file; wide: one row. */}
+          <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1.5 px-3 py-2.5 @3xl:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)_8.5rem_auto] @3xl:gap-y-2">
+            <div className="col-start-1 row-start-1 min-w-0">{item}</div>
+            <div className="col-span-2 row-start-2 min-w-0 tabular-nums @max-3xl:[&_span]:mr-2 @max-3xl:[&_span]:inline @3xl:col-span-1 @3xl:col-start-3 @3xl:row-start-1 @3xl:text-right">
+              {price}
+            </div>
+            <div className="col-span-2 row-start-3 min-w-0 @3xl:col-span-1 @3xl:col-start-2 @3xl:row-start-1">{file}</div>
+            <div className="col-start-2 row-start-1 @3xl:col-start-4">
               <button
                 type="button"
                 aria-label={removeLabel}
