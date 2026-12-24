@@ -195,6 +195,43 @@ describe.skipIf(!shouldRun)("integration: MAIB API statement import", () => {
     expect(await getLastMaibImportRun()).toMatchObject({ ok: true, inserted: 0 });
   });
 
+  it("a card account listed once per card (two PANs) is counted and saved once", async () => {
+    const accountsXml = `<root>
+  <Card>
+    <Account value="22586568000"><Currency>MDL</Currency><Status>ACTIVE</Status><Pan>5688</Pan></Account>
+    <Account value="22586568000"><Currency>MDL</Currency><Status>ACTIVE</Status><Pan>6382</Pan></Account>
+  </Card>
+</root>`;
+    const statementXml = `<root>
+  <Card>
+    <Account value="22586568000" PAN="5688"><Currency>MDL</Currency>
+      <Date value="20310402"><Transaction><DocumentNumber>${doc(9)}</DocumentNumber><ContraParty value="BC MAIB"><FiscalCode>1002600003778</FiscalCode></ContraParty><PaymentDestination>card fee</PaymentDestination><CreditOrDebit>D</CreditOrDebit><TransactionId>T9</TransactionId><TransactionAmount>3.80</TransactionAmount></Transaction></Date>
+    </Account>
+    <Account value="22586568000" PAN="6382"><Currency>MDL</Currency>
+      <Date value="20310402"><Transaction><DocumentNumber>${doc(9)}</DocumentNumber><ContraParty value="BC MAIB"><FiscalCode>1002600003778</FiscalCode></ContraParty><PaymentDestination>card fee</PaymentDestination><CreditOrDebit>D</CreditOrDebit><TransactionId>T9</TransactionId><TransactionAmount>3.80</TransactionAmount></Transaction></Date>
+    </Account>
+  </Card>
+</root>`;
+    const fetchImpl = (async (url: string | URL | Request) => {
+      const u = String(url);
+      if (u.endsWith("/connect/token")) {
+        return new Response(JSON.stringify({ access_token: "it-token", expires_in: 7199 }), { status: 200 });
+      }
+      if (u.endsWith("/api/customer-accounts-queries")) return new Response(accountsXml, { status: 200 });
+      if (u.endsWith("/api/account-statement-queries")) return new Response(statementXml, { status: 200 });
+      throw new Error(`unexpected call ${u}`);
+    }) as typeof fetch;
+    const period = { from: "2031-04-01", to: "2031-04-05" };
+
+    const dry = await importFromMaibApi({ ...period, dryRun: true, triggeredBy: null, config: CONFIG, fetchImpl, runMatch: false });
+    expect(dry.newTotal).toBe(1);
+
+    const real = await importFromMaibApi({ ...period, dryRun: false, triggeredBy: null, config: CONFIG, fetchImpl, runMatch: false });
+    expect(real.insertedTotal).toBe(1);
+    expect(real.accounts.filter((a) => a.statementId).length).toBe(1);
+    expect((await ourRows()).filter((r) => r.documentNumber === doc(9))).toHaveLength(1);
+  });
+
   it("a bank refusal is recorded as the last run and rethrown", async () => {
     const { fetchImpl } = bankFetch({ statementStatus: 403 });
     const err = await importFromMaibApi({ from: FROM, to: TO, dryRun: false, triggeredBy: null, config: CONFIG, fetchImpl, runMatch: false }).catch(

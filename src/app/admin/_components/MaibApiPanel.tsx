@@ -9,7 +9,7 @@
 import { useState } from "react";
 import useSWR from "swr";
 import { toast } from "sonner";
-import { Landmark, Loader2, RefreshCw, SearchCheck, X } from "lucide-react";
+import { Download, Landmark, Loader2, RefreshCw, SearchCheck, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { fetcher } from "@/lib/swr/fetcher";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
@@ -81,6 +81,10 @@ const LABELS = {
     noAccounts: "Банк не вернул ни одного счёта",
     noRows: "За этот период операций нет",
     pickDates: "Выберите период",
+    loadNew: (n: number) => `Загрузить новые: ${countRu(n, "операция", "операции", "операций")}`,
+    loading: "Загружаю…",
+    loadedOk: (n: number) => (n > 0 ? `Загружено: ${countRu(n, "операция", "операции", "операций")}` : "Новых операций нет"),
+    nothingToLoad: "Всё уже в системе — загружать нечего",
   },
   ro: {
     title: "Extras din bancă (API maib)",
@@ -130,6 +134,10 @@ const LABELS = {
     noAccounts: "Banca nu a returnat niciun cont",
     noRows: "Nicio operație în această perioadă",
     pickDates: "Alegeți perioada",
+    loadNew: (n: number) => `Încarcă cele noi: ${n}`,
+    loading: "Se încarcă…",
+    loadedOk: (n: number) => (n > 0 ? `Încărcate: ${n}` : "Nu sunt operațiuni noi"),
+    nothingToLoad: "Totul este deja în sistem — nimic de încărcat",
   },
   en: {
     title: "Bank statement (maib API)",
@@ -179,6 +187,10 @@ const LABELS = {
     noAccounts: "The bank returned no accounts",
     noRows: "No transactions in this period",
     pickDates: "Pick a period",
+    loadNew: (n: number) => `Load new: ${n}`,
+    loading: "Loading…",
+    loadedOk: (n: number) => (n > 0 ? `Loaded: ${n}` : "No new operations"),
+    nothingToLoad: "Everything is already in the system — nothing to load",
   },
 };
 
@@ -319,12 +331,32 @@ export function MaibApiPanel({ onImported }: { onImported?: () => void }) {
           </div>
         ) : null}
       </div>
-      {dryOpen ? <DryRunModal L={L} locale={locale} onClose={() => setDryOpen(false)} /> : null}
+      {dryOpen ? (
+        <DryRunModal
+          L={L}
+          locale={locale}
+          onClose={() => setDryOpen(false)}
+          onImported={(inserted) => {
+            void mutate();
+            if (inserted > 0) onImported?.();
+          }}
+        />
+      ) : null}
     </section>
   );
 }
 
-function DryRunModal({ L, locale, onClose }: { L: Labels; locale: Loc; onClose: () => void }) {
+function DryRunModal({
+  L,
+  locale,
+  onClose,
+  onImported,
+}: {
+  L: Labels;
+  locale: Loc;
+  onClose: () => void;
+  onImported: (inserted: number) => void;
+}) {
   useBodyScrollLock(true);
   const { t } = useLanguageStore();
   const today = todayLocalIso();
@@ -333,8 +365,41 @@ function DryRunModal({ L, locale, onClose }: { L: Labels; locale: Loc; onClose: 
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<MaibImportResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  /** The period the shown result belongs to (dates may be changed after a check). */
+  const [checked, setChecked] = useState<{ from: string; to: string } | null>(null);
 
-  async function run() {
+  async function loadChecked() {
+    if (!checked) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/admin/bank-statements/maib-api", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: "import", from: checked.from, to: checked.to }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok) {
+        const text = errorText(L, locale, json);
+        setError(text);
+        toast.error(text);
+        return;
+      }
+      const inserted = (json.result as MaibImportResult).insertedTotal;
+      toast.success(L.loadedOk(inserted));
+      onImported(inserted);
+      await run(checked);
+    } catch {
+      setError(L.errors.unavailable);
+      toast.error(L.errors.unavailable);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function run(period: { from: string; to: string } = { from, to }) {
+    const { from, to } = period;
     if (!from || !to) {
       setError(L.pickDates);
       return;
@@ -342,6 +407,7 @@ function DryRunModal({ L, locale, onClose }: { L: Labels; locale: Loc; onClose: 
     setBusy(true);
     setError(null);
     setResult(null);
+    setChecked(null);
     try {
       const res = await fetch("/api/admin/bank-statements/maib-api", {
         method: "POST",
@@ -356,6 +422,7 @@ function DryRunModal({ L, locale, onClose }: { L: Labels; locale: Loc; onClose: 
         return;
       }
       setResult(json.result as MaibImportResult);
+      setChecked({ from, to });
     } catch {
       setError(L.errors.unavailable);
       toast.error(L.errors.unavailable);
@@ -382,7 +449,7 @@ function DryRunModal({ L, locale, onClose }: { L: Labels; locale: Loc; onClose: 
             aria-label={L.close}
             className="rounded-lg p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-700"
             onClick={onClose}
-            disabled={busy}
+            disabled={busy || loading}
           >
             <X className="h-4 w-4" />
           </button>
@@ -401,7 +468,7 @@ function DryRunModal({ L, locale, onClose }: { L: Labels; locale: Loc; onClose: 
             locale={locale}
             t={t}
           />
-          <Button size="sm" onClick={() => void run()} disabled={busy} className="min-h-10 md:min-h-0">
+          <Button size="sm" onClick={() => void run()} disabled={busy || loading} className="min-h-10 md:min-h-0">
             {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <SearchCheck className="mr-2 h-4 w-4" />}
             {busy ? L.running : L.run}
           </Button>
@@ -421,13 +488,27 @@ function DryRunModal({ L, locale, onClose }: { L: Labels; locale: Loc; onClose: 
             {result.accounts.length === 0 ? (
               <p className="text-sm text-gray-500">{L.noAccounts}</p>
             ) : (
-              result.accounts.map((a) => <AccountResult key={`${a.group}-${a.accountNumber}`} a={a} L={L} locale={locale} />)
+              result.accounts.map((a) => (
+                <AccountResult key={`${a.group}-${a.accountNumber}-${a.pan ?? ""}`} a={a} L={L} locale={locale} />
+              ))
             )}
+            {result.accounts.length > 0 ? (
+              result.newTotal > 0 ? (
+                <div className="flex justify-end">
+                  <Button onClick={() => void loadChecked()} disabled={busy || loading} className="min-h-10 md:min-h-0">
+                    {loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
+                    {loading ? L.loading : L.loadNew(result.newTotal)}
+                  </Button>
+                </div>
+              ) : (
+                <p className="text-sm text-emerald-700">{L.nothingToLoad}</p>
+              )
+            ) : null}
           </div>
         ) : null}
 
         <div className="mt-5 flex justify-end border-t border-gray-100 pt-4">
-          <Button variant="outline" onClick={onClose} disabled={busy}>
+          <Button variant="outline" onClick={onClose} disabled={busy || loading}>
             {L.close}
           </Button>
         </div>

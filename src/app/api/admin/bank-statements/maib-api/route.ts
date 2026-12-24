@@ -54,7 +54,10 @@ export async function POST(request: Request) {
 
   let from: string;
   let to: string;
-  if (mode === "dry_run") {
+  // A dry run always needs a period; an import takes one when given (the
+  // «Загрузить эти операции» button in the check dialog), else the last 7 days.
+  const hasPeriod = typeof body.from === "string" || typeof body.to === "string";
+  if (mode === "dry_run" || hasPeriod) {
     from = typeof body.from === "string" ? body.from : "";
     to = typeof body.to === "string" ? body.to : "";
     const invalid = validateImportPeriod(from, to);

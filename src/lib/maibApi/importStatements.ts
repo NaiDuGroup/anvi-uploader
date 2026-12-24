@@ -286,11 +286,16 @@ async function runImport(opts: MaibImportOptions): Promise<MaibImportResult> {
   });
 
   const results: MaibImportAccountResult[] = [];
+  // One card account can come once per card (PAN) with the same rows: count
+  // and save each account's rows once.
+  const freshKeys = new Set<string>();
+  const saved = new Set<string>();
   for (const account of accounts) {
     const key = accountKey(account);
     const parsed = merged.get(key) ?? null;
     const txs = parsed?.statement.transactions ?? [];
     const fresh = txs.filter((t) => !known.has(t.dedupeKey));
+    for (const t of fresh) freshKeys.add(t.dedupeKey);
     const row: MaibImportAccountResult = {
       accountNumber: account.number,
       group: account.group,
@@ -307,9 +312,10 @@ async function runImport(opts: MaibImportOptions): Promise<MaibImportResult> {
       warnings: parsed?.statement.warnings.map((w) => w.message) ?? [],
     };
 
-    if (!opts.dryRun && parsed && fresh.length > 0) {
+    if (!opts.dryRun && parsed && fresh.length > 0 && !saved.has(key)) {
+      saved.add(key);
       const raw = (rawByAccount.get(key) ?? []).join("\n");
-      const saved = await saveParsedStatement({
+      const savedStatement = await saveParsedStatement({
         parsed: parsed.statement,
         fileName: apiStatementFileName(account, from, to),
         format: MAIB_API_FORMAT,
@@ -323,8 +329,8 @@ async function runImport(opts: MaibImportOptions): Promise<MaibImportResult> {
           : null,
         dropIfNothingInserted: true,
       });
-      row.inserted = saved.insertedCount;
-      row.statementId = saved.statement?.id ?? null;
+      row.inserted = savedStatement.insertedCount;
+      row.statementId = savedStatement.statement?.id ?? null;
     }
     results.push(row);
   }
@@ -345,7 +351,7 @@ async function runImport(opts: MaibImportOptions): Promise<MaibImportResult> {
     to,
     accounts: results,
     fetchedTotal: results.reduce((n, r) => n + r.fetched, 0),
-    newTotal: results.reduce((n, r) => n + r.newCount, 0),
+    newTotal: freshKeys.size,
     insertedTotal,
     systemRowsInPeriod,
     match,
