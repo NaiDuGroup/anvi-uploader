@@ -528,7 +528,7 @@ export const ro: TranslationDictionary = {
         const knife = `cuțitul nu va urma desenul, ci va tăia un dreptunghi cu colțuri rotunjite (rază ≈ ${r} mm)`;
         if (total <= 1) return `Fără fundal transparent — ${knife}. Machetă dreptunghiulară — alegeți «Dreptunghi». Pentru o formă e nevoie de PNG cu fundal transparent.`;
         if (bad >= total) return `Niciun fișier nu are fundal transparent — ${knife}. Machete dreptunghiulare — alegeți «Dreptunghi». Pentru forme e nevoie de PNG cu fundal transparent.`;
-        const shown = names.slice(0, 3).join(", ") + (names.length > 3 ? ` și încă ${names.length - 3}` : "");
+        const shown = names.slice(0, 3).map((n) => `«${n}»`).join(", ") + (names.length > 3 ? ` și încă ${names.length - 3}` : "");
         return `${bad} din ${total}${total % 100 === 0 || total % 100 >= 20 ? " de" : ""} fișiere fără fundal transparent: ${shown}. ${bad === 1 ? "Acesta va fi tăiat" : "Acestea vor fi tăiate"} nu după desen, ci ca dreptunghi cu colțuri rotunjite (rază ≈ ${r} mm). Machetele dreptunghiulare mai bine într-o poziție separată cu forma «Dreptunghi», pentru forme e nevoie de PNG cu fundal transparent.`;
       },
       contourNoAlphaToRect: "Taie ca dreptunghi",

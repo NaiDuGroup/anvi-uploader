@@ -34,15 +34,15 @@ describe("«По контуру» without a transparent background", () => {
     );
     expect(f(3, 3, ["a.jpg", "b.jpg", "c.jpg"], "12–14")).toMatch(/^Ни в одном файле нет прозрачного фона — нож пойдёт .*\(радиус ≈ 12–14 мм\)/);
     const part = f(3, 5, ["a.jpg", "b.jpg", "c.jpg"], "12");
-    expect(part).toMatch(/^3 файла из 5 без прозрачного фона: a\.jpg, b\.jpg, c\.jpg\. Их нож вырежет не по рисунку/);
+    expect(part).toMatch(/^3 файла из 5 без прозрачного фона: «a\.jpg», «b\.jpg», «c\.jpg»\. Их нож вырежет не по рисунку/);
     expect(part).toContain("в отдельную позицию с формой «Прямоугольник»");
-    expect(f(1, 5, ["a.jpg"], "12")).toMatch(/^1 файл из 5 без прозрачного фона: a\.jpg\. Его нож/);
-    expect(f(5, 9, ["a", "b", "c", "d", "e"], "12")).toMatch(/^5 файлов из 9 без прозрачного фона: a, b, c и ещё 2\./);
+    expect(f(1, 5, ["a.jpg"], "12")).toMatch(/^1 файл из 5 без прозрачного фона: «a\.jpg»\. Его нож/);
+    expect(f(5, 9, ["a", "b", "c", "d", "e"], "12")).toMatch(/^5 файлов из 9 без прозрачного фона: «a», «b», «c» и ещё 2\./);
   });
 
   it("Romanian («de» from 20) and English", () => {
-    expect(ro.admin.stickerSheet.contourNoAlpha(2, 24, ["a", "b"], "12")).toMatch(/^2 din 24 de fișiere fără fundal transparent: a, b\. Acestea/);
+    expect(ro.admin.stickerSheet.contourNoAlpha(2, 24, ["a", "b"], "12")).toMatch(/^2 din 24 de fișiere fără fundal transparent: «a», «b»\. Acestea/);
     expect(ro.admin.stickerSheet.contourNoAlpha(1, 1, ["a"], "12")).toMatch(/^Fără fundal transparent — /);
-    expect(en.admin.stickerSheet.contourNoAlpha(1, 3, ["a"], "12")).toMatch(/^1 of 3 files has no transparent background: a\. It will be cut/);
+    expect(en.admin.stickerSheet.contourNoAlpha(1, 3, ["a"], "12")).toMatch(/^1 of 3 files has no transparent background: «a»\. It will be cut/);
   });
 });

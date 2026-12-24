@@ -520,7 +520,7 @@ export const en: TranslationDictionary = {
         const knife = `the knife will not follow the picture but cut a rectangle with rounded corners (radius ≈ ${r} mm)`;
         if (total <= 1) return `No transparent background — ${knife}. A rectangular design: choose «Rectangle». A shaped one needs a PNG with a transparent background.`;
         if (bad >= total) return `None of the files has a transparent background — ${knife}. Rectangular designs: choose «Rectangle». Shaped ones need a PNG with a transparent background.`;
-        const shown = names.slice(0, 3).join(", ") + (names.length > 3 ? ` and ${names.length - 3} more` : "");
+        const shown = names.slice(0, 3).map((n) => `«${n}»`).join(", ") + (names.length > 3 ? ` and ${names.length - 3} more` : "");
         return `${bad} of ${total} files ${bad === 1 ? "has" : "have"} no transparent background: ${shown}. ${bad === 1 ? "It" : "They"} will be cut not along the picture but as a rectangle with rounded corners (radius ≈ ${r} mm). Better put rectangular designs in a separate line with «Rectangle»; shaped ones need a PNG with a transparent background.`;
       },
       contourNoAlphaToRect: "Cut as a rectangle",
