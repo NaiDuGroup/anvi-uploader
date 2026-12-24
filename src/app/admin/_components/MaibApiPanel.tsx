@@ -467,6 +467,7 @@ function DryRunModal({
             }}
             locale={locale}
             t={t}
+            floating
           />
           <Button size="sm" onClick={() => void run()} disabled={busy || loading} className="min-h-10 md:min-h-0">
             {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <SearchCheck className="mr-2 h-4 w-4" />}

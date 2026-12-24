@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
   CalendarDays,
   ChevronDown,
@@ -38,6 +38,8 @@ const LOCALE_MAP: Record<string, string> = {
 };
 
 const POPOVER_WIDTH = 280;
+/** Approximate calendar height, used to decide whether a floating calendar opens upwards. */
+const FLOAT_HEIGHT = 340;
 
 export const DateRangeFilter = memo(function DateRangeFilter({
   dateFrom,
@@ -47,6 +49,7 @@ export const DateRangeFilter = memo(function DateRangeFilter({
   t,
   className,
   phoneFill = false,
+  floating = false,
 }: {
   dateFrom: string;
   dateTo: string;
@@ -57,18 +60,50 @@ export const DateRangeFilter = memo(function DateRangeFilter({
   className?: string;
   /** Below `sm`: trigger fills its cell and the calendar opens right-aligned (admin orders filter row). */
   phoneFill?: boolean;
+  /**
+   * Inside a scrolling box (a modal with overflow): the calendar is placed with
+   * `position: fixed` next to the trigger so the box does not clip it. Opens
+   * upwards when there is no room below; closes when the page scrolls.
+   */
+  floating?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
   const hasValue = !!(dateFrom || dateTo);
   /** Open the calendar to the left when there is no room on the right (trigger near the screen edge). */
   const [alignRight, setAlignRight] = useState(false);
+  const [floatStyle, setFloatStyle] = useState<CSSProperties | null>(null);
   useLayoutEffect(() => {
     if (!open || !wrapRef.current) return;
     const rect = wrapRef.current.getBoundingClientRect();
     const viewport = document.documentElement.clientWidth;
-    setAlignRight(rect.left + POPOVER_WIDTH > viewport - 8 && rect.right - POPOVER_WIDTH >= 8);
-  }, [open]);
+    const right = rect.left + POPOVER_WIDTH > viewport - 8 && rect.right - POPOVER_WIDTH >= 8;
+    setAlignRight(right);
+    if (floating) {
+      const below = window.innerHeight - rect.bottom;
+      const up = below < FLOAT_HEIGHT + 8 && rect.top > below;
+      setFloatStyle({
+        position: "fixed",
+        ...(right ? { left: Math.max(8, rect.right - POPOVER_WIDTH) } : { left: Math.max(8, rect.left) }),
+        ...(up ? { bottom: window.innerHeight - rect.top + 4 } : { top: rect.bottom + 4 }),
+      });
+    }
+  }, [open, floating]);
+
+  // A fixed calendar would drift away from its trigger when the box scrolls.
+  useEffect(() => {
+    if (!open || !floating) return;
+    const close = (e: Event) => {
+      if (wrapRef.current && e.target instanceof Node && wrapRef.current.contains(e.target)) return;
+      setOpen(false);
+    };
+    window.addEventListener("scroll", close, true);
+    window.addEventListener("resize", close);
+    return () => {
+      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("resize", close);
+    };
+  }, [open, floating]);
 
   const today = new Date();
   const [viewYear, setViewYear] = useState(today.getFullYear());
@@ -189,8 +224,16 @@ export const DateRangeFilter = memo(function DateRangeFilter({
         )}
       </button>
 
-      {open && (
-        <div className={cn("absolute z-50 mt-1 w-[280px] select-none rounded-xl border border-gray-200 bg-white p-3 shadow-lg", alignRight ? "right-0" : "left-0", phoneFill && "max-sm:left-auto max-sm:right-0")}>
+      {open && (floating ? floatStyle : true) && (
+        <div
+          style={floating ? floatStyle ?? undefined : undefined}
+          className={cn(
+            "w-[280px] select-none rounded-xl border border-gray-200 bg-white p-3 shadow-lg",
+            floating
+              ? "z-[70]"
+              : cn("absolute z-50 mt-1", alignRight ? "right-0" : "left-0", phoneFill && "max-sm:left-auto max-sm:right-0"),
+          )}
+        >
           <div className="mb-2 flex items-center justify-between">
             <button
               type="button"
