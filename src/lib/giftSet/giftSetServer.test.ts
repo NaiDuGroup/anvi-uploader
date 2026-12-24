@@ -74,6 +74,28 @@ describe("applyGiftSetsToResolved — set C with its stock line", () => {
     expect((r[1]!.notebookExtras!.notebookProductSnapshot as { nameRu: string }).nameRu).toBe("Блокнот из набора · чёрный");
   });
 
+  it("prices the set by the colour variant's stock card: dealer 310, retail 600 (#12193)", async () => {
+    const priced = { ...variant, sellPrice: { toString: () => "600" }, dealerPrice: { toString: () => "310" }, priceTiers: null };
+    findMany.mockImplementation(async (args: { where: { id?: { in: string[] }; sku?: { in: string[] } } }) => {
+      if (args.where.id) return [priced];
+      if (args.where.sku) return [{ id: VAR, sku: variant.sku }];
+      return [];
+    });
+    const dealer = lines();
+    for (const l of dealer) (l.input as { customerType?: string }).customerType = "dealer";
+    await applyGiftSetsToResolved(dealer, { allowManualPrice: false });
+    expect(dealer[0]!.giftSetExtras!.setData).toMatchObject({ unitPriceMdl: 310, priceSource: "dealer", customerType: "dealer" });
+    const total = (r: ResolvedAdminOrderLine[]) =>
+      (r[0]!.uvExtras!.uvLineData as unknown as { pricing: { totalSellPriceMdl: number } }).pricing.totalSellPriceMdl +
+      (r[1]!.manualUnitPriceMdl ?? 0) * 2 +
+      (r[2]!.manualUnitPriceMdl ?? 0) * 2;
+    expect(total(dealer)).toBe(620);
+    const retail = lines();
+    await applyGiftSetsToResolved(retail, { allowManualPrice: false });
+    expect(retail[0]!.giftSetExtras!.setData).toMatchObject({ unitPriceMdl: 600, priceSource: "retail" });
+    expect(total(retail)).toBe(1200);
+  });
+
   it("refuses a stock UV item as the thermos (no arbitrary stock item through the thermos line)", async () => {
     await expect(applyGiftSetsToResolved(lines("stock"), { allowManualPrice: false })).rejects.toMatchObject({ message: "gift_set_item_mismatch" });
   });

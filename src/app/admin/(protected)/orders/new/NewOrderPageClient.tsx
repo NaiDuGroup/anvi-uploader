@@ -5663,9 +5663,9 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         slots.map((x) => ({ slotId: x.id, giftSet: assignBySlot[x.id]?.giftSet })),
         giftSetTemplates,
         dealerMode ? "dealer" : customer.customerType,
-        { allowManualPrice: !dealerMode },
+        { allowManualPrice: !dealerMode, uvItems: uvCatalog.items },
       ),
-    [slots, assignBySlot, giftSetTemplates, dealerMode, customer.customerType],
+    [slots, assignBySlot, giftSetTemplates, dealerMode, customer.customerType, uvCatalog.items],
   );
 
   /** Line total of one row as the wizard prices it (set share, manual price, LF group share or catalog quote). */

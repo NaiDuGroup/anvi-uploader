@@ -4226,6 +4226,8 @@ export interface TranslationDictionary {
     readyItemSku: string;
     readyItemFound: (n: number) => string;
     readyItemNotFound: string;
+    /** Ready set in «Шаблоны наборов»: the price is read from its stock card. */
+    readyPriceFromStock: (sku: string) => string;
     createReadyItem: string;
     readyItemCreated: string;
     zones: string;

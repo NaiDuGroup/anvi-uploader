@@ -13,6 +13,8 @@ import {
   parseGiftSetTemplates,
   parseOrderLineSetData,
   planGiftSets,
+  readySetPricedTemplate,
+  readySetVariantPrice,
   skuMatches,
   splitSetUnitPrice,
   templatesWithoutDealerPrice,
@@ -92,7 +94,8 @@ describe("validateGiftSetTemplates", () => {
     expect(parseGiftSetTemplates([templates[1], { id: "" }]).map((t) => t.id)).toEqual(["pen_notebook"]);
   });
   it("warns about templates without a dealer price", () => {
-    expect(templatesWithoutDealerPrice(templates)).toHaveLength(3);
+    // The ready set (C) is priced by its stock card: never warned here.
+    expect(templatesWithoutDealerPrice(templates).map((t) => t.id)).toEqual(["pen_notebook_mug", "pen_notebook"]);
     expect(templatesWithoutDealerPrice([{ ...templates[0]!, dealerPriceMdl: 300 }])).toHaveLength(0);
   });
 });
@@ -419,6 +422,105 @@ describe("planGiftSets", () => {
       expect(parseOrderLineSetData(JSON.parse(JSON.stringify(d)))).toEqual(d);
     }
     expect(parseOrderLineSetData({})).toBe(null);
+  });
+});
+
+describe("ready set priced by its stock card (#12193)", () => {
+  const VAR = "11111111-1111-4111-8111-111111111111";
+  const card = { sellPriceMdl: 600, dealerPriceMdl: 310 };
+  const readyLines = (
+    customerType: "retail" | "dealer",
+    price: GiftSetPlanLine["readyVariantPrice"],
+    manualUnitPriceMdl: number | null = null,
+  ): GiftSetPlanLine[] => {
+    const line = (productType: string, role: "ready" | "box", zoneId?: string): GiftSetPlanLine => ({
+      productType,
+      quantity: 2,
+      customerType,
+      set: {
+        groupId: "g",
+        templateId: "pen_notebook_thermos",
+        quantity: 2,
+        role,
+        ...(zoneId ? { zoneId } : {}),
+        readyVariantId: VAR,
+        manualUnitPriceMdl,
+      },
+      readyItemSku: "GIFT-SET-THERMOS",
+      readyVariantSku: "GIFT-SET-THERMOS-BLACK",
+      readyColourLabel: "чёрный",
+      readyVariantPrice: price,
+      otherItem: role === "ready",
+    });
+    return [line("uv_print", "ready", "thermos"), line("notebook", "ready", "notebook"), line("pen", "ready", "pen"), line("set_box", "box")];
+  };
+  const unitOf = (plan: ReturnType<typeof planGiftSets>) => {
+    expect(plan.ok).toBe(true);
+    if (!plan.ok) return null;
+    const d = [0, 1, 2, 3].map((i) => plan.byLine.get(i)!.data);
+    return { unit: d[0]!.unitPriceMdl, source: d[0]!.priceSource, total: sum(d.map((x) => x.lineTotalMdl)), box: d[3]!.lineTotalMdl };
+  };
+
+  it("dealer pays the colour variant's dealer price, not the template's retail", () => {
+    expect(unitOf(planGiftSets(readyLines("dealer", card), templates, { allowManualPrice: false }))).toEqual({
+      unit: 310,
+      source: "dealer",
+      total: 620,
+      box: 0,
+    });
+  });
+
+  it("retail customer pays the colour variant's sell price", () => {
+    const res = unitOf(planGiftSets(readyLines("retail", { sellPriceMdl: 650, dealerPriceMdl: 310 }), templates, { allowManualPrice: false }));
+    expect(res).toMatchObject({ unit: 650, source: "retail", total: 1300 });
+  });
+
+  it("empty card prices fall back to the template", () => {
+    const t = templates.map((x) => (x.id === "pen_notebook_thermos" ? { ...x, dealerPriceMdl: 450 } : x));
+    const empty = { sellPriceMdl: null, dealerPriceMdl: null };
+    expect(unitOf(planGiftSets(readyLines("dealer", empty), t, { allowManualPrice: false }))).toMatchObject({ unit: 450, source: "dealer" });
+    expect(unitOf(planGiftSets(readyLines("retail", empty), t, { allowManualPrice: false }))).toMatchObject({ unit: 600, source: "retail" });
+    expect(unitOf(planGiftSets(readyLines("dealer", null), templates, { allowManualPrice: false }))).toMatchObject({ unit: 600, source: "retail" });
+    // Only the dealer price empty: dealers pay the card's sell price (template has no dealer price).
+    expect(
+      unitOf(planGiftSets(readyLines("dealer", { sellPriceMdl: 580, dealerPriceMdl: null }), templates, { allowManualPrice: false })),
+    ).toMatchObject({ unit: 580, source: "retail" });
+  });
+
+  it("staff manual price still wins; dealers never get one", () => {
+    expect(unitOf(planGiftSets(readyLines("retail", card, 500), templates, { allowManualPrice: true }))).toMatchObject({
+      unit: 500,
+      source: "manual",
+    });
+    expect(unitOf(planGiftSets(readyLines("dealer", card, 500), templates, { allowManualPrice: false }))).toMatchObject({
+      unit: 310,
+      source: "dealer",
+    });
+  });
+
+  it("a saved set keeps its stored price on edit", () => {
+    const storedPrices = new Map([
+      ["g", { templateId: "pen_notebook_thermos", customerType: "dealer" as const, unitPriceMdl: 600, priceSource: "retail" as const }],
+    ]);
+    expect(unitOf(planGiftSets(readyLines("dealer", card), templates, { allowManualPrice: false, storedPrices }))).toMatchObject({
+      unit: 600,
+    });
+  });
+
+  it("assembled sets keep the template price (a card price is ignored)", () => {
+    const lines = [setLine("mug", "mug", 1), setLine("notebook", "notebook", 1), setLine("pen", "pen", 1), box(1)].map((l) => ({
+      ...l,
+      readyVariantPrice: card,
+    }));
+    const plan = planGiftSets(lines, templates, { allowManualPrice: false });
+    expect(plan.ok && plan.byLine.get(0)!.data.unitPriceMdl).toBe(449);
+    const a = templates.find((x) => x.id === "pen_notebook_mug")!;
+    expect(readySetPricedTemplate(a, card)).toBe(a);
+  });
+
+  it("reads the card: sell price from 1 piece, dealer price as is", () => {
+    expect(readySetVariantPrice({ priceTiers: [{ minQty: 10, priceMdl: 550 }, { minQty: 1, priceMdl: 600 }], dealerPriceMdl: 310 })).toEqual(card);
+    expect(readySetVariantPrice({ priceTiers: [], dealerPriceMdl: null })).toEqual({ sellPriceMdl: null, dealerPriceMdl: null });
   });
 });
 

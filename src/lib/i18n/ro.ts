@@ -3882,6 +3882,7 @@ export const ro: TranslationDictionary = {
     readyItemSku: "Produs în stoc (SKU)",
     readyItemFound: (n) => `în stoc: ${n} culori`,
     readyItemNotFound: "produsul nu e încă în stoc",
+    readyPriceFromStock: (sku) => `Prețul se ia din stoc (fișa ${sku})`,
     createReadyItem: "Creează produsul (6 culori)",
     readyItemCreated: "Produs creat — introduceți stocul prin recepție sau «Inventariere»",
     zones: "Locuri de imprimare (câte un fișier)",

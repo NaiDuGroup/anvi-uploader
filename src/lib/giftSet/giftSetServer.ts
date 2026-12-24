@@ -6,11 +6,15 @@ import { getOrCreateAccountingSettings, invalidateAccountingSettings } from "@/l
 import type { ResolvedAdminOrderLine } from "@/lib/adminOrderCreateHelpers";
 import { AdminOrderResolveError } from "@/lib/adminOrderCreateHelpers";
 import type { UvLineData } from "@/lib/uv/types";
+import { dtfVariantPriceTiers } from "@/lib/dtf/stockGarments";
+import { toNumber } from "@/lib/uv/stockItems";
 import {
   isGiftSetBoxLineType,
   parseGiftSetTemplates,
   planGiftSets,
   READY_THERMOS_SET_COLOURS,
+  readySetVariantPrice,
+  type ReadySetVariantPrice,
   type StoredGiftSetPrice,
   READY_THERMOS_SET_ITEM_SKU,
   type GiftSetPlanLine,
@@ -80,11 +84,23 @@ export async function applyGiftSetsToResolved(
   const variants = variantIds.length
     ? await prisma.stockVariant.findMany({
         where: { id: { in: variantIds } },
-        select: { id: true, sku: true, label: true, options: true, item: { select: { sku: true } } },
+        select: {
+          id: true,
+          sku: true,
+          label: true,
+          options: true,
+          // The set's price lives on the colour variant's stock card (sell / dealer); never the cost.
+          sellPrice: true,
+          dealerPrice: true,
+          priceTiers: true,
+          item: { select: { sku: true } },
+        },
       })
     : [];
   const variantById = new Map(variants.map((v) => [v.id, v]));
-  const readyVariant = (r: ResolvedAdminOrderLine): ReadySetVariant & { itemSku: string } | null => {
+  const readyVariant = (
+    r: ResolvedAdminOrderLine,
+  ): (ReadySetVariant & { itemSku: string; price: ReadySetVariantPrice }) | null => {
     // Print lines and the stock line of a ready set all name the colour variant.
     const id = r.input.set?.readyVariantId ?? null;
     const v = id ? variantById.get(id) : undefined;
@@ -92,7 +108,12 @@ export async function applyGiftSetsToResolved(
     const opts = (v.options ?? {}) as Record<string, unknown>;
     const colourLabel = (typeof opts.color === "string" && opts.color.trim()) || v.label?.trim() || null;
     const colorHex = typeof opts.colorHex === "string" && /^#[0-9a-f]{6}$/i.test(opts.colorHex) ? opts.colorHex : null;
-    return { sku: v.sku, colourLabel, colorHex, itemSku: v.item.sku };
+    const dealer = toNumber(v.dealerPrice);
+    const price = readySetVariantPrice({
+      priceTiers: dtfVariantPriceTiers(v.priceTiers, v.sellPrice),
+      dealerPriceMdl: dealer != null && dealer >= 0 ? dealer : null,
+    });
+    return { sku: v.sku, colourLabel, colorHex, itemSku: v.item.sku, price };
   };
 
   const planLines: GiftSetPlanLine[] = resolved.map((r) => {
@@ -106,6 +127,7 @@ export async function applyGiftSetsToResolved(
       readyItemSku: rv?.itemSku ?? null,
       readyVariantSku: rv?.sku ?? null,
       readyColourLabel: rv?.colourLabel ?? null,
+      readyVariantPrice: rv?.price ?? null,
       otherItem: Boolean(
         (li.productType === "mug" && (li.mugOther || !r.mugExtras?.stockVariantId)) ||
           (li.productType === "notebook" && (li.notebookOther || !r.notebookExtras?.stockVariantId)) ||

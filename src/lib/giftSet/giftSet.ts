@@ -35,7 +35,10 @@
  *    by their UV line, and an edit rebuilds them into the current shape.
  *
  * Templates («Шаблоны наборов») live in `AccountingSettings.giftSetTemplates`;
- * null = {@link DEFAULT_GIFT_SET_TEMPLATES}.
+ * null = {@link DEFAULT_GIFT_SET_TEMPLATES}. Price: an assembled set is sold
+ * at the template's price; a ready set at the sell / dealer price of its
+ * colour variant's stock card (owner, 2026-12-24), the template's price only
+ * when the card has none ({@link readySetPricedTemplate}).
  */
 
 export const GIFT_SET_KINDS = ["assembled", "ready"] as const;
@@ -327,9 +330,12 @@ export function defaultRoleLabel(role: GiftSetRole): string {
   return role === "pen" ? "Ручка" : role === "notebook" ? "Блокнот" : "Кружка";
 }
 
-/** Templates whose dealer price is not set (dealers pay retail): warned in settings. */
+/**
+ * Templates whose dealer price is not set (dealers pay retail): warned in
+ * settings. Not ready sets: their price comes from the stock card.
+ */
 export function templatesWithoutDealerPrice(templates: readonly GiftSetTemplate[]): GiftSetTemplate[] {
-  return templates.filter((t) => t.active && t.dealerPriceMdl == null);
+  return templates.filter((t) => t.active && t.kind !== "ready" && t.dealerPriceMdl == null);
 }
 
 /** SKU glob match, case-insensitive; `*` = any run of characters; empty pattern matches all. */
@@ -358,6 +364,44 @@ export function giftSetUnitPrice(
     return { unitPriceMdl: template.dealerPriceMdl, source: "dealer" };
   }
   return { unitPriceMdl: template.retailPriceMdl, source: "retail" };
+}
+
+/** Prices on the stock card of a ready set's colour variant (null = not set). */
+export interface ReadySetVariantPrice {
+  sellPriceMdl: number | null;
+  dealerPriceMdl: number | null;
+}
+
+/**
+ * Card prices of a ready set's colour variant from its run-size prices (the
+ * sell price from 1 piece) and dealer price — the same shape the server
+ * (`StockVariant`) and the wizard (`UvStockItemJson`) both have.
+ */
+export function readySetVariantPrice(v: {
+  priceTiers: readonly { minQty: number; priceMdl: number }[];
+  dealerPriceMdl: number | null;
+}): ReadySetVariantPrice {
+  const first = [...(v.priceTiers ?? [])].sort((a, b) => a.minQty - b.minQty)[0];
+  return { sellPriceMdl: first ? first.priceMdl : null, dealerPriceMdl: v.dealerPriceMdl };
+}
+
+/**
+ * The template with the prices a set is sold at: a ready set (bought in as
+ * one stock item) takes the sell / dealer price of its colour variant's stock
+ * card; a price not set on the card falls back to the template's. Assembled
+ * sets (and a ready set with no variant) keep the template's prices.
+ */
+export function readySetPricedTemplate<T extends Pick<GiftSetTemplate, "kind" | "retailPriceMdl" | "dealerPriceMdl">>(
+  template: T,
+  variant: ReadySetVariantPrice | null | undefined,
+): T {
+  if (template.kind !== "ready" || !variant) return template;
+  const ok = (n: number | null): n is number => n != null && Number.isFinite(n) && n > 0;
+  return {
+    ...template,
+    retailPriceMdl: ok(variant.sellPriceMdl) ? round2(variant.sellPriceMdl) : template.retailPriceMdl,
+    dealerPriceMdl: ok(variant.dealerPriceMdl) ? round2(variant.dealerPriceMdl) : template.dealerPriceMdl,
+  };
 }
 
 /**
@@ -446,6 +490,8 @@ export interface GiftSetPlanLine {
   /** Ready set: SKU + colour label of the set's colour variant. */
   readyVariantSku?: string | null;
   readyColourLabel?: string | null;
+  /** Ready set: prices on the stock card of the set's colour variant (they price the set; template as fallback). */
+  readyVariantPrice?: ReadySetVariantPrice | null;
   /** Mug / notebook / pen picked as «другой …», or a UV client item (not a stock item). */
   otherItem?: boolean;
 }
@@ -558,7 +604,9 @@ export function planGiftSets(
     }
     const customerType = first.customerType;
     const manual = opts.allowManualPrice ? (idx.map((i) => lines[i]!.set!.manualUnitPriceMdl).find((m) => m != null) ?? null) : null;
-    const price = giftSetPriceOnSave(template, customerType, manual, opts.storedPrices?.get(groupId), opts.allowManualPrice);
+    // A ready set is priced by its colour variant's stock card (template as fallback).
+    const priced = readySetPricedTemplate(template, idx.map((i) => lines[i]!.readyVariantPrice).find((p) => p != null));
+    const price = giftSetPriceOnSave(priced, customerType, manual, opts.storedPrices?.get(groupId), opts.allowManualPrice);
     const base = {
       version: 1 as const,
       templateId: template.id,

@@ -3851,6 +3851,7 @@ export const en: TranslationDictionary = {
     readyItemSku: "Stock item (SKU)",
     readyItemFound: (n) => `in stock: ${n} colours`,
     readyItemNotFound: "not in stock yet",
+    readyPriceFromStock: (sku) => `The price comes from stock (card ${sku})`,
     createReadyItem: "Create item (6 colours)",
     readyItemCreated: "Item created — enter the stock with a receipt or «Stocktake»",
     zones: "Print places (one file each)",

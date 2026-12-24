@@ -16,6 +16,7 @@ import {
   giftSetSwatchHex,
   colourFromName,
   giftSetRowTotals,
+  giftSetPricedTemplate,
   readyGiftSetVariants,
   giftSetBoxRows,
   giftSetComponentTitle,
@@ -95,6 +96,28 @@ describe("gift set wizard", () => {
     expect(giftSetGroupSlotIds("b", rows)).toEqual(["a", "b"]);
     expect(giftSetLineInput(rows[2]!.giftSet!)).toMatchObject({ role: "ready", zoneId: "thermos", readyVariantId: "v" });
     expect(giftSetGroupSlotIds("e", rows)).toEqual(["e"]);
+  });
+
+  it("ready set priced by the picked colour's stock card, as the server charges (#12193)", () => {
+    const priced = (id: string, sku: string, sell: number | null, dealer: number | null): UvStockItemJson =>
+      ({ ...item(id, sku, "gift_sets"), priceTiers: sell == null ? [] : [{ minQty: 1, priceMdl: sell }], dealerPriceMdl: dealer }) as UvStockItemJson;
+    const uv = [priced("c1", "GIFT-SET-THERMOS-BLACK", null, null), priced("c2", "GIFT-SET-THERMOS-RED", 600, 310), priced("c3", "GIFT-SET-THERMOS-BLUE", 620, 320)];
+    // Picked colour.
+    expect(giftSetPricedTemplate(C, "c3", uv)).toMatchObject({ retailPriceMdl: 620, dealerPriceMdl: 320 });
+    // No colour yet: the first colour with a price.
+    expect(giftSetPricedTemplate(C, null, uv)).toMatchObject({ retailPriceMdl: 600, dealerPriceMdl: 310 });
+    // A colour with an empty card: the template.
+    expect(giftSetPricedTemplate(C, "c1", uv)).toMatchObject({ retailPriceMdl: 600, dealerPriceMdl: null });
+    // Assembled: untouched.
+    expect(giftSetPricedTemplate(A, null, uv)).toBe(A);
+    const rows = (["thermos", "notebook", "pen"] as const).map((zoneId) => ({
+      slotId: zoneId,
+      giftSet: { groupId: "g", templateId: C.id, role: "ready" as const, quantity: 2, manualUnitPriceMdl: null, zoneId, readyVariantId: "c2" },
+    }));
+    const dealer = giftSetRowTotals(rows, [A, B, C], "dealer", { allowManualPrice: false, uvItems: uv });
+    expect([...dealer.values()].reduce((s, x) => s + x, 0)).toBe(620);
+    const retail = giftSetRowTotals(rows, [A, B, C], "retail", { allowManualPrice: true, uvItems: uv });
+    expect([...retail.values()].reduce((s, x) => s + x, 0)).toBe(1200);
   });
 
   it("stock the unsaved order already takes: other sets / rows, boxes once per set, the edited saved set back", () => {

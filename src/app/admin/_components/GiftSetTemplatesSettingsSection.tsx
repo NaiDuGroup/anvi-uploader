@@ -8,7 +8,9 @@ import { MenuSelect } from "@/components/ui/MenuSelect";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import {
   GIFT_SET_ROLES,
+  readySetPricedTemplate,
   templatesWithoutDealerPrice,
+  type ReadySetVariantPrice,
   type GiftSetKind,
   type GiftSetRole,
   type GiftSetTemplate,
@@ -17,7 +19,8 @@ import {
 
 interface StockStatus {
   boxes: Record<string, { name: string; stock: number }>;
-  readyItems: Record<string, { name: string; variants: number }>;
+  /** `price`: stock card prices of the first colour (a ready set is sold at them). */
+  readyItems: Record<string, { name: string; variants: number; price?: ReadySetVariantPrice | null }>;
 }
 
 type Status = { kind: "idle" } | { kind: "saving" } | { kind: "saved" } | { kind: "error"; text: string };
@@ -150,6 +153,18 @@ export default function GiftSetTemplatesSettingsSection() {
           const err = errorFor(i);
           const box = d.boxSku ? stock.boxes[d.boxSku] : undefined;
           const ready = d.readyItemSku ? stock.readyItems[d.readyItemSku] : undefined;
+          // A ready set: the price comes from its stock card (template price only when the card has none).
+          const readyPrice =
+            d.kind === "ready"
+              ? readySetPricedTemplate(
+                  {
+                    kind: d.kind,
+                    retailPriceMdl: Number(d.retailPriceMdl.replace(",", ".")) || 0,
+                    dealerPriceMdl: d.dealerPriceMdl.trim() ? Number(d.dealerPriceMdl.replace(",", ".")) : null,
+                  },
+                  ready?.price,
+                )
+              : null;
           return (
             <div key={i} className="rounded-lg border border-gray-200 p-3" data-testid={`gift-set-template-${d.id}`}>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-[2fr_1fr_1fr_1fr_auto]">
@@ -170,25 +185,52 @@ export default function GiftSetTemplatesSettingsSection() {
                     ]}
                   />
                 </label>
-                <label className="text-xs text-gray-600">
-                  {g.retailPrice}
-                  <Input inputMode="decimal" value={d.retailPriceMdl} onChange={(e) => patch(i, { retailPriceMdl: e.target.value })} />
-                </label>
-                <label className="text-xs text-gray-600">
-                  {g.dealerPrice}
-                  <Input
-                    inputMode="decimal"
-                    placeholder={g.dealerPricePlaceholder}
-                    value={d.dealerPriceMdl}
-                    onChange={(e) => patch(i, { dealerPriceMdl: e.target.value })}
-                    className={d.dealerPriceMdl.trim() === "" ? "border-amber-300 bg-amber-50/50" : undefined}
-                  />
-                </label>
+                {readyPrice ? (
+                  <>
+                    <label className="text-xs text-gray-600">
+                      {g.retailPrice}
+                      <Input value={String(readyPrice.retailPriceMdl)} readOnly disabled data-testid={`gift-set-ready-retail-${d.id}`} />
+                    </label>
+                    <label className="text-xs text-gray-600">
+                      {g.dealerPrice}
+                      <Input
+                        value={readyPrice.dealerPriceMdl == null ? "" : String(readyPrice.dealerPriceMdl)}
+                        placeholder={g.dealerPricePlaceholder}
+                        readOnly
+                        disabled
+                        data-testid={`gift-set-ready-dealer-${d.id}`}
+                      />
+                    </label>
+                  </>
+                ) : (
+                  <>
+                    <label className="text-xs text-gray-600">
+                      {g.retailPrice}
+                      <Input inputMode="decimal" value={d.retailPriceMdl} onChange={(e) => patch(i, { retailPriceMdl: e.target.value })} />
+                    </label>
+                    <label className="text-xs text-gray-600">
+                      {g.dealerPrice}
+                      <Input
+                        inputMode="decimal"
+                        placeholder={g.dealerPricePlaceholder}
+                        value={d.dealerPriceMdl}
+                        onChange={(e) => patch(i, { dealerPriceMdl: e.target.value })}
+                        className={d.dealerPriceMdl.trim() === "" ? "border-amber-300 bg-amber-50/50" : undefined}
+                      />
+                    </label>
+                  </>
+                )}
                 <label className="flex items-center gap-1.5 self-end pb-2 text-xs text-gray-600">
                   <input type="checkbox" checked={d.active} onChange={(e) => patch(i, { active: e.target.checked })} />
                   {g.active}
                 </label>
               </div>
+
+              {readyPrice ? (
+                <p className="mt-1 text-[11px] text-gray-500" data-testid={`gift-set-ready-price-hint-${d.id}`}>
+                  {g.readyPriceFromStock(d.readyItemSku ?? "")}
+                </p>
+              ) : null}
 
               {d.kind === "assembled" ? (
                 <div className="mt-3 flex flex-col gap-2">

@@ -32,6 +32,8 @@ import {
   type OrderLineSetData,
   type StoredGiftSetPrice,
   giftSetPriceOnSave,
+  readySetPricedTemplate,
+  readySetVariantPrice,
 } from "./giftSet";
 
 /** What a wizard row keeps about its set. */
@@ -94,6 +96,24 @@ export function readyGiftSetVariants(template: GiftSetTemplate, uvItems: readonl
   if (!sku) return [];
   const up = sku.toUpperCase();
   return uvItems.filter((i) => i.sku.toUpperCase() === up || i.sku.toUpperCase().startsWith(`${up}-`));
+}
+
+/**
+ * The template with the prices the server charges: a ready set takes the
+ * stock card prices of the picked colour (before a colour is picked: of the
+ * first colour that has a sell price); assembled sets keep the template's.
+ */
+export function giftSetPricedTemplate(
+  template: GiftSetTemplate,
+  readyVariantId: string | null | undefined,
+  uvItems: readonly UvStockItemJson[],
+): GiftSetTemplate {
+  if (template.kind !== "ready") return template;
+  const colours = readyGiftSetVariants(template, uvItems);
+  const item = readyVariantId
+    ? colours.find((i) => i.id === readyVariantId)
+    : (colours.find((i) => (i.priceTiers?.length ?? 0) > 0) ?? colours[0]);
+  return readySetPricedTemplate(template, item ? readySetVariantPrice(item) : null);
 }
 
 /** Every stock variant of a component's type (any mug / notebook / pen): an assembled set's row takes any of them. */
@@ -180,7 +200,11 @@ export function giftSetRowTotals(
   rows: readonly { slotId: string; giftSet: GiftSetRowAssign | null | undefined }[],
   templates: readonly GiftSetTemplate[],
   customerType: GiftSetCustomerType,
-  opts: { allowManualPrice: boolean },
+  opts: {
+    allowManualPrice: boolean;
+    /** UV catalog: a ready set is priced by its colour variant's stock card. */
+    uvItems?: readonly UvStockItemJson[];
+  },
 ): Map<string, number> {
   const out = new Map<string, number>();
   const groups = new Map<string, { slotId: string; giftSet: GiftSetRowAssign }[]>();
@@ -197,8 +221,10 @@ export function giftSetRowTotals(
       g.forEach((r) => out.set(r.slotId, 0));
       continue;
     }
+    const readyVariantId = g.map((r) => r.giftSet.readyVariantId).find((v) => v != null) ?? null;
+    const priced = readyVariantId ? giftSetPricedTemplate(template, readyVariantId, opts.uvItems ?? []) : template;
     const price = giftSetPriceOnSave(
-      template,
+      priced,
       customerType,
       first.manualUnitPriceMdl,
       g.map((r) => r.giftSet.savedPrice).find((p) => p != null),

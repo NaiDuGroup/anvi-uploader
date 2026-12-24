@@ -4094,6 +4094,7 @@ export const ru: TranslationDictionary = {
     readyItemSku: "Товар на складе (SKU)",
     readyItemFound: (n) => `на складе: ${n} цв.`,
     readyItemNotFound: "товара ещё нет на складе",
+    readyPriceFromStock: (sku) => `Цена берётся со склада (карточка ${sku})`,
     createReadyItem: "Создать товар (6 цветов)",
     readyItemCreated: "Товар создан — остатки внесите приходом или в «Инвентаризации»",
     zones: "Места печати (по файлу на каждое)",

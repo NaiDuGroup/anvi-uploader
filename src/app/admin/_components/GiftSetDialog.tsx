@@ -19,6 +19,7 @@ import {
   defaultGiftSetChoice,
   giftSetChoiceProblem,
   giftSetItemAlt,
+  giftSetPricedTemplate,
   giftSetShortNames,
   giftSetSwatchHex,
   readyGiftSetVariants,
@@ -166,11 +167,13 @@ export function GiftSetDialog({
       }
     : null;
   const problem = template && effective ? giftSetChoiceProblem(template, effective) : "variant";
-  const price = template
-    ? giftSetPriceOnSave(template, customerType, effective?.manualUnitPriceMdl ?? null, savedPrice, allowManualPrice)
+  // A ready set is priced by the picked colour's stock card (template as fallback), as on the server.
+  const priced = template ? giftSetPricedTemplate(template, choice?.readyVariantId, catalogs.uv) : null;
+  const price = priced
+    ? giftSetPriceOnSave(priced, customerType, effective?.manualUnitPriceMdl ?? null, savedPrice, allowManualPrice)
     : null;
-  // The saved order's price differs from today's template price: say which one counts.
-  const templateNow = template ? giftSetUnitPrice(template, customerType).unitPriceMdl : null;
+  // The saved order's price differs from today's price: say which one counts.
+  const templateNow = priced ? giftSetUnitPrice(priced, customerType).unitPriceMdl : null;
   const keptOldPrice =
     price != null && templateNow != null && price.source !== "manual" && savedPrice?.templateId === template?.id && price.unitPriceMdl !== templateNow;
   const available = (i: UvStockItemJson): number => i.stockQuantity - (reserved.get(i.id) ?? 0);
@@ -232,7 +235,13 @@ export function GiftSetDialog({
                     {x.name}
                   </span>
                   <span className="text-xs text-gray-500">
-                    {fmt(giftSetUnitPrice(x, customerType).unitPriceMdl)} MDL
+                    {fmt(
+                      giftSetUnitPrice(
+                        giftSetPricedTemplate(x, x.id === template?.id ? choice?.readyVariantId : null, catalogs.uv),
+                        customerType,
+                      ).unitPriceMdl,
+                    )}{" "}
+                    MDL
                   </span>
                 </label>
               ))}
@@ -370,7 +379,7 @@ export function GiftSetDialog({
                   {g.keptOldPrice(fmt(templateNow!))}
                 </p>
               ) : null}
-              {customerType === "dealer" && template.dealerPriceMdl == null && allowManualPrice ? (
+              {customerType === "dealer" && priced?.dealerPriceMdl == null && allowManualPrice ? (
                 <p className="mt-1 text-xs text-amber-700">{g.dealerPriceMissing}</p>
               ) : null}
               {allowManualPrice ? (
