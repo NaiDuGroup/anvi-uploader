@@ -71,6 +71,8 @@ export const uvRo: UvDictionary = {
     zonePrice: (price) => `+${price} pe buc.`,
     priceNotSet: "Prețul imprimării UV nu este setat — indicați tariful pe m² pe pagina",
     priceNotSetLink: "«UV: prețuri și norme»",
+    manualPriceHint: "sau introduceți manual prețul rândului în coloana «Preț».",
+    manualPriceUsed: "Nu există tarif — rândul se calculează la prețul introdus manual.",
     tier: (minQty) => (minQty > 1 ? `preț de la ${minQty} buc.` : "preț pentru 1 buc."),
     dealerPrice: "preț dealer",
     itemTotal: "Articole",

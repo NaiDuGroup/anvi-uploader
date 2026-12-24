@@ -40,6 +40,8 @@ export const sublimationRu: SublimationDictionary = {
     heightCm: "В, см",
     priceNotSet: "Цена печати на изделии клиента не задана.",
     priceNotSetLink: "Задать ставку",
+    manualPriceHint: "или впишите цену строки вручную в колонке «Цена».",
+    manualPriceUsed: "Тарифа нет — строка считается по ручной цене.",
     secondSide: "Печать на второй стороне",
     sides: { front: "Лицо", back: "Оборот" },
     dealerPricePending: "Дилерской цены ещё нет — цену назначит студия.",

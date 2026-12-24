@@ -7227,8 +7227,12 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     }
     if (a.productType === "uv_print") {
       const quote = uvSlotQuote(a, uvCatalog);
-      // Dealers: no rate yet → the line goes in unpriced (the studio prices it).
-      const unpricedOk = dealerMode && !quote?.ok && quote?.code === "uv_price_not_set";
+      // No rate yet: dealers go in unpriced (the studio prices it); staff type the
+      // line price («ручная цена») instead — the server bills that figure.
+      const unpricedOk =
+        !quote?.ok &&
+        quote?.code === "uv_price_not_set" &&
+        (dealerMode || parsedLinePriceMdl(a.linePriceStr) !== null);
       if (!quote?.ok && !unpricedOk) {
         return !quote || quote.code === "uv_incomplete" ? np.blockIncomplete : t.uv.errors[quote.code];
       }
@@ -7241,7 +7245,10 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     }
     if (a.productType === "sublimation_print") {
       const quote = sublimationSlotQuote(a, sublimationCatalog);
-      const unpricedOk = dealerMode && !quote?.ok && quote?.code === "subl_price_not_set";
+      const unpricedOk =
+        !quote?.ok &&
+        quote?.code === "subl_price_not_set" &&
+        (dealerMode || parsedLinePriceMdl(a.linePriceStr) !== null);
       if (!quote?.ok && !unpricedOk) {
         return !quote || quote.code === "subl_incomplete" ? np.blockIncomplete : t.sublimation.errors[quote.code];
       }
@@ -11088,6 +11095,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                   locale={locale}
                                   costsIncludeVat={printEconomics?.purchaseCostsIncludeVat ?? true}
                                   requireItemDetails={dealerMode && !a.giftSet}
+                                  manualPrice={!dealerMode && parsedLinePriceMdl(a.linePriceStr) !== null}
                                   renderZoneFile={a.giftSet ? undefined : (zone) => renderSlotZoneFile(s, a, zone)}
                                   canRemoveZone={a.giftSet ? undefined : (zoneId) => canRemoveSlotZone(s, a, zoneId)}
                                   artwork={{
@@ -11112,6 +11120,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                   catalog={sublimationCatalog}
                                   hideCosts={dealerMode}
                                   hideSecondSide={a.giftSet != null}
+                                  manualPrice={!dealerMode && parsedLinePriceMdl(a.linePriceStr) !== null}
                                   renderArtworkNotes={(side) => renderPillowArtworkNotes(s, a, side)}
                                   renderSideFile={a.giftSet ? undefined : (side) => renderSlotZoneFile(s, a, { id: side })}
                                   quote={

@@ -55,6 +55,8 @@ export interface SublimationLineEditorProps {
   renderSideFile?: (side: SublimationSide) => React.ReactNode;
   /** Pillows, puzzles: checks of the picture of one side (null = a one-sided row). */
   renderArtworkNotes?: (side: SublimationSide | null) => React.ReactNode;
+  /** Staff row with a «ручная цена»: no rate is fine, the line is billed at that price. */
+  manualPrice?: boolean;
 }
 
 /**
@@ -77,6 +79,7 @@ export function SublimationLineEditor({
   hideSecondSide = false,
   renderSideFile,
   renderArtworkNotes,
+  manualPrice = false,
 }: SublimationLineEditorProps) {
   const e = t.sublimation.editor;
   const isClient: boolean = value.source === "client";
@@ -250,6 +253,8 @@ export function SublimationLineEditor({
       ) : !quote.ok && quote.code === "subl_price_not_set" && hideCosts ? (
         // Dealer cabinet: no rate yet — the line goes in unpriced, the studio prices it.
         <p className="text-xs text-gray-600">{t.cabinet.newOrder.studioPricesLine}</p>
+      ) : !quote.ok && quote.code === "subl_price_not_set" && manualPrice ? (
+        <p className="text-xs text-gray-600">{e.manualPriceUsed}</p>
       ) : !quote.ok && quote.code === "subl_price_not_set" ? (
         <p className="text-xs text-amber-700">
           {e.priceNotSet}{" "}
@@ -258,7 +263,8 @@ export function SublimationLineEditor({
             className="font-medium underline hover:text-amber-900"
           >
             {e.priceNotSetLink}
-          </Link>
+          </Link>{" "}
+          {e.manualPriceHint}
         </p>
       ) : (
         !quote.ok &&

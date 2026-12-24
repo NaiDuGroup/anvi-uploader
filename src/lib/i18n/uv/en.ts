@@ -71,6 +71,8 @@ export const uvEn: UvDictionary = {
     zonePrice: (price) => `+${price} per pc`,
     priceNotSet: "UV print price is not set — enter the rate per m² on",
     priceNotSetLink: "«UV: prices and norms»",
+    manualPriceHint: "or type the line price by hand in the «Price» column.",
+    manualPriceUsed: "No rate — the line is billed at the manual price.",
     tier: (minQty) => (minQty > 1 ? `price from ${minQty} pcs` : "price per 1 pc"),
     dealerPrice: "dealer price",
     itemTotal: "Items",
