@@ -562,7 +562,7 @@ export const SheetLineSummaryView = memo(function SheetLineSummaryView({
         </span>
       )}
       {data.stickerRu != null && (
-        <span className="shrink-0 rounded-md border border-lime-200 bg-lime-50 px-1.5 py-0.5 text-[11px] font-semibold leading-none text-lime-800">
+        <span className="min-w-0 max-w-full break-words rounded-md border border-lime-200 bg-lime-50 px-1.5 py-0.5 text-[11px] font-semibold leading-tight text-lime-800">
           {data.stickerRu}
         </span>
       )}
