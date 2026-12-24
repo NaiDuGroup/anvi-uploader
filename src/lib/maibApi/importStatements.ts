@@ -1,0 +1,353 @@
+/**
+ * «Выписка из банка (API maib)»: pulls statements from the MAIB Business API
+ * into the same BankStatement / BankTransaction store as the CSV upload.
+ *
+ *  - dry run: reads from the bank, writes nothing; tells per account how many
+ *    rows are already in the system (same dedupe key as the CSV import) and
+ *    shows a sample of the new ones — the owner's check before the cron is on;
+ *  - real run: saves each account's new rows through `saveParsedStatement`
+ *    (format "maib_api"), leaves no empty statements, then auto-matches once.
+ *
+ * Every real run (ok or failed) is written to the «Журнал» as
+ * `bank_api_import`; the latest entry is the «Последняя загрузка» line.
+ */
+import { prisma } from "@/lib/prisma";
+import { getOrCreateCompanyProfile } from "@/lib/invoice/companyProfile";
+import { saveParsedStatement } from "@/lib/reconciliation/importStatement";
+import { runAutoMatch, type AutoMatchResult } from "@/lib/reconciliation/autoMatch";
+import { writeAudit, type AuditActor } from "@/lib/settlements/audit";
+import { getMaibApiConfig, type MaibApiConfig } from "./config";
+import {
+  fetchMaibStatements,
+  listMaibAccounts,
+  pickStatementAccounts,
+  type MaibAccount,
+  type MaibAccountGroup,
+  type MaibClientOptions,
+} from "./client";
+import { MaibApiError, maibErrorTextRu, toMaibApiError, type MaibApiErrorKind } from "./errors";
+import { mergeAccountStatements, parseMaibApiStatement, type ParsedApiAccountStatement } from "./parseStatement";
+
+export const MAIB_API_FORMAT = "maib_api";
+export const MAIB_IMPORT_AUDIT_ACTION = "bank_api_import";
+/** Longest period one run may cover (3 bank requests per 5 accounts; stays well under 300 s). */
+export const MAIB_MAX_IMPORT_DAYS = 93;
+const SAMPLE_SIZE = 20;
+const DAY_MS = 86_400_000;
+
+// ── Dates (Chișinău calendar days, YYYY-MM-DD) ─────────────────────────────
+
+export function chisinauTodayIso(now: Date = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Chisinau" }).format(now);
+}
+
+export function shiftIsoDay(iso: string, days: number): string {
+  return new Date(Date.parse(`${iso}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
+}
+
+/** Cron / «Обновить из банка» window: the last 7 days through today. */
+export function recentImportWindow(now: Date = new Date()): { from: string; to: string } {
+  const to = chisinauTodayIso(now);
+  return { from: shiftIsoDay(to, -7), to };
+}
+
+/** «17.12–24.12.2026» (or «28.12.2026–03.01.2027» across years). */
+export function formatPeriodLabel(from: string, to: string): string {
+  const [fy, fm, fd] = from.split("-");
+  const [ty, tm, td] = to.split("-");
+  const left = fy === ty ? `${fd}.${fm}` : `${fd}.${fm}.${fy}`;
+  return `${left}–${td}.${tm}.${ty}`;
+}
+
+export function apiStatementFileName(account: { number: string; group: MaibAccountGroup }, from: string, to: string): string {
+  const acc = account.group === "Card" ? `карта ${account.number}` : account.number;
+  return `maib API · ${acc} · ${formatPeriodLabel(from, to)}`;
+}
+
+/** Validates a manual period; returns an error text (Russian) or null. */
+export function validateImportPeriod(from: string, to: string, today: string = chisinauTodayIso()): string | null {
+  const iso = /^\d{4}-\d{2}-\d{2}$/;
+  if (!iso.test(from) || !iso.test(to) || !Number.isFinite(Date.parse(from)) || !Number.isFinite(Date.parse(to))) {
+    return "Укажите даты периода";
+  }
+  if (to < from) return "Дата «по» раньше даты «с»";
+  if (from > today) return "Период ещё не наступил";
+  const days = Math.round((Date.parse(to) - Date.parse(from)) / DAY_MS) + 1;
+  if (days > MAIB_MAX_IMPORT_DAYS) return `Слишком длинный период: не больше ${MAIB_MAX_IMPORT_DAYS} дней за раз`;
+  return null;
+}
+
+// ── Result shapes ───────────────────────────────────────────────────────────
+
+export interface MaibSampleRow {
+  date: string;
+  direction: "CREDIT" | "DEBIT";
+  amount: string;
+  currency: string;
+  documentNumber: string | null;
+  counterpartyName: string | null;
+  counterpartyIdno: string | null;
+  purpose: string | null;
+}
+
+export interface MaibImportAccountResult {
+  accountNumber: string;
+  group: MaibAccountGroup;
+  name: string | null;
+  iban: string | null;
+  pan: string | null;
+  currency: string;
+  /** Rows the bank returned for the period. */
+  fetched: number;
+  /** Of those, already in «Сверка» (same dedupe key, e.g. from a CSV upload). */
+  alreadyInSystem: number;
+  /** Rows that are not in the system yet. */
+  newCount: number;
+  /** Real run: rows actually saved. */
+  inserted: number;
+  statementId: string | null;
+  /** Dry run: up to 20 of the new rows. */
+  sample: MaibSampleRow[];
+  warnings: string[];
+}
+
+export interface MaibImportResult {
+  dryRun: boolean;
+  from: string;
+  to: string;
+  accounts: MaibImportAccountResult[];
+  fetchedTotal: number;
+  newTotal: number;
+  insertedTotal: number;
+  /** All bank rows already stored with a booking date inside the period (any account / source). */
+  systemRowsInPeriod: number;
+  match: AutoMatchResult | null;
+}
+
+export interface MaibImportOptions {
+  from: string;
+  to: string;
+  dryRun: boolean;
+  /** Session user for a manual run; null = automatic (cron). */
+  triggeredBy: AuditActor | null;
+  /** Overrides for tests. */
+  config?: MaibApiConfig | null;
+  fetchImpl?: typeof fetch;
+  /** Run auto-match after inserts (default true). */
+  runMatch?: boolean;
+}
+
+// ── Last run («Последняя загрузка») ────────────────────────────────────────
+
+export interface MaibLastRun {
+  at: string;
+  ok: boolean;
+  auto: boolean;
+  inserted: number;
+  from: string | null;
+  to: string | null;
+  errorKind: MaibApiErrorKind | null;
+  errorText: string | null;
+}
+
+export async function getLastMaibImportRun(): Promise<MaibLastRun | null> {
+  const row = await prisma.reconciliationAuditLog.findFirst({
+    where: { action: MAIB_IMPORT_AUDIT_ACTION },
+    orderBy: [{ at: "desc" }, { id: "desc" }],
+  });
+  if (!row) return null;
+  const d = (row.details && typeof row.details === "object" && !Array.isArray(row.details)
+    ? row.details
+    : {}) as Record<string, unknown>;
+  const str = (v: unknown) => (typeof v === "string" && v ? v : null);
+  return {
+    at: row.at.toISOString(),
+    ok: d.ok === true,
+    auto: row.userId == null,
+    inserted: typeof d.inserted === "number" ? d.inserted : 0,
+    from: str(d.from),
+    to: str(d.to),
+    errorKind: (str(d.errorKind) as MaibApiErrorKind | null) ?? null,
+    errorText: str(d.errorText),
+  };
+}
+
+// ── Import ──────────────────────────────────────────────────────────────────
+
+function accountKey(a: { group: string; number: string }): string {
+  return `${a.group}|${a.number}`;
+}
+
+async function existingKeys(keys: string[]): Promise<Set<string>> {
+  const found = new Set<string>();
+  for (let i = 0; i < keys.length; i += 1000) {
+    const rows = await prisma.bankTransaction.findMany({
+      where: { dedupeKey: { in: keys.slice(i, i + 1000) } },
+      select: { dedupeKey: true },
+    });
+    for (const r of rows) found.add(r.dedupeKey);
+  }
+  return found;
+}
+
+function toSample(tx: ParsedApiAccountStatement["statement"]["transactions"][number]): MaibSampleRow {
+  return {
+    date: tx.bookingDate.toISOString().slice(0, 10),
+    direction: tx.direction,
+    amount: tx.amount,
+    currency: tx.currency,
+    documentNumber: tx.documentNumber,
+    counterpartyName: tx.counterpartyName,
+    counterpartyIdno: tx.counterpartyIdno,
+    purpose: tx.purpose,
+  };
+}
+
+export async function importFromMaibApi(opts: MaibImportOptions): Promise<MaibImportResult> {
+  try {
+    const result = await runImport(opts);
+    if (!opts.dryRun) {
+      await writeAudit(opts.triggeredBy, {
+        action: MAIB_IMPORT_AUDIT_ACTION,
+        details: {
+          ok: true,
+          from: result.from,
+          to: result.to,
+          fetched: result.fetchedTotal,
+          inserted: result.insertedTotal,
+          accounts: result.accounts.map((a) => ({
+            account: a.accountNumber,
+            group: a.group,
+            fetched: a.fetched,
+            inserted: a.inserted,
+          })),
+        },
+      });
+    }
+    return result;
+  } catch (error) {
+    const err = toMaibApiError(error);
+    if (!(error instanceof MaibApiError)) console.error("[maib-api] import failed:", error);
+    if (!opts.dryRun) {
+      await writeAudit(opts.triggeredBy, {
+        action: MAIB_IMPORT_AUDIT_ACTION,
+        details: {
+          ok: false,
+          from: opts.from,
+          to: opts.to,
+          inserted: 0,
+          errorKind: err.kind,
+          errorText: maibErrorTextRu(err),
+        },
+      });
+    }
+    throw err;
+  }
+}
+
+async function runImport(opts: MaibImportOptions): Promise<MaibImportResult> {
+  const config = opts.config === undefined ? getMaibApiConfig() : opts.config;
+  if (!config) throw new MaibApiError("not_configured", "MAIB API keys are not set");
+  const client: MaibClientOptions = { config, fetchImpl: opts.fetchImpl };
+  const { from, to } = opts;
+
+  const allAccounts = await listMaibAccounts(client);
+  const accounts = pickStatementAccounts(allAccounts);
+  const meta = new Map<string, MaibAccount>(accounts.map((a) => [accountKey(a), a]));
+
+  const profile = await getOrCreateCompanyProfile();
+  const chunks = await fetchMaibStatements(client, accounts, from, to);
+  const parts: ParsedApiAccountStatement[] = [];
+  const rawByAccount = new Map<string, string[]>();
+  for (const chunk of chunks) {
+    const parsed = parseMaibApiStatement(chunk.root, {
+      ourIban: profile.iban || null,
+      periodFrom: chunk.plan.from,
+      periodTo: chunk.plan.to,
+    });
+    parts.push(...parsed);
+    for (const a of chunk.plan.accounts) {
+      const list = rawByAccount.get(accountKey(a)) ?? [];
+      list.push(chunk.raw);
+      rawByAccount.set(accountKey(a), list);
+    }
+  }
+  const merged = new Map(mergeAccountStatements(parts).map((p) => [accountKey({ group: p.group, number: p.accountNumber }), p]));
+
+  const allKeys = [...merged.values()].flatMap((p) => p.statement.transactions.map((t) => t.dedupeKey));
+  const known = await existingKeys(allKeys);
+  const systemRowsInPeriod = await prisma.bankTransaction.count({
+    where: {
+      bookingDate: {
+        gte: new Date(`${from}T00:00:00Z`),
+        lt: new Date(`${shiftIsoDay(to, 1)}T00:00:00Z`),
+      },
+    },
+  });
+
+  const results: MaibImportAccountResult[] = [];
+  for (const account of accounts) {
+    const key = accountKey(account);
+    const parsed = merged.get(key) ?? null;
+    const txs = parsed?.statement.transactions ?? [];
+    const fresh = txs.filter((t) => !known.has(t.dedupeKey));
+    const row: MaibImportAccountResult = {
+      accountNumber: account.number,
+      group: account.group,
+      name: meta.get(key)?.name ?? null,
+      iban: account.iban,
+      pan: account.pan,
+      currency: parsed?.statement.currency ?? account.currency ?? "MDL",
+      fetched: txs.length,
+      alreadyInSystem: txs.length - fresh.length,
+      newCount: fresh.length,
+      inserted: 0,
+      statementId: null,
+      sample: opts.dryRun ? fresh.slice(0, SAMPLE_SIZE).map(toSample) : [],
+      warnings: parsed?.statement.warnings.map((w) => w.message) ?? [],
+    };
+
+    if (!opts.dryRun && parsed && fresh.length > 0) {
+      const raw = (rawByAccount.get(key) ?? []).join("\n");
+      const saved = await saveParsedStatement({
+        parsed: parsed.statement,
+        fileName: apiStatementFileName(account, from, to),
+        format: MAIB_API_FORMAT,
+        uploadedById: opts.triggeredBy?.id ?? null,
+        raw: raw
+          ? {
+              body: Buffer.from(raw, "utf8"),
+              contentType: "application/xml",
+              name: `maib-api-${account.number}-${from}-${to}.xml`,
+            }
+          : null,
+        dropIfNothingInserted: true,
+      });
+      row.inserted = saved.insertedCount;
+      row.statementId = saved.statement?.id ?? null;
+    }
+    results.push(row);
+  }
+
+  const insertedTotal = results.reduce((n, r) => n + r.inserted, 0);
+  let match: AutoMatchResult | null = null;
+  if (!opts.dryRun && insertedTotal > 0 && opts.runMatch !== false) {
+    try {
+      match = await runAutoMatch({ autoApply: true });
+    } catch (error) {
+      console.error("[maib-api] auto-match after import failed:", error);
+    }
+  }
+
+  return {
+    dryRun: opts.dryRun,
+    from,
+    to,
+    accounts: results,
+    fetchedTotal: results.reduce((n, r) => n + r.fetched, 0),
+    newTotal: results.reduce((n, r) => n + r.newCount, 0),
+    insertedTotal,
+    systemRowsInPeriod,
+    match,
+  };
+}

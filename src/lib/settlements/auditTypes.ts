@@ -23,6 +23,8 @@ export const AUDIT_ACTIONS = [
   "cutover_set",
   /** A bank statement (with its payments and their links) was deleted. */
   "statement_deleted",
+  /** «Выписка из банка (API maib)»: one entry per real import run (ok or failed). */
+  "bank_api_import",
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];

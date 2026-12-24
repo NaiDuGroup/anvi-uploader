@@ -20,6 +20,8 @@ const EXPECTED_ALLOWED = [
   "POST /api/admin/accountant-questions/[id]/messages",
   "GET /api/admin/bank-statements",
   "GET /api/admin/bank-statements/[id]",
+  // «Выписка из банка (API maib)» status line (read-only; POST stays super admin).
+  "GET /api/admin/bank-statements/maib-api",
   "GET /api/admin/bank-transactions",
   "GET /api/admin/file-by-key",
   "GET /api/admin/fiscal-invoices",

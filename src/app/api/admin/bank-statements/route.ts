@@ -1,20 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
-import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getBookkeepingSessionUser, getSessionUser } from "@/lib/auth";
 import { canViewBookkeeping, isSuperAdmin } from "@/lib/roles";
 import { getOrCreateCompanyProfile } from "@/lib/invoice/companyProfile";
-import { parseStatement, type StatementFormat } from "@/lib/bankStatement";
-import { putObjectBuffer, isLocalObjectStorage } from "@/lib/r2";
+import { isFileStatementFormat, parseStatement } from "@/lib/bankStatement";
 import {
   BANK_STATEMENT_INCLUDE,
   toSerializableBankStatement,
 } from "@/lib/reconciliation/serialize";
-import {
-  isOperationalIdno,
-  loadOperationalIdnos,
-  markOperationalCreditsIgnored,
-} from "@/lib/reconciliation/operational";
+import { saveParsedStatement } from "@/lib/reconciliation/importStatement";
 
 export const runtime = "nodejs";
 
@@ -77,7 +71,10 @@ export async function POST(request: NextRequest) {
   try {
     const form = await request.formData();
     const file = form.get("file");
-    const format = (form.get("format")?.toString() || "maib_csv") as StatementFormat;
+    const format = form.get("format")?.toString() || "maib_csv";
+    if (!isFileStatementFormat(format)) {
+      return NextResponse.json({ error: `Unsupported statement format: ${format}` }, { status: 400 });
+    }
 
     if (!(file instanceof File)) {
       return NextResponse.json(
@@ -115,83 +112,21 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const statement = await prisma.bankStatement.create({
-      data: {
-        fileName: file.name || "statement.csv",
-        format,
-        accountIban: parsed.accountIban,
-        openingBalance: parsed.openingBalance,
-        periodFrom: parsed.periodFrom,
-        periodTo: parsed.periodTo,
-        currency: parsed.currency,
-        status: "PARSED",
-        rowCount: parsed.transactions.length,
-        errorReport:
-          parsed.warnings.length > 0
-            ? (parsed.warnings as unknown as Prisma.InputJsonValue)
-            : undefined,
-        uploadedById: user!.id,
-      },
+    const saved = await saveParsedStatement({
+      parsed,
+      fileName: file.name || "statement.csv",
+      format,
+      uploadedById: user!.id,
+      raw: { body: buffer, contentType: "text/csv" },
     });
-
-    const operationalIdnos = await loadOperationalIdnos();
-    const inserted = await prisma.bankTransaction.createMany({
-      data: parsed.transactions.map((tx) => ({
-        statementId: statement.id,
-        bookingDate: tx.bookingDate,
-        valueDate: tx.valueDate,
-        direction: tx.direction,
-        amount: tx.amount,
-        currency: tx.currency,
-        counterpartyName: tx.counterpartyName,
-        counterpartyIdno: tx.counterpartyIdno,
-        counterpartyIban: tx.counterpartyIban,
-        purpose: tx.purpose,
-        documentNumber: tx.documentNumber,
-        bankRef: tx.bankRef,
-        txTypeCode: tx.txTypeCode,
-        dedupeKey: tx.dedupeKey,
-        matchStatus:
-          tx.direction === "CREDIT" &&
-          isOperationalIdno(tx.counterpartyIdno, operationalIdnos)
-            ? "IGNORED"
-            : "UNMATCHED",
-      })),
-      skipDuplicates: true,
-    });
-
-    // Cover any edge case where createMany skipped status (idempotent).
-    await markOperationalCreditsIgnored({ statementId: statement.id });
-
-    // Best-effort raw-file archival (skipped on the mocked local storage).
-    let storageKey: string | null = null;
-    if (!isLocalObjectStorage()) {
-      try {
-        storageKey = `bank-statements/${statement.id}/${statement.fileName}`;
-        await putObjectBuffer(storageKey, buffer, "text/csv");
-      } catch (err) {
-        console.error("Bank statement archival failed:", err);
-        storageKey = null;
-      }
-    }
-    if (storageKey) {
-      await prisma.bankStatement.update({
-        where: { id: statement.id },
-        data: { storageKey },
-      });
-    }
-
-    const withMeta = await prisma.bankStatement.findUniqueOrThrow({
-      where: { id: statement.id },
-      include: BANK_STATEMENT_INCLUDE,
-    });
+    const withMeta = saved.statement!;
 
     return NextResponse.json(
       {
         statement: toSerializableBankStatement(withMeta),
-        insertedCount: inserted.count,
-        parsedCount: parsed.transactions.length,
-        duplicateCount: parsed.transactions.length - inserted.count,
+        insertedCount: saved.insertedCount,
+        parsedCount: saved.parsedCount,
+        duplicateCount: saved.duplicateCount,
         warnings: parsed.warnings,
       },
       { status: 201 },

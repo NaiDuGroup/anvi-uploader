@@ -133,6 +133,8 @@ interface DetailsDict {
   paymentsRun: (scanned: unknown, applied: unknown, created: unknown) => string;
   /** «Удалил выписку»: payments removed + invoices whose «оплачено» was taken off. */
   statementDeleted: (transactions: unknown, reopened: string[]) => string;
+  /** «Выписка из банка (API maib)» run: rows added, or the failure kind. */
+  bankApiImport: (ok: boolean, inserted: unknown, errorKind: string | null) => string;
 }
 
 function makeDetails(w: DetailsDict): SettlementExtraLabels["journal"]["details"] {
@@ -161,6 +163,12 @@ function makeDetails(w: DetailsDict): SettlementExtraLabels["journal"]["details"
       if (from || to) parts.push(`${from ?? "…"} – ${to ?? "…"}`);
       const reopened = Array.isArray(d.reopened) ? d.reopened.filter((x): x is string => typeof x === "string") : [];
       parts.push(w.statementDeleted(d.transactions ?? 0, reopened));
+    }
+    if (action === "bank_api_import") {
+      const from = str(d.from);
+      const to = str(d.to);
+      if (from || to) parts.push(`${from ?? "…"} – ${to ?? "…"}`);
+      parts.push(w.bankApiImport(d.ok === true, d.inserted ?? 0, str(d.errorKind)));
     }
     if (action === "cash_paid_marked" || action === "cash_paid_unmarked") {
       const src = str(d.source);
@@ -383,6 +391,7 @@ const RU: SettlementExtraLabels = {
       cash_paid_unmarked: "Снял «наличными»",
       cutover_set: "Изменил дату начала учёта",
       statement_deleted: "Удалил выписку банка",
+      bank_api_import: "Выписка из банка (API maib)",
     },
     colAt: "Когда",
     colUser: "Кто",
@@ -410,6 +419,18 @@ const RU: SettlementExtraLabels = {
       paymentsRun: (sc, a, c) => `платежей: ${sc}, применено: ${a}, новых связей: ${c}`,
       statementDeleted: (n, r) =>
         `платежей: ${n}${r.length ? ` · снята оплата: ${r.join(", ")}` : ""}`,
+      bankApiImport: (ok, n, kind) =>
+        ok
+          ? `новых операций: ${n}`
+          : `не загружено: ${
+              kind === "invalid_keys"
+                ? "банк не принял ключи"
+                : kind === "forbidden"
+                  ? "банк отказал в доступе"
+                  : kind === "unavailable"
+                    ? "банк не ответил"
+                    : "ошибка банка"
+            }`,
     }),
     openFull: "Весь журнал",
   },
@@ -609,6 +630,7 @@ const RO: SettlementExtraLabels = {
       cash_paid_unmarked: "A anulat «în numerar»",
       cutover_set: "A schimbat data începutului evidenței",
       statement_deleted: "A șters extrasul bancar",
+      bank_api_import: "Extras din bancă (API maib)",
     },
     colAt: "Când",
     colUser: "Cine",
@@ -636,6 +658,18 @@ const RO: SettlementExtraLabels = {
       paymentsRun: (sc, a, c) => `plăți: ${sc}, aplicate: ${a}, legături noi: ${c}`,
       statementDeleted: (n, r) =>
         `plăți: ${n}${r.length ? ` · achitare anulată: ${r.join(", ")}` : ""}`,
+      bankApiImport: (ok, n, kind) =>
+        ok
+          ? `operații noi: ${n}`
+          : `neîncărcat: ${
+              kind === "invalid_keys"
+                ? "banca nu a acceptat cheile"
+                : kind === "forbidden"
+                  ? "banca a refuzat accesul"
+                  : kind === "unavailable"
+                    ? "banca nu a răspuns"
+                    : "eroare a băncii"
+            }`,
     }),
     openFull: "Tot jurnalul",
   },
@@ -835,6 +869,7 @@ const EN: SettlementExtraLabels = {
       cash_paid_unmarked: "Removed «in cash»",
       cutover_set: "Changed the accounting start date",
       statement_deleted: "Deleted a bank statement",
+      bank_api_import: "Bank statement (maib API)",
     },
     colAt: "When",
     colUser: "Who",
@@ -862,6 +897,18 @@ const EN: SettlementExtraLabels = {
       paymentsRun: (sc, a, c) => `payments: ${sc}, applied: ${a}, new links: ${c}`,
       statementDeleted: (n, r) =>
         `payments: ${n}${r.length ? ` · no longer paid: ${r.join(", ")}` : ""}`,
+      bankApiImport: (ok, n, kind) =>
+        ok
+          ? `new transactions: ${n}`
+          : `not loaded: ${
+              kind === "invalid_keys"
+                ? "the bank rejected the keys"
+                : kind === "forbidden"
+                  ? "the bank denied access"
+                  : kind === "unavailable"
+                    ? "the bank did not answer"
+                    : "bank error"
+            }`,
     }),
     openFull: "Full log",
   },

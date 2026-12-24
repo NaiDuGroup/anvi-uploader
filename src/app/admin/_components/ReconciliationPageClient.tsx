@@ -62,6 +62,7 @@ import {
 import { cn } from "@/lib/utils";
 import FiscalInvoiceDetailDrawer from "./FiscalInvoiceDetailDrawer";
 import { DateRangeFilter } from "./DateRangeFilter";
+import { MaibApiPanel } from "./MaibApiPanel";
 import { Input } from "@/components/ui/input";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 
@@ -426,6 +427,13 @@ export default function ReconciliationPageClient() {
           </Button>
         </div>
       </div>
+
+      <MaibApiPanel
+        onImported={() => {
+          setQueuePage(1);
+          refreshAll();
+        }}
+      />
 
       <div className="mb-4 flex flex-wrap gap-2 border-b border-gray-200">
         <TabButton active={tab === "queue"} onClick={() => setTab("queue")}>
