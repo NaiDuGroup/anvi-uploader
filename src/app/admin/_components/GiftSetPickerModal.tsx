@@ -175,7 +175,7 @@ function PickerDialog({
     return (
       <div
         key={x.id}
-        className="group relative flex flex-col overflow-hidden rounded-xl border border-gray-200 bg-white text-left transition hover:-translate-y-0.5 hover:border-gray-300 hover:shadow-md"
+        className="group relative flex flex-col overflow-hidden rounded-xl border border-gray-200 bg-white text-left transition-[border-color,box-shadow] hover:border-gray-300 hover:shadow-md"
         data-testid={`gift-set-card-${x.id}`}
       >
         <button
@@ -212,10 +212,15 @@ function PickerDialog({
           <span className="flex flex-1 flex-col gap-0.5 px-3 pt-2">
             <span className="line-clamp-2 text-sm font-semibold leading-snug text-gray-900">{x.name}</span>
             <span className="line-clamp-2 text-[12px] leading-snug text-gray-500">{giftSetContentsLine(x)}</span>
-            {pointedItem ? (
-              <span className="text-[11px] text-gray-600">
-                {names.get(pointedItem.id)}
-                {!hideStock ? ` · ${available(pointedItem) > 0 ? c.pieces(available(pointedItem)) : t.giftSet.variantOutOfStock}` : ""}
+            {colours.length > 0 ? (
+              // Always takes its line, so pointing at a colour does not grow the card and move the dots.
+              <span className="block h-4 truncate text-[11px] leading-4 text-gray-600" data-testid={`gift-set-card-pointed-${x.id}`}>
+                {pointedItem ? (
+                  <>
+                    {names.get(pointedItem.id)}
+                    {!hideStock ? ` · ${available(pointedItem) > 0 ? c.pieces(available(pointedItem)) : t.giftSet.variantOutOfStock}` : ""}
+                  </>
+                ) : "\u00a0"}
               </span>
             ) : null}
           </span>
