@@ -113,6 +113,12 @@ export interface UvDictionary {
       /** Notebook paper chips under the category tabs («Все · Клетка · Линейка · Датированные»). */
       paperFilter: string;
       paperKinds: Record<NotebookPaperKind, string>;
+      /** Order of the cards: label of the switch and its two options. */
+      sortLabel: string;
+      sortNewest: string;
+      sortName: string;
+      /** Badge on an item first received in the last 14 days. */
+      newBadge: string;
     };
     breakdown: {
       directCostStickers: string;

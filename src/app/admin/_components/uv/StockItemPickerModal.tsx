@@ -11,6 +11,22 @@ import { lockBodyScroll } from "@/hooks/useBodyScrollLock";
 import type { NotebookPaperKind } from "@/lib/notebook/notebookPaperKind";
 import { NOTEBOOKS_CATEGORY_CODE } from "@/lib/notebook/notebookVariant";
 import { filterByPaperKind, pickerPaperChips, type PickerPaperChip } from "./stockPickerPaperFilter";
+import {
+  isNewArrival,
+  parseStockPickerSortMode,
+  sortPickerItems,
+  STOCK_PICKER_SORT_MODES,
+  STOCK_PICKER_SORT_STORAGE_KEY,
+  type StockPickerSortMode,
+} from "./stockPickerSort";
+
+function readSavedSortMode(): StockPickerSortMode {
+  try {
+    return parseStockPickerSortMode(window.localStorage.getItem(STOCK_PICKER_SORT_STORAGE_KEY));
+  } catch {
+    return "newest";
+  }
+}
 
 function formatNumber(value: number, locale: string): string {
   return value.toLocaleString(locale, { maximumFractionDigits: 2 });
@@ -35,6 +51,7 @@ export type StockPickerItem = Pick<
   | "priceTiers"
   | "printArea"
   | "paperKind"
+  | "firstReceivedAt"
 > & {
   /** Dealer price per piece; dealers pay it when it is below the retail tier. */
   dealerPriceMdl?: number | null;
@@ -179,7 +196,8 @@ export interface StockItemPickerModalProps {
  * Full-screen picker of stock items for a print method (UV, sublimation): one
  * place for every category — tabs, search by name / colour / SKU, photo cards
  * with the price for the order's price type, stock and print size. The dialog keeps a fixed height
- * so filtering never makes it jump.
+ * so filtering never makes it jump. Cards open «Сначала новые» (first arrival, in
+ * stock first, «Новинка» for 14 days) or «По названию»; the choice is remembered.
  */
 export function StockItemPickerModal(props: StockItemPickerModalProps) {
   // Opens only after a click, so the document is always there.
@@ -207,6 +225,9 @@ function PickerDialog({
   );
   /** Notebook paper chip (null = «Все»); back to «Все» whenever the category changes. */
   const [paperKind, setPaperKind] = useState<NotebookPaperKind | null>(null);
+  /** Card order; the dialog mounts only in the browser, after a click. */
+  const [sortMode, setSortModeState] = useState<StockPickerSortMode>(readSavedSortMode);
+  const [now] = useState<Date>(() => new Date());
   const searchRef = useRef<HTMLInputElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -239,8 +260,9 @@ function PickerDialog({
           items: [item],
         });
     }
-    return [...byCode.values()];
-  }, [items, locale]);
+    // Categories keep their catalog order; the cards inside follow the chosen order.
+    return [...byCode.values()].map((g) => ({ ...g, items: sortPickerItems(g.items, sortMode, locale) }));
+  }, [items, locale, sortMode]);
 
   /** Notebooks in view: their category tab is on, or they are the only category (no tabs). */
   const notebookGroup: Group | undefined = groups.find((g) => g.code === NOTEBOOKS_CATEGORY_CODE);
@@ -296,6 +318,16 @@ function PickerDialog({
     scrollRef.current?.scrollTo({ top: 0 });
   }
 
+  function setSortMode(mode: StockPickerSortMode): void {
+    setSortModeState(mode);
+    try {
+      window.localStorage.setItem(STOCK_PICKER_SORT_STORAGE_KEY, mode);
+    } catch {
+      // Private mode / storage full: the order still applies to this dialog.
+    }
+    scrollRef.current?.scrollTo({ top: 0 });
+  }
+
   const tabs: { code: string | null; name: string; count: number }[] = [
     { code: null, name: p.all, count: items.length },
     ...groups.map((g) => ({ code: g.code, name: g.name, count: g.items.length })),
@@ -306,6 +338,7 @@ function PickerDialog({
     const price: StockPickerPrice | null = stockPickerPrice(item, customerType);
     const area = item.printArea;
     const out: boolean = item.stockQuantity <= 0;
+    const fresh: boolean = isNewArrival(item, now);
     return (
       <button
         key={item.id}
@@ -321,13 +354,20 @@ function PickerDialog({
       >
         <span className="relative block aspect-[4/3] w-full bg-gray-50">
           <StockItemThumb item={item} className="h-full w-full bg-gray-50 p-2" />
-          <span
-            className={cn(
-              "absolute left-2 top-2 rounded-md px-1.5 py-0.5 text-[11px] font-medium tabular-nums shadow-sm",
-              out ? "bg-red-50 text-red-700" : "bg-white/90 text-gray-700",
+          <span className="absolute left-2 right-10 top-2 flex flex-wrap items-start gap-1">
+            <span
+              className={cn(
+                "rounded-md px-1.5 py-0.5 text-[11px] font-medium tabular-nums shadow-sm",
+                out ? "bg-red-50 text-red-700" : "bg-white/90 text-gray-700",
+              )}
+            >
+              {out ? p.outOfStock : t.uv.editor.pieces(item.stockQuantity)}
+            </span>
+            {fresh && (
+              <span className="rounded-md bg-gold-light px-1.5 py-0.5 text-[11px] font-medium text-gold-text shadow-sm">
+                {p.newBadge}
+              </span>
             )}
-          >
-            {out ? p.outOfStock : t.uv.editor.pieces(item.stockQuantity)}
           </span>
           {item.methodLabel && (
             <span className="absolute bottom-2 left-2 rounded-md bg-gray-900/80 px-1.5 py-0.5 text-[10px] font-medium text-white">
@@ -419,24 +459,49 @@ function PickerDialog({
         </div>
 
         <div className="shrink-0 space-y-2.5 border-b border-gray-100 px-4 py-3 sm:px-5">
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" aria-hidden />
-            <input
-              ref={searchRef}
-              type="search"
-              autoComplete="off"
-              spellCheck={false}
-              value={query}
-              onChange={(e) => setFilter({ query: e.target.value })}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && firstVisible) {
-                  e.preventDefault();
-                  pick(firstVisible.id);
-                }
-              }}
-              placeholder={p.search}
-              className="h-10 w-full rounded-lg border border-gray-200 bg-white pl-9 pr-3 text-[15px] outline-none focus:border-gray-300"
-            />
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative min-w-48 flex-1">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" aria-hidden />
+              <input
+                ref={searchRef}
+                type="search"
+                autoComplete="off"
+                spellCheck={false}
+                value={query}
+                onChange={(e) => setFilter({ query: e.target.value })}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && firstVisible) {
+                    e.preventDefault();
+                    pick(firstVisible.id);
+                  }
+                }}
+                placeholder={p.search}
+                className="h-10 w-full rounded-lg border border-gray-200 bg-white pl-9 pr-3 text-[15px] outline-none focus:border-gray-300"
+              />
+            </div>
+            <div
+              className="flex shrink-0 rounded-lg bg-gray-100 p-0.5"
+              role="group"
+              aria-label={p.sortLabel}
+            >
+              {STOCK_PICKER_SORT_MODES.map((mode) => {
+                const on: boolean = sortMode === mode;
+                return (
+                  <button
+                    key={mode}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => setSortMode(mode)}
+                    className={cn(
+                      "rounded-md px-2.5 py-1.5 text-[13px] font-medium transition-colors",
+                      on ? "bg-white text-gray-900 shadow-sm" : "text-gray-600 hover:text-gray-900",
+                    )}
+                  >
+                    {mode === "newest" ? p.sortNewest : p.sortName}
+                  </button>
+                );
+              })}
+            </div>
           </div>
           {groups.length > 1 && (
             <div className="flex gap-1.5 overflow-x-auto pb-0.5" role="tablist">

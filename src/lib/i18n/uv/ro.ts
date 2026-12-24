@@ -127,6 +127,10 @@ export const uvRo: UvDictionary = {
       includedPrint: (size) => `preț cu imprimare ${size} cm`,
       paperFilter: "Tip hârtie",
       paperKinds: { squared: "Pătrăţele", ruled: "Linii", dated: "Datate" },
+      sortLabel: "Ordine",
+      sortNewest: "Întâi cele noi",
+      sortName: "După nume",
+      newBadge: "Nou",
     },
     breakdown: {
       directCostStickers: "Costuri directe (film + cerneală)",

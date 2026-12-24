@@ -56,6 +56,11 @@ export interface UvStockItemJson {
   secondSideDealerPriceMdl?: number | null;
   /** Notebooks: paper inside (`attributes.paperKind`) for the picker's paper filter; absent on other items. */
   paperKind?: NotebookPaperKind;
+  /**
+   * When the item first came to stock (ISO): its first receipt, else the date
+   * the card was created. Set by the wizard bundle only (picker «Сначала новые»).
+   */
+  firstReceivedAt?: string | null;
 }
 
 /** Everything the order editor needs to build a UV line. */

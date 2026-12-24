@@ -127,6 +127,10 @@ export const uvEn: UvDictionary = {
       includedPrint: (size) => `price incl. a ${size} cm print`,
       paperFilter: "Paper type",
       paperKinds: { squared: "Squared", ruled: "Ruled", dated: "Dated" },
+      sortLabel: "Order",
+      sortNewest: "Newest first",
+      sortName: "By name",
+      newBadge: "New",
     },
     breakdown: {
       directCostStickers: "Direct costs (film + ink)",

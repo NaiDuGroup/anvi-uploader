@@ -88,6 +88,7 @@ function garmentEntry(g: DtfGarmentJson): StockMenuEntry {
     includedPrint: g.includedPrint ?? null,
     printArea: null,
     methods: ["dtf_apparel"],
+    ...(g.firstReceivedAt !== undefined ? { firstReceivedAt: g.firstReceivedAt } : {}),
   };
 }
 
@@ -116,6 +117,7 @@ function itemEntry(item: UvStockItemJson, method: StockMethod): StockMenuEntry {
     methods: [method],
     ...(item.paperKind ? { paperKind: item.paperKind } : {}),
     ...(method === "uv_print" && item.printNorms?.transfer ? { uvDtf: true } : {}),
+    ...(item.firstReceivedAt !== undefined ? { firstReceivedAt: item.firstReceivedAt } : {}),
   };
 }
 

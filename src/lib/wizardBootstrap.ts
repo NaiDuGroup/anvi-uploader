@@ -35,6 +35,8 @@ import { loadDtfCatalog } from "./dtf/dtfCatalog";
 import { loadUvCatalog } from "./uv/uvCatalog";
 import type { UvCatalogJson } from "./uv/dto";
 import { loadSublimationCatalog } from "./sublimation/sublimationCatalog";
+import { catalogStockItemIds, withFirstReceivedAt } from "./stock/unified/firstReceivedAt";
+import { loadFirstReceivedAtByItem } from "./stock/unified/firstReceivedAtDb";
 import type { SublimationCatalogJson } from "./sublimation/dto";
 import type { DtfCatalogJson } from "./dtf/dtfDto";
 import { parseStickerSheetSettings, type StickerSheetSettings } from "./stickerSheet/stickerSheet";
@@ -94,7 +96,7 @@ export interface WizardBootstrapData {
 }
 
 export async function loadWizardBootstrap(): Promise<WizardBootstrapData> {
-  const [mugRows, nbRows, penRows, lfRows, paperRows, acct, lfTank, dtfCatalog, uvCatalog, sublimationCatalog] =
+  const [mugRows, nbRows, penRows, lfRows, paperRows, acct, lfTank, dtfCatalogRaw, uvCatalogRaw, sublimationCatalogRaw] =
     await Promise.all([
     // Mugs = variants of the unified «Кружки» category (all, like the other catalogs here).
     listMugVariants(prisma),
@@ -117,6 +119,10 @@ export async function loadWizardBootstrap(): Promise<WizardBootstrapData> {
     loadSublimationCatalog(),
   ]);
 
+  // Picker «Сначала новые»: first-arrival date of every stock item, one grouped query.
+  const rawCatalogs = { uvCatalog: uvCatalogRaw, sublimationCatalog: sublimationCatalogRaw, dtfCatalog: dtfCatalogRaw };
+  const firstReceivedAtPromise = loadFirstReceivedAtByItem(prisma, catalogStockItemIds(rawCatalogs));
+
   const production = parseProductionCostsJson(acct.productionCosts);
   const giftSetTemplates = parseGiftSetTemplates(acct.giftSetTemplates);
   const boxSkus = [...new Set(giftSetTemplates.map((t) => t.boxSku).filter((s): s is string => Boolean(s)))];
@@ -127,6 +133,7 @@ export async function loadWizardBootstrap(): Promise<WizardBootstrapData> {
     prisma,
     lfRows.map((r) => r.id),
   );
+  const { uvCatalog, sublimationCatalog, dtfCatalog } = withFirstReceivedAt(rawCatalogs, await firstReceivedAtPromise);
 
   return {
     mugProducts: mugRows.map(toAdminMugProductJson),

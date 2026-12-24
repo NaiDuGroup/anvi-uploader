@@ -47,6 +47,8 @@ export interface DtfGarmentJson {
   includedPrint?: DtfIncludedPrint | null;
   /** Largest print the item takes (caps 5×9, socks 10×10); null/absent = no limit. */
   maxPrint?: DtfIncludedPrint | null;
+  /** When the item first came to stock (ISO), as on the UV items; wizard bundle only. */
+  firstReceivedAt?: string | null;
   variants: DtfGarmentSizeJson[];
 }
 
