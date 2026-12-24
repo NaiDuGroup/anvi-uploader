@@ -41,6 +41,8 @@
  * when the card has none ({@link readySetPricedTemplate}).
  */
 
+import { isStockPhotoKey } from "@/lib/stock/unified/photoKey";
+
 export const GIFT_SET_KINDS = ["assembled", "ready"] as const;
 export type GiftSetKind = (typeof GIFT_SET_KINDS)[number];
 
@@ -117,6 +119,12 @@ export interface GiftSetTemplate {
   readyItemSku: string | null;
   /** Ready: printed components (UV zones). */
   zones: GiftSetZone[];
+  /**
+   * Photo of the set for the wizard's set cards (storage key of a stock photo,
+   * `catalog/stock/…`, uploaded in «Шаблоны наборов»). Absent = the ready set
+   * item's photo, else a collage of the default items (`giftSetCards.ts`).
+   */
+  imageUrl?: string | null;
 }
 
 /** SKU of the bought-in thermos set item (created from «Шаблоны наборов» or the script). */
@@ -261,6 +269,9 @@ export function validateGiftSetTemplates(
       readyItemSku: null,
       zones: [],
     };
+    // Optional photo: only a stock photo key is kept (anything else is dropped, not an error).
+    const imageUrl = str(o.imageUrl, 400);
+    if (imageUrl && isStockPhotoKey(imageUrl)) t.imageUrl = imageUrl;
     if (kind === "assembled") {
       t.boxSku = str(o.boxSku, 80) || null;
       const comps: unknown[] = Array.isArray(o.components) ? o.components : [];

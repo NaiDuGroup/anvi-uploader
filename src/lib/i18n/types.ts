@@ -4252,6 +4252,48 @@ export interface TranslationDictionary {
     warnNoDealer: (names: string) => string;
     boxNotInStock: (sku: string) => string;
     roleNames: { pen: string; notebook: string; mug: string };
+    /** Order wizard: the gift set cards and the set's block in the table. */
+    cards: {
+      menuTitle: string;
+      menuHint: string;
+      pickerTitle: string;
+      pickerHint: string;
+      search: string;
+      empty: string;
+      close: string;
+      boxesLeft: (n: number) => string;
+      noBoxes: string;
+      pieces: (n: number) => string;
+      colourTitle: (colour: string, pieces: number | null) => string;
+      add: string;
+      photoAlt: (name: string) => string;
+      blockTitle: (name: string) => string;
+      setsLabel: string;
+      setsTitle: string;
+      priceOf: (unit: string, quantity: number) => string;
+      manualBadge: string;
+      moreActions: string;
+      manualPriceAction: string;
+      manualPriceSave: string;
+      manualPriceReset: string;
+      boxAuto: (name: string) => string;
+      boxIncluded: (name: string) => string;
+      readyAuto: (name: string) => string;
+      readyIncluded: (name: string) => string;
+      changeItem: string;
+      changeItemTitle: string;
+      noFile: string;
+      sameFile: (where: string) => string;
+      sameFileWhere: { pen: string; notebook: string; mug: string; thermos: string };
+      sameFileIn: (label: string) => string;
+      removeItem: string;
+      settingsPhoto: string;
+      settingsPhotoUpload: string;
+      settingsPhotoReplace: string;
+      settingsPhotoRemove: string;
+      settingsPhotoHint: string;
+      settingsPhotoFailed: string;
+    };
   };
   /** Dealer orders without a price («Ждёт цены») and «Другое изделие». */
   pricePending: {

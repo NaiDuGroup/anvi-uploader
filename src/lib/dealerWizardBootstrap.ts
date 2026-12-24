@@ -102,5 +102,6 @@ export function toDealerWizardBootstrap(data: WizardBootstrapData): WizardBootst
     giftSetTemplates: data.giftSetTemplates,
     giftSetBoxNames: data.giftSetBoxNames,
     giftSetBoxImages: data.giftSetBoxImages,
+    giftSetTemplateImages: data.giftSetTemplateImages,
   };
 }

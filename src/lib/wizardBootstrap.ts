@@ -93,6 +93,18 @@ export interface WizardBootstrapData {
   giftSetBoxNames?: Record<string, string>;
   /** «Набор»: public photo URL of each template box by SKU (only boxes that have one). */
   giftSetBoxImages?: Record<string, string>;
+  /** «Подарочные наборы»: public URL of each template's own photo by template id (only templates that have one). */
+  giftSetTemplateImages?: Record<string, string>;
+}
+
+/** Public URL of each template's own photo (storage key → catalog URL), by template id. */
+export function giftSetTemplateImageUrls(templates: readonly GiftSetTemplate[]): Record<string, string> {
+  return Object.fromEntries(
+    templates.flatMap((t) => {
+      const url = publicAssetUrlFromStorageKey(t.imageUrl ?? null);
+      return url ? [[t.id, url] as const] : [];
+    }),
+  );
 }
 
 export async function loadWizardBootstrap(): Promise<WizardBootstrapData> {
@@ -202,5 +214,6 @@ export async function loadWizardBootstrap(): Promise<WizardBootstrapData> {
         return url ? [[b.sku, url] as const] : [];
       }),
     ),
+    giftSetTemplateImages: giftSetTemplateImageUrls(giftSetTemplates),
   };
 }

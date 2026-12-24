@@ -1,7 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { AlertTriangle, Gift, Plus, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { AlertTriangle, Gift, ImageIcon, Loader2, Plus, Trash2, Upload } from "lucide-react";
+import { publicAssetUrlFromStorageKey } from "@/lib/mug/publicAssetUrl";
+import { uploadStockPhoto } from "@/app/admin/_components/stock/unified/stockApi";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { MenuSelect } from "@/components/ui/MenuSelect";
@@ -37,6 +39,85 @@ function toDraft(t: GiftSetTemplate): Draft {
 
 function fromDraft(d: Draft): unknown {
   return { ...d, dealerPriceMdl: d.dealerPriceMdl.trim() === "" ? null : d.dealerPriceMdl, retailPriceMdl: d.retailPriceMdl };
+}
+
+/**
+ * «Фото набора»: the picture of the set card in the order wizard. Uploaded to
+ * the stock photo bucket like item photos (`uploadStockPhoto`); kept as the
+ * storage key in the template, saved with «Сохранить шаблоны».
+ */
+function TemplatePhotoField({
+  imageKey,
+  name,
+  onChange,
+  testId,
+}: {
+  imageKey: string | null;
+  name: string;
+  onChange: (key: string | null) => void;
+  testId: string;
+}) {
+  const { t } = useLanguageStore();
+  const c = t.giftSet.cards;
+  const [busy, setBusy] = useState<boolean>(false);
+  const [failed, setFailed] = useState<boolean>(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const url = imageKey ? publicAssetUrlFromStorageKey(imageKey) : null;
+
+  async function upload(file: File | undefined): Promise<void> {
+    if (!file || !file.type.startsWith("image/")) return;
+    setBusy(true);
+    setFailed(false);
+    try {
+      onChange(await uploadStockPhoto(file));
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+      if (inputRef.current) inputRef.current.value = "";
+    }
+  }
+
+  return (
+    <div className="mt-3 flex items-center gap-3" data-testid={testId}>
+      <span className="flex h-20 w-28 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-gray-200 bg-gray-50">
+        {busy ? (
+          <Loader2 className="h-5 w-5 animate-spin text-gray-400" aria-hidden />
+        ) : url ? (
+          // eslint-disable-next-line @next/next/no-img-element -- catalog bucket URL, sized by CSS
+          <img src={url} alt={c.photoAlt(name)} className="h-full w-full object-contain" />
+        ) : (
+          <ImageIcon className="h-6 w-6 text-gray-300" aria-hidden />
+        )}
+      </span>
+      <div className="flex min-w-0 flex-col gap-1 text-xs">
+        <span className="font-medium text-gray-700">{c.settingsPhoto}</span>
+        <div className="flex flex-wrap gap-2">
+          <input
+            ref={inputRef}
+            type="file"
+            accept="image/*"
+            className="sr-only"
+            disabled={busy}
+            data-testid={`${testId}-input`}
+            onChange={(e) => void upload(e.target.files?.[0])}
+          />
+          <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => inputRef.current?.click()}>
+            <Upload className="h-3.5 w-3.5" aria-hidden />
+            {url ? c.settingsPhotoReplace : c.settingsPhotoUpload}
+          </Button>
+          {url ? (
+            <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => onChange(null)}>
+              <Trash2 className="h-3.5 w-3.5" aria-hidden />
+              {c.settingsPhotoRemove}
+            </Button>
+          ) : null}
+        </div>
+        <span className="text-[11px] text-gray-500">{c.settingsPhotoHint}</span>
+        {failed ? <span className="text-[11px] text-red-600" role="alert">{c.settingsPhotoFailed}</span> : null}
+      </div>
+    </div>
+  );
 }
 
 function newTemplateId(existing: readonly Draft[]): string {
@@ -231,6 +312,13 @@ export default function GiftSetTemplatesSettingsSection() {
                   {g.readyPriceFromStock(d.readyItemSku ?? "")}
                 </p>
               ) : null}
+
+              <TemplatePhotoField
+                imageKey={d.imageUrl ?? null}
+                name={d.name}
+                onChange={(key) => patch(i, { imageUrl: key })}
+                testId={`gift-set-photo-${d.id}`}
+              />
 
               {d.kind === "assembled" ? (
                 <div className="mt-3 flex flex-col gap-2">

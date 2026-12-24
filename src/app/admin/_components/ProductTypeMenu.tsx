@@ -61,8 +61,11 @@ export interface ProductTypeMenuProps {
   selectedClientService?: string | null;
   onPickClientService?: (id: string) => void;
   current?: ProductMenuCurrent | null;
-  /** «Набор» tile (first in the stock group): opens the set dialog. */
-  giftSetEntry?: { title: string; hint: string; onPick: () => void } | null;
+  /**
+   * «Подарочные наборы» tile (first in the stock group): opens the set cards.
+   * With `count` it looks like the stock category tiles (photo + number of sets).
+   */
+  giftSetEntry?: { title: string; hint: string; onPick: () => void; imageUrl?: string | null; count?: number } | null;
 }
 
 interface MenuEntry {
@@ -184,6 +187,7 @@ export function ProductTypeMenu({
         title: g.title,
         hint: g.hint,
         icon: PRODUCT_TYPE_ICONS.gift_set,
+        ...(g.count !== undefined ? { count: g.count, imageUrl: g.imageUrl ?? null } : {}),
         selected: false,
         pick: done(() => g.onPick()),
       }))
@@ -353,7 +357,7 @@ export function ProductTypeMenu({
                         )}
                       >
                         {isStock ? (
-                          <Thumb imageUrl={entry.imageUrl} />
+                          <Thumb imageUrl={entry.imageUrl} icon={entry.icon} />
                         ) : entry.icon ? (
                           <entry.icon
                             className={cn(
