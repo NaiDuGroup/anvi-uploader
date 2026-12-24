@@ -54,7 +54,9 @@ import { downloadActPdf } from "@/lib/reconciliation/downloadActPdf";
 import {
   allocationsForConfirm,
   leftoverBadgeKind,
+  type MatchSuggestion,
 } from "@/lib/reconciliation/autoMatch";
+import type { Locale } from "@/lib/i18n/types";
 import {
   autoSelectOpenInvoiceIds,
   type PosSettleMethod,
@@ -1034,8 +1036,16 @@ function QueueTable({
             <span className={cn("text-xs text-gray-500", mobile && "whitespace-nowrap")}>
               {formatMoney(a.amount, tx.currency, locale)}
             </span>
+            {a.feeWriteOff ? (
+              <span className="text-xs text-amber-700">
+                + {L.rowBankFee.toLowerCase()} {formatMoney(a.feeWriteOff, tx.currency, locale)}
+              </span>
+            ) : null}
           </div>
         ))}
+        {best?.replan ? (
+          <SuggestionReason suggestion={best} currency={tx.currency} locale={locale} />
+        ) : null}
         {showLeftover ? (
           <span
             className={
@@ -1069,6 +1079,7 @@ function QueueTable({
             </span>
           ) : null}
         </div>
+        <SuggestionReason suggestion={best} currency={tx.currency} locale={locale} />
       </div>
     ) : (
       <span className="text-xs text-gray-500">{L.noSuggestion}</span>
@@ -1077,6 +1088,12 @@ function QueueTable({
       <Loader2 className={cn("h-4 w-4 animate-spin", !mobile && "ml-auto")} />
     ) : isResolved ? (
       <div className={cn("flex gap-1", mobile ? "flex-wrap gap-2" : "justify-end")}>
+        {best?.replan && !isMatched ? (
+          <Button size="sm" className={btn} onClick={() => onConfirm(row)}>
+            <CheckCircle2 className="mr-1 h-4 w-4" />
+            {L.confirm}
+          </Button>
+        ) : null}
         {canAllocateRemainder ? (
           <Button
             size="sm"
@@ -2749,7 +2766,9 @@ function LedgerTable({
     const open = () => {
       if (fiscalId && onOpenInvoice) onOpenInvoice(fiscalId);
     };
-    const docTitle = isPayment
+    const docTitle = isPayment && e.bankFee
+      ? `${L.rowBankFee}: ${e.document}`
+      : isPayment
       ? `${L.rowPayment}: ${e.document}`
       : isReceipt
         ? `${L.rowReceipt}: ${e.document}`
@@ -3227,6 +3246,37 @@ function StatementDrawer({
           </div>
         )}
       </aside>
+    </div>
+  );
+}
+
+/**
+ * Why a fuzzy / re-plan suggestion was made: the server's Russian reason and,
+ * for combinations, the payments that add up to the invoice.
+ */
+function SuggestionReason({
+  suggestion,
+  currency,
+  locale,
+}: {
+  suggestion: MatchSuggestion;
+  currency: string;
+  locale: Locale;
+}) {
+  if (!suggestion.reason) return null;
+  const L = getReconLabels(locale);
+  const combo = suggestion.combo;
+  return (
+    <div className="max-w-md space-y-0.5 text-xs">
+      <div className="text-amber-800">{suggestion.reason.label}</div>
+      {combo && combo.transactions.length > 1 ? (
+        <div className="text-gray-500">
+          {L.comboPayments}:{" "}
+          {combo.transactions
+            .map((t) => `${t.bookingDate.slice(0, 10)} ${formatMoney(t.amount, currency, locale)}`)
+            .join(" + ")}
+        </div>
+      ) : null}
     </div>
   );
 }

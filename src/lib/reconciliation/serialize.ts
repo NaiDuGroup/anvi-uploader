@@ -47,6 +47,8 @@ export interface SerializedAllocation {
   matchedBy: string;
   confidence: number | null;
   note: string | null;
+  /** Bank fee written off with this allocation (foreign transfer arrived short). */
+  feeWriteOff: string | null;
   createdAt: string;
 }
 
@@ -108,6 +110,7 @@ export function toSerializableAllocation(
     matchedBy: a.matchedBy,
     confidence: a.confidence,
     note: a.note,
+    feeWriteOff: a.feeWriteOff ? a.feeWriteOff.toFixed(2) : null,
     createdAt: a.createdAt.toISOString(),
   };
 }

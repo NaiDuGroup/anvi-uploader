@@ -66,6 +66,7 @@ interface ActLabels {
   colCredit: string;
   colBalance: string;
   rowPayment: string;
+  rowBankFee: string;
   rowReceipt: string;
   rowPaperInvoice: string;
   rowHistoricalInvoice: string;
@@ -94,6 +95,7 @@ const LABELS: Record<Locale, ActLabels> = {
     colCredit: "Credit (încasat)",
     colBalance: "Sold",
     rowPayment: "Încasare",
+    rowBankFee: "Comision bancar",
     rowReceipt: "Bon fiscal",
     rowPaperInvoice: "FF pe hârtie",
     rowHistoricalInvoice: "FF veche",
@@ -120,6 +122,7 @@ const LABELS: Record<Locale, ActLabels> = {
     colCredit: "Кредит (оплачено)",
     colBalance: "Сальдо",
     rowPayment: "Оплата",
+    rowBankFee: "Комиссия банка",
     rowReceipt: "Бон фискал",
     rowPaperInvoice: "Бумажная FF",
     rowHistoricalInvoice: "Старая ФФ",
@@ -146,6 +149,7 @@ const LABELS: Record<Locale, ActLabels> = {
     colCredit: "Credit (received)",
     colBalance: "Balance",
     rowPayment: "Payment",
+    rowBankFee: "Bank fee",
     rowReceipt: "Fiscal receipt",
     rowPaperInvoice: "Paper FF",
     rowHistoricalInvoice: "Old FF",
@@ -349,7 +353,9 @@ export async function renderActPdfBuffer(
                 </Text>
                 <View style={[styles.td, styles.cDoc]}>
                   <Text style={styles.docPrimary}>
-                    {e.kind === "payment"
+                    {e.kind === "payment" && e.bankFee
+                      ? `${L.rowBankFee}: ${e.document}`
+                      : e.kind === "payment"
                       ? `${L.rowPayment}: ${e.document}`
                       : e.kind === "receipt"
                         ? `${L.rowReceipt}: ${e.document}`

@@ -52,10 +52,13 @@ async function allocatedByFiscal(
   const grouped = await prisma.paymentAllocation.groupBy({
     by: ["fiscalInvoiceId"],
     where: { fiscalInvoiceId: { in: ids } },
-    _sum: { amount: true },
+    _sum: { amount: true, feeWriteOff: true },
   });
   for (const g of grouped) {
-    if (g.fiscalInvoiceId) map.set(g.fiscalInvoiceId, g._sum.amount ?? ZERO);
+    // Written-off bank fees cover the invoice like money does.
+    if (g.fiscalInvoiceId) {
+      map.set(g.fiscalInvoiceId, (g._sum.amount ?? ZERO).plus(g._sum.feeWriteOff ?? ZERO));
+    }
   }
   return map;
 }
@@ -566,6 +569,12 @@ export interface StatementEntry {
    * invoice before the start pays it instead of writing it off.
    */
   links?: Array<{ invoiceId: string; amount: number }>;
+  /**
+   * Credit row for a bank fee written off when a short foreign transfer
+   * closed the invoice (`document` = the invoice). Kind stays "payment" so
+   * every ledger counts it as received.
+   */
+  bankFee?: boolean;
 }
 
 export interface ClientStatement {
@@ -632,8 +641,10 @@ export async function computeClientStatement(
         historicalDocument: true,
         allocations: {
           select: {
+            id: true,
             amount: true,
-            fiscalInvoice: { select: { id: true, buyerIdno: true } },
+            feeWriteOff: true,
+            fiscalInvoice: { select: { id: true, buyerIdno: true, seria: true, number: true } },
           },
         },
       },
@@ -652,9 +663,11 @@ export async function computeClientStatement(
         },
       },
       select: {
+        id: true,
         amount: true,
+        feeWriteOff: true,
         note: true,
-        fiscalInvoice: { select: { id: true } },
+        fiscalInvoice: { select: { id: true, seria: true, number: true } },
         bankTransaction: {
           select: {
             id: true,
@@ -685,6 +698,33 @@ export async function computeClientStatement(
   };
 
   const movements: Movement[] = [];
+
+  /** Bank fee written off with an allocation: its own credit line after the payment. */
+  const pushFee = (
+    a: {
+      id: string;
+      feeWriteOff: Prisma.Decimal | null;
+      fiscalInvoice: { id: string; seria: string; number: string } | null;
+    },
+    bookingDate: Date,
+  ) => {
+    if (!a.fiscalInvoice || !a.feeWriteOff || a.feeWriteOff.lessThanOrEqualTo(ZERO)) return;
+    movements.push({
+      sort: sortKey(bookingDate) + 2,
+      entry: {
+        kind: "payment",
+        date: bookingDate.toISOString(),
+        document: `${a.fiscalInvoice.seria}${a.fiscalInvoice.number}`,
+        description: null,
+        debit: "0.00",
+        credit: a.feeWriteOff.toFixed(2),
+        paid: true,
+        sourceId: `fee:${a.id}`,
+        bankFee: true,
+        links: [{ invoiceId: a.fiscalInvoice.id, amount: Number(a.feeWriteOff) }],
+      },
+    });
+  };
 
   // Fiscal receipts (B/f) are collected first and emitted last: they stand in
   // for money that never reached the bank, so they must be capped by whatever
@@ -731,6 +771,9 @@ export async function computeClientStatement(
   }[] = [];
 
   for (const p of payments) {
+    for (const a of p.allocations) {
+      if (a.fiscalInvoice?.buyerIdno === buyerIdno) pushFee(a, p.bookingDate);
+    }
     // Part of this payment may have been allocated to another buyer's invoice;
     // that share belongs in their act, not here.
     const lentOut = p.allocations.reduce(
@@ -809,6 +852,7 @@ export async function computeClientStatement(
     }
   >();
   for (const a of foreignAllocations) {
+    pushFee(a, a.bankTransaction.bookingDate);
     const existing = byForeignTx.get(a.bankTransaction.id);
     const linked = a.fiscalInvoice ? [{ invoiceId: a.fiscalInvoice.id, amount: Number(a.amount) }] : [];
     if (existing) {

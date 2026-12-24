@@ -5,7 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { getSessionUser } from "@/lib/auth";
 import { isSuperAdmin } from "@/lib/roles";
 import { matchTransactionSchema } from "@/lib/validations";
-import { applyAllocation } from "@/lib/reconciliation/autoMatch";
+import { applyAllocation, applyReplanForTx } from "@/lib/reconciliation/autoMatch";
 import { reopenUncoveredFiscalInvoices } from "@/lib/reconciliation/paidStatus";
 import { actorOf, writeAudit, type AuditEntry } from "@/lib/settlements/audit";
 import {
@@ -36,6 +36,30 @@ export async function POST(
   try {
     const body = await request.json();
     const validated = matchTransactionSchema.parse(body);
+
+    // Re-plan confirmed by a person: free the cited invoice from AUTO
+    // allocations of other payments, then give it to this payment whole.
+    const replanItem = validated.allocations.find((a) => a.releaseAuto);
+    if (replanItem) {
+      const outcome = await prisma.$transaction((dbtx) =>
+        applyReplanForTx(dbtx, id, {
+          requireAuto: false,
+          matchedBy: "MANUAL",
+          matchedById: user!.id,
+          note: validated.note ?? null,
+        }),
+      );
+      if (outcome && outcome.invoiceId === replanItem.fiscalInvoiceId) {
+        await writeAudit(actorOf(user), outcome.audit);
+        const updated = await prisma.bankTransaction.findUniqueOrThrow({
+          where: { id },
+          include: BANK_TRANSACTION_INCLUDE,
+        });
+        return NextResponse.json({ transaction: toSerializableBankTransaction(updated) });
+      }
+      // The situation changed since the queue loaded (nothing to release):
+      // fall through to a plain match of what is asked.
+    }
 
     const tx = await prisma.bankTransaction.findUnique({
       where: { id },
@@ -75,10 +99,14 @@ export async function POST(
           fi.totalAmount != null
             ? fi.totalAmount.minus(paidMap.get(a.fiscalInvoiceId) ?? ZERO)
             : null;
-        const requested =
+        let requested =
           a.amount != null
             ? new Prisma.Decimal(a.amount)
             : fiRemaining ?? remainingOnTx;
+        // A re-plan that no longer applies must not over-fill the invoice.
+        if (a.releaseAuto && fiRemaining != null) {
+          requested = Prisma.Decimal.min(requested, fiRemaining);
+        }
         const amount = Prisma.Decimal.min(
           requested,
           remainingOnTx.greaterThan(0) ? remainingOnTx : requested,
@@ -91,6 +119,7 @@ export async function POST(
           matchedBy: "MANUAL",
           matchedById: user!.id,
           note: validated.note ?? null,
+          feeTolerant: a.feeTolerant === true,
         });
         remainingOnTx = remainingOnTx.minus(amount);
         log.push({
@@ -104,6 +133,7 @@ export async function POST(
             document: `${fi.seria}${fi.number}`,
             paymentDocument: tx.documentNumber,
             note: validated.note ?? null,
+            ...(a.feeTolerant ? { feeTolerant: true } : {}),
           },
         });
       }

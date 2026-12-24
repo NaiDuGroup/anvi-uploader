@@ -29,6 +29,12 @@ export const AUDIT_ACTIONS = [
   "job_run",
   /** Watchdog: a nightly job had no successful run for more than 26 h (staff chat alerted). */
   "job_stale_alert",
+  /**
+   * A payment citing its invoice with the exact amount took the invoice back
+   * from lower-confidence AUTO allocations (auto run / confirmed by a person).
+   */
+  "auto_replan",
+  "replan",
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];

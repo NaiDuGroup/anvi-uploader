@@ -95,6 +95,7 @@ export async function GET(request: NextRequest) {
                 counterpartyIdno: tx.counterpartyIdno,
                 counterpartyName: tx.counterpartyName,
                 purpose: tx.purpose,
+                bookingDate: tx.bookingDate,
               }),
       })),
     );

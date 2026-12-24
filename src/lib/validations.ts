@@ -1912,6 +1912,12 @@ export const matchTransactionSchema = z.object({
         // Optional explicit amount; when omitted the engine allocates the
         // remaining invoice balance (capped by the transaction amount).
         amount: z.coerce.number().positive().max(99_999_999).optional(),
+        // Fee-tolerant suggestion (foreign payer): a shortfall within
+        // max(1 %, 150 lei) is written off as a bank fee. Re-checked server-side.
+        feeTolerant: z.boolean().optional(),
+        // Re-plan suggestion: release lower-confidence AUTO allocations of
+        // other payments from this cited invoice first (never MANUAL ones).
+        releaseAuto: z.boolean().optional(),
       }),
     )
     .min(1, "allocations_required")
