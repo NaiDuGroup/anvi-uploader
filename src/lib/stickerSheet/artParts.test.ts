@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { stickerArtPartsFromRgba, stickerPartsRasterSize, stickerResolvedCut } from "./artParts";
+import { stickerArtPartsFromRgba, stickerArtTraceFromRgba, stickerPartsRasterSize, stickerResolvedCut } from "./artParts";
 
 /** Files that are not ready sheets (those: `readySheet.test.ts`). */
 const resolved = (parts: readonly number[]) => stickerResolvedCut(parts.map((p) => ({ parts: p, readySheet: false })));
@@ -53,5 +53,63 @@ describe("«Резка» · «Авто»: parts of the artwork", () => {
     expect(resolved([])).toEqual({ mode: "shape", parts: 1 });
     expect(stickerPartsRasterSize(4000, 2000)).toEqual({ w: 400, h: 200 });
     expect(stickerPartsRasterSize(300, 120)).toEqual({ w: 300, h: 120 });
+  });
+});
+
+/** Opaque raster (no transparency, as a JPG): `bg` everywhere, `fg` in the rectangles (px); `noise` = JPEG-like ±noise on the background. */
+function opaque(
+  w: number,
+  h: number,
+  bg: [number, number, number],
+  fg: [number, number, number],
+  rects: Array<[number, number, number, number]>,
+  noise = 0,
+): Uint8ClampedArray {
+  const d = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4;
+      const inside = rects.some(([x0, y0, x1, y1]) => x >= x0 && x < x1 && y >= y0 && y < y1);
+      const c = inside ? fg : bg;
+      const n = inside ? 0 : ((x * 7 + y * 13) % (2 * noise + 1)) - noise;
+      d[i] = c[0] + n;
+      d[i + 1] = c[1] + n;
+      d[i + 2] = c[2] + n;
+      d[i + 3] = 255;
+    }
+  }
+  return d;
+}
+
+describe("«По контуру»: can the cut follow the artwork", () => {
+  // 200 × 100 px printed at 90 × 45 mm.
+  it("an opaque label whose picture runs to the edges → the cut falls back to the rounded rectangle", () => {
+    const label = opaque(200, 100, [200, 40, 40], [20, 20, 120], [[20, 20, 180, 80]]);
+    // A JPG (no alpha channel) and a PNG without transparency alike.
+    expect(stickerArtTraceFromRgba(label, 200, 100, 90, 45, false)).toEqual({ parts: 1, cutFallback: true });
+    expect(stickerArtTraceFromRgba(label, 200, 100, 90, 45, true)).toEqual({ parts: 1, cutFallback: true });
+    // A light but coloured (cream) background is never keyed out either.
+    const cream = opaque(200, 100, [235, 200, 150], [20, 20, 120], [[20, 20, 180, 80]]);
+    expect(stickerArtTraceFromRgba(cream, 200, 100, 90, 45, false).cutFallback).toBe(true);
+  });
+
+  it("a transparent background around the shape → traced, no fallback", () => {
+    const png = raster(200, 100, [[20, 20, 180, 80]]);
+    expect(stickerArtTraceFromRgba(png, 200, 100, 90, 45)).toEqual({ parts: 1, cutFallback: false });
+  });
+
+  it("a plain white background around the shape (JPG) → keyed out, no fallback", () => {
+    const jpg = opaque(200, 100, [252, 252, 252], [20, 20, 120], [[20, 20, 180, 80]], 3);
+    expect(stickerArtTraceFromRgba(jpg, 200, 100, 90, 45, false)).toEqual({ parts: 1, cutFallback: false });
+    const letters = opaque(200, 100, [255, 255, 255], [0, 0, 0], [
+      [10, 20, 50, 80],
+      [80, 20, 120, 80],
+      [150, 20, 190, 80],
+    ]);
+    expect(stickerArtTraceFromRgba(letters, 200, 100, 90, 45, false)).toEqual({ parts: 3, cutFallback: false });
+  });
+
+  it("an empty raster is no «no transparent background» case", () => {
+    expect(stickerArtTraceFromRgba(new Uint8ClampedArray(200 * 100 * 4), 200, 100, 90, 45)).toEqual({ parts: 1, cutFallback: false });
   });
 });

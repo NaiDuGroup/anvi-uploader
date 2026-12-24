@@ -15,6 +15,8 @@ import {
   STICKER_MAX_SIDE_MM,
   STICKER_MIN_SIDE_MM,
   stickerArtAspectMismatch,
+  stickerCornerRadiusMm,
+  stickerCutModeOf,
   stickerDoesNotFitMessageRu,
   stickerFootprintMm,
   stickerPackSizes,
@@ -83,6 +85,48 @@ const defaultStickerDraftSize: StickerDraft = { shape: "rect", widthStr: "", hei
 
 /** Rows of the pooled table shown before «показать все». */
 const POOLED_COLLAPSED_ROWS = 10;
+
+/** Analyses of fresh files, one per File and size: shared by «Авто» and the «нет прозрачного фона» check. */
+const artAnalysisCache = new WeakMap<File, Map<string, Promise<StickerArtAnalysis | null>>>();
+
+function cachedArtAnalysis(file: File, widthMm: number, heightMm: number): Promise<StickerArtAnalysis | null> {
+  let bySize = artAnalysisCache.get(file);
+  if (!bySize) {
+    bySize = new Map();
+    artAnalysisCache.set(file, bySize);
+  }
+  const key = `${widthMm}x${heightMm}`;
+  let hit = bySize.get(key);
+  if (!hit) {
+    hit = stickerArtAnalysisOfFile(file, widthMm, heightMm);
+    bySize.set(key, hit);
+  }
+  return hit;
+}
+
+/** A stable id of each File object (what the files of a row are, across re-renders). */
+const fileIds = new WeakMap<File, number>();
+let nextFileId = 1;
+
+function fileId(file: File): number {
+  let id = fileIds.get(file);
+  if (id === undefined) {
+    id = nextFileId++;
+    fileIds.set(file, id);
+  }
+  return id;
+}
+
+/** The «нет прозрачного фона» check waits this long after the last change (typing a size). */
+const CONTOUR_CHECK_DELAY_MS = 250;
+
+/** A fresh file of the row with the size it is cut at (mm). */
+interface StickerAnalysisItem {
+  file: File;
+  name: string;
+  w: number;
+  h: number;
+}
 
 /** Copies of one design: typed freely, an integer ≥ 1 is applied, the field snaps back on blur. */
 function CopiesInput({ value, onChange, ariaLabel }: { value: number; onChange: (n: number) => void; ariaLabel: string }): ReactElement {
@@ -436,16 +480,19 @@ export function StickerSheetRowFields({
     const rw = row?.widthMm ?? 0;
     const rh = row?.heightMm ?? 0;
     if (pooled) {
-      const out: Array<{ file: File; w: number; h: number }> = [];
+      const out: StickerAnalysisItem[] = [];
       pooled.files.forEach((f, i) => {
         if (!f || out.length >= STICKER_PARTS_MAX_FILES) return;
         const own = pooled.sizes[i];
-        out.push({ file: f, w: own?.widthMm ?? rw, h: own?.heightMm ?? rh });
+        const name = (pooled.names[i] ?? f.name).split("/").pop() || f.name;
+        out.push({ file: f, name, w: own?.widthMm ?? rw, h: own?.heightMm ?? rh });
       });
       return out;
     }
-    return artworkFile ? [{ file: artworkFile, w: rw, h: rh }] : [];
+    return artworkFile ? [{ file: artworkFile, name: artworkFile.name, w: rw, h: rh }] : [];
   }, [pooled, artworkFile, draftShape, draftW, draftH]);
+  // The same files at the same sizes give the same key (the pack's object is rebuilt on every edit).
+  const analysisKey = useMemo(() => analysisItems.map((it) => `${fileId(it.file)}:${it.w}x${it.h}`).join("|"), [analysisItems]);
   const onAutoCutRef = useRef(onAutoCut);
   useEffect(() => {
     onAutoCutRef.current = onAutoCut;
@@ -458,7 +505,7 @@ export function StickerSheetRowFields({
       for (const it of analysisItems) {
         if (cancelled) return;
         if (!(it.w > 0 && it.h > 0)) continue;
-        const a = await stickerArtAnalysisOfFile(it.file, it.w, it.h);
+        const a = await cachedArtAnalysis(it.file, it.w, it.h);
         if (a) arts.push(a);
         // One file is enough to decide «одним контуром».
         if (a && stickerArtNeedsOutline(a)) break;
@@ -471,6 +518,35 @@ export function StickerSheetRowFields({
       cancelled = true;
     };
   }, [autoCut, sizeW, sizeH, analysisItems]);
+
+  // «По контуру» + cut, any «Как резать»: fresh files with no transparent background and no white one
+  // to key out are cut as the rounded rectangle, not along the picture — every file is checked.
+  const contourCut = draft.shape === "contour" && draft.cut;
+  const [contourCheck, setContourCheck] = useState<{ key: string; analysed: number; bad: StickerAnalysisItem[] } | null>(null);
+  useEffect(() => {
+    if (!contourCut || analysisItems.length === 0) return;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      void (async () => {
+        const bad: StickerAnalysisItem[] = [];
+        let analysed = 0;
+        for (const it of analysisItems) {
+          if (!(it.w > 0 && it.h > 0)) continue;
+          const a = await cachedArtAnalysis(it.file, it.w, it.h);
+          if (cancelled) return;
+          if (!a) continue;
+          analysed++;
+          if (a.cutFallback) bad.push(it);
+        }
+        setContourCheck({ key: analysisKey, analysed, bad });
+      })();
+    }, CONTOUR_CHECK_DELAY_MS);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [contourCut, analysisItems, analysisKey]);
+  const noAlpha = contourCut && contourCheck?.key === analysisKey && contourCheck.bad.length > 0 ? contourCheck : null;
 
   // Pooled preview: the designs on the first page (files in order, copies consecutive; mixed sizes: their layout).
   const pooledCellUrls = useMemo(() => {
@@ -611,6 +687,24 @@ export function StickerSheetRowFields({
     Number.isFinite(typedW) &&
     Number.isFinite(typedH) &&
     stickerArtAspectMismatch(artPx.w, artPx.h, typedW, typedH);
+  // «Нет прозрачного фона»: the knife's corner radius (with the kayma of «одним контуром»), the files named.
+  const noAlphaKaymaMm = stickerCutModeOf({
+    shape: draft.shape,
+    cut: draft.cut,
+    cutModeChoice: draft.cutMode,
+    cutModeResolved: draft.cutModeResolved ?? undefined,
+    kaymaMm: settings.kaymaMm,
+  }).kaymaMm;
+  const noAlphaTotal = pooled ? pooled.names.length : 1;
+  // Every file of the row checked and none can be cut along the picture: one click to «Прямоугольник».
+  const noAlphaAll = noAlpha != null && noAlpha.analysed === noAlphaTotal && noAlpha.bad.length === noAlphaTotal;
+  const noAlphaRadii = noAlpha ? noAlpha.bad.map((it) => Math.round(stickerCornerRadiusMm(it.w, it.h) + noAlphaKaymaMm)) : [];
+  const noAlphaRadius =
+    noAlphaRadii.length === 0
+      ? ""
+      : Math.min(...noAlphaRadii) === Math.max(...noAlphaRadii)
+        ? String(noAlphaRadii[0])
+        : `${Math.min(...noAlphaRadii)}–${Math.max(...noAlphaRadii)}`;
   const doesNotFitText =
     Number.isFinite(typedW) && Number.isFinite(typedH)
       ? stickerDoesNotFitMessageRu({
@@ -685,6 +779,28 @@ export function StickerSheetRowFields({
             </p>
           ) : null}
           <p className="mt-1 text-[10px] leading-snug text-gray-500">{cutsEach ? s.cutModeEachHint : s.cutModeHint(settings.kaymaMm)}</p>
+        </div>
+      ) : null}
+      {noAlpha ? (
+        <div className="space-y-1 rounded-md bg-amber-50 px-2 py-1 text-[11px] text-amber-950" data-testid="sticker-contour-no-alpha">
+          <p className="font-medium leading-snug">
+            {s.contourNoAlpha(
+              noAlpha.bad.length,
+              noAlphaTotal,
+              noAlpha.bad.map((it) => it.name),
+              noAlphaRadius,
+            )}
+          </p>
+          {noAlphaAll ? (
+            <button
+              type="button"
+              onClick={() => set({ shape: "rect" })}
+              className="rounded-md border border-amber-200 bg-white px-2 py-0.5 text-[11px] font-medium text-gray-700 hover:border-amber-300"
+              data-testid="sticker-contour-no-alpha-rect"
+            >
+              {s.contourNoAlphaToRect}
+            </button>
+          ) : null}
         </div>
       ) : null}
       {pooled ? (

@@ -585,6 +585,14 @@ export interface TranslationDictionary {
       mixedSizesHintBySheets: string;
       /** Board: «5 л. · 230 шт» next to a file of a «листов» pack. */
       boardFileSheets: (sheets: number, pieces: number) => string;
+      /**
+       * «По контуру» + cut, fresh files without a transparent background (the
+       * knife cuts the rounded rectangle instead): `bad` of the row's `total`
+       * files, their short names, the corner radius («12» / «12–14», mm).
+       */
+      contourNoAlpha: (bad: number, total: number, names: readonly string[], radiusMm: string) => string;
+      /** Button under it when no file has a transparent background: the row → «Прямоугольник». */
+      contourNoAlphaToRect: string;
     };
     /** Sheet line with a staff manual price: shown under the row's total. */
     sheetManualPriceNote: (computedMdl: number | null) => string;

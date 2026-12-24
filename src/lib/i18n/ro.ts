@@ -524,6 +524,14 @@ export const ro: TranslationDictionary = {
       pooledBySheetsHint: "Pe fiecare coală — o singură machetă, câte stickere încap. Bucățile se calculează singure.",
       mixedSizesHintBySheets: "Fiecare fișier are mărimea sa (coloana «Mărime, cm»): fiecare coală se așază cu grila machetei sale. Câmpurile de mai sus — mărimea fișierelor fără mărime proprie.",
       boardFileSheets: (sheets, pieces) => `${sheets} coli · ${pieces} buc`,
+      contourNoAlpha: (bad, total, names, r) => {
+        const knife = `cuțitul nu va urma desenul, ci va tăia un dreptunghi cu colțuri rotunjite (rază ≈ ${r} mm)`;
+        if (total <= 1) return `Fără fundal transparent — ${knife}. Machetă dreptunghiulară — alegeți «Dreptunghi». Pentru o formă e nevoie de PNG cu fundal transparent.`;
+        if (bad >= total) return `Niciun fișier nu are fundal transparent — ${knife}. Machete dreptunghiulare — alegeți «Dreptunghi». Pentru forme e nevoie de PNG cu fundal transparent.`;
+        const shown = names.slice(0, 3).join(", ") + (names.length > 3 ? ` și încă ${names.length - 3}` : "");
+        return `${bad} din ${total}${total % 100 === 0 || total % 100 >= 20 ? " de" : ""} fișiere fără fundal transparent: ${shown}. ${bad === 1 ? "Acesta va fi tăiat" : "Acestea vor fi tăiate"} nu după desen, ci ca dreptunghi cu colțuri rotunjite (rază ≈ ${r} mm). Machetele dreptunghiulare mai bine într-o poziție separată cu forma «Dreptunghi», pentru forme e nevoie de PNG cu fundal transparent.`;
+      },
+      contourNoAlphaToRect: "Taie ca dreptunghi",
     },
     sheetManualPriceNote: (computed) => computed != null ? `Preț manual · calculat ${computed} MDL` : "Preț manual",
     manualUnitPriceNote: (computed) => computed != null ? `Preț manual per buc. · calculat ${computed} MDL` : "Preț manual per buc.",
