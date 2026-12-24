@@ -188,7 +188,9 @@ describe("token", () => {
     const err = await getMaibAccessToken({ config: CONFIG, fetchImpl }).catch((e) => e);
     expect(err).toBeInstanceOf(MaibApiError);
     expect(err.kind).toBe("invalid_keys");
-    expect(maibErrorTextRu(err)).toBe("Банк не принял ключи API — проверьте Client ID и Secret");
+    expect(maibErrorTextRu(err)).toBe(
+      "Банк не принял ключи API — проверьте Client ID и Secret (ответ банка: token: invalid_client)",
+    );
   });
 
   it("never logs the secret or the token", async () => {

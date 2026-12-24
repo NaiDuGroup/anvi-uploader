@@ -205,7 +205,7 @@ describe.skipIf(!shouldRun)("integration: MAIB API statement import", () => {
     expect(await getLastMaibImportRun()).toMatchObject({
       ok: false,
       errorKind: "forbidden",
-      errorText: "Банк отказал в доступе (возможно, ограничение по IP)",
+      errorText: expect.stringMatching(/^Банк отказал в доступе \(возможно, ограничение по IP\) \(ответ банка: .*HTTP 403/),
     });
   });
 

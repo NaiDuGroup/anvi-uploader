@@ -48,15 +48,29 @@ export const MAIB_ERROR_TEXT_RU: Record<MaibApiErrorKind, string> = {
   bad_response: "Банк прислал ответ, который не удалось прочитать",
 };
 
-/** Plain Russian text for an error (bank's own message appended for bank_error). */
-export function maibErrorTextRu(err: { kind: MaibApiErrorKind; bankMessage?: string | null }): string {
+/**
+ * Plain Russian text for an error. bank_error gets the bank's own message; the
+ * other bank-side kinds get a short technical tail (step + bank code / HTTP
+ * status, never secrets) so the owner can tell the bank exactly what failed.
+ */
+export function maibErrorTextRu(err: {
+  kind: MaibApiErrorKind;
+  bankMessage?: string | null;
+  message?: string | null;
+  code?: string | null;
+}): string {
   const base = MAIB_ERROR_TEXT_RU[err.kind];
-  return err.kind === "bank_error" && err.bankMessage ? `${base}: ${err.bankMessage}` : base;
+  if (err.kind === "bank_error") return err.bankMessage ? `${base}: ${err.bankMessage}` : base;
+  if (err.kind === "not_configured") return base;
+  const msg = (err.message ?? "").trim();
+  const code = (err.code ?? "").trim();
+  const parts = [msg, code && !msg.includes(code) ? code : ""].filter(Boolean);
+  return parts.length > 0 ? `${base} (ответ банка: ${parts.join(", ")})` : base;
 }
 
 /** Any thrown value → MaibApiError (unknown errors count as "unavailable"). */
 export function toMaibApiError(error: unknown): MaibApiError {
   if (error instanceof MaibApiError) return error;
-  const msg = error instanceof Error ? error.message : String(error);
-  return new MaibApiError("unavailable", msg);
+  // Raw text of unknown errors stays in server logs only (it may hold internals).
+  return new MaibApiError("unavailable", "internal error");
 }
