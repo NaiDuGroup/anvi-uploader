@@ -7,12 +7,34 @@ import {
   isSimilarCounterpartyName,
   shouldSkipFifoForPurpose,
   scoreMatch,
+  splitFiscalToken,
   type MatchSignals,
 } from "./match";
 import { excludeNonDeliveryWhere } from "./fiscalFlags";
 import { markOperationalCreditsIgnored } from "./operational";
 import { settleActBalancedCredits } from "./actSettle";
-import { staysPaid } from "./paidStatus";
+import { reopenUncoveredFiscalInvoices, staysPaid } from "./paidStatus";
+import {
+  bestCombo,
+  companyNamesMatch,
+  feeToleranceCents,
+  findPaymentCombinations,
+  foreignComboVerdict,
+  fuzzyReason,
+  isMoldovanIdno,
+  nameSearchWords,
+  toCents,
+  unambiguousCombos,
+  COMBO_WINDOW_AFTER_DAYS,
+  COMBO_WINDOW_BEFORE_DAYS,
+  IDNO_COMBO_AUTO_CONFIDENCE,
+  IDNO_COMBO_CONFIDENCE,
+  type ComboMatch,
+  type ComboPayment,
+  type FuzzyReason,
+} from "./fuzzyMatch";
+import { fifoIssueDateLimit, planReplan, type ReplanPlan } from "./replan";
+import { writeAudit, type AuditEntry } from "@/lib/settlements/audit";
 
 type Db = typeof prisma | Prisma.TransactionClient;
 
@@ -63,6 +85,37 @@ export interface MatchSuggestion {
   signals: MatchSignals;
   /** Buyer fiscal code, shown when it differs from the payer's. */
   buyerIdno?: string | null;
+  /** Why a fuzzy / re-plan suggestion was made (Russian label for the queue). */
+  reason?: FuzzyReason;
+  /**
+   * Several payments of one payer that settle this invoice together (or one
+   * foreign payment short by a bank fee). Confirming a row allocates that
+   * row's payment; the fee is written off when the last one closes the invoice.
+   */
+  combo?: {
+    transactions: Array<{ id: string; amount: string; bookingDate: string }>;
+    total: string;
+    /** Invoice open amount − sum: the bank fee, "0.00" when exact. */
+    shortfall: string;
+    /** Exact IDNO combination that is the only reading: applied automatically. */
+    autoApply: boolean;
+  };
+  /** Foreign name match: a shortfall within the fee tolerance may be written off. */
+  feeTolerant?: boolean;
+  /**
+   * The invoice is cited with the exact amount but held by lower-confidence
+   * AUTO allocations of other payments; confirming releases them first.
+   */
+  replan?: {
+    autoApply: boolean;
+    releases: Array<{
+      allocationId: string;
+      bankTransactionId: string;
+      fiscalInvoiceId: string | null;
+      amount: string;
+      kind: "other_payment" | "own_other_invoice";
+    }>;
+  };
 }
 
 /**
@@ -89,12 +142,28 @@ export function orderCitedSuggestions(
 export function allocationsForConfirm(
   purpose: string | null | undefined,
   suggestions: MatchSuggestion[],
-): Array<{ fiscalInvoiceId: string; amount: number }> {
-  const cited = orderCitedSuggestions(purpose, suggestions);
+): Array<{
+  fiscalInvoiceId: string;
+  amount: number;
+  feeTolerant?: boolean;
+  releaseAuto?: boolean;
+}> {
+  // A re-plan is confirmed alone: it frees the invoice, then takes it whole.
+  const replan = suggestions.find((s) => s.replan);
+  if (replan && suggestions[0] === replan) {
+    return [
+      { fiscalInvoiceId: replan.fiscalInvoiceId, amount: Number(replan.amount), releaseAuto: true },
+    ];
+  }
+  const cited = orderCitedSuggestions(
+    purpose,
+    suggestions.filter((s) => !s.replan),
+  );
   const targets = cited.length > 0 ? cited : suggestions[0] ? [suggestions[0]] : [];
   return targets.map((s) => ({
     fiscalInvoiceId: s.fiscalInvoiceId,
     amount: Number(s.amount),
+    ...(s.feeTolerant ? { feeTolerant: true } : {}),
   }));
 }
 
@@ -105,6 +174,8 @@ interface TxForMatch {
   counterpartyIdno: string | null;
   counterpartyName?: string | null;
   purpose: string | null;
+  /** Needed for combinations / re-plan; loaded by id when missing. */
+  bookingDate?: Date | null;
 }
 
 /** Sums existing allocations per fiscal invoice id. */
@@ -117,10 +188,16 @@ async function allocatedByFiscal(
   const grouped = await db.paymentAllocation.groupBy({
     by: ["fiscalInvoiceId"],
     where: { fiscalInvoiceId: { in: ids } },
-    _sum: { amount: true },
+    _sum: { amount: true, feeWriteOff: true },
   });
   for (const g of grouped) {
-    if (g.fiscalInvoiceId) map.set(g.fiscalInvoiceId, g._sum.amount ?? ZERO);
+    // A written-off bank fee covers the invoice just like money does.
+    if (g.fiscalInvoiceId) {
+      map.set(
+        g.fiscalInvoiceId,
+        (g._sum.amount ?? ZERO).plus(g._sum.feeWriteOff ?? ZERO),
+      );
+    }
   }
   return map;
 }
@@ -128,12 +205,70 @@ async function allocatedByFiscal(
 /**
  * Ranks candidate fiscal invoices for a credit transaction. Returns
  * suggestions sorted by descending confidence.
+ *
+ * Exact signals first (number / IDNO / amount). On top of them:
+ *  - a re-plan when the purpose cites an invoice with the exact amount but
+ *    lower-confidence AUTO allocations already hold it;
+ *  - when nothing exact is strong enough: combinations of 2–3 payments of the
+ *    same IDNO payer, and name + fee-tolerant matches for foreign payers.
  */
 export async function computeSuggestions(
   db: Db,
   tx: TxForMatch,
 ): Promise<MatchSuggestion[]> {
   if (tx.direction !== "CREDIT") return [];
+  const exact = await computeExactSuggestions(db, tx);
+  const extra: MatchSuggestion[] = [];
+  const replan = await loadReplan(db, tx);
+  if (replan) extra.push(replan.suggestion);
+  const strong = exact.some(
+    (s) =>
+      s.confidence >= AUTO_APPLY_THRESHOLD &&
+      (s.signals.numberMatch || s.signals.amountExact),
+  );
+  if (!strong && !replan) extra.push(...(await computeFuzzySuggestions(db, tx)));
+  return mergeSuggestions(exact, extra);
+}
+
+/**
+ * Fuzzy / re-plan suggestions replace an exact one for the same invoice (they
+ * carry more context), keeping its signals.
+ */
+export function mergeSuggestions(
+  exact: readonly MatchSuggestion[],
+  extra: readonly MatchSuggestion[],
+): MatchSuggestion[] {
+  const byInvoice = new Map(exact.map((s) => [s.fiscalInvoiceId, s]));
+  for (const e of extra) {
+    const prev = byInvoice.get(e.fiscalInvoiceId);
+    byInvoice.set(
+      e.fiscalInvoiceId,
+      prev
+        ? {
+            ...e,
+            confidence: Math.max(e.confidence, prev.confidence),
+            signals: {
+              numberMatch: e.signals.numberMatch || prev.signals.numberMatch,
+              idnoMatch: e.signals.idnoMatch || prev.signals.idnoMatch,
+              amountExact: e.signals.amountExact || prev.signals.amountExact,
+              uniqueOpenForClient:
+                e.signals.uniqueOpenForClient || prev.signals.uniqueOpenForClient,
+              crossPayerName: prev.signals.crossPayerName,
+            },
+          }
+        : e,
+    );
+  }
+  return [...byInvoice.values()]
+    .filter((s) => s.confidence > 0)
+    .sort((a, b) => b.confidence - a.confidence);
+}
+
+/** The original exact matcher: number cited, IDNO, exact amount. */
+async function computeExactSuggestions(
+  db: Db,
+  tx: TxForMatch,
+): Promise<MatchSuggestion[]> {
 
   const refs = extractInvoiceRefs(tx.purpose);
   const numberMatchedIds = new Set<string>();
@@ -296,6 +431,13 @@ export async function applyAllocation(
     confidence?: number | null;
     matchedById?: string | null;
     note?: string | null;
+    /**
+     * Confirmed fee-tolerant match of a foreign payer: when this allocation
+     * leaves the invoice short by no more than the fee tolerance
+     * (max(1 %, 150 lei)), the shortfall is written off as a bank fee on this
+     * allocation. Ignored for payers with a Moldovan IDNO.
+     */
+    feeTolerant?: boolean;
   },
 ): Promise<void> {
   const fiscal = await db.fiscalInvoice.findUnique({
@@ -308,6 +450,7 @@ export async function applyAllocation(
     where: { id: params.bankTransactionId },
     select: {
       amount: true,
+      counterpartyIdno: true,
       allocations: { select: { fiscalInvoiceId: true, amount: true } },
     },
   });
@@ -348,12 +491,49 @@ export async function applyAllocation(
     },
   });
 
-  // Recompute fiscal-invoice coverage.
-  const sum = await db.paymentAllocation.aggregate({
+  // Bank fee write-off: only a confirmed fee-tolerant match of a foreign
+  // payer, and only when this allocation brings the invoice within tolerance.
+  const sums = await db.paymentAllocation.aggregate({
     where: { fiscalInvoiceId: params.fiscalInvoiceId },
     _sum: { amount: true },
   });
-  const paid = sum._sum.amount ?? ZERO;
+  const otherFees = await db.paymentAllocation.aggregate({
+    where: {
+      fiscalInvoiceId: params.fiscalInvoiceId,
+      NOT: { bankTransactionId: params.bankTransactionId },
+    },
+    _sum: { feeWriteOff: true },
+  });
+  let fee: Prisma.Decimal | null = null;
+  if (
+    params.feeTolerant &&
+    fiscal.totalAmount != null &&
+    !isMoldovanIdno(tx.counterpartyIdno)
+  ) {
+    const short = fiscal.totalAmount
+      .minus(sums._sum.amount ?? ZERO)
+      .minus(otherFees._sum.feeWriteOff ?? ZERO);
+    if (
+      short.greaterThan(0) &&
+      toCents(short) <= feeToleranceCents(toCents(fiscal.totalAmount))
+    ) {
+      fee = short;
+    }
+  }
+  await db.paymentAllocation.update({
+    where: {
+      bankTransactionId_fiscalInvoiceId: {
+        bankTransactionId: params.bankTransactionId,
+        fiscalInvoiceId: params.fiscalInvoiceId,
+      },
+    },
+    data: { feeWriteOff: fee },
+  });
+
+  // Recompute fiscal-invoice coverage (money + written-off bank fees).
+  const paid = (sums._sum.amount ?? ZERO)
+    .plus(otherFees._sum.feeWriteOff ?? ZERO)
+    .plus(fee ?? ZERO);
   const covered =
     fiscal.totalAmount != null && paid.greaterThanOrEqualTo(fiscal.totalAmount);
   if (covered && !fiscal.paidAt) {
@@ -399,16 +579,24 @@ const REMAINDER_FIFO_CONFIDENCE = 50;
 
 async function allocateFifoByBuyer(
   db: Db,
-  tx: { id: string; amount: Prisma.Decimal },
+  tx: { id: string; amount: Prisma.Decimal; bookingDate?: Date | null },
   buyerIdno: string,
   confidence: number,
 ): Promise<boolean> {
+  // An invoice issued more than 60 days after the payment is not what the
+  // payment was for: that money stays as overpayment (see replan.ts).
+  const issueLimit = tx.bookingDate ? fifoIssueDateLimit(tx.bookingDate) : null;
   const invoices = await db.fiscalInvoice.findMany({
     where: {
       buyerIdno,
       eFacturaStatus: { in: STATEMENT_EFACTURA_STATUSES },
       paidAt: null,
-      AND: [excludeNonDeliveryWhere()],
+      AND: [
+        excludeNonDeliveryWhere(),
+        ...(issueLimit
+          ? [{ OR: [{ issueDate: null }, { issueDate: { lte: issueLimit } }] }]
+          : []),
+      ],
     },
     select: { id: true, totalAmount: true },
     orderBy: [{ issueDate: { sort: "asc", nulls: "last" } }, { createdAt: "asc" }],
@@ -468,6 +656,7 @@ export async function allocateRemainderFifo(
       amount: true,
       direction: true,
       counterpartyIdno: true,
+      bookingDate: true,
     },
   });
   if (!tx || tx.direction !== "CREDIT" || !tx.counterpartyIdno?.trim()) {
@@ -486,7 +675,7 @@ export async function allocateRemainderFifo(
 
   const did = await allocateFifoByBuyer(
     db,
-    { id: tx.id, amount: tx.amount },
+    { id: tx.id, amount: tx.amount, bookingDate: tx.bookingDate },
     tx.counterpartyIdno.trim(),
     options?.confidence ?? REMAINDER_FIFO_CONFIDENCE,
   );
@@ -535,6 +724,646 @@ export function leftoverBadgeKind(
   return hasOpenReceivables ? "remainder" : "overpaid";
 }
 
+/* ------------------------------------------------------------------ */
+/* Re-plan: a payment citing its invoice with the exact amount         */
+/* ------------------------------------------------------------------ */
+
+const DAY_MS = 86_400_000;
+
+async function ensureBookingDate(db: Db, tx: TxForMatch): Promise<Date | null> {
+  if (tx.bookingDate) return tx.bookingDate;
+  const row = await db.bankTransaction.findUnique({
+    where: { id: tx.id },
+    select: { bookingDate: true },
+  });
+  return row?.bookingDate ?? null;
+}
+
+/**
+ * Plans a re-plan for a credit (see replan.ts) and the queue suggestion for
+ * it, or null. Read-only.
+ */
+async function loadReplan(
+  db: Db,
+  tx: TxForMatch,
+): Promise<{ plan: ReplanPlan; suggestion: MatchSuggestion } | null> {
+  const tokens = extractInvoiceRefs(tx.purpose).fiscalTokens;
+  const parts = tokens
+    .map((t) => splitFiscalToken(t))
+    .filter((p): p is { seria: string; number: string } => p !== null);
+  const idno = tx.counterpartyIdno?.trim() || null;
+
+  let kind: "cited" | "idno_exact";
+  let where: Prisma.FiscalInvoiceWhereInput;
+  if (parts.length > 0) {
+    kind = "cited";
+    where = { OR: parts.map((p) => ({ seria: p.seria, number: p.number })) };
+  } else if (idno && isMoldovanIdno(idno) && !shouldSkipFifoForPurpose(tx.purpose)) {
+    // No number cited: the buyer's only invoice with exactly this total,
+    // issued from 90 days before the payment to 30 days after it.
+    const bookingDate = await ensureBookingDate(db, tx);
+    if (!bookingDate) return null;
+    kind = "idno_exact";
+    where = {
+      buyerIdno: idno,
+      issueDate: {
+        gte: new Date(bookingDate.getTime() - COMBO_WINDOW_AFTER_DAYS * DAY_MS),
+        lte: new Date(bookingDate.getTime() + COMBO_WINDOW_BEFORE_DAYS * DAY_MS),
+      },
+    };
+  } else {
+    return null;
+  }
+
+  const invoices = await db.fiscalInvoice.findMany({
+    where: {
+      ...where,
+      eFacturaStatus: { in: STATEMENT_EFACTURA_STATUSES },
+      totalAmount: tx.amount,
+      // Settled at the POS: nothing to take back from the bank side.
+      receiptSettledAt: null,
+      AND: [excludeNonDeliveryWhere()],
+    },
+    select: {
+      id: true,
+      seria: true,
+      number: true,
+      totalAmount: true,
+      issueDate: true,
+      buyerIdno: true,
+      buyerName: true,
+      allocations: {
+        select: {
+          id: true,
+          bankTransactionId: true,
+          fiscalInvoiceId: true,
+          amount: true,
+          matchedBy: true,
+          confidence: true,
+          bankTransaction: { select: { purpose: true, bookingDate: true } },
+        },
+      },
+    },
+  });
+  if (invoices.length === 0) return null;
+  // Two invoices of the buyer with the same total: nothing says which one.
+  if (kind === "idno_exact" && invoices.length !== 1) return null;
+
+  const own = await db.paymentAllocation.findMany({
+    where: { bankTransactionId: tx.id },
+    select: {
+      id: true,
+      bankTransactionId: true,
+      fiscalInvoiceId: true,
+      amount: true,
+      matchedBy: true,
+      confidence: true,
+      fiscalInvoice: { select: { issueDate: true } },
+    },
+  });
+  // The payment itself was matched or confirmed by a person: leave it alone.
+  if (own.some((a) => a.matchedBy !== "AUTO")) return null;
+  const bookingDate = own.length > 0 ? await ensureBookingDate(db, tx) : tx.bookingDate ?? null;
+
+  for (const inv of invoices) {
+    if (inv.totalAmount == null) continue;
+    const token = `${inv.seria}${inv.number}`;
+    const idnoMatch = !!idno && inv.buyerIdno === idno;
+    const plan = planReplan({
+      claim: {
+        txId: tx.id,
+        amountCents: toCents(tx.amount),
+        idnoMatch,
+        kind,
+        citedCount: tokens.length,
+        allocations: own.map((a) => ({
+          id: a.id,
+          bankTransactionId: a.bankTransactionId,
+          fiscalInvoiceId: a.fiscalInvoiceId,
+          amountCents: toCents(a.amount),
+          matchedBy: a.matchedBy,
+          confidence: a.confidence,
+          bookingDate,
+          invoiceIssueDate: a.fiscalInvoice?.issueDate ?? null,
+        })),
+      },
+      invoice: { id: inv.id, totalCents: toCents(inv.totalAmount) },
+      others: inv.allocations
+        .filter((a) => a.bankTransactionId !== tx.id)
+        .map((a) => ({
+          id: a.id,
+          bankTransactionId: a.bankTransactionId,
+          fiscalInvoiceId: a.fiscalInvoiceId,
+          amountCents: toCents(a.amount),
+          matchedBy: a.matchedBy,
+          confidence: a.confidence,
+          bookingDate: a.bankTransaction.bookingDate,
+          invoiceIssueDate: inv.issueDate,
+          paymentCitesInvoice: extractInvoiceRefs(a.bankTransaction.purpose).fiscalTokens.includes(token),
+        })),
+    });
+    if (!plan) continue;
+    const releasedOthers = plan.releases.filter((r) => r.kind === "other_payment").length;
+    return {
+      plan,
+      suggestion: {
+        fiscalInvoiceId: inv.id,
+        fiscalNumber: token,
+        buyerName: buyerLabel(inv.buyerName),
+        buyerIdno: inv.buyerIdno,
+        amount: inv.totalAmount.toFixed(2),
+        confidence: plan.confidence,
+        signals: {
+          numberMatch: kind === "cited",
+          idnoMatch,
+          amountExact: true,
+          uniqueOpenForClient: false,
+        },
+        reason: fuzzyReason(kind === "cited" ? "replan_cited" : "replan_idno_exact", {
+          released: releasedOthers,
+        }),
+        replan: {
+          autoApply: plan.autoApply,
+          releases: plan.releases.map((r) => ({
+            allocationId: r.allocationId,
+            bankTransactionId: r.bankTransactionId,
+            fiscalInvoiceId: r.fiscalInvoiceId,
+            amount: (r.amountCents / 100).toFixed(2),
+            kind: r.kind,
+          })),
+        },
+      },
+    };
+  }
+  return null;
+}
+
+/** MATCHED / SUGGESTED / UNMATCHED from what is allocated on a credit. */
+async function refreshCreditStatus(db: Db, txId: string): Promise<void> {
+  const tx = await db.bankTransaction.findUnique({
+    where: { id: txId },
+    select: { amount: true, matchStatus: true, allocations: { select: { amount: true } } },
+  });
+  if (!tx) return;
+  if (!["MATCHED", "SUGGESTED", "UNMATCHED"].includes(tx.matchStatus)) return;
+  const allocated = tx.allocations.reduce((s, a) => s.plus(a.amount), ZERO);
+  const status = allocated.greaterThanOrEqualTo(tx.amount)
+    ? "MATCHED"
+    : allocated.greaterThan(0)
+      ? "SUGGESTED"
+      : "UNMATCHED";
+  if (status !== tx.matchStatus) {
+    await db.bankTransaction.update({ where: { id: txId }, data: { matchStatus: status } });
+  }
+}
+
+export interface ReplanOutcome {
+  invoiceId: string;
+  document: string;
+  released: number;
+  audit: AuditEntry[];
+}
+
+/**
+ * Executes the re-plan for one credit inside `db` (a transaction): releases
+ * the AUTO allocations, gives the whole invoice to the citing payment, sends
+ * the released payments back to FIFO (60-day guard) or leaves them as
+ * overpayment. Returns the journal entries for the caller to write after the
+ * transaction (a failed log line must not abort it), or null when there is
+ * nothing to do (or, with requireAuto, nothing unambiguous).
+ */
+export async function applyReplanForTx(
+  db: Db,
+  txId: string,
+  opts: {
+    requireAuto: boolean;
+    matchedBy: "AUTO" | "MANUAL";
+    matchedById?: string | null;
+    note?: string | null;
+  },
+): Promise<ReplanOutcome | null> {
+  const tx = await db.bankTransaction.findUnique({
+    where: { id: txId },
+    select: {
+      id: true,
+      direction: true,
+      amount: true,
+      counterpartyIdno: true,
+      counterpartyName: true,
+      purpose: true,
+      bookingDate: true,
+      documentNumber: true,
+    },
+  });
+  if (!tx || tx.direction !== "CREDIT") return null;
+  const loaded = await loadReplan(db, tx);
+  if (!loaded) return null;
+  const { plan, suggestion } = loaded;
+  if (opts.requireAuto && !plan.autoApply) return null;
+
+  const releases = await db.paymentAllocation.findMany({
+    where: { id: { in: plan.releases.map((r) => r.allocationId) }, matchedBy: "AUTO" },
+    select: {
+      id: true,
+      amount: true,
+      confidence: true,
+      bankTransactionId: true,
+      bankTransaction: { select: { documentNumber: true, bookingDate: true, counterpartyIdno: true } },
+      fiscalInvoice: { select: { id: true, seria: true, number: true, buyerIdno: true } },
+    },
+  });
+  // Something changed since planning (a person confirmed one): stop.
+  if (releases.length !== plan.releases.length) return null;
+
+  await db.paymentAllocation.deleteMany({
+    where: { id: { in: releases.map((r) => r.id) }, matchedBy: "AUTO" },
+  });
+  const touchedInvoices = [
+    ...new Set([plan.invoiceId, ...releases.map((r) => r.fiscalInvoice?.id ?? null)]),
+  ];
+  await reopenUncoveredFiscalInvoices(db, touchedInvoices);
+
+  await applyAllocation(db, {
+    bankTransactionId: tx.id,
+    fiscalInvoiceId: plan.invoiceId,
+    amount: (plan.allocateCents / 100).toFixed(2),
+    matchedBy: opts.matchedBy,
+    confidence: plan.confidence,
+    matchedById: opts.matchedById ?? null,
+    note: opts.note ?? null,
+  });
+  await refreshCreditStatus(db, tx.id);
+
+  const releasedTxIds = [...new Set(releases.map((r) => r.bankTransactionId))].filter(
+    (id) => id !== tx.id,
+  );
+  for (const id of releasedTxIds) {
+    await allocateRemainderFifo(db, id);
+    await refreshCreditStatus(db, id);
+  }
+
+  const action = opts.matchedBy === "AUTO" ? "auto_replan" : "replan";
+  const audit: AuditEntry[] = releases.map((r) => ({
+    action,
+    entityType: "bank_transaction",
+    entityId: r.bankTransactionId,
+    counterpartyIdno: r.fiscalInvoice?.buyerIdno ?? r.bankTransaction.counterpartyIdno,
+    amount: r.amount.negated().toFixed(2),
+    details: {
+      released: true,
+      fiscalInvoiceId: r.fiscalInvoice?.id ?? null,
+      document: r.fiscalInvoice ? `${r.fiscalInvoice.seria}${r.fiscalInvoice.number}` : null,
+      paymentDocument: r.bankTransaction.documentNumber,
+      paymentDate: r.bankTransaction.bookingDate.toISOString().slice(0, 10),
+      previousConfidence: r.confidence,
+      claimTransactionId: tx.id,
+      reason:
+        `Снято с ${r.fiscalInvoice ? `${r.fiscalInvoice.seria}${r.fiscalInvoice.number}` : "фактуры"}: ` +
+        `её оплатил платёж ${tx.documentNumber?.trim() || "—"} от ${tx.bookingDate.toISOString().slice(0, 10)} ` +
+        `с номером фактуры в назначении`,
+    },
+  }));
+  audit.push({
+    action,
+    entityType: "bank_transaction",
+    entityId: tx.id,
+    counterpartyIdno: suggestion.buyerIdno ?? tx.counterpartyIdno,
+    amount: suggestion.amount,
+    details: {
+      fiscalInvoiceId: plan.invoiceId,
+      document: suggestion.fiscalNumber,
+      paymentDocument: tx.documentNumber,
+      confidence: plan.confidence,
+      releasedAllocations: releases.length,
+      releasedPayments: releasedTxIds,
+      reason: suggestion.reason?.label ?? null,
+    },
+  });
+  return {
+    invoiceId: plan.invoiceId,
+    document: suggestion.fiscalNumber,
+    released: releases.length,
+    audit,
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Fuzzy: combinations and foreign payers                              */
+/* ------------------------------------------------------------------ */
+
+interface FuzzyInvoice {
+  id: string;
+  seria: string;
+  number: string;
+  totalAmount: Prisma.Decimal;
+  issueDate: Date | null;
+  buyerIdno: string | null;
+  buyerName: string | null;
+}
+
+const OPEN_INVOICE_SELECT = {
+  id: true,
+  seria: true,
+  number: true,
+  totalAmount: true,
+  issueDate: true,
+  buyerIdno: true,
+  buyerName: true,
+} as const;
+
+/** Unallocated credits still in the queue. */
+const FREE_CREDIT_WHERE: Prisma.BankTransactionWhereInput = {
+  direction: "CREDIT",
+  matchStatus: { in: ["UNMATCHED", "SUGGESTED"] },
+  allocations: { none: {} },
+};
+
+/**
+ * Combination / foreign-name suggestions for a credit with nothing allocated.
+ *
+ *  - IDNO payer (13 digits): 2–3 unallocated payments of the same IDNO whose
+ *    sum equals an open invoice exactly. autoApply when that combination is
+ *    the only reading for each of its payments.
+ *  - No IDNO / foreign code: invoices whose buyer name matches the payer
+ *    name; 1–3 payments of that payer settling one within the fee tolerance.
+ *    Never applied automatically.
+ */
+export async function computeFuzzySuggestions(
+  db: Db,
+  tx: TxForMatch,
+): Promise<MatchSuggestion[]> {
+  if (tx.direction !== "CREDIT") return [];
+  const own = await db.paymentAllocation.count({ where: { bankTransactionId: tx.id } });
+  if (own > 0) return [];
+  const bookingDate = await ensureBookingDate(db, tx);
+  if (!bookingDate) return [];
+  const idno = tx.counterpartyIdno?.trim() || null;
+  const self: ComboPayment = { id: tx.id, amountCents: toCents(tx.amount), bookingDate };
+
+  if (idno && isMoldovanIdno(idno)) {
+    return idnoComboSuggestions(db, idno, self);
+  }
+  return foreignNameSuggestions(db, tx, self);
+}
+
+async function openInvoicesWithRemaining(
+  db: Db,
+  invoices: readonly FuzzyInvoice[],
+): Promise<Array<FuzzyInvoice & { remaining: Prisma.Decimal }>> {
+  const allocated = await allocatedByFiscal(db, invoices.map((i) => i.id));
+  return invoices
+    .map((i) => ({ ...i, remaining: i.totalAmount.minus(allocated.get(i.id) ?? ZERO) }))
+    .filter((i) => i.remaining.greaterThan(0));
+}
+
+function comboSuggestion(
+  inv: FuzzyInvoice & { remaining: Prisma.Decimal },
+  self: ComboPayment,
+  match: ComboMatch,
+  payments: ReadonlyMap<string, ComboPayment>,
+  extra: {
+    confidence: number;
+    reason: FuzzyReason;
+    idnoMatch: boolean;
+    autoApply: boolean;
+    feeTolerant: boolean;
+  },
+): MatchSuggestion {
+  const allocate = Math.min(self.amountCents, toCents(inv.remaining));
+  return {
+    fiscalInvoiceId: inv.id,
+    fiscalNumber: `${inv.seria}${inv.number}`,
+    buyerName: buyerLabel(inv.buyerName),
+    buyerIdno: inv.buyerIdno,
+    amount: (allocate / 100).toFixed(2),
+    confidence: extra.confidence,
+    signals: {
+      numberMatch: false,
+      idnoMatch: extra.idnoMatch,
+      amountExact: match.paymentIds.length === 1 && match.shortfallCents === 0,
+      uniqueOpenForClient: false,
+    },
+    reason: extra.reason,
+    combo: {
+      transactions: match.paymentIds.map((id) => {
+        const p = payments.get(id)!;
+        return {
+          id,
+          amount: (p.amountCents / 100).toFixed(2),
+          bookingDate: p.bookingDate.toISOString(),
+        };
+      }),
+      total: (match.sumCents / 100).toFixed(2),
+      shortfall: (match.shortfallCents / 100).toFixed(2),
+      autoApply: extra.autoApply,
+    },
+    ...(extra.feeTolerant ? { feeTolerant: true } : {}),
+  };
+}
+
+async function idnoComboSuggestions(
+  db: Db,
+  idno: string,
+  self: ComboPayment,
+): Promise<MatchSuggestion[]> {
+  const t = self.bookingDate.getTime();
+  // Invoices whose window may hold this payment or a payment combined with it.
+  const invoices = await db.fiscalInvoice.findMany({
+    where: {
+      buyerIdno: idno,
+      eFacturaStatus: { in: STATEMENT_EFACTURA_STATUSES },
+      paidAt: null,
+      receiptSettledAt: null,
+      totalAmount: { not: null },
+      issueDate: {
+        gte: new Date(t - (2 * COMBO_WINDOW_AFTER_DAYS + COMBO_WINDOW_BEFORE_DAYS) * DAY_MS),
+        lte: new Date(t + (2 * COMBO_WINDOW_BEFORE_DAYS + COMBO_WINDOW_AFTER_DAYS) * DAY_MS),
+      },
+      AND: [excludeNonDeliveryWhere()],
+    },
+    select: OPEN_INVOICE_SELECT,
+  });
+  const open = await openInvoicesWithRemaining(db, invoices as FuzzyInvoice[]);
+  if (open.length === 0) return [];
+  const issueTimes = open.flatMap((i) => (i.issueDate ? [i.issueDate.getTime()] : []));
+  if (issueTimes.length === 0) return [];
+
+  const rows = await db.bankTransaction.findMany({
+    where: {
+      ...FREE_CREDIT_WHERE,
+      counterpartyIdno: idno,
+      bookingDate: {
+        gte: new Date(Math.min(...issueTimes) - COMBO_WINDOW_BEFORE_DAYS * DAY_MS),
+        lte: new Date(Math.max(...issueTimes) + COMBO_WINDOW_AFTER_DAYS * DAY_MS),
+      },
+    },
+    select: { id: true, amount: true, bookingDate: true, purpose: true },
+    take: 200,
+  });
+  // A payment naming a document is for that document, not for a sum puzzle.
+  const payments: ComboPayment[] = rows
+    .filter((r) => r.id === self.id || !shouldSkipFifoForPurpose(r.purpose))
+    .map((r) => ({ id: r.id, amountCents: toCents(r.amount), bookingDate: r.bookingDate }));
+  if (!payments.some((p) => p.id === self.id)) payments.push(self);
+  const byId = new Map(payments.map((p) => [p.id, p]));
+
+  const comboInvoices = open.map((i) => ({
+    id: i.id,
+    targetCents: toCents(i.remaining),
+    totalCents: toCents(i.totalAmount),
+    issueDate: i.issueDate,
+  }));
+  // All exact combinations of the payer (for the uniqueness check), 2–3 payments:
+  // a single exact payment is the exact matcher's job.
+  const all = findPaymentCombinations({ payments, invoices: comboInvoices, mode: "exact", minSize: 2 });
+  const mine = all.filter((c) => c.paymentIds.includes(self.id));
+  if (mine.length === 0) return [];
+  const unique = new Set(unambiguousCombos(all));
+
+  const out: MatchSuggestion[] = [];
+  for (const inv of open) {
+    const forInv = mine.filter((c) => c.invoiceId === inv.id);
+    const best = bestCombo(forInv, (id) => byId.get(id)!.bookingDate.getTime());
+    if (!best) continue;
+    const autoApply = mine.length === 1 && unique.has(best);
+    out.push(
+      comboSuggestion(inv, self, best, byId, {
+        confidence: autoApply ? IDNO_COMBO_AUTO_CONFIDENCE : IDNO_COMBO_CONFIDENCE,
+        reason: fuzzyReason("idno_combo", { payments: best.paymentIds.length }),
+        idnoMatch: true,
+        autoApply,
+        feeTolerant: false,
+      }),
+    );
+  }
+  return out;
+}
+
+async function foreignNameSuggestions(
+  db: Db,
+  tx: TxForMatch,
+  self: ComboPayment,
+): Promise<MatchSuggestion[]> {
+  const words = nameSearchWords(tx.counterpartyName);
+  if (words.length === 0) return [];
+  const t = self.bookingDate.getTime();
+  const invoices = await db.fiscalInvoice.findMany({
+    where: {
+      eFacturaStatus: { in: STATEMENT_EFACTURA_STATUSES },
+      paidAt: null,
+      receiptSettledAt: null,
+      totalAmount: { not: null },
+      OR: words.map((w) => ({ buyerName: { contains: w, mode: "insensitive" as const } })),
+      // This payment must fall in the invoice window.
+      issueDate: {
+        gte: new Date(t - COMBO_WINDOW_AFTER_DAYS * DAY_MS),
+        lte: new Date(t + COMBO_WINDOW_BEFORE_DAYS * DAY_MS),
+      },
+      AND: [excludeNonDeliveryWhere()],
+    },
+    select: OPEN_INVOICE_SELECT,
+    take: 100,
+  });
+  const named = (invoices as FuzzyInvoice[]).filter((i) =>
+    companyNamesMatch(tx.counterpartyName, i.buyerName),
+  );
+  const open = await openInvoicesWithRemaining(db, named);
+  if (open.length === 0) return [];
+  const issueTimes = open.flatMap((i) => (i.issueDate ? [i.issueDate.getTime()] : []));
+
+  const rows = await db.bankTransaction.findMany({
+    where: {
+      ...FREE_CREDIT_WHERE,
+      OR: words.map((w) => ({ counterpartyName: { contains: w, mode: "insensitive" as const } })),
+      bookingDate: {
+        gte: new Date(Math.min(...issueTimes) - COMBO_WINDOW_BEFORE_DAYS * DAY_MS),
+        lte: new Date(Math.max(...issueTimes) + COMBO_WINDOW_AFTER_DAYS * DAY_MS),
+      },
+    },
+    select: { id: true, amount: true, bookingDate: true, counterpartyIdno: true, counterpartyName: true },
+    take: 200,
+  });
+  const payments: ComboPayment[] = rows
+    .filter(
+      (r) =>
+        r.id === self.id ||
+        (!isMoldovanIdno(r.counterpartyIdno) &&
+          companyNamesMatch(r.counterpartyName, tx.counterpartyName)),
+    )
+    .map((r) => ({ id: r.id, amountCents: toCents(r.amount), bookingDate: r.bookingDate }));
+  if (!payments.some((p) => p.id === self.id)) payments.push(self);
+  const byId = new Map(payments.map((p) => [p.id, p]));
+
+  const matches = findPaymentCombinations({
+    payments,
+    invoices: open.map((i) => ({
+      id: i.id,
+      targetCents: toCents(i.remaining),
+      totalCents: toCents(i.totalAmount),
+      issueDate: i.issueDate,
+    })),
+    mode: "fee",
+    mustInclude: self.id,
+    minSize: 1,
+  });
+
+  const out: MatchSuggestion[] = [];
+  for (const inv of open) {
+    const best = bestCombo(
+      matches.filter((m) => m.invoiceId === inv.id),
+      (id) => byId.get(id)!.bookingDate.getTime(),
+    );
+    if (!best) continue;
+    const verdict = foreignComboVerdict(best);
+    out.push(
+      comboSuggestion(inv, self, best, byId, {
+        confidence: verdict.confidence,
+        reason: verdict.reason,
+        idnoMatch: false,
+        autoApply: false,
+        feeTolerant: best.shortfallCents > 0,
+      }),
+    );
+  }
+  return out;
+}
+
+/**
+ * Applies an exact IDNO combination: each payment goes whole to the invoice.
+ * Returns the ids of the payments allocated.
+ */
+async function applyCombo(
+  db: Db,
+  suggestion: MatchSuggestion,
+): Promise<string[]> {
+  if (!suggestion.combo) return [];
+  // Still as planned? Every payment free, and the sum is what is left open.
+  const ids = suggestion.combo.transactions.map((p) => p.id);
+  const busy = await db.paymentAllocation.count({ where: { bankTransactionId: { in: ids } } });
+  if (busy > 0) return [];
+  const inv = await db.fiscalInvoice.findUnique({
+    where: { id: suggestion.fiscalInvoiceId },
+    select: { totalAmount: true, paidAt: true },
+  });
+  if (!inv?.totalAmount || inv.paidAt) return [];
+  const held = (await allocatedByFiscal(db, [suggestion.fiscalInvoiceId])).get(
+    suggestion.fiscalInvoiceId,
+  ) ?? ZERO;
+  if (!inv.totalAmount.minus(held).equals(new Prisma.Decimal(suggestion.combo.total))) return [];
+  const done: string[] = [];
+  for (const p of suggestion.combo.transactions) {
+    await applyAllocation(db, {
+      bankTransactionId: p.id,
+      fiscalInvoiceId: suggestion.fiscalInvoiceId,
+      amount: p.amount,
+      matchedBy: "AUTO",
+      confidence: suggestion.confidence,
+    });
+    done.push(p.id);
+  }
+  return done;
+}
+
 export interface AutoMatchResult {
   scanned: number;
   applied: number;
@@ -543,6 +1372,10 @@ export interface AutoMatchResult {
   actSettled: number;
   /** SUGGESTED leftovers FIFO'd onto other open invoices of the same buyer. */
   remaindersApplied: number;
+  /** Citing payments that took their invoice back from AUTO allocations. */
+  replanned: number;
+  /** Exact IDNO combinations (2–3 payments → one invoice) applied. */
+  combosApplied: number;
 }
 
 /**
@@ -618,12 +1451,20 @@ export async function runAutoMatch(options: {
       counterpartyIdno: true,
       counterpartyName: true,
       purpose: true,
+      bookingDate: true,
     },
+    // Oldest first: earlier payments settle earlier invoices.
+    orderBy: [{ bookingDate: "asc" }, { createdAt: "asc" }],
   });
 
   let applied = 0;
   let suggested = 0;
   let remaindersApplied = 0;
+  let replanned = 0;
+  let combosApplied = 0;
+  /** Credits already settled earlier in this run (as part of a combination). */
+  const handled = new Set<string>();
+  const replanAudit: AuditEntry[] = [];
 
   async function maybeAllocateRemainder(txId: string, idno: string | null) {
     if (!idno?.trim()) return;
@@ -634,15 +1475,45 @@ export async function runAutoMatch(options: {
   }
 
   for (const tx of txs) {
-    const suggestions = await computeSuggestions(prisma, tx);
-    const best = suggestions[0];
-    if (!best) continue;
+    if (handled.has(tx.id)) continue;
+    let suggestions = await computeSuggestions(prisma, tx);
+    if (!suggestions[0]) continue;
     if (!autoApply) {
       suggested++;
       continue;
     }
 
     const idno = tx.counterpartyIdno;
+
+    // Re-plan: the invoice this payment settles exactly is held by AUTO
+    // allocations of other payments. Applied only when unambiguous.
+    const replan = suggestions.find((s) => s.replan);
+    if (replan) {
+      const outcome = replan.replan?.autoApply
+        ? await prisma.$transaction((dbtx) =>
+            applyReplanForTx(dbtx, tx.id, { requireAuto: true, matchedBy: "AUTO" }),
+          )
+        : null;
+      if (outcome) {
+        replanned++;
+        applied++;
+        replanAudit.push(...outcome.audit);
+        continue;
+      }
+      // Not unambiguous: route as before the re-plan existed (the queue keeps
+      // showing the re-plan for a human) — except that a payment naming an
+      // invoice that is fully held is never FIFO'd away onto other invoices.
+      suggestions = await computeExactSuggestions(prisma, tx);
+      const citedStillOpen = suggestions.some(
+        (s) => s.fiscalInvoiceId === replan.fiscalInvoiceId,
+      );
+      if (!suggestions[0] || (replan.signals.numberMatch && !citedStillOpen)) {
+        suggested++;
+        continue;
+      }
+    }
+    const best = suggestions[0];
+
     const cited = orderCitedSuggestions(tx.purpose, suggestions).filter(
       (s) => s.confidence >= AUTO_APPLY_THRESHOLD,
     );
@@ -689,6 +1560,28 @@ export async function runAutoMatch(options: {
       continue;
     }
 
+    // Exact IDNO combination that is the only reading for its payments:
+    // applied like FIFO would, but onto the invoice the sum points at.
+    const combo = suggestions.find((s) => s.combo?.autoApply);
+    if (combo && !shouldSkipFifoForPurpose(tx.purpose)) {
+      const done = await prisma.$transaction((dbtx) => applyCombo(dbtx, combo));
+      if (done.length > 0) {
+        for (const id of done) handled.add(id);
+        combosApplied++;
+        applied++;
+      } else {
+        suggested++;
+      }
+      continue;
+    }
+    // A foreign-payer reading (name, fee) is for a human. An ambiguous IDNO
+    // combination falls through to the routing it always had (FIFO); the
+    // queue still shows it.
+    if (suggestions.some((s) => s.reason?.code.startsWith("foreign_"))) {
+      suggested++;
+      continue;
+    }
+
     // Purpose names a document but it did not become a citable open FF —
     // never blind-FIFO the whole payment; still try remainder if something
     // was already allocated earlier (SUGGESTED with leftover).
@@ -725,7 +1618,12 @@ export async function runAutoMatch(options: {
       }
     } else if (best.signals.idnoMatch && idno) {
       const didApply = await prisma.$transaction((dbtx) =>
-        allocateFifoByBuyer(dbtx, { id: tx.id, amount: tx.amount }, idno, best.confidence),
+        allocateFifoByBuyer(
+          dbtx,
+          { id: tx.id, amount: tx.amount, bookingDate: tx.bookingDate },
+          idno,
+          best.confidence,
+        ),
       );
       if (didApply) applied++;
       else suggested++;
@@ -766,6 +1664,8 @@ export async function runAutoMatch(options: {
     }
   }
 
+  if (replanAudit.length > 0) await writeAudit(null, replanAudit);
+
   const actSettled = await settleActBalancedCredits({
     statementId: options.statementId,
   });
@@ -776,5 +1676,7 @@ export async function runAutoMatch(options: {
     suggested,
     actSettled,
     remaindersApplied,
+    replanned,
+    combosApplied,
   };
 }

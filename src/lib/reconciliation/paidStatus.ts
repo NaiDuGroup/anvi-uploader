@@ -25,7 +25,9 @@ export interface FiscalPaidInput {
  * Should an invoice that is currently marked paid stay paid, given what its
  * remaining bank allocations add up to? Receipt-settled invoices always stay
  * paid; otherwise the remaining allocations must cover the full total (an
- * invoice without a total can't be proven covered).
+ * invoice without a total can't be proven covered). `allocated` includes any
+ * bank fee written off on those allocations (`feeWriteOff`): a foreign
+ * transfer that arrived short by the bank's fee still pays the invoice.
  */
 export function staysPaid(
   fi: FiscalPaidInput,
@@ -75,12 +77,15 @@ export async function reopenUncoveredFiscalInvoices(
   const sums = await db.paymentAllocation.groupBy({
     by: ["fiscalInvoiceId"],
     where: { fiscalInvoiceId: { in: paid.map((f) => f.id) } },
-    _sum: { amount: true },
+    _sum: { amount: true, feeWriteOff: true },
   });
   const allocated = new Map(
     sums
       .filter((g) => g.fiscalInvoiceId)
-      .map((g) => [g.fiscalInvoiceId as string, g._sum.amount ?? ZERO]),
+      .map((g) => [
+        g.fiscalInvoiceId as string,
+        (g._sum.amount ?? ZERO).plus(g._sum.feeWriteOff ?? ZERO),
+      ]),
   );
 
   const reopened = paid.filter((fi) => !staysPaid(fi, allocated.get(fi.id)));
@@ -89,6 +94,15 @@ export async function reopenUncoveredFiscalInvoices(
   await db.fiscalInvoice.updateMany({
     where: { id: { in: reopened.map((f) => f.id) } },
     data: { paidAt: null },
+  });
+  // A fee write-off only exists to close an invoice: once the invoice is open
+  // again it would be a stray credit. A new fee-tolerant confirm re-adds it.
+  await db.paymentAllocation.updateMany({
+    where: {
+      fiscalInvoiceId: { in: reopened.map((f) => f.id) },
+      feeWriteOff: { not: null },
+    },
+    data: { feeWriteOff: null },
   });
 
   return reopened.map((fi) => ({

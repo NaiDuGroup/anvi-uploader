@@ -166,6 +166,8 @@ export interface CreditInput {
 export interface AllocationInput {
   bankTransactionId: string;
   amount: Prisma.Decimal;
+  /** Bank fee written off with the allocation: credited to the buyer, not bank money. */
+  feeWriteOff?: Prisma.Decimal | null;
   bankTransaction: { direction: string };
   fiscalInvoice: { buyerIdno: string | null } | null;
 }
@@ -189,6 +191,7 @@ export async function loadCreditAttribution(
       select: {
         bankTransactionId: true,
         amount: true,
+        feeWriteOff: true,
         bankTransaction: { select: { direction: true } },
         fiscalInvoice: { select: { buyerIdno: true } },
       },
@@ -214,7 +217,11 @@ export function attributeCredits(
     if (a.bankTransaction.direction !== "CREDIT") continue;
     add(allocatedByTx, a.bankTransactionId, a.amount);
     const owner = a.fiscalInvoice?.buyerIdno;
-    if (owner) add(paidByIdno, owner, a.amount);
+    if (owner) {
+      add(paidByIdno, owner, a.amount);
+      // The fee settles the invoice too; it never reduces the payer's rest.
+      if (a.feeWriteOff && a.feeWriteOff.greaterThan(ZERO)) add(paidByIdno, owner, a.feeWriteOff);
+    }
   }
 
   for (const tx of credits) {

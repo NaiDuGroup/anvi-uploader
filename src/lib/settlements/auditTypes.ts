@@ -25,6 +25,12 @@ export const AUDIT_ACTIONS = [
   "statement_deleted",
   /** «Выписка из банка (API maib)»: one entry per real import run (ok or failed). */
   "bank_api_import",
+  /**
+   * A payment citing its invoice with the exact amount took the invoice back
+   * from lower-confidence AUTO allocations (auto run / confirmed by a person).
+   */
+  "auto_replan",
+  "replan",
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];

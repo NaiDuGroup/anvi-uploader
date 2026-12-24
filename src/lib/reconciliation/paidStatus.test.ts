@@ -34,7 +34,10 @@ interface FakeInvoice {
   paidAt: Date | null;
 }
 
-function fakeDb(invoices: FakeInvoice[], allocations: { fiscalInvoiceId: string; amount: Prisma.Decimal }[]) {
+function fakeDb(
+  invoices: FakeInvoice[],
+  allocations: { fiscalInvoiceId: string; amount: Prisma.Decimal; feeWriteOff?: Prisma.Decimal | null }[],
+) {
   const updates: string[][] = [];
   const db = {
     fiscalInvoice: {
@@ -48,12 +51,29 @@ function fakeDb(invoices: FakeInvoice[], allocations: { fiscalInvoiceId: string;
     },
     paymentAllocation: {
       groupBy: async ({ where }: { where: { fiscalInvoiceId: { in: string[] } } }) => {
-        const by = new Map<string, Prisma.Decimal>();
+        const by = new Map<string, { amount: Prisma.Decimal; fee: Prisma.Decimal }>();
         for (const a of allocations) {
           if (!where.fiscalInvoiceId.in.includes(a.fiscalInvoiceId)) continue;
-          by.set(a.fiscalInvoiceId, (by.get(a.fiscalInvoiceId) ?? D("0")).plus(a.amount));
+          const prev = by.get(a.fiscalInvoiceId) ?? { amount: D("0"), fee: D("0") };
+          by.set(a.fiscalInvoiceId, {
+            amount: prev.amount.plus(a.amount),
+            fee: prev.fee.plus(a.feeWriteOff ?? D("0")),
+          });
         }
-        return [...by].map(([fiscalInvoiceId, sum]) => ({ fiscalInvoiceId, _sum: { amount: sum } }));
+        return [...by].map(([fiscalInvoiceId, sum]) => ({
+          fiscalInvoiceId,
+          _sum: { amount: sum.amount, feeWriteOff: sum.fee },
+        }));
+      },
+      updateMany: async ({ where }: { where: { fiscalInvoiceId: { in: string[] } } }) => {
+        let count = 0;
+        for (const a of allocations) {
+          if (where.fiscalInvoiceId.in.includes(a.fiscalInvoiceId) && a.feeWriteOff != null) {
+            a.feeWriteOff = null;
+            count++;
+          }
+        }
+        return { count };
       },
     },
   };
@@ -97,6 +117,31 @@ describe("reopenUncoveredFiscalInvoices", () => {
     expect(res.find((r) => r.id === "4")).toMatchObject({ allocated: "150.00", totalAmount: "400.00" });
     expect(updates).toHaveLength(1);
     expect(invoices.filter((f) => f.paidAt == null).map((f) => f.id).sort()).toEqual(["1", "4", "5"]);
+  });
+
+  it("a written-off bank fee keeps the invoice paid", async () => {
+    // WP Logistik: 19 137,55 arrived for 19 195,00; 57,45 is the bank fee.
+    const { db, updates } = fakeDb(
+      [inv("1", "19195")],
+      [
+        { fiscalInvoiceId: "1", amount: D("9013.50") },
+        { fiscalInvoiceId: "1", amount: D("10124.05"), feeWriteOff: D("57.45") },
+      ],
+    );
+    expect(await reopenUncoveredFiscalInvoices(db, ["1"])).toEqual([]);
+    expect(updates).toEqual([]);
+  });
+
+  it("reopening an invoice drops its fee write-off", async () => {
+    // The advance was unmatched: the final payment + fee no longer close it.
+    const allocations = [
+      { fiscalInvoiceId: "1", amount: D("10124.05"), feeWriteOff: D("57.45") as Prisma.Decimal | null },
+    ];
+    const { db } = fakeDb([inv("1", "19195")], allocations);
+    const res = await reopenUncoveredFiscalInvoices(db, ["1"]);
+    expect(res.map((r) => r.id)).toEqual(["1"]);
+    expect(res[0].allocated).toBe("10181.50");
+    expect(allocations[0].feeWriteOff).toBeNull();
   });
 
   it("issues no update when everything stays paid", async () => {

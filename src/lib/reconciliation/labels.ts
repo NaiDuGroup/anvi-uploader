@@ -88,6 +88,10 @@ export interface ReconLabels {
   dirIn: string;
   dirOut: string;
   rowPayment: string;
+  /** Act row: bank fee written off when a short foreign transfer closed an invoice. */
+  rowBankFee: string;
+  /** Queue: the fuzzy suggestion's payments, «Платежи: …». */
+  comboPayments: string;
   download: string;
   downloadPdf: string;
   actSearchPlaceholder: string;
@@ -351,6 +355,8 @@ const RO: ReconLabels = {
   dirIn: "Încasare",
   dirOut: "Plată",
   rowPayment: "Încasare",
+  rowBankFee: "Comision bancar",
+  comboPayments: "Plăți",
   download: "Descarcă PDF",
   downloadPdf: "Descarcă PDF",
   actSearchPlaceholder: "Căutare factură, sumă, destinație...",
@@ -598,6 +604,8 @@ const RU: ReconLabels = {
   dirIn: "Приход",
   dirOut: "Расход",
   rowPayment: "Оплата",
+  rowBankFee: "Комиссия банка",
+  comboPayments: "Платежи",
   download: "Скачать PDF",
   downloadPdf: "Скачать PDF",
   actSearchPlaceholder: "Поиск фактуры, суммы, назначения...",
@@ -845,6 +853,8 @@ const EN: ReconLabels = {
   dirIn: "Incoming",
   dirOut: "Outgoing",
   rowPayment: "Payment",
+  rowBankFee: "Bank fee",
+  comboPayments: "Payments",
   download: "Download PDF",
   downloadPdf: "Download PDF",
   actSearchPlaceholder: "Search invoice, amount, purpose...",

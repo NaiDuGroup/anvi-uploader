@@ -273,7 +273,14 @@ export interface CutoverSalesCredit {
   counterpartyIdno: string | null;
   matchStatus: string;
   /** Allocations to fiscal invoices (whose buyer the money settles). */
-  allocations: ReadonlyArray<{ amount: number; buyerIdno: string | null; invoiceId?: string | null; invoiceDate?: Date | null }>;
+  allocations: ReadonlyArray<{
+    amount: number;
+    /** Bank fee written off with the allocation (MDL): settles the buyer's invoice, not bank money. */
+    feeWriteOff?: number;
+    buyerIdno: string | null;
+    invoiceId?: string | null;
+    invoiceDate?: Date | null;
+  }>;
 }
 
 export interface CutoverSalesRefund {
@@ -406,9 +413,12 @@ export function salesCutover(input: {
     const linksByOwner = new Map<string, Array<{ key: string; amount: number }>>();
     let allocated = 0;
     for (const a of cr.allocations) {
-      const amt = cents(a.amount);
-      allocated += amt;
+      const money = cents(a.amount);
+      allocated += money;
       if (!a.buyerIdno) continue;
+      // The written-off fee is booked with the payment: it closes the invoice
+      // but never shrinks the payer's unallocated rest.
+      const amt = money + cents(a.feeWriteOff ?? 0);
       portions.set(a.buyerIdno, (portions.get(a.buyerIdno) ?? 0) + amt);
       if (a.invoiceId) linksByOwner.set(a.buyerIdno, [...(linksByOwner.get(a.buyerIdno) ?? []), { key: a.invoiceId, amount: amt }]);
       // A payment ≥ S linked to an invoice before the start pays that invoice.

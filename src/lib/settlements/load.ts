@@ -486,7 +486,7 @@ export async function computeSettlementsReportFull(): Promise<{
           documentNumber: true,
           allocations: {
             where: { fiscalInvoiceId: { not: null } },
-            select: { amount: true, fiscalInvoice: { select: { id: true, buyerIdno: true, issueDate: true } } },
+            select: { amount: true, feeWriteOff: true, fiscalInvoice: { select: { id: true, buyerIdno: true, issueDate: true } } },
           },
         },
       }),
@@ -546,6 +546,7 @@ export async function computeSettlementsReportFull(): Promise<{
       matchStatus: c.matchStatus,
       allocations: c.allocations.map((a) => ({
         amount: num(a.amount),
+        feeWriteOff: a.feeWriteOff == null ? 0 : num(a.feeWriteOff),
         buyerIdno: a.fiscalInvoice?.buyerIdno ?? null,
         invoiceId: a.fiscalInvoice?.id ?? null,
         invoiceDate: a.fiscalInvoice?.issueDate ?? null,
@@ -720,7 +721,7 @@ export async function loadSettlementLedger(
       kind,
       date: e.date,
       document: e.document,
-      description: e.description,
+      description: e.bankFee ? "Комиссия банка (удержана при переводе)" : e.description,
       amount: Number(e.debit) - Number(e.credit),
       payerName: e.payerName ?? null,
       side: "sales",

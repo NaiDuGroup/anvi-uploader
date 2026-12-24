@@ -1809,6 +1809,11 @@ model PaymentAllocation {
   confidence        Int?
   matchedById       String?  @map("matched_by_id")
   note              String?
+  /// Bank fee written off with this allocation: a foreign payer's transfer
+  /// arrived short (bank / FX fee), the accountant confirmed the fee-tolerant
+  /// match, and the shortfall closes the invoice instead of staying a debt.
+  /// Counts as a credit to the buyer next to `amount`; never bank money.
+  feeWriteOff       Decimal? @map("fee_write_off") @db.Decimal(14, 2)
   createdAt         DateTime @default(now()) @map("created_at")
 
   bankTransaction BankTransaction @relation(fields: [bankTransactionId], references: [id], onDelete: Cascade)
