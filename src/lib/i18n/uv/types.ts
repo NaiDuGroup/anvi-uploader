@@ -117,7 +117,7 @@ export interface UvDictionary {
       sortLabel: string;
       sortNewest: string;
       sortName: string;
-      /** Badge on an item first received in the last 14 days. */
+      /** Badge on an item first received in the last 30 days. */
       newBadge: string;
     };
     breakdown: {

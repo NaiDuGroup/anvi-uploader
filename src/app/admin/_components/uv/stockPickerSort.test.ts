@@ -78,11 +78,11 @@ describe("isNewArrival", () => {
   const daysAgo = (d: number, extraMs = 0): string =>
     new Date(now.getTime() - d * 24 * 60 * 60 * 1000 - extraMs).toISOString();
 
-  it("is new up to exactly 14 days, not a millisecond later", () => {
-    expect(STOCK_PICKER_NEW_DAYS).toBe(14);
+  it("is new up to exactly 30 days, not a millisecond later", () => {
+    expect(STOCK_PICKER_NEW_DAYS).toBe(30);
     expect(isNewArrival(item("x", "X", 1, daysAgo(0)), now)).toBe(true);
-    expect(isNewArrival(item("x", "X", 1, daysAgo(14)), now)).toBe(true);
-    expect(isNewArrival(item("x", "X", 1, daysAgo(14, 1)), now)).toBe(false);
+    expect(isNewArrival(item("x", "X", 1, daysAgo(30)), now)).toBe(true);
+    expect(isNewArrival(item("x", "X", 1, daysAgo(30, 1)), now)).toBe(false);
     expect(isNewArrival(item("x", "X", 1, daysAgo(40)), now)).toBe(false);
   });
 

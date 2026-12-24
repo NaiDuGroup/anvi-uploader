@@ -16,7 +16,7 @@ export const STOCK_PICKER_SORT_MODES: readonly StockPickerSortMode[] = ["newest"
 export const STOCK_PICKER_SORT_STORAGE_KEY = "stock-picker-sort";
 
 /** «Новинка» while the first arrival is at most this many days old. */
-export const STOCK_PICKER_NEW_DAYS = 14;
+export const STOCK_PICKER_NEW_DAYS = 30;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 

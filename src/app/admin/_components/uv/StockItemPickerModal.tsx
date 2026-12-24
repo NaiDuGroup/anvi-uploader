@@ -197,7 +197,7 @@ export interface StockItemPickerModalProps {
  * place for every category — tabs, search by name / colour / SKU, photo cards
  * with the price for the order's price type, stock and print size. The dialog keeps a fixed height
  * so filtering never makes it jump. Cards open «Сначала новые» (first arrival, in
- * stock first, «Новинка» for 14 days) or «По названию»; the choice is remembered.
+ * stock first, «Новинка» for 30 days) or «По названию»; the choice is remembered.
  */
 export function StockItemPickerModal(props: StockItemPickerModalProps) {
   // Opens only after a click, so the document is always there.
