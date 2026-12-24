@@ -39,10 +39,8 @@ const STEP = 30;
 export function primaryHref(s: CheckSignal): string | null {
   if (s.type === "card_unattributed") return null;
   if (s.type === "low_confidence_sales") {
-    // «Акт сверки» of that client in «Сверка»: its invoices with the matched payments, confirm there.
-    return s.idno
-      ? `/admin/bookkeeping/reconciliation?tab=act&idno=${encodeURIComponent(s.idno)}`
-      : "/admin/bookkeeping/reconciliation";
+    // The firm card: its invoices with the matched payments (the old sales-only act is gone).
+    return s.idno ? `/admin/bookkeeping/settlements/${encodeURIComponent(s.idno)}#ledger` : "/admin/bookkeeping/today";
   }
   if (!s.idno) return null;
   const base = `/admin/bookkeeping/settlements/${encodeURIComponent(s.idno)}`;

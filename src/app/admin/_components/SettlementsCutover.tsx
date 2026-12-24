@@ -10,34 +10,43 @@ import { formatShortDate } from "@/lib/reconciliation/labels";
 import type { Locale } from "@/lib/i18n/types";
 import { MAX_CARRY_MONTHS, shiftMonths, type CutoverDto } from "@/lib/settlements/cutover";
 import { formatCutoverWindow, type CutoverLabels } from "@/lib/settlements/labels";
+import { getBookkeepingLabels } from "@/lib/bookkeeping/labels";
+import { DEFAULT_PAYMENT_TERM_DAYS, MAX_PAYMENT_TERM_DAYS } from "@/lib/settlements/paymentTerm";
 
 const ymd = (day: string) => formatShortDate(`${day}T12:00:00Z`);
 
 /**
- * «Учёт с 01.01.2026 · изменить» + the note under it. The link (and the
+ * «Учёт с 01.01.2026 · срок оплаты 14 дней · изменить» + the note under it. The link (and the
  * dialog) only for the super admin; the accountant just reads.
  */
 export default function SettlementsCutoverHeader({
   cutover,
+  paymentTermDays,
   T,
   locale,
   canEdit,
   onSaved,
 }: {
   cutover: CutoverDto | null | undefined;
+  /** «Срок оплаты, дней» (accounting settings); edited in the same dialog. */
+  paymentTermDays?: number;
   T: CutoverLabels;
   locale: Locale;
   canEdit: boolean;
   onSaved: () => Promise<unknown> | void;
 }) {
   const [open, setOpen] = useState(false);
+  const B = getBookkeepingLabels(locale);
   if (!cutover) return null;
+  const term = paymentTermDays ?? DEFAULT_PAYMENT_TERM_DAYS;
   const win = formatCutoverWindow(cutover.windowStart, cutover.startDate, locale);
   return (
     <div className="mb-3 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm shadow-sm">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <CalendarClock className="h-4 w-4 shrink-0 text-gray-400" aria-hidden />
         <span className="font-medium text-gray-900">{T.since(ymd(cutover.startDate))}</span>
+        <span className="text-gray-300">·</span>
+        <span className="text-gray-700">{B.term.inline(term)}</span>
         {canEdit ? (
           <>
             <span className="text-gray-300">·</span>
@@ -55,6 +64,7 @@ export default function SettlementsCutoverHeader({
       {open ? (
         <CutoverDialog
           cutover={cutover}
+          paymentTermDays={term}
           T={T}
           locale={locale}
           onClose={() => setOpen(false)}
@@ -70,12 +80,14 @@ export default function SettlementsCutoverHeader({
 
 function CutoverDialog({
   cutover,
+  paymentTermDays,
   T,
   locale,
   onClose,
   onSaved,
 }: {
   cutover: CutoverDto;
+  paymentTermDays: number;
   T: CutoverLabels;
   locale: Locale;
   onClose: () => void;
@@ -83,6 +95,8 @@ function CutoverDialog({
 }) {
   const [start, setStart] = useState(cutover.startDate);
   const [months, setMonths] = useState(String(cutover.carryMonths));
+  const [termText, setTermText] = useState(String(paymentTermDays));
+  const B = getBookkeepingLabels(locale);
   const [busy, setBusy] = useState(false);
   const onKey = useCallback(
     (e: KeyboardEvent) => {
@@ -97,7 +111,10 @@ function CutoverDialog({
   useBodyScrollLock(true);
 
   const n = Number(months);
-  const valid = /^\d{4}-\d{2}-\d{2}$/.test(start) && Number.isInteger(n) && n >= 0 && n <= MAX_CARRY_MONTHS;
+  const term = Number(termText);
+  const termValid = termText.trim() !== "" && Number.isInteger(term) && term >= 0 && term <= MAX_PAYMENT_TERM_DAYS;
+  const valid =
+    /^\d{4}-\d{2}-\d{2}$/.test(start) && Number.isInteger(n) && n >= 0 && n <= MAX_CARRY_MONTHS && termValid;
   const preview = valid ? formatCutoverWindow(shiftMonths(start, n), start, locale) : null;
 
   async function save() {
@@ -110,7 +127,7 @@ function CutoverDialog({
       const res = await fetch("/api/admin/settlements/cutover", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ startDate: start, carryMonths: n }),
+        body: JSON.stringify({ startDate: start, carryMonths: n, paymentTermDays: term }),
       });
       if (!res.ok) throw new Error(String(res.status));
       await onSaved();
@@ -158,6 +175,20 @@ function CutoverDialog({
           </label>
         </div>
         {valid ? <p className="mt-2 text-xs text-gray-500">{T.carryHint(preview)}</p> : null}
+        <label className="mt-4 block text-sm">
+          <span className="mb-1 block text-xs font-semibold uppercase tracking-wider text-gray-500">{B.term.label}</span>
+          <Input
+            type="number"
+            inputMode="numeric"
+            min={0}
+            max={MAX_PAYMENT_TERM_DAYS}
+            step={1}
+            value={termText}
+            onChange={(e) => setTermText(e.target.value)}
+            className="h-11 tabular-nums sm:max-w-[10rem] md:h-9"
+          />
+          <span className="mt-1 block text-xs text-gray-500">{B.term.hint}</span>
+        </label>
         <div className="mt-5 flex flex-col-reverse gap-2 border-t border-gray-100 pt-4 sm:flex-row sm:justify-end">
           <Button type="button" variant="outline" className="h-11 md:h-9" onClick={onClose} disabled={busy}>
             {T.cancel}

@@ -32,9 +32,11 @@ import { cn } from "@/lib/utils";
 import SettlementsCardPayments from "./SettlementsCardPayments";
 import SettlementsChecks from "./SettlementsChecks";
 import SettlementsJournal from "./SettlementsJournal";
-import SettlementsWho, { DebtSortToggle, useDebtSort } from "./SettlementsWho";
+import { DebtSortToggle, useDebtSort } from "./SettlementsWho";
+import { useRouter } from "next/navigation";
+import { BOOKKEEPING_ROUTES } from "@/lib/bookkeeping/nav";
 import { useAccountantQuestions } from "./accountantQuestions/questionsApi";
-import { compareByAmount, openQuestionIdnos } from "@/lib/settlements/simple";
+import { compareByAmount } from "@/lib/settlements/simple";
 import { getSimpleLabels } from "@/lib/settlements/simpleLabels";
 import { canManageAccountantQuestions, isAccountant, isSuperAdmin } from "@/lib/roles";
 import SettlementsCutoverHeader from "./SettlementsCutover";
@@ -57,7 +59,8 @@ const STATE_PILL: Record<SettlementState, string> = {
   service: "bg-gray-50 text-gray-500 ring-gray-200",
 };
 
-const VIEWS: SettlementsView[] = ["who", "balances", "checks", "journal"];
+/** Pages built from this screen (stage 1): «Документы → Сальдо всех фирм / Журнал действий», «Клиенты → Проверить ошибки». */
+export type SettlementsPageView = Exclude<SettlementsView, "who">;
 
 /** `searching`: a search query is set — «Все» then includes service rows (bank, taxes…). */
 export function matchesFilter(
@@ -109,34 +112,22 @@ export function balanceClass(n: number): string {
   return "text-gray-400";
 }
 
-export default function SettlementsPageClient({ role }: { role: string }) {
+export default function SettlementsPageClient({ role, view }: { role: string; view: SettlementsPageView }) {
   const locale = useLanguageStore((s) => s.locale);
   const L = getSettlementLabels(locale);
   const X = getSettlementExtraLabels(locale);
   const S = getSimpleLabels(locale);
   const money = (n: number) => formatMoney(n.toFixed(2), "MDL", locale);
-  const numTag = locale === "ru" ? "ru-RU" : locale === "en" ? "en-US" : "ro-RO";
-  const amt = (n: number) => n.toLocaleString(numTag, { maximumFractionDigits: 0 });
   /** The accountant only reads: no «Проверено», matching runs or new questions. */
   const readOnly = isAccountant(role);
   const canAsk = canManageAccountantQuestions(role);
 
-  const [view, setViewState] = useState<SettlementsView>("who");
+  const router = useRouter();
   const [journalIdno, setJournalIdno] = useState<string>("");
   useEffect(() => {
-    const q = new URLSearchParams(window.location.search);
-    const v = q.get("view");
-    if (v === "balances" || v === "checks" || v === "journal") setViewState(v);
-    const idno = q.get("idno");
+    const idno = new URLSearchParams(window.location.search).get("idno");
     if (idno) setJournalIdno(idno);
   }, []);
-  function setView(v: SettlementsView) {
-    setViewState(v);
-    const url = new URL(window.location.href);
-    if (v === "who") url.searchParams.delete("view");
-    else url.searchParams.set("view", v);
-    window.history.replaceState(null, "", url.toString());
-  }
 
   const [filter, setFilterState] = useState<SettlementFilter>("all");
   const [ageFilter, setAgeFilter] = useState<AgeFilter>("all");
@@ -199,7 +190,12 @@ export default function SettlementsPageClient({ role }: { role: string }) {
   }, [searched, filter, checkIdnos, searching, debtTile, ageFilter, effectiveSort]);
 
   const { data: questionsData } = useAccountantQuestions("active");
-  const questionIdnos = useMemo(() => openQuestionIdnos(questionsData?.questions ?? []), [questionsData]);
+  // «#card-payments» (from «Проверить ошибки»): scroll once the list is there.
+  const hasData = Boolean(data);
+  useEffect(() => {
+    if (!hasData || view !== "balances" || window.location.hash !== "#card-payments") return;
+    window.setTimeout(() => document.getElementById("card-payments")?.scrollIntoView({ behavior: "smooth" }), 100);
+  }, [hasData, view]);
 
   const counts = useMemo(() => {
     const out = {} as Record<SettlementFilter, number>;
@@ -237,50 +233,31 @@ export default function SettlementsPageClient({ role }: { role: string }) {
         { label: L.sumWeOwe, value: money(summary.weOwe), tone: "text-rose-700", onClick: () => setFilter("we_owe") },
         { label: L.sumWeOverpaid, value: money(summary.weOverpaid), tone: "text-violet-700", onClick: () => setFilter("we_overpaid") },
         { label: L.sumTheyOverpaid, value: money(summary.theyOverpaid), tone: "text-sky-700", onClick: () => setFilter("they_overpaid") },
-        { label: L.sumCheck, value: String(summary.checkCount), tone: "text-orange-700", onClick: () => setView("checks") },
+        { label: L.sumCheck, value: String(summary.checkCount), tone: "text-orange-700", onClick: () => router.push(BOOKKEEPING_ROUTES.clientsChecks) },
         { label: L.sumUnclassified, value: String(summary.unclassifiedCount), tone: "text-gray-700", onClick: () => setFilter("unclassified") },
       ]
     : [];
 
-  const checkBadge = data?.checks ? data.checks.activeCount : summary?.checkCount ?? 0;
-
   return (
     <div>
-      <SettlementsCutoverHeader
-        cutover={data?.cutover}
-        T={L.cutover}
-        locale={locale}
-        canEdit={isSuperAdmin(role)}
-        onSaved={() => mutate()}
-      />
-      <div className="mb-4 grid w-full grid-cols-2 gap-1 rounded-lg bg-gray-100 p-1 md:inline-flex md:w-auto md:gap-0">
-        {VIEWS.map((v) => (
-          <button
-            key={v}
-            type="button"
-            onClick={() => setView(v)}
-            className={cn(
-              "inline-flex min-h-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-2 py-1.5 text-sm font-medium md:min-h-0 md:flex-none md:px-3",
-              view === v ? "bg-white text-gray-900 shadow-sm" : "text-gray-600 hover:text-gray-900",
-            )}
-          >
-            {X.views[v]}
-            {v === "checks" && checkBadge > 0 ? (
-              <span className="rounded-full bg-orange-100 px-1.5 text-xs font-semibold text-orange-800">{checkBadge}</span>
-            ) : null}
-          </button>
-        ))}
-      </div>
+      {view === "balances" ? (
+        <SettlementsCutoverHeader
+          cutover={data?.cutover}
+          paymentTermDays={data?.paymentTermDays}
+          T={L.cutover}
+          locale={locale}
+          canEdit={isSuperAdmin(role)}
+          onSaved={() => mutate()}
+        />
+      ) : null}
 
       {view === "journal" ? (
         <SettlementsJournal X={X} money={money} initialIdno={journalIdno} names={names} />
       ) : null}
 
-      {view === "who" ? (
+      {view === "checks" && !data ? (
         error ? (
           <p className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{L.loadError}</p>
-        ) : data ? (
-          <SettlementsWho rows={data.rows} summary={data.summary} questionIdnos={questionIdnos} S={S} L={L} money={money} amt={amt} />
         ) : (
           <div className="flex justify-center py-16">
             <Loader2 className="h-6 w-6 animate-spin text-gray-400" />
@@ -298,10 +275,7 @@ export default function SettlementsPageClient({ role }: { role: string }) {
           readOnly={readOnly}
           canAsk={canAsk}
           onChanged={() => mutate()}
-          onOpenCardPayments={() => {
-            setView("balances");
-            window.setTimeout(() => document.getElementById("card-payments")?.scrollIntoView({ behavior: "smooth" }), 50);
-          }}
+          onOpenCardPayments={() => router.push(`${BOOKKEEPING_ROUTES.docsBalances}#card-payments`)}
         />
       ) : null}
 

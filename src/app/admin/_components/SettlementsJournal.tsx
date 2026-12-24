@@ -88,7 +88,7 @@ export default function SettlementsJournal({
         <div className="mb-2 flex items-center justify-between gap-2">
           <div className="text-sm font-medium text-gray-900">{J.recentTitle}</div>
           <Link
-            href={`/admin/bookkeeping/settlements?view=journal&idno=${encodeURIComponent(fixedIdno!)}`}
+            href={`/admin/bookkeeping/documents/journal?idno=${encodeURIComponent(fixedIdno!)}`}
             className="inline-flex min-h-10 items-center gap-1 text-xs text-gray-500 hover:text-gray-900 md:min-h-0"
           >
             {J.openFull}

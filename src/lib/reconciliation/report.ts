@@ -21,11 +21,12 @@ import {
   suggestHistoricalDocument,
 } from "./match";
 import { DEFAULT_OPERATIONAL_IDNOS } from "./operational";
+// Payment term: one source for «просрочено» (accounting settings, default 14 days).
+import { DEFAULT_PAYMENT_TERM_DAYS } from "@/lib/settlements/paymentTerm";
+import { loadPaymentTermDays } from "@/lib/settlements/paymentTermLoad";
 
 const ZERO = new Prisma.Decimal(0);
 
-/** Payment term (days) after which an unpaid fiscal invoice counts as overdue. */
-const OVERDUE_DAYS = 15;
 const DAY_MS = 86_400_000;
 
 export interface DebtorRow {
@@ -71,6 +72,7 @@ export async function computeDebtorReport(): Promise<{
   debtors: DebtorRow[];
   totalOutstanding: string;
 }> {
+  const termDays = await loadPaymentTermDays();
   const invoices = await prisma.fiscalInvoice.findMany({
     where: {
       eFacturaStatus: { in: RECEIVABLE_EFACTURA_STATUSES },
@@ -137,7 +139,7 @@ export async function computeDebtorReport(): Promise<{
     let oldestDueDate: string | null = null;
     let daysOverdue: number | null = null;
     if (row._oldestIssue) {
-      const due = new Date(row._oldestIssue.getTime() + OVERDUE_DAYS * DAY_MS);
+      const due = new Date(row._oldestIssue.getTime() + termDays * DAY_MS);
       oldestDueDate = due.toISOString();
       const diff = Math.floor((now - due.getTime()) / DAY_MS);
       daysOverdue = diff > 0 ? diff : null;
@@ -391,13 +393,15 @@ export async function loadSalesBalanceData(): Promise<SalesBalanceData> {
  * never issued).
  */
 export async function computeBalanceReport(): Promise<BalanceReport> {
-  return buildBalanceReport(await loadSalesBalanceData());
+  const [data, termDays] = await Promise.all([loadSalesBalanceData(), loadPaymentTermDays()]);
+  return buildBalanceReport(data, Date.now(), termDays);
 }
 
 /** Pure part of {@link computeBalanceReport}: debtors / creditors / operational. */
 export function buildBalanceReport(
   data: Pick<SalesBalanceData, "balances" | "ownIdno" | "operationalSet" | "dbExclusions">,
   now: number = Date.now(),
+  termDays: number = DEFAULT_PAYMENT_TERM_DAYS,
 ): BalanceReport {
   const { ownIdno, operationalSet, dbExclusions } = data;
   const dbIdnos = new Set(dbExclusions.map((e) => e.idno));
@@ -455,7 +459,7 @@ export function buildBalanceReport(
       let oldestDueDate: string | null = null;
       let daysOverdue: number | null = null;
       if (oldestUncovered) {
-        const due = new Date(oldestUncovered.getTime() + OVERDUE_DAYS * DAY_MS);
+        const due = new Date(oldestUncovered.getTime() + termDays * DAY_MS);
         oldestDueDate = due.toISOString();
         const diff = Math.floor((now - due.getTime()) / DAY_MS);
         daysOverdue = diff > 0 ? diff : null;

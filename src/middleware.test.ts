@@ -206,5 +206,26 @@ describe("middleware — accountant sessions", () => {
     // Staff unchanged.
     expect(call("https://print.anvi.md/admin/orders", { admin_session: "t" }).headers.get("x-middleware-next")).toBe("1");
   });
+
+  it("sends old «Бухгалтерия» URLs to the new tabs (staff and accountant)", () => {
+    for (const cookies of [{ admin_session: "t" }, acct]) {
+      const loc = (path: string) => {
+        const res = call(`https://print.anvi.md${path}`, cookies);
+        expect(res.status, path).toBe(307);
+        return res.headers.get("location");
+      };
+      expect(loc("/admin/bookkeeping")).toBe("https://print.anvi.md/admin/bookkeeping/today");
+      expect(loc("/admin/bookkeeping/reconciliation?tab=statements")).toBe("https://print.anvi.md/admin/bookkeeping/documents/statements");
+      expect(loc("/admin/bookkeeping/reconciliation?tab=act&idno=1003600000001")).toBe(
+        "https://print.anvi.md/admin/bookkeeping/settlements/1003600000001",
+      );
+      expect(loc("/admin/bookkeeping/settlements?view=checks")).toBe("https://print.anvi.md/admin/bookkeeping/clients/checks");
+      expect(loc("/admin/bookkeeping/sales")).toBe("https://print.anvi.md/admin/bookkeeping/documents/sales");
+      // New pages and the firm card pass.
+      expect(call("https://print.anvi.md/admin/bookkeeping/today", cookies).headers.get("x-middleware-next")).toBe("1");
+      expect(call("https://print.anvi.md/admin/bookkeeping/settlements/1", cookies).headers.get("x-middleware-next")).toBe("1");
+      expect(call("https://print.anvi.md/admin/bookkeeping/purchases/payments", cookies).headers.get("x-middleware-next")).toBe("1");
+    }
+  });
 });
 

@@ -120,12 +120,19 @@ export enum InvoiceListFilter {
   All = "all",
 }
 
+/** Purchase invoices with lines still to review («Закупки к разбору»). */
+export const OPEN_PURCHASE_INVOICE_WHERE: Prisma.PurchaseInvoiceWhereInput = {
+  lines: { some: { status: { in: OPEN_LINE_STATUSES } } },
+};
+
+export function countOpenPurchaseInvoices(): Promise<number> {
+  return prisma.purchaseInvoice.count({ where: OPEN_PURCHASE_INVOICE_WHERE });
+}
+
 export async function listPurchaseInvoices(
   filter: InvoiceListFilter,
 ): Promise<PurchaseInvoiceListResponse> {
-  const openWhere: Prisma.PurchaseInvoiceWhereInput = {
-    lines: { some: { status: { in: OPEN_LINE_STATUSES } } },
-  };
+  const openWhere = OPEN_PURCHASE_INVOICE_WHERE;
   const [invoices, openInvoiceCount, openLineCount, lastSync] = await Promise.all([
     prisma.purchaseInvoice.findMany({
       where: filter === InvoiceListFilter.Open ? openWhere : undefined,

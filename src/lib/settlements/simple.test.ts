@@ -39,6 +39,9 @@ function row(p: Partial<SettlementRow> & Pick<SettlementRow, "idno" | "state" | 
     debtSince: null,
     debtDays: null,
     openInvoiceCount: 0,
+    overdue: 0,
+    lastPaymentInAt: null,
+    lastPaymentOutAt: null,
     mutual: false,
     ...p,
   };

@@ -16,6 +16,7 @@ import {
   isAccountantPageAllowed,
   isAccountantSessionToken,
 } from "@/lib/accountantAccess";
+import { legacyBookkeepingRedirect } from "@/lib/bookkeeping/nav";
 
 /** `?lang=ru` on a storefront link (e-mails): the page renders in it and the choice sticks. */
 function shopLangParam(request: NextRequest): "ro" | "ru" | "en" | null {
@@ -150,6 +151,9 @@ export function middleware(request: NextRequest) {
       if (isAccountantSessionToken(adminToken) && !isAccountantPageAllowed(pathname)) {
         return NextResponse.redirect(new URL(ACCOUNTANT_HOME, request.url));
       }
+      // Old «Бухгалтерия» URLs (Сверка, Взаиморасчёты, Продажи) → the new tabs.
+      const legacy = legacyBookkeepingRedirect(pathname, request.nextUrl.searchParams);
+      if (legacy) return NextResponse.redirect(new URL(legacy, request.url), 307);
       return NextResponse.next();
     }
     // Logged-in customer accidentally inside the admin area -> back to cabinet.

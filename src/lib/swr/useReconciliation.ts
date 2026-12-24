@@ -33,6 +33,7 @@ export function useReconciliationQueue(
   page = 1,
   pageSize = 50,
   payerIdno?: string,
+  enabled = true,
 ) {
   const params = new URLSearchParams();
   if (statementId) params.set("statementId", statementId);
@@ -46,7 +47,7 @@ export function useReconciliationQueue(
     page: number;
     pageSize: number;
     totalPages: number;
-  }>(key, fetcher, { revalidateOnFocus: false, keepPreviousData: true });
+  }>(enabled ? key : null, fetcher, { revalidateOnFocus: false, keepPreviousData: true });
   return {
     rows: data?.rows ?? null,
     total: data?.total ?? 0,
@@ -109,6 +110,8 @@ export function useBankLedger(filters: {
   dateTo?: string;
   page?: number;
   pageSize?: number;
+  /** false: no request (the page shows another part). */
+  enabled?: boolean;
 } = {}) {
   const {
     direction = "",
@@ -116,6 +119,7 @@ export function useBankLedger(filters: {
     dateTo,
     page = 1,
     pageSize = 50,
+    enabled = true,
   } = filters;
   const params = new URLSearchParams();
   params.set("page", String(page));
@@ -130,7 +134,7 @@ export function useBankLedger(filters: {
     page: number;
     pageSize: number;
     totalPages: number;
-  }>(key, fetcher, { revalidateOnFocus: false, keepPreviousData: true });
+  }>(enabled ? key : null, fetcher, { revalidateOnFocus: false, keepPreviousData: true });
   return {
     transactions: data?.transactions ?? null,
     total: data?.total ?? 0,

@@ -1,11 +1,11 @@
 import { redirect } from "next/navigation";
-import { getBookkeepingSessionUser } from "@/lib/auth";
-import { canViewBookkeeping } from "@/lib/roles";
-import ReconciliationPageClient from "../../../_components/ReconciliationPageClient";
+import { legacyReconciliationTarget } from "@/lib/bookkeeping/nav";
 
-export default async function AdminBookkeepingReconciliationPage() {
-  const user = await getBookkeepingSessionUser();
-  if (!user) redirect("/admin/login");
-  if (!canViewBookkeeping(user.role)) redirect("/admin/orders");
-  return <ReconciliationPageClient />;
+/** Old «Сверка»: queue → «Сегодня», bank → «Документы», debtors / act → «Клиенты» / firm card. */
+export default async function AdminBookkeepingReconciliationPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  redirect(legacyReconciliationTarget(await searchParams));
 }

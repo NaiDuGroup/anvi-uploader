@@ -144,6 +144,10 @@ interface DetailsDict {
   jobRetry: string;
   jobFailed: (error: string) => string;
   jobStale: (lastOkAt: string | null) => string;
+  /** «Срок оплаты» changed with the start date. */
+  paymentTerm: (days: number) => string;
+  /** «Деньги без фактуры»: advance / refund / taken back. */
+  moneyDecision: (decision: string | null) => string;
 }
 
 function makeDetails(w: DetailsDict): SettlementExtraLabels["journal"]["details"] {
@@ -164,6 +168,7 @@ function makeDetails(w: DetailsDict): SettlementExtraLabels["journal"]["details"
     }
     if (action === "opening_balance_set" && str(d.asOfDate)) parts.push(w.asOf(String(d.asOfDate)));
     if (action === "cutover_set" && str(d.startDate)) parts.push(w.cutover(String(d.startDate), d.carryMonths));
+    if (action === "cutover_set" && typeof d.paymentTermDays === "number") parts.push(w.paymentTerm(d.paymentTermDays));
     if (action === "statement_deleted") {
       const file = str(d.fileName);
       if (file) parts.push(file);
@@ -194,6 +199,13 @@ function makeDetails(w: DetailsDict): SettlementExtraLabels["journal"]["details"
       }
     }
     if (action === "job_stale_alert") parts.push(w.jobStale(str(d.lastOkAt)));
+    if (action === "money_decision") {
+      const payer = str(d.payer);
+      if (payer) parts.push(payer);
+      const date = str(d.date);
+      if (date) parts.push(date);
+      parts.push(w.moneyDecision(str(d.decision)));
+    }
     if (action === "cash_paid_marked" || action === "cash_paid_unmarked") {
       const src = str(d.source);
       if (src) parts.push(w.cashSources[src] ?? src);
@@ -420,6 +432,7 @@ const RU: SettlementExtraLabels = {
       job_stale_alert: "Данные устарели (предупреждение)",
       auto_replan: "Автоперенос: платёж с номером фактуры занял свою фактуру",
       replan: "Перенёс оплату на фактуру из назначения",
+      money_decision: "Деньги без фактуры",
     },
     colAt: "Когда",
     colUser: "Кто",
@@ -464,6 +477,8 @@ const RU: SettlementExtraLabels = {
       bankApiHistory: "старый период (по дате и сумме)",
       jobFailed: (e) => `не прошла: ${e}`,
       jobStale: (at) => (at ? `нет успешной загрузки с ${formatChisinauShort(at)}` : "ещё ни разу не загружалось"),
+      paymentTerm: (n) => `срок оплаты ${n} дн.`,
+      moneyDecision: (v) => (v === "advance" ? "аванс — фактура будет" : v === "refund" ? "вернуть деньги" : "снова на «Сегодня»"),
     }),
     openFull: "Весь журнал",
   },
@@ -668,6 +683,7 @@ const RO: SettlementExtraLabels = {
       job_stale_alert: "Date învechite (avertizare)",
       auto_replan: "Redistribuire automată: plata cu numărul facturii și-a luat factura",
       replan: "Plata mutată pe factura din destinație",
+      money_decision: "Bani fără factură",
     },
     colAt: "Când",
     colUser: "Cine",
@@ -712,6 +728,8 @@ const RO: SettlementExtraLabels = {
       bankApiHistory: "perioadă veche (după dată și sumă)",
       jobFailed: (e) => `eșuat: ${e}`,
       jobStale: (at) => (at ? `nicio încărcare reușită din ${formatChisinauShort(at)}` : "nu s-a încărcat niciodată"),
+      paymentTerm: (n) => `termen de plată ${n} zile`,
+      moneyDecision: (v) => (v === "advance" ? "avans — factura va fi" : v === "refund" ? "de returnat banii" : "din nou pe «Azi»"),
     }),
     openFull: "Tot jurnalul",
   },
@@ -916,6 +934,7 @@ const EN: SettlementExtraLabels = {
       job_stale_alert: "Data out of date (warning)",
       auto_replan: "Auto re-plan: payment citing its invoice took it back",
       replan: "Moved payment to the invoice cited in the purpose",
+      money_decision: "Money without an invoice",
     },
     colAt: "When",
     colUser: "Who",
@@ -960,6 +979,8 @@ const EN: SettlementExtraLabels = {
       bankApiHistory: "old period (by date and amount)",
       jobFailed: (e) => `failed: ${e}`,
       jobStale: (at) => (at ? `no successful load since ${formatChisinauShort(at)}` : "never loaded yet"),
+      paymentTerm: (n) => `payment term ${n} days`,
+      moneyDecision: (v) => (v === "advance" ? "advance — invoice to follow" : v === "refund" ? "refund the money" : "back on «Today»"),
     }),
     openFull: "Full log",
   },

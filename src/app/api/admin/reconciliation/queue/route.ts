@@ -11,6 +11,7 @@ import {
   toSerializableBankTransaction,
 } from "@/lib/reconciliation/serialize";
 import { loadOperationalIdnos } from "@/lib/reconciliation/operational";
+import { QUEUE_STATUSES } from "@/lib/reconciliation/queueWhere";
 
 export const runtime = "nodejs";
 
@@ -47,7 +48,7 @@ export async function GET(request: NextRequest) {
       // must never land on an empty list because the credit was ignored.
       ...(includeMatched || payerIdno
         ? {}
-        : { matchStatus: { in: ["UNMATCHED", "SUGGESTED"] } }),
+        : { matchStatus: { in: [...QUEUE_STATUSES] } }),
       // The filter also overrides the operational exclusion: the accountant
       // asked for this counterparty by name.
       ...(payerIdno

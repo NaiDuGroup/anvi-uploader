@@ -30,6 +30,9 @@ const SEG = "[^/]+";
 const READ_PATTERNS: readonly RegExp[] = [
   // «Данные обновлены» strip (every tab)
   /^\/api\/admin\/bookkeeping\/data-freshness$/,
+  // «Сегодня» + debt book («Клиенты» / «Поставщики»)
+  /^\/api\/admin\/bookkeeping\/today$/,
+  /^\/api\/admin\/bookkeeping\/debts$/,
   // Сверка
   /^\/api\/admin\/bank-statements$/,
   new RegExp(`^/api/admin/bank-statements/${SEG}$`),

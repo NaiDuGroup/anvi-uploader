@@ -53,6 +53,7 @@ function scenario(opts: {
   opening?: Record<string, number>;
   openingDates?: Record<string, string>;
   now?: string;
+  paymentTermDays?: number;
 }) {
   const invoices: SalesBalanceInvoice[] = (opts.invoices ?? []).map((i) => ({
     totalAmount: d(i.total),
@@ -164,6 +165,7 @@ function scenario(opts: {
     openingBalances: new Map(Object.entries(opts.opening ?? {})),
     openingDates: new Map(Object.entries(opts.openingDates ?? {}).map(([k, v]) => [k, day(v)])),
     now: day(opts.now ?? "2026-12-03"),
+    paymentTermDays: opts.paymentTermDays,
   };
   const result = computeSettlements(input);
   const row = (idno: string): SettlementRow | undefined => result.rows.find((r) => r.idno === idno);
@@ -755,5 +757,52 @@ describe("computeSettlements: debt age", () => {
     ]);
     const total = result.summary.theyOweAging.reduce((s, b) => s + b.sum, 0);
     expect(total).toBe(result.summary.theyOwe);
+  });
+});
+
+describe("payment term: «просрочено» part of a client debt (one rule)", () => {
+  const invoices = [
+    { buyer: CLIENT, total: 1000, date: "2026-11-01", doc: "A1" },
+    { buyer: CLIENT, total: 500, date: "2026-11-25", doc: "A2" },
+  ];
+
+  it("only invoices older than the term are overdue (default 14 days)", () => {
+    const { row, result } = scenario({ invoices, now: "2026-12-03" });
+    // A1 is 32 days old (overdue), A2 is 8 days old (not yet).
+    expect(row(CLIENT)).toMatchObject({ balance: 1500, overdue: 1000, debtDays: 32 });
+    expect(result.summary.theyOweOverdue).toBe(1000);
+    expect(result.summary.theyOweOverdueCount).toBe(1);
+  });
+
+  it("a longer term in the settings makes nothing overdue; a shorter one makes both", () => {
+    expect(scenario({ invoices, paymentTermDays: 40 }).row(CLIENT)!.overdue).toBe(0);
+    expect(scenario({ invoices, paymentTermDays: 5 }).row(CLIENT)!.overdue).toBe(1500);
+  });
+
+  it("payments cover the oldest invoices first (FIFO): a part payment leaves the new invoice open", () => {
+    const { row } = scenario({
+      invoices,
+      credits: [{ id: "p1", payer: CLIENT, amount: 1000, date: "2026-11-20" }],
+    });
+    expect(row(CLIENT)).toMatchObject({ balance: 500, overdue: 0, lastPaymentInAt: day("2026-11-20").toISOString() });
+  });
+
+  it("suppliers and overpaying clients have no overdue part", () => {
+    const { row } = scenario({
+      invoices: [{ buyer: CLIENT, total: 100, date: "2026-09-01", doc: "A1" }],
+      credits: [{ id: "p1", payer: CLIENT, amount: 300, date: "2026-09-10" }],
+      purchases: [{ supplier: SUPPLIER, total: 700, date: "2026-09-01", doc: "S1" }],
+    });
+    expect(row(CLIENT)).toMatchObject({ state: "they_overpaid", overdue: 0 });
+    expect(row(SUPPLIER)).toMatchObject({ state: "we_owe", overdue: 0, lastPaymentOutAt: null });
+  });
+
+  it("the legacy debtor report uses the same term", () => {
+    const { sales, operationalIdnos } = scenario({ invoices: [{ buyer: CLIENT, total: 100, date: "2026-11-01", doc: "A1" }] });
+    const data = { balances: sales, ownIdno: OWN, operationalSet: new Set(operationalIdnos), dbExclusions: [] };
+    const now = day("2026-11-20").getTime();
+    // 19 days old: 5 days past a 14-day term, not overdue with a 30-day term.
+    expect(buildBalanceReport(data, now).debtors[0]!.daysOverdue).toBe(5);
+    expect(buildBalanceReport(data, now, 30).debtors[0]!.daysOverdue).toBeNull();
   });
 });

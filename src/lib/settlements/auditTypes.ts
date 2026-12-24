@@ -35,6 +35,8 @@ export const AUDIT_ACTIONS = [
    */
   "auto_replan",
   "replan",
+  /** «Деньги без фактуры»: «Аванс — фактура будет» / «Вернуть деньги» set or taken back. */
+  "money_decision",
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];

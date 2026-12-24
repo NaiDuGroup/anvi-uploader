@@ -116,6 +116,15 @@ export interface SettlementRow {
   debtDays: number | null;
   /** Invoices still (partly) open on the owing side; 0 when none. */
   openInvoiceCount: number;
+  /**
+   * they_owe only: the part of the balance on invoices older than the payment
+   * term («Срок оплаты», accounting settings), MDL; 0 otherwise.
+   */
+  overdue: number;
+  /** Latest incoming payment from them (ISO), null when none. */
+  lastPaymentInAt: string | null;
+  /** Latest payment to them: bank, card, B/f (ISO), null when none. */
+  lastPaymentOutAt: string | null;
   /** Both our sales and their purchase invoices: the balance nets the two sides. */
   mutual: boolean;
 }
@@ -149,6 +158,10 @@ export interface SettlementSummary {
   weOweAging: AgingBucket[];
   /** Supplier invoices marked «Оплачено наличными» (live, not B/f), all parties. */
   cashPaid: CashPaidSummary;
+  /** Part of «Нам должны» past the payment term, MDL. */
+  theyOweOverdue: number;
+  /** Clients with an overdue part. */
+  theyOweOverdueCount: number;
 }
 
 export type CardMerchantSource = "alias" | "ignored" | "name" | "amount" | "mixed" | null;
@@ -245,6 +258,8 @@ export interface SettlementsResponse {
   checks?: SettlementChecks | null;
   /** «Дата начала учёта» the report was built with. */
   cutover?: CutoverDto | null;
+  /** «Срок оплаты, дней» the overdue parts were computed with. */
+  paymentTermDays?: number;
   generatedAt: string;
 }
 

@@ -26,6 +26,7 @@ import { resolveCategory } from "./categories";
 import { receiptsNotCoveredByCard } from "./cardPurchases";
 import { summarizeCash, type CashSource } from "./cashPaid";
 import { agingBucketOf, chisinauDaysSince, emptyAging, fifoDebtAge, type DebtItem } from "./debtAge";
+import { DEFAULT_PAYMENT_TERM_DAYS, overdueCents } from "./paymentTerm";
 import {
   computeOpening,
   dayToDate,
@@ -131,6 +132,8 @@ export interface SettlementInput {
   openingDates?: ReadonlyMap<string, Date>;
   /** «Today» for debt ages (tests); defaults to now. */
   now?: Date;
+  /** «Срок оплаты, дней» for the overdue part (accounting settings); default 14. */
+  paymentTermDays?: number;
   /**
    * «Дата начала учёта»: documents before a party's start are left out and the
    * opening is computed (manual openings on/after the start win; earlier ones are ignored).
@@ -176,6 +179,8 @@ interface Acc {
   salesInvoiceCount: number;
   purchaseInvoiceCount: number;
   last: number;
+  /** Latest incoming payment (ms), 0 = none. */
+  lastIn: number;
   paidOut: Array<{ amount: number; date: Date; document: string }>;
   /** Dated documents per side, for the debt age (cents). */
   salesItems: DebtItem[];
@@ -285,6 +290,13 @@ function duplicatePaymentFlags(
   return flags;
 }
 
+/** Latest dated payment (ISO), null when none. */
+function lastOf(list: ReadonlyArray<{ date: Date }>): string | null {
+  let last = 0;
+  for (const p of list) if (p.date.getTime() > last) last = p.date.getTime();
+  return last > 0 ? new Date(last).toISOString() : null;
+}
+
 export function computeSettlements(input: SettlementInput): SettlementResult {
   const accs = new Map<string, Acc>();
   const get = (idno: string, name: string | null): Acc => {
@@ -312,6 +324,7 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
         salesInvoiceCount: 0,
         purchaseInvoiceCount: 0,
         last: 0,
+        lastIn: 0,
         paidOut: [],
         salesItems: [],
         purchaseItems: [],
@@ -529,6 +542,12 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
       list.push({ ...c, date: c.bookingDate });
       paymentsByOwner.set(owner, list);
     }
+    if (c.matchStatus !== "IGNORED" && cents(c.amount) > 0) {
+      for (const owner of new Set(owners)) {
+        const acc = accs.get(owner);
+        if (acc && c.bookingDate.getTime() > acc.lastIn) acc.lastIn = c.bookingDate.getTime();
+      }
+    }
     if (c.counterpartyIdno && accs.has(c.counterpartyIdno)) {
       const acc = accs.get(c.counterpartyIdno)!;
       touch(acc, c.bookingDate);
@@ -563,8 +582,12 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
     theyOweAging: emptyAging(),
     weOweAging: emptyAging(),
     cashPaid: summarizeCash(cashItems),
+    theyOweOverdue: 0,
+    theyOweOverdueCount: 0,
   };
   const now = input.now ?? new Date();
+  const termDays = input.paymentTermDays ?? DEFAULT_PAYMENT_TERM_DAYS;
+  let overdueSum = 0;
   const agingCents = { theyOwe: [0, 0, 0, 0, 0], weOwe: [0, 0, 0, 0, 0] };
   const sumCents = { theyOwe: 0, weOwe: 0, weOverpaid: 0, theyOverpaid: 0 };
 
@@ -673,6 +696,12 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
           ? fifoDebtAge(acc.purchaseItems, -balance)
           : null;
     const debtDays = age ? chisinauDaysSince(age.since, now) : null;
+    // «Просрочено»: client debts only (the part on invoices older than the payment term).
+    const overdue = state === "they_owe" && age ? Math.min(overdueCents(age.open, now, termDays), balance) : 0;
+    if (overdue > 0) {
+      overdueSum += overdue;
+      summary.theyOweOverdueCount += 1;
+    }
     if (age && debtDays !== null) {
       const side = state === "they_owe" ? "theyOwe" : "weOwe";
       const buckets = side === "theyOwe" ? summary.theyOweAging : summary.weOweAging;
@@ -708,6 +737,9 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
       debtSince: age ? age.since.toISOString() : null,
       debtDays,
       openInvoiceCount: age?.openCount ?? 0,
+      overdue: mdl(overdue),
+      lastPaymentInAt: acc.lastIn > 0 ? new Date(acc.lastIn).toISOString() : null,
+      lastPaymentOutAt: lastOf(acc.paidOut),
       mutual: acc.salesInvoiceCount > 0 && acc.purchaseInvoiceCount > 0,
     });
   }
@@ -716,6 +748,7 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
   summary.weOwe = mdl(sumCents.weOwe);
   summary.weOverpaid = mdl(sumCents.weOverpaid);
   summary.theyOverpaid = mdl(sumCents.theyOverpaid);
+  summary.theyOweOverdue = mdl(overdueSum);
   summary.theyOweAging.forEach((b, i) => (b.sum = mdl(agingCents.theyOwe[i]!)));
   summary.weOweAging.forEach((b, i) => (b.sum = mdl(agingCents.weOwe[i]!)));
 

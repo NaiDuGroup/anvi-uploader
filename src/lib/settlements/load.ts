@@ -28,6 +28,7 @@ import {
   type OpeningBreakdown,
 } from "./cutover";
 import { loadCutoverSettings } from "./cutoverLoad";
+import { loadPaymentTermDays } from "./paymentTermLoad";
 import {
   attributeCardPurchases,
   receiptsNotCoveredByCard,
@@ -432,6 +433,23 @@ export interface SettlementsInternals {
   names: Map<string, string>;
   /** «Дата начала учёта» the report was built with. */
   cutover: Cutover;
+  /** Incoming bank payments with the part linked to sales invoices (for «Деньги без фактуры»). */
+  credits: SettlementsCredit[];
+  /** «Срок оплаты, дней» the report was built with. */
+  paymentTermDays: number;
+}
+
+/** An incoming payment as the debt book needs it. */
+export interface SettlementsCredit {
+  id: string;
+  amount: number;
+  bookingDate: Date;
+  counterpartyIdno: string | null;
+  counterpartyName: string | null;
+  purpose: string | null;
+  matchStatus: string;
+  /** Sum linked to sales invoices (bank fee write-offs included). */
+  allocated: number;
 }
 
 /** Bulk-loads both sides (a handful of queries, no per-party lookups). */
@@ -454,6 +472,7 @@ export async function computeSettlementsReportFull(): Promise<{
     openingBalances,
     cutoverSettings,
     supplierLinks,
+    paymentTermDays,
   ] = await Promise.all([
       loadSalesBalanceData(),
       prisma.fiscalInvoice.findMany({
@@ -482,6 +501,8 @@ export async function computeSettlementsReportFull(): Promise<{
           amount: true,
           bookingDate: true,
           counterpartyIdno: true,
+          counterpartyName: true,
+          purpose: true,
           matchStatus: true,
           documentNumber: true,
           allocations: {
@@ -512,6 +533,7 @@ export async function computeSettlementsReportFull(): Promise<{
       loadOpeningBalances(),
       loadCutoverSettings(),
       loadSupplierLinks(),
+      loadPaymentTermDays(),
     ]);
   const cutover = buildCutover(cutoverSettings, openingBalances.dates);
 
@@ -608,6 +630,7 @@ export async function computeSettlementsReportFull(): Promise<{
     openingDates: openingBalances.dates,
     cutover,
     salesSides,
+    paymentTermDays,
   });
 
   const rowName = new Map(result.rows.map((r) => [r.idno, r.name]));
@@ -617,7 +640,13 @@ export async function computeSettlementsReportFull(): Promise<{
   );
 
   return {
-    report: { ...result, cardPayments, cutover: cutoverDto(cutover), generatedAt: new Date().toISOString() },
+    report: {
+      ...result,
+      cardPayments,
+      cutover: cutoverDto(cutover),
+      paymentTermDays,
+      generatedAt: new Date().toISOString(),
+    },
     internals: {
       purchases,
       debits: debitRows,
@@ -627,6 +656,20 @@ export async function computeSettlementsReportFull(): Promise<{
       salesInvoices,
       names,
       cutover,
+      credits: credits.map((c) => ({
+        id: c.id,
+        amount: num(c.amount),
+        bookingDate: c.bookingDate,
+        counterpartyIdno: c.counterpartyIdno,
+        counterpartyName: c.counterpartyName,
+        purpose: c.purpose,
+        matchStatus: c.matchStatus,
+        allocated:
+          Math.round(
+            c.allocations.reduce((t, a) => t + num(a.amount) * 100 + (a.feeWriteOff == null ? 0 : num(a.feeWriteOff) * 100), 0),
+          ) / 100,
+      })),
+      paymentTermDays,
     },
   };
 }

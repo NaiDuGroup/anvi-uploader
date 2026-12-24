@@ -1,15 +1,7 @@
 import { redirect } from "next/navigation";
-import { getBookkeepingSessionUser } from "@/lib/auth";
-import { canViewBookkeeping } from "@/lib/roles";
-import FiscalInvoicesPageClient from "../../../_components/FiscalInvoicesPageClient";
+import { BOOKKEEPING_ROUTES } from "@/lib/bookkeeping/nav";
 
-export default async function AdminBookkeepingSalesPage() {
-  const user = await getBookkeepingSessionUser();
-  if (!user) redirect("/admin/login");
-  if (!canViewBookkeeping(user.role)) redirect("/admin/orders");
-  return (
-    <main className="mx-auto w-full max-w-[1600px] px-4 py-5 sm:px-5 sm:py-6">
-      <FiscalInvoicesPageClient />
-    </main>
-  );
+/** Old path — sales now live under «Документы». */
+export default function AdminBookkeepingSalesPage() {
+  redirect(BOOKKEEPING_ROUTES.docsSales);
 }

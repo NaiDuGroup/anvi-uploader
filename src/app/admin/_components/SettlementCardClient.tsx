@@ -4,7 +4,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import useSWR from "swr";
 import { toast } from "sonner";
-import { ArrowLeft, ChevronDown, Download, FileSpreadsheet, Loader2, Pencil } from "lucide-react";
+import { ArrowLeft, BellRing, ChevronDown, Download, FileSpreadsheet, Loader2, Pencil } from "lucide-react";
+import { useSearchParams } from "next/navigation";
+import { getBookkeepingLabels } from "@/lib/bookkeeping/labels";
+import { BOOKKEEPING_ROUTES } from "@/lib/bookkeeping/nav";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { MenuSelect } from "@/components/ui/MenuSelect";
@@ -46,6 +49,8 @@ export default function SettlementCardClient({ idno, role }: { idno: string; rol
   const C = L.cardPage;
   const X = getSettlementExtraLabels(locale);
   const S = getSimpleLabels(locale);
+  const B = getBookkeepingLabels(locale);
+  const fromSuppliers = useSearchParams()?.get("from") === "suppliers";
   const [journalKey, setJournalKey] = useState(0);
   const money = (n: number) => formatMoney(n.toFixed(2), "MDL", locale);
   const today = useMemo(() => dayKeyOf(new Date()), []);
@@ -147,6 +152,9 @@ export default function SettlementCardClient({ idno, role }: { idno: string; rol
       : ledgerState(data.totals, data.opening, data.balance, data.cutover?.openingSplit)
     : "settled";
 
+  // «Назад»: where the card was opened from, else the side the balance is on.
+  const backToSuppliers = fromSuppliers || cardState === "we_owe" || cardState === "we_overpaid";
+
   function downloadCsv() {
     if (!data) return;
     const opening = ledgerOpening(data, L);
@@ -173,11 +181,11 @@ export default function SettlementCardClient({ idno, role }: { idno: string; rol
   return (
     <div className="space-y-4">
       <Link
-        href="/admin/bookkeeping/settlements"
+        href={backToSuppliers ? BOOKKEEPING_ROUTES.suppliers : BOOKKEEPING_ROUTES.clients}
         className="inline-flex min-h-10 items-center gap-1 text-sm text-gray-500 hover:text-gray-900 md:min-h-0"
       >
         <ArrowLeft className="h-4 w-4" />
-        {C.back}
+        {backToSuppliers ? B.card.backSuppliers : B.card.backClients}
       </Link>
 
       {error && !data ? (
@@ -236,33 +244,6 @@ export default function SettlementCardClient({ idno, role }: { idno: string; rol
             </div>
           </div>
 
-          {!hasPeriod &&
-          data.entries.length === 0 &&
-          !data.openingBalance &&
-          !data.cutover?.openingAmount &&
-          !data.cutover?.archive.length ? (
-            <p className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-500">{C.notFound}</p>
-          ) : null}
-
-          {/* «Вопросы бухгалтеру»: this counterparty's open questions + «Спросить бухгалтера». */}
-          <CounterpartyQuestionsPanel idno={data.idno} name={data.name === "—" ? null : data.name} role={role} />
-
-          <OpeningBalancePanel
-            idno={idno}
-            value={data.openingBalance}
-            firstDocumentDate={data.firstDocumentDate}
-            cutover={data.cutover ?? null}
-            L={L}
-            money={money}
-            onSaved={async (openingBalance) => {
-              // Show the saved value right away, then wait for the recomputed balances.
-              await mutate((d) => (d && openingBalance !== undefined ? { ...d, openingBalance } : d), { revalidate: false });
-              // mutate() without data resolves only after the re-fetch (with data it doesn't wait).
-              await mutate();
-              setJournalKey((k) => k + 1);
-            }}
-          />
-
           {/* Period + act */}
           <div className="flex flex-col gap-3 rounded-xl border border-gray-200 bg-white p-3 shadow-sm lg:flex-row lg:items-center lg:justify-between">
             <div className="flex flex-col gap-2 md:flex-row md:flex-wrap md:items-center">
@@ -316,7 +297,8 @@ export default function SettlementCardClient({ idno, role }: { idno: string; rol
               ) : null}
               {isLoading ? <Loader2 className="h-4 w-4 animate-spin text-gray-400" /> : null}
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="hidden text-sm font-semibold text-gray-900 lg:inline">{B.card.actTitle}</span>
               <MenuSelect<"ru" | "ro">
                 className="w-auto shrink-0"
                 buttonClassName="h-10 rounded-md px-2 text-xs text-gray-800 shadow-none md:h-9"
@@ -338,8 +320,49 @@ export default function SettlementCardClient({ idno, role }: { idno: string; rol
                 <span className="hidden sm:inline">{S.card.csv}</span>
                 <span className="sm:hidden">CSV</span>
               </Button>
+              {/* Stage 2: payment reminders. */}
+              <span title={B.card.remindSoon} className="inline-flex flex-1 md:flex-none">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled
+                  aria-disabled
+                  aria-label={`${B.card.remind} — ${B.card.remindSoon}`}
+                  className="pointer-events-none h-10 w-full gap-1.5 md:h-9"
+                >
+                  <BellRing className="h-4 w-4" />
+                  {B.card.remind}
+                </Button>
+              </span>
             </div>
           </div>
+
+          {!hasPeriod &&
+          data.entries.length === 0 &&
+          !data.openingBalance &&
+          !data.cutover?.openingAmount &&
+          !data.cutover?.archive.length ? (
+            <p className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-500">{C.notFound}</p>
+          ) : null}
+
+          {/* «Вопросы бухгалтеру»: this counterparty's open questions + «Спросить бухгалтера». */}
+          <CounterpartyQuestionsPanel idno={data.idno} name={data.name === "—" ? null : data.name} role={role} />
+
+          <OpeningBalancePanel
+            idno={idno}
+            value={data.openingBalance}
+            firstDocumentDate={data.firstDocumentDate}
+            cutover={data.cutover ?? null}
+            L={L}
+            money={money}
+            onSaved={async (openingBalance) => {
+              // Show the saved value right away, then wait for the recomputed balances.
+              await mutate((d) => (d && openingBalance !== undefined ? { ...d, openingBalance } : d), { revalidate: false });
+              // mutate() without data resolves only after the re-fetch (with data it doesn't wait).
+              await mutate();
+              setJournalKey((k) => k + 1);
+            }}
+          />
 
           {/* Totals */}
           {t ? (

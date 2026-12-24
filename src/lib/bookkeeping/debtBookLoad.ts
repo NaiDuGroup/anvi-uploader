@@ -1,0 +1,103 @@
+/**
+ * Server loaders for the debt book («Клиенты» / «Поставщики») and «Сегодня».
+ * One bulk settlements load per request (a handful of queries, no per-party lookups).
+ */
+import { prisma } from "@/lib/prisma";
+import { countQuestions } from "@/lib/accountantQuestions/server";
+import { countOpenPurchaseInvoices } from "@/lib/purchasing/purchaseQueries";
+import { loadOperationalIdnos } from "@/lib/reconciliation/operational";
+import { queueWhere } from "@/lib/reconciliation/queueWhere";
+import { loadSettlementsWithChecksFull } from "@/lib/settlements/checksLoad";
+import { computeSettlementsReportFull, type SettlementsInternals } from "@/lib/settlements/load";
+import type { CutoverDto } from "@/lib/settlements/cutover";
+import type { SettlementRow, SettlementsResponse } from "@/lib/settlements/types";
+import {
+  buildToday,
+  MONEY_DECISION_PREFIX,
+  moneyDecisionsFrom,
+  moneyWithoutInvoice,
+  sideOf,
+  summarizeClients,
+  summarizeSuppliers,
+  type ClientSummary,
+  type DebtSide,
+  type MoneyItem,
+  type SupplierSummary,
+  type TodayResponse,
+} from "./debtBook";
+
+export interface DebtBookRow extends SettlementRow {
+  side: DebtSide;
+}
+
+export interface DebtBookResponse {
+  rows: DebtBookRow[];
+  clients: ClientSummary;
+  suppliers: SupplierSummary;
+  /** All payments without an invoice, decided ones included (marked). */
+  money: MoneyItem[];
+  paymentTermDays: number;
+  cutover: CutoverDto | null;
+  generatedAt: string;
+}
+
+async function loadMoney(report: SettlementsResponse, internals: SettlementsInternals): Promise<MoneyItem[]> {
+  const decisions = await prisma.settlementCheckDismissal.findMany({
+    where: { signalKey: { startsWith: MONEY_DECISION_PREFIX } },
+    select: { signalKey: true, note: true, dismissedByName: true, createdAt: true },
+  });
+  return moneyWithoutInvoice({
+    rows: report.rows,
+    credits: internals.credits,
+    cutover: internals.cutover,
+    decisions: moneyDecisionsFrom(decisions),
+  });
+}
+
+export async function loadDebtBook(): Promise<DebtBookResponse> {
+  const { report, internals } = await computeSettlementsReportFull();
+  const money = await loadMoney(report, internals);
+  const rows: DebtBookRow[] = [];
+  for (const r of report.rows) {
+    const side = sideOf(r);
+    // The flags are «Проверить» material; the list does not need them.
+    if (side) rows.push({ ...r, flags: [], side });
+  }
+  return {
+    rows,
+    clients: summarizeClients(report.rows),
+    suppliers: summarizeSuppliers(report.rows),
+    money,
+    paymentTermDays: internals.paymentTermDays,
+    cutover: report.cutover ?? null,
+    generatedAt: report.generatedAt,
+  };
+}
+
+async function loadQueueCounts(): Promise<{ suggested: number; unmatched: number }> {
+  const where = queueWhere([...(await loadOperationalIdnos())]);
+  const groups = await prisma.bankTransaction.groupBy({ by: ["matchStatus"], where, _count: { _all: true } });
+  const of = (s: string) => groups.find((g) => g.matchStatus === s)?._count._all ?? 0;
+  return { suggested: of("SUGGESTED"), unmatched: of("UNMATCHED") };
+}
+
+export async function loadToday(now: Date = new Date()): Promise<TodayResponse> {
+  const [{ report, internals }, queue, purchasesToReview, questions] = await Promise.all([
+    loadSettlementsWithChecksFull(),
+    loadQueueCounts(),
+    countOpenPurchaseInvoices(),
+    countQuestions(),
+  ]);
+  const money = await loadMoney(report, internals);
+  return buildToday({
+    now,
+    paymentTermDays: internals.paymentTermDays,
+    rows: report.rows,
+    summary: report.summary,
+    signals: report.checks ? report.checks.signals : null,
+    money,
+    queue,
+    purchasesToReview,
+    questions: { open: questions.open ?? 0, answered: questions.answered ?? 0 },
+  });
+}

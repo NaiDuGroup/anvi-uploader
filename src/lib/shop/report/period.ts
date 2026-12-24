@@ -42,8 +42,16 @@ export function dayStart(day: string, tz: string = SHOP_REPORT_TZ): Date {
 }
 
 /** The Chișinău calendar day (YYYY-MM-DD) of an instant. */
+/** One formatter per time zone: building an Intl.DateTimeFormat is costly (settlements call this per document). */
+const dayKeyFormatters = new Map<string, Intl.DateTimeFormat>();
+
 export function dayKeyOf(at: Date, tz: string = SHOP_REPORT_TZ): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(at);
+  let f = dayKeyFormatters.get(tz);
+  if (!f) {
+    f = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" });
+    dayKeyFormatters.set(tz, f);
+  }
+  return f.format(at);
 }
 
 export function addDays(day: string, delta: number): string {

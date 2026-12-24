@@ -1,15 +1,11 @@
 import { redirect } from "next/navigation";
-import { getBookkeepingSessionUser } from "@/lib/auth";
-import { canViewBookkeeping } from "@/lib/roles";
-import SettlementsPageClient from "../../../_components/SettlementsPageClient";
+import { legacySettlementsTarget } from "@/lib/bookkeeping/nav";
 
-export default async function AdminBookkeepingSettlementsPage() {
-  const user = await getBookkeepingSessionUser();
-  if (!user) redirect("/admin/login");
-  if (!canViewBookkeeping(user.role)) redirect("/admin/orders");
-  return (
-    <main className="mx-auto w-full max-w-[1600px] px-4 py-5 sm:px-5 sm:py-6">
-      <SettlementsPageClient role={user.role} />
-    </main>
-  );
+/** Old «Взаиморасчёты»: «Кто кому должен» → «Клиенты», Сальдо / Журнал → «Документы», Проверить → «Клиенты». */
+export default async function AdminBookkeepingSettlementsPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  redirect(legacySettlementsTarget(await searchParams));
 }

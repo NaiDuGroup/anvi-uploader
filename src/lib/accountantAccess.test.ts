@@ -25,6 +25,9 @@ const EXPECTED_ALLOWED = [
   "GET /api/admin/bank-transactions",
   // «Данные обновлены» strip on every «Бухгалтерия» tab (read-only).
   "GET /api/admin/bookkeeping/data-freshness",
+  // «Бухгалтерия» stage 1: debt book + «Сегодня» (read-only; money decisions stay super admin).
+  "GET /api/admin/bookkeeping/debts",
+  "GET /api/admin/bookkeeping/today",
   "GET /api/admin/file-by-key",
   "GET /api/admin/fiscal-invoices",
   "GET /api/admin/fiscal-invoices/[id]",
@@ -92,7 +95,7 @@ describe("accountant API allowlist (middleware)", () => {
   });
 
   it("never allows a write to bookkeeping (matching, categories, sync, imports, settlements …)", () => {
-    const bookkeeping = /^\/api\/admin\/(bank-statements|bank-transactions|reconciliation|fiscal-invoices|settlements|suppliers|purchase-invoices|supplier-mappings|business-expenses|accounting)(\/|$)/;
+    const bookkeeping = /^\/api\/admin\/(bank-statements|bank-transactions|reconciliation|fiscal-invoices|settlements|suppliers|purchase-invoices|supplier-mappings|business-expenses|accounting|bookkeeping)(\/|$)/;
     const writes = routes.filter((r) => bookkeeping.test(r.route)).flatMap((r) => r.methods.filter((m) => m !== "GET").map((m) => [m, r.sample] as const));
     expect(writes.length).toBeGreaterThan(20);
     for (const [m, p] of writes) expect(isAccountantApiAllowed(m, p), `${m} ${p}`).toBe(false);
@@ -127,6 +130,10 @@ describe("accountant pages", () => {
     expect(isAccountantPageAllowed("/admin/bookkeeping")).toBe(true);
     expect(isAccountantPageAllowed("/admin/bookkeeping/settlements/123")).toBe(true);
     expect(isAccountantPageAllowed("/admin/bookkeeping/questions")).toBe(true);
+    // Stage 1 structure: every new tab stays reachable.
+    for (const p of ["today", "clients", "clients/checks", "suppliers", "documents/sales", "documents/bank", "documents/statements", "documents/balances", "documents/journal"]) {
+      expect(isAccountantPageAllowed(`/admin/bookkeeping/${p}`)).toBe(true);
+    }
     expect(isAccountantPageAllowed("/admin/login")).toBe(true);
     expect(isAccountantPageAllowed("/admin/orders")).toBe(false);
     expect(isAccountantPageAllowed("/admin")).toBe(false);

@@ -132,6 +132,13 @@ async function buildChecks(
 }
 
 export async function loadSettlementsWithChecks(): Promise<SettlementsResponse> {
+  return (await loadSettlementsWithChecksFull()).report;
+}
+
+/** Same, with the raw inputs (the debt book / «Сегодня» reuse the incoming payments). */
+export async function loadSettlementsWithChecksFull(): Promise<
+  Awaited<ReturnType<typeof computeSettlementsReportFull>>
+> {
   const { report, internals } = await computeSettlementsReportFull();
   try {
     const checks = await buildChecks(report, internals);
@@ -141,5 +148,5 @@ export async function loadSettlementsWithChecks(): Promise<SettlementsResponse> 
     console.error("settlements: checks not built:", error);
     report.checks = null;
   }
-  return report;
+  return { report, internals };
 }
