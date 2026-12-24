@@ -5,6 +5,7 @@ import { DTF_PRINT_METHOD } from "@/lib/dtf/stockGarments";
 import { loadDtfSettings } from "@/lib/dtf/resolveDtfLine";
 import type { DtfSettings } from "@/lib/dtf/dtfSettings";
 import { finishedStock } from "@/lib/stock/unified/variantComponent";
+import { loadFirstReceivedAtByItem } from "@/lib/stock/unified/firstReceivedAtDb";
 import { shopStockCheckEnabled } from "@/lib/shop/stockSwitch";
 import {
   allShopSkus,
@@ -47,7 +48,8 @@ export function shopDtfPricing(settings: DtfSettings): CatalogDtfPricing {
  */
 export const loadShopCatalog = cache(async (lang: ShopLang, includeHidden = false): Promise<ShopCatalog> => {
   const { products } = await loadShopConfig(includeHidden);
-  const [items, presets, dtfSettings] = await Promise.all([
+  // A real promise: awaited twice below (the rows and their dates).
+  const itemsQuery = Promise.resolve(
     prisma.stockItem.findMany({
       where: { sku: { in: allShopSkus(products) }, category: { isActive: true } },
       select: {
@@ -76,6 +78,17 @@ export const loadShopCatalog = cache(async (lang: ShopLang, includeHidden = fals
         },
       },
     }),
+  );
+  // «Nou» and the new-first listings: first arrival of every item in one grouped query; a failure only drops the badge.
+  const datesQuery = itemsQuery.then((rows) =>
+    loadFirstReceivedAtByItem(prisma, rows.map((r) => r.id)).catch((error: unknown) => {
+      console.error("[shop] first arrival dates failed:", error);
+      return new Map<string, string>();
+    }),
+  );
+  const [items, firstReceived, presets, dtfSettings] = await Promise.all([
+    itemsQuery,
+    datesQuery,
     prisma.printPricePreset.findMany({
       where: { methodCode: DTF_PRINT_METHOD, isActive: true },
       orderBy: { sortOrder: "asc" },
@@ -94,6 +107,7 @@ export const loadShopCatalog = cache(async (lang: ShopLang, includeHidden = fals
     imageUrl: i.imageUrl,
     galleryImages: i.galleryImages,
     attributes: i.attributes,
+    firstReceivedAt: firstReceived.get(i.id) ?? null,
     variants: i.variants.map((v) => ({
       id: v.id,
       sku: v.sku,

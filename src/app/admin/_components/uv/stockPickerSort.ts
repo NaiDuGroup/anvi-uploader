@@ -6,6 +6,7 @@
  * in the UI language, as the list used to be. Pure — the dialog and the tests share it.
  */
 import { localizedDtfName } from "@/lib/dtf/stockGarments";
+import { NEW_ARRIVAL_DAYS, arrivalTime, isRecentArrival } from "@/lib/stock/newArrival";
 import type { UvLocalizedNames } from "@/lib/uv/dto";
 
 export type StockPickerSortMode = "newest" | "name";
@@ -15,10 +16,8 @@ export const STOCK_PICKER_SORT_MODES: readonly StockPickerSortMode[] = ["newest"
 /** localStorage key of the chosen order. */
 export const STOCK_PICKER_SORT_STORAGE_KEY = "stock-picker-sort";
 
-/** «Новинка» while the first arrival is at most this many days old. */
-export const STOCK_PICKER_NEW_DAYS = 30;
-
-const DAY_MS = 24 * 60 * 60 * 1000;
+/** «Новинка» while the first arrival is at most this many days old (the same window as the shop's «Nou»). */
+export const STOCK_PICKER_NEW_DAYS: number = NEW_ARRIVAL_DAYS;
 
 export interface SortablePickerItem {
   itemNames: UvLocalizedNames;
@@ -31,19 +30,12 @@ export function parseStockPickerSortMode(raw: unknown): StockPickerSortMode {
   return raw === "name" ? "name" : "newest";
 }
 
-function timeOf(iso: string | null | undefined): number | null {
-  if (!iso) return null;
-  const t: number = Date.parse(iso);
-  return Number.isFinite(t) ? t : null;
-}
+const timeOf = arrivalTime;
 
 /** In stock and first received within the last {@link STOCK_PICKER_NEW_DAYS} days (the card's «Новинка»). */
 export function isNewArrival(item: Pick<SortablePickerItem, "stockQuantity" | "firstReceivedAt">, now: Date): boolean {
   if (item.stockQuantity <= 0) return false;
-  const t: number | null = timeOf(item.firstReceivedAt);
-  if (t == null) return false;
-  const age: number = now.getTime() - t;
-  return age <= STOCK_PICKER_NEW_DAYS * DAY_MS;
+  return isRecentArrival(item.firstReceivedAt, now);
 }
 
 /**

@@ -23,6 +23,7 @@ import { productEditorKind, productStudioKind, shopEditorPath, studioEditorPath,
 import { designRequestKindOf } from "@/lib/studio/designerHelp";
 import { DesignerHelpButton } from "./studio/DesignerHelp";
 import { formatPrice } from "@/lib/storefront/format";
+import { productChips } from "@/lib/storefront/newArrivals";
 import type { ShopLang, ShopT } from "@/lib/storefront/i18n";
 import { buildLineLabels, describeQuoteLine } from "@/lib/storefront/lineLabels";
 import { useLiveQuote, type LiveQuoteState } from "@/lib/storefront/quoteClient";
@@ -553,6 +554,8 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
 
   // «Помощь дизайнера» stays with the Studio flag (staff / testers) until the owner switches Studio on for everyone.
   const designerKind = extras.studioOn ? designRequestKindOf(product) : null;
+  // Automatic «Nou» (first arrival ≤ 30 days, in stock) and the product's own badge, never «Nou» twice.
+  const chips = productChips(product, t("newBadge"));
 
   return (
     <div className="grid items-start gap-6 lg:grid-cols-[1.1fr_1fr] lg:gap-12">
@@ -563,8 +566,15 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
 
       <div className="flex flex-col gap-6">
         <div className="flex flex-col gap-2">
-          {product.badge ? (
-            <span className="self-start rounded-full bg-(--gold) px-2.5 py-1 text-xs font-bold text-(--ink)">{product.badge}</span>
+          {chips.badge || chips.isNew ? (
+            <span className="flex flex-wrap gap-1.5">
+              {chips.isNew ? (
+                <span className="rounded-full bg-(--gold) px-2.5 py-1 text-xs font-bold text-(--ink)">{t("newBadge")}</span>
+              ) : null}
+              {chips.badge ? (
+                <span className="rounded-full bg-(--gold) px-2.5 py-1 text-xs font-bold text-(--ink)">{chips.badge}</span>
+              ) : null}
+            </span>
           ) : null}
           <h1 className="m-0 text-[26px] leading-tight font-extrabold sm:text-4xl">{product.name}</h1>
           {product.unitFrom != null ? (

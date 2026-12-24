@@ -6,6 +6,7 @@ import { ProductCard } from "@/components/shop/ProductCard";
 import { tryLoadShopCatalog } from "@/lib/storefront/catalog";
 import { SHOP_CATEGORIES, isShopCategorySlug, productsInCategory } from "@/lib/storefront/catalogConfig";
 import { itemsLabel, pickLocalized, shopT } from "@/lib/storefront/i18n";
+import { sortNewArrivalsFirst } from "@/lib/storefront/newArrivals";
 import { getShopLang } from "@/lib/storefront/lang";
 import { getShopBase } from "@/lib/storefront/shopBase";
 import { shopHref, shopLegacyRedirect } from "@/lib/storefront/shopHost";
@@ -40,8 +41,8 @@ export default async function ShopCategoryPage({ params }: Props) {
   const config = SHOP_CATEGORIES.find((c) => c.slug === category)!;
   const catalog = await tryLoadShopCatalog(lang);
   if (!catalog) return <CatalogError lang={lang} />;
-  // Sold-out products keep their page but are not listed.
-  const products = productsInCategory(catalog.products, category);
+  // Sold-out products keep their page but are not listed; new arrivals first («Nou», newest on top).
+  const products = sortNewArrivalsFirst(productsInCategory(catalog.products, category));
 
   return (
     <main className="mx-auto flex max-w-[1320px] flex-col gap-6 px-4 pt-5 sm:px-6 sm:pt-6">

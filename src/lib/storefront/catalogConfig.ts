@@ -10,6 +10,7 @@ import { parseUvPrintNorms } from "@/lib/uv/uvPrintNorms";
 import { studioPenZoneCm } from "@/lib/studio/penZone";
 import { printUnitPrice, shopPresetLabel } from "./dtfPrint";
 import { SHOP_STOCK_PRODUCTS } from "./catalogStock";
+import { productFirstArrival, withArrival } from "./newArrivals";
 import { compareSizes } from "./sizes";
 import { pickLocalized, type Localized, type ShopLang } from "./i18n";
 import { pillowFabricOfSku, type PillowFabric } from "@/lib/pillow/pillowFabric";
@@ -933,6 +934,8 @@ export interface CatalogItemRow {
   /** `StockItem.attributes`: UV print area and norms of a `uvItem`. */
   attributes?: unknown;
   variants: CatalogVariantRow[];
+  /** First arrival of the item (ISO, `firstReceivedAt.ts`); absent = unknown, never «Nou». */
+  firstReceivedAt?: string | null;
 }
 
 export interface CatalogPresetRow {
@@ -1393,6 +1396,8 @@ export interface ShopCatalogOptions {
   stockCheck?: boolean;
   /** The products to map; default: the code ones (`SHOP_PRODUCTS`). */
   products?: readonly ShopProductConfig[];
+  /** Clock of the «Nou» badge (tests); default: now. */
+  now?: Date;
 }
 
 /** Products a section lists: its own, then the ones shown there too; sold-out ones keep their page but are not listed. */
@@ -1409,9 +1414,13 @@ export function mapShopCatalog(
   opts: ShopCatalogOptions = {},
 ): { categories: ShopCategory[]; products: ShopProduct[] } {
   const bySku = new Map(items.map((i) => [i.sku, i]));
-  const products: ShopProduct[] = (opts.products ?? SHOP_PRODUCTS).map((c) => mapShopProduct(c, bySku, presets, lang, dtfPricing, opts)).filter(
-    (p): p is ShopProduct => p != null,
-  );
+  const now: Date = opts.now ?? new Date();
+  const products: ShopProduct[] = (opts.products ?? SHOP_PRODUCTS)
+    .map((c) => {
+      const p: ShopProduct | null = mapShopProduct(c, bySku, presets, lang, dtfPricing, opts);
+      return p ? withArrival(p, productFirstArrival(c, bySku), now) : null;
+    })
+    .filter((p): p is ShopProduct => p != null);
   // Sold-out products keep their page («Momentan indisponibil») but leave the listings and counts.
   const categories: ShopCategory[] = SHOP_CATEGORIES.map((c) => {
     const inCat = productsInCategory(products, c.slug);

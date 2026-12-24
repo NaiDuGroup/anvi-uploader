@@ -318,6 +318,13 @@ export interface ShopProduct {
   madeToOrder?: boolean;
   /** Extra working days of a made-to-order option (`SHOP_MADE_TO_ORDER_DAYS`). */
   madeToOrderDays?: number;
+  /**
+   * First arrival of the product (ISO): the earliest first receipt of its stock
+   * items (`firstReceivedAt.ts`); null / absent = unknown (editor and print products).
+   */
+  firstArrivedAt?: string | null;
+  /** «Nou» on its card and page: first arrived within `NEW_ARRIVAL_DAYS` and in stock (`newArrivals.ts`). */
+  isNew?: true;
 }
 
 export interface ShopCategory {

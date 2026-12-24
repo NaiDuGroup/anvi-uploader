@@ -560,6 +560,8 @@ const ro = {
   sizePieces: "{size}: {n} buc.",
   // Whole stock on the shop: made to order (balance 0) and the categories menu.
   madeToOrder: "La comandă · +{days} {days|zi|zile|de zile}",
+  // New arrivals (first arrived ≤ 30 days ago, in stock): card and product page chip.
+  newBadge: "Nou",
   madeToOrderNote: "Nu e acum în stoc: îl aducem pentru comanda ta. Termenul crește cu {days} {days|zi lucrătoare|zile lucrătoare|de zile lucrătoare}.",
   madeToOrderSizes: "La comandă (+{days} {days|zi|zile|de zile}): {sizes}",
   allCategories: "Toate categoriile",
@@ -1216,6 +1218,7 @@ const ru: Record<ShopStringKey, string> = {
   sizePieces: "{size}: {n} шт.",
   // Whole stock on the shop: made to order (balance 0) and the categories menu.
   madeToOrder: "Под заказ · +{days} {days|день|дня|дней}",
+  newBadge: "Новинка",
   madeToOrderNote: "Сейчас нет на складе: привезём под ваш заказ. Срок увеличивается на {days} {days|рабочий день|рабочих дня|рабочих дней}.",
   madeToOrderSizes: "Под заказ (+{days} {days|день|дня|дней}): {sizes}",
   allCategories: "Все категории",
@@ -1867,6 +1870,7 @@ const en: Record<ShopStringKey, string> = {
   sizePieces: "{size}: {n} pcs",
   // Whole stock on the shop: made to order (balance 0) and the categories menu.
   madeToOrder: "Made to order · +{days} {days|day|days}",
+  newBadge: "New",
   madeToOrderNote: "Not in stock right now: we bring it in for your order. Lead time grows by {days} working {days|day|days}.",
   madeToOrderSizes: "Made to order (+{days} {days|day|days}): {sizes}",
   allCategories: "All categories",

@@ -12,6 +12,7 @@ import { printShopListing } from "@/lib/storefront/printShop/listing";
 import { loadPsDisplayContext } from "@/lib/shop/printShopLine";
 import { SHOP_POPULAR_SLUGS } from "@/lib/storefront/catalogConfig";
 import { shopT } from "@/lib/storefront/i18n";
+import { sortNewArrivalsFirst } from "@/lib/storefront/newArrivals";
 import { HOME_SEO, printSeoMeta } from "@/lib/storefront/printSeo";
 import { getShopLang } from "@/lib/storefront/lang";
 import { getShopBase } from "@/lib/storefront/shopBase";
@@ -71,7 +72,8 @@ export default async function ShopHomePage() {
   const listed: ShopProduct[] = catalog.products.filter((p) => p.available);
   const bySlug = new Map(listed.map((p) => [p.slug, p]));
   const popular: ShopProduct[] = SHOP_POPULAR_SLUGS.map((s) => bySlug.get(s)).filter((p): p is ShopProduct => !!p);
-  const rest: ShopProduct[] = listed.filter((p) => !SHOP_POPULAR_SLUGS.includes(p.slug));
+  // The rest of the catalog: new arrivals first («Nou», newest on top), as the section pages.
+  const rest: ShopProduct[] = sortNewArrivalsFirst(listed.filter((p) => !SHOP_POPULAR_SLUGS.includes(p.slug)));
   // «от N лей / шт.» with the database's price settings (invitations and menus: «Исключения из формулы»).
   const printBySlug = new Map(printShopListing(lang, { ctx: await loadPsDisplayContext() }).map((p) => [p.slug, p]));
   const printShop: ShopProduct[] = HOME_PRINT_SLUGS.map((s) => printBySlug.get(s)).filter((p): p is ShopProduct => !!p);
