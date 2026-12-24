@@ -107,7 +107,7 @@ export interface BookkeepingLabels {
     confirmText: (payer: string, amount: string) => string;
     cancel: string;
   };
-  card: { remind: string; remindSoon: string; backClients: string; backSuppliers: string; actTitle: string };
+  card: { remind: string; backClients: string; backSuppliers: string; actTitle: string };
   term: { label: string; hint: string; inline: (n: number) => string };
   checkTypes: Record<CheckType, string>;
 }
@@ -235,7 +235,7 @@ const RU: BookkeepingLabels = {
     suppliersTitle: "Кому мы должны",
     clientTiles: { oweUs: "Нам должны", overdue: (t) => `Просрочено (больше ${t} дн.)`, weOwe: "Мы должны клиентам" },
     supplierTiles: { weOwe: "Мы должны поставщикам", overpaid: "Заплатили вперёд", toPayLink: "Старые неоплаченные — на «Сегодня»" },
-    clientFilters: { owe_us: "Нам должны", overdue: "Просрочено", we_owe: "Мы должны", all: "Все" },
+    clientFilters: { owe_us: "Нам должны", overdue: "Просрочено", remind: "Не напоминали", we_owe: "Мы должны", all: "Все" },
     supplierFilters: { we_owe: "Мы должны", overpaid: "Заплатили вперёд", all: "Все" },
     search: "Название или IDNO",
     sortTitle: "Сортировка",
@@ -289,7 +289,6 @@ const RU: BookkeepingLabels = {
   },
   card: {
     remind: "Напомнить",
-    remindSoon: "Скоро: напоминания",
     backClients: "Клиенты",
     backSuppliers: "Поставщики",
     actTitle: "Акт сверки",
@@ -380,7 +379,7 @@ const RO: BookkeepingLabels = {
     suppliersTitle: "Cui datorăm",
     clientTiles: { oweUs: "Ni se datorează", overdue: (t) => `Restant (peste ${t} zile)`, weOwe: "Datorăm clienților" },
     supplierTiles: { weOwe: "Datorăm furnizorilor", overpaid: "Plătit în avans", toPayLink: "Cele vechi neachitate — pe «Azi»" },
-    clientFilters: { owe_us: "Ne datorează", overdue: "Restant", we_owe: "Datorăm", all: "Toate" },
+    clientFilters: { owe_us: "Ne datorează", overdue: "Restant", remind: "Fără memento", we_owe: "Datorăm", all: "Toate" },
     supplierFilters: { we_owe: "Datorăm", overpaid: "Plătit în avans", all: "Toate" },
     search: "Denumire sau IDNO",
     sortTitle: "Sortare",
@@ -434,7 +433,6 @@ const RO: BookkeepingLabels = {
   },
   card: {
     remind: "Amintește",
-    remindSoon: "În curând: mementouri",
     backClients: "Clienți",
     backSuppliers: "Furnizori",
     actTitle: "Act de verificare",
@@ -525,7 +523,7 @@ const EN: BookkeepingLabels = {
     suppliersTitle: "Who we owe",
     clientTiles: { oweUs: "Owed to us", overdue: (t) => `Overdue (over ${t} days)`, weOwe: "We owe clients" },
     supplierTiles: { weOwe: "We owe suppliers", overpaid: "Paid ahead", toPayLink: "Old unpaid ones — on «Today»" },
-    clientFilters: { owe_us: "Owe us", overdue: "Overdue", we_owe: "We owe", all: "All" },
+    clientFilters: { owe_us: "Owe us", overdue: "Overdue", remind: "Not reminded", we_owe: "We owe", all: "All" },
     supplierFilters: { we_owe: "We owe", overpaid: "Paid ahead", all: "All" },
     search: "Name or IDNO",
     sortTitle: "Sort",
@@ -579,7 +577,6 @@ const EN: BookkeepingLabels = {
   },
   card: {
     remind: "Remind",
-    remindSoon: "Soon: reminders",
     backClients: "Clients",
     backSuppliers: "Suppliers",
     actTitle: "Reconciliation act",

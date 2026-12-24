@@ -222,7 +222,7 @@ describe("«Сегодня» aggregation", () => {
     expect(t.money).toMatchObject({ count: 1, total: 200 });
     expect(t.money.items.map((i) => i.txId)).toEqual(["c1"]);
     expect(t.overdue).toMatchObject({ count: 1, total: 1000 });
-    expect(t.overdue.items[0]).toEqual({ idno: "A", name: "Firm A", overdue: 1000, balance: 1500, days: 40 });
+    expect(t.overdue.items[0]).toEqual({ idno: "A", name: "Firm A", overdue: 1000, balance: 1500, days: 40, lastReminder: null });
     // Dismissed signals and «supplier_unpaid» (its own block) are left out of «Проверить ошибки».
     expect(t.checks).toEqual({
       count: 3,
@@ -253,7 +253,7 @@ describe("«Сегодня» aggregation", () => {
     });
     expect(t.queue.count).toBe(0);
     expect(t.money).toEqual({ count: 0, total: 0, items: [] });
-    expect(t.overdue).toEqual({ count: 0, total: 0, items: [] });
+    expect(t.overdue).toEqual({ count: 0, total: 0, items: [], dueCount: 0, recent: [], pausedCount: 0, intervalDays: 7 });
     expect(t.checks).toBeNull();
     expect(t.suppliersToPay).toBeNull();
   });

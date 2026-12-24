@@ -37,6 +37,14 @@ export const AUDIT_ACTIONS = [
   "replan",
   /** «Деньги без фактуры»: «Аванс — фактура будет» / «Вернуть деньги» set or taken back. */
   "money_decision",
+  /** «Напомнить»: a payment reminder sent (e-mail) or confirmed as sent (WhatsApp / Viber / copied text). */
+  "debt_reminder",
+  /** A reminder e-mail the provider did not accept (does not count as reminded). */
+  "debt_reminder_failed",
+  /** «Контакты для напоминаний» saved on the firm card. */
+  "debt_contact_set",
+  /** «Напоминания» settings (interval, language, sender name) changed. */
+  "reminder_settings_set",
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];

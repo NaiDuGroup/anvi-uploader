@@ -13,6 +13,7 @@ import {
   type SettlementDebit,
   type SettlementInput,
   type SettlementPurchase,
+  type SettlementResult,
 } from "./balance";
 import { DEFAULT_COUNTERPARTY_CATEGORIES, resolveCategory, SERVICE_CATEGORIES } from "./categories";
 import { sliceLedger, withRunningBalance } from "./period";
@@ -437,6 +438,8 @@ export interface SettlementsInternals {
   credits: SettlementsCredit[];
   /** «Срок оплаты, дней» the report was built with. */
   paymentTermDays: number;
+  /** Open sales documents of parties that owe us (payment reminders). */
+  openSales: SettlementResult["openSales"];
 }
 
 /** An incoming payment as the debt book needs it. */
@@ -559,6 +562,7 @@ export async function computeSettlementsReportFull(): Promise<{
       totalAmount: num(i.totalAmount),
       issueDate: i.issueDate,
       receiptSettledAt: i.receiptSettledAt,
+      document: `${i.seria}${i.number}`,
     })),
     credits: credits.map((c) => ({
       id: c.id,
@@ -633,6 +637,7 @@ export async function computeSettlementsReportFull(): Promise<{
     paymentTermDays,
   });
 
+  const { openSales, ...resultDto } = result;
   const rowName = new Map(result.rows.map((r) => [r.idno, r.name]));
   const cardPayments = summarizeCardPurchases(
     cards,
@@ -641,7 +646,7 @@ export async function computeSettlementsReportFull(): Promise<{
 
   return {
     report: {
-      ...result,
+      ...resultDto,
       cardPayments,
       cutover: cutoverDto(cutover),
       paymentTermDays,
@@ -670,6 +675,7 @@ export async function computeSettlementsReportFull(): Promise<{
           ) / 100,
       })),
       paymentTermDays,
+      openSales,
     },
   };
 }

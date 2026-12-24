@@ -12,6 +12,12 @@ import { MAX_CARRY_MONTHS, shiftMonths, type CutoverDto } from "@/lib/settlement
 import { formatCutoverWindow, type CutoverLabels } from "@/lib/settlements/labels";
 import { getBookkeepingLabels } from "@/lib/bookkeeping/labels";
 import { DEFAULT_PAYMENT_TERM_DAYS, MAX_PAYMENT_TERM_DAYS } from "@/lib/settlements/paymentTerm";
+import useSWR from "swr";
+import { fetcher } from "@/lib/swr/fetcher";
+import { getReminderLabels } from "@/lib/bookkeeping/reminderLabels";
+import { MAX_REMINDER_INTERVAL_DAYS, SENDER_NAME_MAX, type ReminderLang, type ReminderSettings } from "@/lib/bookkeeping/reminders";
+
+const REMINDER_SETTINGS_API = "/api/admin/bookkeeping/reminder-settings";
 
 const ymd = (day: string) => formatShortDate(`${day}T12:00:00Z`);
 
@@ -97,6 +103,16 @@ function CutoverDialog({
   const [months, setMonths] = useState(String(cutover.carryMonths));
   const [termText, setTermText] = useState(String(paymentTermDays));
   const B = getBookkeepingLabels(locale);
+  const RS = getReminderLabels(locale).settings;
+  const { data: rem } = useSWR<ReminderSettings & { companyName: string }>(REMINDER_SETTINGS_API, fetcher, {
+    revalidateOnFocus: false,
+  });
+  const [interval, setIntervalText] = useState<string | null>(null);
+  const [remLang, setRemLang] = useState<ReminderLang | null>(null);
+  const [sender, setSender] = useState<string | null>(null);
+  const intervalText = interval ?? (rem ? String(rem.intervalDays) : "");
+  const langValue: ReminderLang = remLang ?? rem?.defaultLang ?? "ru";
+  const senderText = sender ?? rem?.senderName ?? "";
   const [busy, setBusy] = useState(false);
   const onKey = useCallback(
     (e: KeyboardEvent) => {
@@ -113,8 +129,12 @@ function CutoverDialog({
   const n = Number(months);
   const term = Number(termText);
   const termValid = termText.trim() !== "" && Number.isInteger(term) && term >= 0 && term <= MAX_PAYMENT_TERM_DAYS;
+  const iv = Number(intervalText);
+  const intervalValid = !rem || (intervalText.trim() !== "" && Number.isInteger(iv) && iv >= 1 && iv <= MAX_REMINDER_INTERVAL_DAYS);
   const valid =
-    /^\d{4}-\d{2}-\d{2}$/.test(start) && Number.isInteger(n) && n >= 0 && n <= MAX_CARRY_MONTHS && termValid;
+    /^\d{4}-\d{2}-\d{2}$/.test(start) && Number.isInteger(n) && n >= 0 && n <= MAX_CARRY_MONTHS && termValid && intervalValid;
+  const remChanged =
+    !!rem && (iv !== rem.intervalDays || langValue !== rem.defaultLang || (senderText.trim() || null) !== (rem.senderName ?? null));
   const preview = valid ? formatCutoverWindow(shiftMonths(start, n), start, locale) : null;
 
   async function save() {
@@ -130,6 +150,14 @@ function CutoverDialog({
         body: JSON.stringify({ startDate: start, carryMonths: n, paymentTermDays: term }),
       });
       if (!res.ok) throw new Error(String(res.status));
+      if (remChanged) {
+        const r2 = await fetch(REMINDER_SETTINGS_API, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ intervalDays: iv, defaultLang: langValue, senderName: senderText.trim() || null }),
+        });
+        if (!r2.ok) throw new Error(String(r2.status));
+      }
       await onSaved();
       toast.success(T.saved);
     } catch {
@@ -189,6 +217,57 @@ function CutoverDialog({
           />
           <span className="mt-1 block text-xs text-gray-500">{B.term.hint}</span>
         </label>
+        {rem ? (
+          <fieldset className="mt-5 border-t border-gray-100 pt-4">
+            <legend className="sr-only">{RS.title}</legend>
+            <h3 className="text-sm font-semibold text-gray-900">{RS.title}</h3>
+            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <label className="block text-sm">
+                <span className="mb-1 block text-xs font-semibold uppercase tracking-wider text-gray-500">{RS.interval}</span>
+                <Input
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  max={MAX_REMINDER_INTERVAL_DAYS}
+                  step={1}
+                  value={intervalText}
+                  onChange={(e) => setIntervalText(e.target.value)}
+                  className="h-11 tabular-nums md:h-9"
+                />
+              </label>
+              <div className="block text-sm">
+                <span className="mb-1 block text-xs font-semibold uppercase tracking-wider text-gray-500">{RS.lang}</span>
+                <div className="inline-flex rounded-md ring-1 ring-gray-200" role="group" aria-label={RS.lang}>
+                  {(["ru", "ro"] as const).map((l, i) => (
+                    <button
+                      key={l}
+                      type="button"
+                      aria-pressed={langValue === l}
+                      onClick={() => setRemLang(l)}
+                      className={`min-h-11 px-4 text-sm font-medium md:min-h-9 ${i > 0 ? "border-l border-gray-200" : ""} ${
+                        langValue === l ? "bg-gray-900 text-white" : "bg-white text-gray-700 hover:bg-gray-50"
+                      }`}
+                    >
+                      {l.toUpperCase()}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+            <p className="mt-1 text-xs text-gray-500">{RS.intervalHint}</p>
+            <label className="mt-3 block text-sm">
+              <span className="mb-1 block text-xs font-semibold uppercase tracking-wider text-gray-500">{RS.sender}</span>
+              <Input
+                value={senderText}
+                maxLength={SENDER_NAME_MAX}
+                placeholder={rem.companyName}
+                onChange={(e) => setSender(e.target.value)}
+                className="h-11 md:h-9"
+              />
+              <span className="mt-1 block text-xs text-gray-500">{RS.senderHint(rem.companyName)}</span>
+            </label>
+          </fieldset>
+        ) : null}
         <div className="mt-5 flex flex-col-reverse gap-2 border-t border-gray-100 pt-4 sm:flex-row sm:justify-end">
           <Button type="button" variant="outline" className="h-11 md:h-9" onClick={onClose} disabled={busy}>
             {T.cancel}

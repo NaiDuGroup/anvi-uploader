@@ -143,9 +143,28 @@ export interface SettlementInput {
   salesSides?: ReadonlyMap<string, CutoverSalesSide>;
 }
 
+/** One still (partly) unpaid sales document of a party that owes us (FIFO, see debtAge.ts). */
+export interface OpenSalesItem {
+  date: Date;
+  /** Unpaid part, cents. */
+  remainder: number;
+  /** Whole document, cents. */
+  amount: number;
+  /** Carried-over opening balance (1C / start day), not an invoice. */
+  opening: boolean;
+  /** Invoice number when known. */
+  document?: string;
+}
+
 export interface SettlementResult {
   rows: SettlementRow[];
   summary: SettlementSummary;
+  /**
+   * they_owe parties: the open sales documents behind `balance` / `overdue`
+   * (the same FIFO run, oldest first). Server-side only (payment reminders);
+   * never part of the JSON report.
+   */
+  openSales: Map<string, OpenSalesItem[]>;
 }
 
 /** Bank transfer to a party (MAIB TD=1); fees (6) and others are not payments. */
@@ -354,7 +373,7 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
       acc.allSalesInvoiced += s.allInvoiced;
       for (const d of s.invoiceDates) {
         touch(acc, d.date);
-        acc.salesItems.push({ date: d.date, amount: d.amount });
+        acc.salesItems.push({ date: d.date, amount: d.amount, ...(d.document ? { document: d.document } : {}) });
       }
       for (const d of s.historicalDates) acc.salesItems.push({ date: d.date, amount: d.amount });
     }
@@ -566,6 +585,7 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
   }
 
   const rows: SettlementRow[] = [];
+  const openSalesBy = new Map<string, OpenSalesItem[]>();
   const summary: SettlementSummary = {
     theyOwe: 0,
     theyOweCount: 0,
@@ -698,6 +718,18 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
     const debtDays = age ? chisinauDaysSince(age.since, now) : null;
     // «Просрочено»: client debts only (the part on invoices older than the payment term).
     const overdue = state === "they_owe" && age ? Math.min(overdueCents(age.open, now, termDays), balance) : 0;
+    if (state === "they_owe" && age) {
+      openSalesBy.set(
+        acc.idno,
+        age.open.map((o) => ({
+          date: o.date,
+          remainder: o.remainder,
+          amount: o.amount,
+          opening: o.opening,
+          ...(o.document ? { document: o.document } : {}),
+        })),
+      );
+    }
     if (overdue > 0) {
       overdueSum += overdue;
       summary.theyOweOverdueCount += 1;
@@ -753,5 +785,5 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
   summary.weOweAging.forEach((b, i) => (b.sum = mdl(agingCents.weOwe[i]!)));
 
   rows.sort((a, b) => Math.abs(b.balance) - Math.abs(a.balance) || a.name.localeCompare(b.name));
-  return { rows, summary };
+  return { rows, summary, openSales: openSalesBy };
 }

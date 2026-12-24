@@ -33,6 +33,9 @@ const READ_PATTERNS: readonly RegExp[] = [
   // «Сегодня» + debt book («Клиенты» / «Поставщики»)
   /^\/api\/admin\/bookkeeping\/today$/,
   /^\/api\/admin\/bookkeeping\/debts$/,
+  // «Напомнить»: the dialog / contacts (read-only for the accountant; sending is a POST → refused)
+  new RegExp(`^/api/admin/bookkeeping/reminders/${SEG}$`),
+  /^\/api\/admin\/bookkeeping\/reminder-settings$/,
   // Сверка
   /^\/api\/admin\/bank-statements$/,
   new RegExp(`^/api/admin/bank-statements/${SEG}$`),

@@ -10,6 +10,7 @@
 import { SERVICE_CATEGORIES } from "@/lib/settlements/categories";
 import { isLive, type Cutover } from "@/lib/settlements/cutover";
 import type { CheckSignal, CheckType, SettlementRow, SettlementSummary } from "@/lib/settlements/types";
+import { isReminderDue, splitByReminder, type LastReminder } from "./reminders";
 
 /** Below a cent an amount is zero. */
 const ZERO = 0.005;
@@ -50,19 +51,34 @@ export function sideOf(row: SettlementRow): DebtSide | null {
   }
 }
 
-export type ClientFilter = "owe_us" | "overdue" | "we_owe" | "all";
-export const CLIENT_FILTERS: readonly ClientFilter[] = ["owe_us", "overdue", "we_owe", "all"];
+export type ClientFilter = "owe_us" | "overdue" | "remind" | "we_owe" | "all";
+export const CLIENT_FILTERS: readonly ClientFilter[] = ["owe_us", "overdue", "remind", "we_owe", "all"];
+
+/** What «Не напоминали N+ дней» needs besides the row. */
+export interface ReminderFilterContext {
+  last: ReadonlyMap<string, LastReminder>;
+  paused: ReadonlySet<string>;
+  now: Date;
+  intervalDays: number;
+}
 
 export type SupplierFilter = "we_owe" | "overpaid" | "all";
 export const SUPPLIER_FILTERS: readonly SupplierFilter[] = ["we_owe", "overpaid", "all"];
 
-/** Client list chips: + they owe us (balance > 0), − we owe them (balance < 0). */
-export function matchesClientFilter(row: SettlementRow, f: ClientFilter): boolean {
+/**
+ * Client list chips: + they owe us (balance > 0), − we owe them (balance < 0);
+ * «remind»: overdue, not on pause, never reminded or reminded `intervalDays`+ ago.
+ */
+export function matchesClientFilter(row: SettlementRow, f: ClientFilter, reminders?: ReminderFilterContext): boolean {
   switch (f) {
     case "owe_us":
       return row.balance > ZERO;
     case "overdue":
       return row.overdue > ZERO;
+    case "remind":
+      if (row.overdue <= ZERO) return false;
+      if (!reminders) return true;
+      return !reminders.paused.has(row.idno) && isReminderDue(reminders.last.get(row.idno), reminders.now, reminders.intervalDays);
     case "we_owe":
       return row.balance < -ZERO;
     default:
@@ -316,6 +332,8 @@ export interface TodayOverdueItem {
   balance: number;
   /** Days of the oldest unpaid invoice. */
   days: number | null;
+  /** Newest reminder, null = never reminded. */
+  lastReminder: LastReminder | null;
 }
 
 export interface TodayCheckGroup {
@@ -345,7 +363,20 @@ export interface TodayResponse {
   };
   queue: { count: number; suggested: number; unmatched: number };
   money: { count: number; total: number; items: MoneyItem[] };
-  overdue: { count: number; total: number; items: TodayOverdueItem[] };
+  /**
+   * Overdue debts, companies on pause left out. `items`: the first of those to
+   * remind (never reminded / interval passed); `recent`: reminded within the interval.
+   */
+  overdue: {
+    count: number;
+    total: number;
+    items: TodayOverdueItem[];
+    /** Companies to remind (items is the first TODAY_ITEMS of them). */
+    dueCount: number;
+    recent: TodayOverdueItem[];
+    pausedCount: number;
+    intervalDays: number;
+  };
   /** null when the checks could not be built. */
   checks: { count: number; groups: TodayCheckGroup[] } | null;
   suppliersToPay: { count: number; total: number; items: TodaySupplierItem[] } | null;
@@ -383,13 +414,26 @@ export function buildToday(input: {
   queue: { suggested: number; unmatched: number };
   purchasesToReview: number;
   questions: { open: number; answered: number };
+  /** Reminder state; omitted = nobody reminded, nobody paused, interval 7. */
+  reminders?: { last: ReadonlyMap<string, LastReminder>; paused: ReadonlySet<string>; intervalDays: number };
 }): TodayResponse {
   const money = openMoneyItems(input.money);
   const moneyTotal = sumWithoutInvoice(money);
 
-  const overdueRows = input.rows
+  const allOverdue = input.rows
     .filter((r) => sideOf(r) === "clients" && r.overdue > ZERO)
     .sort((a, b) => b.overdue - a.overdue || a.name.localeCompare(b.name));
+  const rem = input.reminders ?? { last: new Map<string, LastReminder>(), paused: new Set<string>(), intervalDays: 7 };
+  const split = splitByReminder(allOverdue, { ...rem, now: input.now });
+  const overdueRows = [...split.due, ...split.recent];
+  const overdueItem = (r: SettlementRow): TodayOverdueItem => ({
+    idno: r.idno,
+    name: r.name,
+    overdue: r.overdue,
+    balance: r.balance,
+    days: r.debtDays,
+    lastReminder: rem.last.get(r.idno) ?? null,
+  });
 
   const unpaid = input.signals
     ? input.signals
@@ -415,13 +459,11 @@ export function buildToday(input: {
     overdue: {
       count: overdueRows.length,
       total: mdl(overdueRows.reduce((t, r) => t + cents(r.overdue), 0)),
-      items: overdueRows.slice(0, TODAY_ITEMS).map((r) => ({
-        idno: r.idno,
-        name: r.name,
-        overdue: r.overdue,
-        balance: r.balance,
-        days: r.debtDays,
-      })),
+      items: split.due.slice(0, TODAY_ITEMS).map(overdueItem),
+      dueCount: split.due.length,
+      recent: split.recent.slice(0, 30).map(overdueItem),
+      pausedCount: split.paused,
+      intervalDays: rem.intervalDays,
     },
     checks: checkSignals ? { count: checkSignals.length, groups: groupChecksByType(checkSignals) } : null,
     suppliersToPay: unpaid

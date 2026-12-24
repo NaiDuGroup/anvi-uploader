@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import useSWR from "swr";
@@ -8,11 +8,14 @@ import { useLanguageStore } from "@/stores/useLanguageStore";
 import { fetcher } from "@/lib/swr/fetcher";
 import { getBookkeepingLabels } from "@/lib/bookkeeping/labels";
 import { BOOKKEEPING_ROUTES as R, firmCardHref } from "@/lib/bookkeeping/nav";
-import type { TodayResponse } from "@/lib/bookkeeping/debtBook";
-import { isAccountant } from "@/lib/roles";
+import type { TodayOverdueItem, TodayResponse } from "@/lib/bookkeeping/debtBook";
+import { getReminderLabels } from "@/lib/bookkeeping/reminderLabels";
+import { canSendDebtReminders, isAccountant } from "@/lib/roles";
+import { cn } from "@/lib/utils";
 import ReconciliationPageClient from "../ReconciliationPageClient";
 import MoneyWithoutInvoiceList from "./MoneyWithoutInvoiceList";
 import { BlockRow, ErrorLine, LoadingBlock, StatTile, TodayBlock, useMoney } from "./ui";
+import { ReminderDialog, ReminderState, RemindButton } from "./reminders";
 
 export const TODAY_API = "/api/admin/bookkeeping/today";
 
@@ -26,6 +29,9 @@ export default function TodayPageClient({ role }: { role: string }) {
   const T = B.today;
   const money = useMoney(locale);
   const readOnly = isAccountant(role);
+  const RL = getReminderLabels(locale);
+  const canRemind = canSendDebtReminders(role);
+  const [remindFor, setRemindFor] = useState<{ idno: string; name: string } | null>(null);
   const { data, error, mutate } = useSWR<TodayResponse>(TODAY_API, fetcher, {
     revalidateOnFocus: false,
     keepPreviousData: true,
@@ -97,26 +103,66 @@ export default function TodayPageClient({ role }: { role: string }) {
           count={data.overdue.count}
           countTone="bg-rose-100 text-rose-800"
           hint={T.overdue.hint(data.paymentTermDays)}
-          emptyText={T.overdue.empty}
+          emptyText={
+            data.overdue.pausedCount > 0 ? `${T.overdue.empty} · ${RL.today.paused(data.overdue.pausedCount)}` : T.overdue.empty
+          }
           empty={data.overdue.count === 0}
           href={`${R.clients}?filter=overdue`}
           hrefLabel={T.seeAll}
           aside={<span className="text-sm font-semibold tabular-nums text-rose-700">{money(data.overdue.total)}</span>}
         >
-          <ul className="-mx-2">
-            {data.overdue.items.map((i) => (
-              <BlockRow
-                key={i.idno}
-                href={firmCardHref(i.idno, "clients")}
-                title={i.name}
-                sub={T.overdue.line(i.days)}
-                amount={money(i.overdue)}
-                amountTone="text-rose-700"
-                amountSub={Math.abs(i.balance - i.overdue) >= 0.005 ? `${B.book.colBalance}: ${money(i.balance)}` : null}
-              />
-            ))}
-          </ul>
+          {data.overdue.items.length > 0 ? (
+            <ul className="-mx-2">
+              {data.overdue.items.map((i) => (
+                <OverdueRow
+                  key={i.idno}
+                  item={i}
+                  sub={T.overdue.line(i.days)}
+                  money={money}
+                  balanceLabel={B.book.colBalance}
+                  remindLabel={canRemind ? RL.remindTitle(i.name) : null}
+                  onRemind={() => setRemindFor({ idno: i.idno, name: i.name })}
+                />
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm text-gray-500">{RL.today.allReminded}</p>
+          )}
+          {data.overdue.recent.length > 0 ? (
+            <details className="mt-2 border-t border-gray-100 pt-2">
+              <summary className="min-h-10 cursor-pointer text-sm font-medium text-gray-600 md:min-h-0">
+                {RL.today.recentTitle(data.overdue.recent.length)}
+              </summary>
+              <ul className="-mx-2 mt-1">
+                {data.overdue.recent.map((i) => (
+                  <OverdueRow
+                    key={i.idno}
+                    item={i}
+                    sub={T.overdue.line(i.days)}
+                    money={money}
+                    balanceLabel={B.book.colBalance}
+                    remindLabel={canRemind ? RL.remindTitle(i.name) : null}
+                    onRemind={() => setRemindFor({ idno: i.idno, name: i.name })}
+                    muted
+                  />
+                ))}
+              </ul>
+            </details>
+          ) : null}
+          {data.overdue.pausedCount > 0 ? (
+            <p className="mt-2 text-xs text-gray-400">{RL.today.paused(data.overdue.pausedCount)}</p>
+          ) : null}
         </TodayBlock>
+
+        {remindFor ? (
+          <ReminderDialog
+            idno={remindFor.idno}
+            name={remindFor.name}
+            canSend={canRemind}
+            onClose={() => setRemindFor(null)}
+            onChanged={refresh}
+          />
+        ) : null}
 
         {/* 4. Проверить ошибки */}
         <TodayBlock
@@ -202,5 +248,47 @@ export default function TodayPageClient({ role }: { role: string }) {
         </div>
       </div>
     </div>
+  );
+}
+
+/** «Просроченные долги» row: link to the firm card + «напомнили …» + the bell (super admin). */
+function OverdueRow({
+  item: i,
+  sub,
+  money,
+  balanceLabel,
+  remindLabel,
+  onRemind,
+  muted = false,
+}: {
+  item: TodayOverdueItem;
+  sub: string;
+  money: (n: number) => string;
+  balanceLabel: string;
+  remindLabel: string | null;
+  onRemind: () => void;
+  muted?: boolean;
+}) {
+  return (
+    <li className="flex items-start gap-1 rounded-lg hover:bg-gray-50">
+      <Link href={firmCardHref(i.idno, "clients")} className="flex min-w-0 flex-1 items-start justify-between gap-3 px-2 py-2">
+        <span className="min-w-0">
+          <span className={cn("block break-words text-sm font-medium", muted ? "text-gray-600" : "text-gray-900")}>{i.name}</span>
+          {sub ? <span className="block text-xs text-gray-500">{sub}</span> : null}
+          <ReminderState last={i.lastReminder} showNever={!muted} className="mt-0.5" />
+        </span>
+        <span className="shrink-0 text-right">
+          <span className={cn("block whitespace-nowrap text-sm font-semibold tabular-nums", muted ? "text-rose-600/80" : "text-rose-700")}>
+            {money(i.overdue)}
+          </span>
+          {Math.abs(i.balance - i.overdue) >= 0.005 ? (
+            <span className="block whitespace-nowrap text-xs text-gray-500">
+              {balanceLabel}: {money(i.balance)}
+            </span>
+          ) : null}
+        </span>
+      </Link>
+      {remindLabel ? <RemindButton compact label={remindLabel} onClick={onRemind} className="mt-1.5 shrink-0" /> : null}
+    </li>
   );
 }

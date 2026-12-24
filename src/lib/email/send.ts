@@ -5,12 +5,22 @@
  * counts as sent. Every attempt is recorded in `email_log` (no bodies — they
  * hold login links). `sendEmail` never throws: callers (checkout, payment,
  * admin) must not fail because of mail.
+ *
+ * Optional: several recipients (`to` as a list, one e-mail), file attachments
+ * (Resend `attachments`, base64) and a display name for the sender
+ * (`fromName`, the address stays the one in `EMAIL_FROM`).
  */
 
 type Env = Readonly<Record<string, string | undefined>>;
 
+export interface EmailAttachment {
+  filename: string;
+  content: Uint8Array;
+}
+
 export interface OutgoingEmail {
-  to: string;
+  /** One address, or several for one e-mail to all of them. */
+  to: string | readonly string[];
   subject: string;
   html: string;
   text: string;
@@ -20,6 +30,9 @@ export interface OutgoingEmail {
   orderId?: string | null;
   shopCustomerId?: string | null;
   replyTo?: string | null;
+  attachments?: readonly EmailAttachment[];
+  /** Display name for «From» (e.g. the company name); the address comes from `EMAIL_FROM`. */
+  fromName?: string | null;
 }
 
 export interface SendResult {
@@ -55,6 +68,22 @@ export function emailProviderConfigured(env: Env = process.env): boolean {
 }
 
 const RESEND_URL = "https://api.resend.com/emails";
+
+/** `Name <addr>` or a bare address → the address. */
+function addressOf(from: string): string {
+  const m = /<([^>]+)>/.exec(from);
+  return (m ? m[1]! : from).trim();
+}
+
+/** «From» header: `EMAIL_FROM` as is, or its address under another display name. */
+export function fromHeader(emailFrom: string, fromName?: string | null): string {
+  const name = fromName?.replace(/[<>"\r\n]/g, " ").replace(/\s+/g, " ").trim();
+  return name ? `"${name}" <${addressOf(emailFrom)}>` : emailFrom.trim();
+}
+
+function toBase64(bytes: Uint8Array): string {
+  return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("base64");
+}
 const TIMEOUT_MS = 8000;
 
 async function defaultLog(row: EmailLogRow) {
@@ -67,12 +96,15 @@ export async function sendEmail(mail: OutgoingEmail, deps: EmailDeps = {}): Prom
   const out = deps.console ?? console;
   const log = deps.log ?? defaultLog;
   let result: SendResult;
+  const toList = (typeof mail.to === "string" ? [mail.to] : [...mail.to]).filter(Boolean);
+  const toText = toList.join(", ");
+  const files = mail.attachments?.length ? ` (+${mail.attachments.length} file)` : "";
   try {
     if (!emailProviderConfigured(env)) {
       if (env.NODE_ENV === "production") {
-        out.info(`[email] (no provider) ${mail.template} → ${mail.to}: ${mail.subject}`);
+        out.info(`[email] (no provider) ${mail.template} → ${toText}: ${mail.subject}${files}`);
       } else {
-        out.info(`[email] (no provider) ${mail.template} → ${mail.to}\nSubject: ${mail.subject}\n\n${mail.text}\n[/email]`);
+        out.info(`[email] (no provider) ${mail.template} → ${toText}${files}\nSubject: ${mail.subject}\n\n${mail.text}\n[/email]`);
       }
       result = { provider: "console", status: "logged" };
     } else {
@@ -84,12 +116,15 @@ export async function sendEmail(mail: OutgoingEmail, deps: EmailDeps = {}): Prom
           method: "POST",
           headers: { Authorization: `Bearer ${env.RESEND_API_KEY!.trim()}`, "Content-Type": "application/json" },
           body: JSON.stringify({
-            from: env.EMAIL_FROM!.trim(),
-            to: [mail.to],
+            from: fromHeader(env.EMAIL_FROM!, mail.fromName),
+            to: toList,
             subject: mail.subject,
             html: mail.html,
             text: mail.text,
             ...(mail.replyTo || env.EMAIL_REPLY_TO?.trim() ? { reply_to: mail.replyTo || env.EMAIL_REPLY_TO!.trim() } : {}),
+            ...(mail.attachments?.length
+              ? { attachments: mail.attachments.map((a) => ({ filename: a.filename, content: toBase64(a.content) })) }
+              : {}),
           }),
           signal: ctrl.signal,
         });
@@ -100,15 +135,15 @@ export async function sendEmail(mail: OutgoingEmail, deps: EmailDeps = {}): Prom
       } finally {
         clearTimeout(timer);
       }
-      if (result.status === "failed") out.error(`[email] resend failed ${mail.template} → ${mail.to}: ${result.error}`);
+      if (result.status === "failed") out.error(`[email] resend failed ${mail.template} → ${toText}: ${result.error}`);
     }
   } catch (e) {
     result = { provider: emailProviderConfigured(env) ? "resend" : "console", status: "failed", error: String(e).slice(0, 300) };
-    out.error(`[email] send failed ${mail.template} → ${mail.to}:`, e);
+    out.error(`[email] send failed ${mail.template} → ${toText}:`, e);
   }
   try {
     await log({
-      to: mail.to,
+      to: toText.slice(0, 600),
       template: mail.template,
       subject: mail.subject.slice(0, 300),
       lang: mail.lang ?? null,

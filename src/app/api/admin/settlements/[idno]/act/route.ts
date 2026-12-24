@@ -1,11 +1,10 @@
 import { NextResponse } from "next/server";
 import { getBookkeepingSessionUser } from "@/lib/auth";
 import { canViewBookkeeping } from "@/lib/roles";
-import { buildSettlementAct } from "@/lib/settlements/act";
+import { renderSettlementActFor } from "@/lib/settlements/actRender";
 import { parseIdno } from "@/lib/settlements/guard";
-import { actFileName, pdfContentDisposition } from "@/lib/settlements/http";
-import { loadSettlementLedger } from "@/lib/settlements/load";
-import { actPeriodStart, parseSettlementPeriod } from "@/lib/settlements/period";
+import { pdfContentDisposition } from "@/lib/settlements/http";
+import { parseSettlementPeriod } from "@/lib/settlements/period";
 
 export const runtime = "nodejs";
 
@@ -25,20 +24,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ idno
   const locale = url.searchParams.get("locale") === "ro" ? "ro" : "ru";
 
   try {
-    const ledger = await loadSettlementLedger(idno, period);
-    const act = buildSettlementAct(ledger);
-    const firstDay = actPeriodStart(period, ledger.entries, ledger.cutover?.partyStart ?? ledger.openingBalance?.asOfDate ?? null);
-
-    const { renderSettlementActPdf } = await import("@/lib/settlements/actPdf");
-    const buffer = await renderSettlementActPdf({
-      idno,
-      name: ledger.name,
-      period,
-      firstDay,
-      act,
-      locale,
-    });
-    const file = actFileName("act-sverki", ledger.name === "—" ? null : ledger.name, idno);
+    const { buffer, file } = await renderSettlementActFor(idno, period, locale);
     return new NextResponse(new Uint8Array(buffer), {
       status: 200,
       headers: {

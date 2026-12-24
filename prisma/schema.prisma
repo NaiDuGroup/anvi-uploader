@@ -1698,6 +1698,12 @@ model AccountingSettings {
   /// «Срок оплаты, дней»: an unpaid sales invoice older than this counts as «просрочено»
   /// everywhere in «Бухгалтерия» (see `src/lib/settlements/paymentTerm.ts`).
   paymentTermDays         Int       @default(14) @map("payment_term_days")
+  /// «Напоминания о долгах»: a debtor reminded less than this many days ago waits in «Уже напомнили».
+  reminderIntervalDays    Int       @default(7) @map("reminder_interval_days")
+  /// Default language of a reminder (ru | ro) when the contact has none.
+  reminderDefaultLang     String    @default("ru") @map("reminder_default_lang")
+  /// Sender name in reminder e-mails and signatures; null = company profile name.
+  reminderSenderName      String?   @map("reminder_sender_name")
   createdAt               DateTime  @default(now()) @map("created_at")
   updatedAt               DateTime  @updatedAt @map("updated_at")
 
@@ -1937,6 +1943,29 @@ model CounterpartyOpeningBalance {
   updatedAt   DateTime @updatedAt @map("updated_at")
 
   @@map("counterparty_opening_balances")
+}
+
+/// «Напоминания о долгах»: whom to remind about a debt, per fiscal code (IDNO from e-Factura /
+/// the bank). Independent of `StudioCustomer` (a debtor may have none or several); those rows only
+/// prefill suggestions. Edited on the firm card by the super admin, read by the accountant.
+model CounterpartyContact {
+  id              String   @id @default(uuid())
+  idno            String   @unique
+  /// One or more addresses for the reminder e-mail (validated, lower-case, max 5).
+  emails          String[] @default([])
+  /// Phone for WhatsApp / Viber, digits with the country code (373…); null = none.
+  phone           String?
+  contactName     String?  @map("contact_name")
+  /// ru | ro; null = «Напоминания» default language.
+  language        String?
+  remindersPaused Boolean  @default(false) @map("reminders_paused")
+  pauseReason     String?  @map("pause_reason")
+  updatedById     String?  @map("updated_by_id")
+  updatedByName   String?  @map("updated_by_name")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  @@map("counterparty_contacts")
 }
 
 /// «Взаиморасчёты»: company-card merchant (normalized key from the bank

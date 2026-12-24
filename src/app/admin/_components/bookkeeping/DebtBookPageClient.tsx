@@ -29,13 +29,16 @@ import {
   type SupplierFilter,
 } from "@/lib/bookkeeping/debtBook";
 import type { DebtBookResponse, DebtBookRow } from "@/lib/bookkeeping/debtBookLoad";
-import { isAccountant, isSuperAdmin } from "@/lib/roles";
+import { canSendDebtReminders, isAccountant, isSuperAdmin } from "@/lib/roles";
+import { getReminderLabels } from "@/lib/bookkeeping/reminderLabels";
+import type { LastReminder } from "@/lib/bookkeeping/reminders";
 import { cn } from "@/lib/utils";
 import { DebtSortToggle, useDebtSort } from "../SettlementsWho";
 import SettlementsCutoverHeader from "../SettlementsCutover";
 import PosSettleModal, { type PosSettleTarget } from "../PosSettleModal";
 import MoneyWithoutInvoiceList from "./MoneyWithoutInvoiceList";
 import { ErrorLine, LoadingBlock, StatTile, useMoney } from "./ui";
+import { ReminderDialog, ReminderState, RemindButton } from "./reminders";
 
 export const DEBT_BOOK_API = "/api/admin/bookkeeping/debts";
 
@@ -66,6 +69,8 @@ export default function DebtBookPageClient({ side, role }: { side: DebtSide; rol
   const router = useRouter();
   const readOnly = isAccountant(role);
   const clients = side === "clients";
+  const RL = getReminderLabels(locale);
+  const [remindFor, setRemindFor] = useState<{ idno: string; name: string } | null>(null);
 
   const { data, error, mutate } = useSWR<DebtBookResponse>(DEBT_BOOK_API, fetcher, {
     revalidateOnFocus: false,
@@ -92,20 +97,30 @@ export default function DebtBookPageClient({ side, role }: { side: DebtSide; rol
   };
 
   const term = data?.paymentTermDays ?? 14;
+  const interval = data?.reminderIntervalDays ?? 7;
+  const reminderCtx = useMemo(
+    () => ({
+      last: new Map<string, LastReminder>(Object.entries(data?.reminders ?? {})),
+      paused: new Set(data?.paused ?? []),
+      now: new Date(),
+      intervalDays: data?.reminderIntervalDays ?? 7,
+    }),
+    [data],
+  );
   const sideRows = useMemo(() => (data?.rows ?? []).filter((r) => r.side === side), [data, side]);
   const searched = useMemo(() => sideRows.filter((r) => matchesQuery(r, debounced)), [sideRows, debounced]);
   const counts = useMemo(() => {
     if (clients) {
-      return Object.fromEntries(CLIENT_FILTERS.map((f) => [f, searched.filter((r) => matchesClientFilter(r, f)).length]));
+      return Object.fromEntries(CLIENT_FILTERS.map((f) => [f, searched.filter((r) => matchesClientFilter(r, f, reminderCtx)).length]));
     }
     return Object.fromEntries(SUPPLIER_FILTERS.map((f) => [f, searched.filter((r) => matchesSupplierFilter(r, f)).length]));
-  }, [searched, clients]);
+  }, [searched, clients, reminderCtx]);
   const filtered = useMemo(() => {
     const rows = searched.filter((r) =>
-      clients ? matchesClientFilter(r, clientFilter) : matchesSupplierFilter(r, supplierFilter),
+      clients ? matchesClientFilter(r, clientFilter, reminderCtx) : matchesSupplierFilter(r, supplierFilter),
     );
     return sortDebtRows(rows, sort) as DebtBookRow[];
-  }, [searched, clients, clientFilter, supplierFilter, sort]);
+  }, [searched, clients, clientFilter, supplierFilter, sort, reminderCtx]);
 
   // «#money» (from «Сегодня»): scroll to «Деньги без фактуры» once loaded.
   const scrolled = useRef(false);
@@ -147,11 +162,14 @@ export default function DebtBookPageClient({ side, role }: { side: DebtSide; rol
           : "text-violet-700";
   const canSettle = (r: DebtBookRow) => clients && !readOnly && isSuperAdmin(role) && r.balance > 0.005;
   const openSettle = (r: DebtBookRow) => setSettle({ buyerIdno: r.idno, clientName: r.name, amount: r.balance.toFixed(2) });
+  const canRemind = (r: DebtBookRow) => clients && canSendDebtReminders(role) && r.balance > 0.005;
+  const lastOf = (r: DebtBookRow) => (clients ? data.reminders[r.idno] ?? null : null);
+  const isPaused = (r: DebtBookRow) => reminderCtx.paused.has(r.idno);
 
   const chips = clients
     ? CLIENT_FILTERS.map((f) => ({
         key: f,
-        label: K.clientFilters[f],
+        label: f === "remind" ? RL.chip(interval) : K.clientFilters[f],
         active: clientFilter === f,
         onClick: () => setClientFilter(f),
       }))
@@ -321,14 +339,23 @@ export default function DebtBookPageClient({ side, role }: { side: DebtSide; rol
                           {K.overdueOf(money(r.overdue))}
                         </span>
                       ) : null}
+                      {r.overdue > 0.005 || lastOf(r) ? (
+                        <ReminderState last={lastOf(r)} showNever={!isPaused(r)} className="mt-0.5 justify-end" />
+                      ) : null}
+                      {isPaused(r) ? <span className="block text-xs text-amber-700">{RL.contacts.pausedBadge}</span> : null}
                     </span>
                   </Link>
-                  {canSettle(r) ? (
-                    <div className="border-t border-gray-100 px-3 py-2">
-                      <Button size="sm" variant="outline" className="min-h-10 w-full" onClick={() => openSettle(r)}>
-                        <Banknote className="mr-1 h-4 w-4" />
-                        {K.settlePos}
-                      </Button>
+                  {canSettle(r) || canRemind(r) ? (
+                    <div className="flex gap-2 border-t border-gray-100 px-3 py-2">
+                      {canRemind(r) ? (
+                        <RemindButton label={RL.remind} onClick={() => setRemindFor({ idno: r.idno, name: r.name })} className="min-h-10 flex-1" />
+                      ) : null}
+                      {canSettle(r) ? (
+                        <Button size="sm" variant="outline" className="min-h-10 flex-1" onClick={() => openSettle(r)}>
+                          <Banknote className="mr-1 h-4 w-4" />
+                          {K.settlePos}
+                        </Button>
+                      ) : null}
                     </div>
                   ) : null}
                 </li>
@@ -385,6 +412,15 @@ export default function DebtBookPageClient({ side, role }: { side: DebtSide; rol
                           ) : (
                             <span className="text-gray-300">—</span>
                           )}
+                          {r.overdue > 0.005 || lastOf(r) ? (
+                            <span className="block">
+                              {isPaused(r) ? (
+                                <span className="text-[11px] text-amber-700">{RL.contacts.pausedBadge}</span>
+                              ) : (
+                                <ReminderState last={lastOf(r)} showNever className="text-[11px]" />
+                              )}
+                            </span>
+                          ) : null}
                         </td>
                       ) : null}
                       <td className={cn(TD, "whitespace-nowrap text-right")}>
@@ -404,17 +440,24 @@ export default function DebtBookPageClient({ side, role }: { side: DebtSide; rol
                       </td>
                       <td className={cn(TD, "text-right tabular-nums text-gray-600")}>{invoiceCountOf(r, side)}</td>
                       <td className={cn(TD, "whitespace-nowrap text-right")}>
-                        {canSettle(r) ? (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="h-8 w-8 p-0 text-gray-400 hover:text-gray-800"
-                            title={K.settlePos}
-                            aria-label={`${K.settlePos}: ${r.name}`}
-                            onClick={() => openSettle(r)}
-                          >
-                            <Banknote className="h-4 w-4" />
-                          </Button>
+                        {canSettle(r) || canRemind(r) ? (
+                          <span className="inline-flex items-center gap-0.5">
+                            {canRemind(r) ? (
+                              <RemindButton compact label={RL.remindTitle(r.name)} onClick={() => setRemindFor({ idno: r.idno, name: r.name })} />
+                            ) : null}
+                            {canSettle(r) ? (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className="h-8 w-8 p-0 text-gray-400 hover:text-gray-800"
+                                title={K.settlePos}
+                                aria-label={`${K.settlePos}: ${r.name}`}
+                                onClick={() => openSettle(r)}
+                              >
+                                <Banknote className="h-4 w-4" />
+                              </Button>
+                            ) : null}
+                          </span>
                         ) : (
                           <ChevronRight className="ml-auto h-4 w-4 text-gray-300" aria-hidden />
                         )}
@@ -442,6 +485,16 @@ export default function DebtBookPageClient({ side, role }: { side: DebtSide; rol
           {K.balancesLink}
         </Link>
       </p>
+
+      {remindFor ? (
+        <ReminderDialog
+          idno={remindFor.idno}
+          name={remindFor.name}
+          canSend={canSendDebtReminders(role)}
+          onClose={() => setRemindFor(null)}
+          onChanged={() => void mutate()}
+        />
+      ) : null}
 
       {settle ? (
         <PosSettleModal

@@ -264,6 +264,8 @@ export interface CutoverSalesInvoice {
   totalAmount: number;
   issueDate: Date | null;
   receiptSettledAt: Date | null;
+  /** Invoice number (seria + number): names the open invoices in a payment reminder. */
+  document?: string;
 }
 
 export interface CutoverSalesCredit {
@@ -298,7 +300,7 @@ export interface CutoverSalesSide {
   /** Live payments (net of refunds) + live B/f receipts. */
   paid: number;
   invoiceCount: number;
-  invoiceDates: Array<{ date: Date; amount: number }>;
+  invoiceDates: Array<{ date: Date; amount: number; document?: string }>;
   /** Historical synthetic debits counted live (dated, for the debt age). */
   historicalDates: Array<{ date: Date; amount: number }>;
   /** Documents before the start (for the opening). */
@@ -383,7 +385,9 @@ export function salesCutover(input: {
     }
     s.debits += total;
     s.invoiceCount += 1;
-    if (inv.issueDate) s.invoiceDates.push({ date: inv.issueDate, amount: total });
+    if (inv.issueDate) {
+      s.invoiceDates.push({ date: inv.issueDate, amount: total, ...(inv.document ? { document: inv.document } : {}) });
+    }
   }
 
   const book = (

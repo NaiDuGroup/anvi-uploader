@@ -26,8 +26,8 @@ export interface DebtAge {
   /** Date of the oldest document not fully covered. */
   since: Date;
   openCount: number;
-  /** Uncovered remainder per open document (oldest first), cents. */
-  open: Array<{ date: Date; remainder: number; opening: boolean }>;
+  /** Uncovered remainder per open document (oldest first), cents; `amount` = the whole document. */
+  open: Array<{ date: Date; remainder: number; opening: boolean; amount: number; document?: string }>;
 }
 
 /** null when nothing is owed or no dated document carries the debt. */
@@ -44,7 +44,15 @@ export function fifoDebtAge(items: readonly DebtItem[], owedCents: number): Debt
     const cover = Math.min(pool, i.amount);
     pool -= cover;
     const remainder = i.amount - cover;
-    if (remainder > 0) open.push({ date: i.date, remainder, opening: i.opening === true });
+    if (remainder > 0) {
+      open.push({
+        date: i.date,
+        remainder,
+        opening: i.opening === true,
+        amount: i.amount,
+        ...(i.document ? { document: i.document } : {}),
+      });
+    }
   }
   if (open.length === 0) return null;
   return {

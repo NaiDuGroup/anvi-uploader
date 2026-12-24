@@ -7,7 +7,7 @@ import {
   isAccountantSessionToken,
 } from "./accountantAccess";
 import { listApiRoutes } from "./apiRouteInventory";
-import { canViewBookkeeping, isAccountant, isAdmin, isSuperAdmin } from "./roles";
+import { canSendDebtReminders, canViewBookkeeping, isAccountant, isAdmin, isSuperAdmin } from "./roles";
 
 /**
  * The audit: the complete list of API calls an accountant session may make. Adding a route that
@@ -27,6 +27,9 @@ const EXPECTED_ALLOWED = [
   "GET /api/admin/bookkeeping/data-freshness",
   // «Бухгалтерия» stage 1: debt book + «Сегодня» (read-only; money decisions stay super admin).
   "GET /api/admin/bookkeeping/debts",
+  // Stage 2 «Напомнить»: dialog data + reminder settings (read-only; sending, contacts and settings stay super admin).
+  "GET /api/admin/bookkeeping/reminder-settings",
+  "GET /api/admin/bookkeeping/reminders/[idno]",
   "GET /api/admin/bookkeeping/today",
   "GET /api/admin/file-by-key",
   "GET /api/admin/fiscal-invoices",
@@ -67,6 +70,11 @@ describe("roles", () => {
     expect(canViewBookkeeping("admin")).toBe(false);
     expect(canViewBookkeeping("workshop")).toBe(false);
     expect(canViewBookkeeping("customer")).toBe(false);
+  });
+
+  it("only the super admin sends payment reminders", () => {
+    expect(canSendDebtReminders("superadmin")).toBe(true);
+    for (const r of ["admin", "workshop", "accountant", "customer"]) expect(canSendDebtReminders(r)).toBe(false);
   });
 });
 

@@ -78,6 +78,14 @@ export function canViewBookkeeping(role: string): boolean {
   return isSuperAdmin(role) || isAccountant(role);
 }
 
+/**
+ * «Напомнить» (payment reminders) + «Контакты для напоминаний»: super admin only. Studio «admin»
+ * does not see «Бухгалтерия» at all (`canViewBookkeeping`); the accountant only reads.
+ */
+export function canSendDebtReminders(role: string): boolean {
+  return isSuperAdmin(role);
+}
+
 /** «Вопросы бухгалтеру»: create / edit / close questions (the owner side): studio admin + super admin. */
 export function canManageAccountantQuestions(role: string): boolean {
   return role === "admin" || isSuperAdmin(role);

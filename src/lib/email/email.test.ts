@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { SHOP_LANGS } from "@/lib/storefront/i18n";
-import { sendEmail, type EmailLogRow } from "./send";
+import { fromHeader, sendEmail, type EmailLogRow } from "./send";
 import { adminUpdateShopEvents } from "./shopEvents";
 import { renderShopEmail, type ShopEmailTemplate } from "./templates";
 
@@ -40,6 +40,37 @@ describe("sendEmail", () => {
     expect(url).toBe("https://api.resend.com/emails");
     expect((init.headers as Record<string, string>).Authorization).toBe("Bearer re_key");
     expect(JSON.parse(init.body as string)).toMatchObject({ from: "ANVI <comenzi@anvi.md>", to: ["a@b.md"], subject: "S" });
+  });
+
+  it("several recipients, a PDF attachment and a sender name (payment reminders)", async () => {
+    const f = vi.fn(async () => new Response(JSON.stringify({ id: "re_2" }), { status: 200 }));
+    const d = deps({ RESEND_API_KEY: "re_key", EMAIL_FROM: "ANVI <comenzi@anvi.md>" }, f as unknown as typeof fetch);
+    const r = await sendEmail(
+      {
+        ...MAIL,
+        to: ["a@b.md", "c@d.md"],
+        template: "debt_reminder",
+        fromName: 'ANVI-STUDIO "GROUP" SRL',
+        attachments: [{ filename: "act.pdf", content: new Uint8Array([37, 80, 68, 70]) }],
+      },
+      d.deps,
+    );
+    expect(r.status).toBe("sent");
+    const body = JSON.parse((f.mock.calls[0]! as unknown as [string, RequestInit])[1].body as string);
+    expect(body.to).toEqual(["a@b.md", "c@d.md"]);
+    expect(body.from).toBe('"ANVI-STUDIO GROUP SRL" <comenzi@anvi.md>');
+    expect(body.attachments).toEqual([{ filename: "act.pdf", content: "JVBERg==" }]);
+    expect(d.rows[0]).toMatchObject({ to: "a@b.md, c@d.md", template: "debt_reminder" });
+    expect(fromHeader("comenzi@anvi.md")).toBe("comenzi@anvi.md");
+    expect(fromHeader("comenzi@anvi.md", "  ")).toBe("comenzi@anvi.md");
+  });
+
+  it("without a provider, a list + attachment is logged (one line) and counts as sent", async () => {
+    const d = deps({ NODE_ENV: "production" });
+    const r = await sendEmail({ ...MAIL, to: ["a@b.md", "c@d.md"], attachments: [{ filename: "a.pdf", content: new Uint8Array([1]) }] }, d.deps);
+    expect(r).toEqual({ provider: "console", status: "logged" });
+    expect(d.out.info.mock.calls[0]![0]).toContain("a@b.md, c@d.md");
+    expect(d.out.info.mock.calls[0]![0]).toContain("(+1 file)");
   });
 
   it("a provider error or a network failure is logged as failed, not thrown", async () => {

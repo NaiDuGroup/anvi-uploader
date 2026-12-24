@@ -25,6 +25,8 @@ import {
   type SupplierSummary,
   type TodayResponse,
 } from "./debtBook";
+import { loadLastReminders, loadPausedIdnos, loadReminderSettings } from "./reminderLoad";
+import type { LastReminder } from "./reminders";
 
 export interface DebtBookRow extends SettlementRow {
   side: DebtSide;
@@ -39,6 +41,16 @@ export interface DebtBookResponse {
   paymentTermDays: number;
   cutover: CutoverDto | null;
   generatedAt: string;
+  /** Newest reminder per IDNO (client side only). */
+  reminders: Record<string, LastReminder>;
+  /** IDNOs whose reminders are on pause. */
+  paused: string[];
+  reminderIntervalDays: number;
+}
+
+async function loadReminderState() {
+  const [last, paused, settings] = await Promise.all([loadLastReminders(), loadPausedIdnos(), loadReminderSettings()]);
+  return { last, paused, intervalDays: settings.intervalDays };
 }
 
 async function loadMoney(report: SettlementsResponse, internals: SettlementsInternals): Promise<MoneyItem[]> {
@@ -55,7 +67,7 @@ async function loadMoney(report: SettlementsResponse, internals: SettlementsInte
 }
 
 export async function loadDebtBook(): Promise<DebtBookResponse> {
-  const { report, internals } = await computeSettlementsReportFull();
+  const [{ report, internals }, reminders] = await Promise.all([computeSettlementsReportFull(), loadReminderState()]);
   const money = await loadMoney(report, internals);
   const rows: DebtBookRow[] = [];
   for (const r of report.rows) {
@@ -71,6 +83,9 @@ export async function loadDebtBook(): Promise<DebtBookResponse> {
     paymentTermDays: internals.paymentTermDays,
     cutover: report.cutover ?? null,
     generatedAt: report.generatedAt,
+    reminders: Object.fromEntries([...reminders.last].filter(([idno]) => rows.some((r) => r.idno === idno && r.side === "clients"))),
+    paused: [...reminders.paused],
+    reminderIntervalDays: reminders.intervalDays,
   };
 }
 
@@ -82,11 +97,12 @@ async function loadQueueCounts(): Promise<{ suggested: number; unmatched: number
 }
 
 export async function loadToday(now: Date = new Date()): Promise<TodayResponse> {
-  const [{ report, internals }, queue, purchasesToReview, questions] = await Promise.all([
+  const [{ report, internals }, queue, purchasesToReview, questions, reminders] = await Promise.all([
     loadSettlementsWithChecksFull(),
     loadQueueCounts(),
     countOpenPurchaseInvoices(),
     countQuestions(),
+    loadReminderState(),
   ]);
   const money = await loadMoney(report, internals);
   return buildToday({
@@ -99,5 +115,6 @@ export async function loadToday(now: Date = new Date()): Promise<TodayResponse> 
     queue,
     purchasesToReview,
     questions: { open: questions.open ?? 0, answered: questions.answered ?? 0 },
+    reminders,
   });
 }

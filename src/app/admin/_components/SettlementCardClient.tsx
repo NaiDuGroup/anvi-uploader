@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import useSWR from "swr";
 import { toast } from "sonner";
-import { ArrowLeft, BellRing, ChevronDown, Download, FileSpreadsheet, Loader2, Pencil } from "lucide-react";
+import { ArrowLeft, ChevronDown, Download, FileSpreadsheet, Loader2, Pencil } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { getBookkeepingLabels } from "@/lib/bookkeeping/labels";
 import { BOOKKEEPING_ROUTES } from "@/lib/bookkeeping/nav";
@@ -19,7 +19,10 @@ import { dayKeyOf } from "@/lib/shop/report/period";
 import { actFileName } from "@/lib/settlements/http";
 import { formatCutoverWindow, getSettlementLabels, type PeriodPreset, type SettlementLabels } from "@/lib/settlements/labels";
 import type { LedgerCutover, OpeningBalanceDto, SettlementLedgerResponse } from "@/lib/settlements/types";
-import { isAccountant } from "@/lib/roles";
+import { canSendDebtReminders, isAccountant } from "@/lib/roles";
+import type { ReminderContextResponse } from "@/lib/bookkeeping/reminderLoad";
+import { getReminderLabels } from "@/lib/bookkeeping/reminderLabels";
+import { ReminderContactsBlock, ReminderDialog, ReminderState, RemindButton, reminderApi } from "./bookkeeping/reminders";
 import { cn } from "@/lib/utils";
 import { AdminConfirmDialog } from "./AdminConfirmDialog";
 import SupplierMatchPanel from "./SupplierMatchPanel";
@@ -52,6 +55,8 @@ export default function SettlementCardClient({ idno, role }: { idno: string; rol
   const B = getBookkeepingLabels(locale);
   const fromSuppliers = useSearchParams()?.get("from") === "suppliers";
   const [journalKey, setJournalKey] = useState(0);
+  const RL = getReminderLabels(locale);
+  const [reminderOpen, setReminderOpen] = useState(false);
   const money = (n: number) => formatMoney(n.toFixed(2), "MDL", locale);
   const today = useMemo(() => dayKeyOf(new Date()), []);
 
@@ -152,6 +157,16 @@ export default function SettlementCardClient({ idno, role }: { idno: string; rol
       : ledgerState(data.totals, data.opening, data.balance, data.cutover?.openingSplit)
     : "settled";
 
+  // «Напомнить» + «Контакты для напоминаний»: client-side parties only (not service categories).
+  const clientParty =
+    !!data && !(data.category && SERVICE_CATEGORIES.has(data.category)) && (data.balance > 0.005 || data.totals.salesInvoiced > 0);
+  const { data: reminder, mutate: mutateReminder } = useSWR<ReminderContextResponse>(
+    clientParty ? reminderApi(idno) : null,
+    fetcher,
+    { revalidateOnFocus: false },
+  );
+  const canRemind = canSendDebtReminders(role) && !!reminder?.owes;
+
   // «Назад»: where the card was opened from, else the side the balance is on.
   const backToSuppliers = fromSuppliers || cardState === "we_owe" || cardState === "we_overpaid";
 
@@ -239,6 +254,11 @@ export default function SettlementCardClient({ idno, role }: { idno: string; rol
                       {S.card.since(formatShortDate(verdict.since), chisinauDaysSince(new Date(verdict.since), new Date()))}
                     </div>
                   ) : null}
+                  {reminder?.owes ? (
+                    <div className="mt-0.5">
+                      <ReminderState last={reminder.last} showNever withWho />
+                    </div>
+                  ) : null}
                 </>
               )}
             </div>
@@ -320,20 +340,10 @@ export default function SettlementCardClient({ idno, role }: { idno: string; rol
                 <span className="hidden sm:inline">{S.card.csv}</span>
                 <span className="sm:hidden">CSV</span>
               </Button>
-              {/* Stage 2: payment reminders. */}
-              <span title={B.card.remindSoon} className="inline-flex flex-1 md:flex-none">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled
-                  aria-disabled
-                  aria-label={`${B.card.remind} — ${B.card.remindSoon}`}
-                  className="pointer-events-none h-10 w-full gap-1.5 md:h-9"
-                >
-                  <BellRing className="h-4 w-4" />
-                  {B.card.remind}
-                </Button>
-              </span>
+              {/* «Напомнить»: payment reminder (super admin; the party owes us). */}
+              {canRemind ? (
+                <RemindButton label={RL.remind} onClick={() => setReminderOpen(true)} className="flex-1 md:flex-none" />
+              ) : null}
             </div>
           </div>
 
@@ -343,6 +353,33 @@ export default function SettlementCardClient({ idno, role }: { idno: string; rol
           !data.cutover?.openingAmount &&
           !data.cutover?.archive.length ? (
             <p className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-500">{C.notFound}</p>
+          ) : null}
+
+          {reminder ? (
+            <ReminderContactsBlock
+              idno={idno}
+              contact={reminder.contact}
+              suggestions={reminder.suggestions}
+              defaultLang={reminder.settings.defaultLang}
+              canEdit={canSendDebtReminders(role)}
+              onSaved={async () => {
+                await mutateReminder();
+                setJournalKey((k) => k + 1);
+              }}
+            />
+          ) : null}
+
+          {reminderOpen ? (
+            <ReminderDialog
+              idno={idno}
+              name={data.name}
+              canSend={canSendDebtReminders(role)}
+              onClose={() => setReminderOpen(false)}
+              onChanged={() => {
+                void mutateReminder();
+                setJournalKey((k) => k + 1);
+              }}
+            />
           ) : null}
 
           {/* «Вопросы бухгалтеру»: this counterparty's open questions + «Спросить бухгалтера». */}

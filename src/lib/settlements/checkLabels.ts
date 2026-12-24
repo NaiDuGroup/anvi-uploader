@@ -148,6 +148,14 @@ interface DetailsDict {
   paymentTerm: (days: number) => string;
   /** «Деньги без фактуры»: advance / refund / taken back. */
   moneyDecision: (decision: string | null) => string;
+  /** «Напомнить»: channel names (email / whatsapp / viber / copy). */
+  reminderChannels: Record<string, string>;
+  /** Overdue part named in a reminder. */
+  reminderOverdue: (amount: string) => string;
+  /** Contact block: paused + reason. */
+  reminderPaused: (reason: string | null) => string;
+  /** Settings: interval, language, sender. */
+  reminderSettings: (interval: unknown, lang: unknown, sender: string | null) => string;
 }
 
 function makeDetails(w: DetailsDict): SettlementExtraLabels["journal"]["details"] {
@@ -206,6 +214,29 @@ function makeDetails(w: DetailsDict): SettlementExtraLabels["journal"]["details"
       if (date) parts.push(date);
       parts.push(w.moneyDecision(str(d.decision)));
     }
+    if (action === "debt_reminder" || action === "debt_reminder_failed") {
+      const ch = str(d.channel);
+      if (ch) parts.push(w.reminderChannels[ch] ?? ch);
+      const to = Array.isArray(d.recipients) ? d.recipients.filter((x) => typeof x === "string").join(", ") : str(d.recipient);
+      if (to) parts.push(to);
+      if (typeof d.overdue === "number" && d.overdue > 0) parts.push(w.reminderOverdue(d.overdue.toFixed(2)));
+      if (Array.isArray(d.invoices)) {
+        const inv = d.invoices.filter((x) => typeof x === "string");
+        if (inv.length) parts.push(inv.length > 4 ? `${inv.slice(0, 4).join(", ")} +${inv.length - 4}` : inv.join(", "));
+      }
+      const lang = str(d.lang);
+      if (lang) parts.push(lang.toUpperCase());
+      const err = str(d.error);
+      if (action === "debt_reminder_failed" && err) parts.push(err);
+    }
+    if (action === "debt_contact_set") {
+      const emails = Array.isArray(d.emails) ? d.emails.filter((x) => typeof x === "string").join(", ") : null;
+      if (emails) parts.push(emails);
+      const phone = str(d.phone);
+      if (phone) parts.push(`+${phone}`);
+      if (d.paused === true) parts.push(w.reminderPaused(str(d.pauseReason)));
+    }
+    if (action === "reminder_settings_set") parts.push(w.reminderSettings(d.intervalDays, d.defaultLang, str(d.senderName)));
     if (action === "cash_paid_marked" || action === "cash_paid_unmarked") {
       const src = str(d.source);
       if (src) parts.push(w.cashSources[src] ?? src);
@@ -433,6 +464,10 @@ const RU: SettlementExtraLabels = {
       auto_replan: "Автоперенос: платёж с номером фактуры занял свою фактуру",
       replan: "Перенёс оплату на фактуру из назначения",
       money_decision: "Деньги без фактуры",
+      debt_reminder: "Напомнил о долге",
+      debt_reminder_failed: "Письмо-напоминание не ушло",
+      debt_contact_set: "Контакты для напоминаний",
+      reminder_settings_set: "Настройки напоминаний",
     },
     colAt: "Когда",
     colUser: "Кто",
@@ -479,6 +514,10 @@ const RU: SettlementExtraLabels = {
       jobStale: (at) => (at ? `нет успешной загрузки с ${formatChisinauShort(at)}` : "ещё ни разу не загружалось"),
       paymentTerm: (n) => `срок оплаты ${n} дн.`,
       moneyDecision: (v) => (v === "advance" ? "аванс — фактура будет" : v === "refund" ? "вернуть деньги" : "снова на «Сегодня»"),
+      reminderChannels: { email: "e-mail", whatsapp: "WhatsApp", viber: "Viber", copy: "текст скопирован" },
+      reminderOverdue: (a) => `просрочено ${a}`,
+      reminderPaused: (r) => `на паузе${r ? `: ${r}` : ""}`,
+      reminderSettings: (i, l, sname) => `раз в ${i} дн. · ${String(l ?? "ru").toUpperCase()}${sname ? ` · ${sname}` : ""}`,
     }),
     openFull: "Весь журнал",
   },
@@ -684,6 +723,10 @@ const RO: SettlementExtraLabels = {
       auto_replan: "Redistribuire automată: plata cu numărul facturii și-a luat factura",
       replan: "Plata mutată pe factura din destinație",
       money_decision: "Bani fără factură",
+      debt_reminder: "A amintit de datorie",
+      debt_reminder_failed: "E-mailul de reamintire nu a plecat",
+      debt_contact_set: "Contacte pentru mementouri",
+      reminder_settings_set: "Setări mementouri",
     },
     colAt: "Când",
     colUser: "Cine",
@@ -730,6 +773,10 @@ const RO: SettlementExtraLabels = {
       jobStale: (at) => (at ? `nicio încărcare reușită din ${formatChisinauShort(at)}` : "nu s-a încărcat niciodată"),
       paymentTerm: (n) => `termen de plată ${n} zile`,
       moneyDecision: (v) => (v === "advance" ? "avans — factura va fi" : v === "refund" ? "de returnat banii" : "din nou pe «Azi»"),
+      reminderChannels: { email: "e-mail", whatsapp: "WhatsApp", viber: "Viber", copy: "text copiat" },
+      reminderOverdue: (a) => `restant ${a}`,
+      reminderPaused: (r) => `în pauză${r ? `: ${r}` : ""}`,
+      reminderSettings: (i, l, sname) => `o dată la ${i} zile · ${String(l ?? "ru").toUpperCase()}${sname ? ` · ${sname}` : ""}`,
     }),
     openFull: "Tot jurnalul",
   },
@@ -935,6 +982,10 @@ const EN: SettlementExtraLabels = {
       auto_replan: "Auto re-plan: payment citing its invoice took it back",
       replan: "Moved payment to the invoice cited in the purpose",
       money_decision: "Money without an invoice",
+      debt_reminder: "Sent a payment reminder",
+      debt_reminder_failed: "Reminder e-mail not sent",
+      debt_contact_set: "Reminder contacts",
+      reminder_settings_set: "Reminder settings",
     },
     colAt: "When",
     colUser: "Who",
@@ -981,6 +1032,10 @@ const EN: SettlementExtraLabels = {
       jobStale: (at) => (at ? `no successful load since ${formatChisinauShort(at)}` : "never loaded yet"),
       paymentTerm: (n) => `payment term ${n} days`,
       moneyDecision: (v) => (v === "advance" ? "advance — invoice to follow" : v === "refund" ? "refund the money" : "back on «Today»"),
+      reminderChannels: { email: "e-mail", whatsapp: "WhatsApp", viber: "Viber", copy: "text copied" },
+      reminderOverdue: (a) => `overdue ${a}`,
+      reminderPaused: (r) => `paused${r ? `: ${r}` : ""}`,
+      reminderSettings: (i, l, sname) => `every ${i} days · ${String(l ?? "ru").toUpperCase()}${sname ? ` · ${sname}` : ""}`,
     }),
     openFull: "Full log",
   },
