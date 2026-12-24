@@ -40,6 +40,8 @@ export const sublimationEn: SublimationDictionary = {
     heightCm: "H, cm",
     priceNotSet: "No print price for a client's item yet.",
     priceNotSetLink: "Set the rate",
+    manualPriceHint: "or type the line price by hand in the «Price» column.",
+    manualPriceUsed: "No rate — the line is billed at the manual price.",
     secondSide: "Print on the second side",
     sides: { front: "Front", back: "Back" },
     dealerPricePending: "No dealer price yet — the studio will set the price.",

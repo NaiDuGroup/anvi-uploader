@@ -40,6 +40,8 @@ export const sublimationRo: SublimationDictionary = {
     heightCm: "Î, cm",
     priceNotSet: "Prețul imprimării pe articolul clientului nu este setat.",
     priceNotSetLink: "Setați tariful",
+    manualPriceHint: "sau introduceți manual prețul rândului în coloana «Preț».",
+    manualPriceUsed: "Nu există tarif — rândul se calculează la prețul introdus manual.",
     secondSide: "Imprimare pe a doua parte",
     sides: { front: "Față", back: "Verso" },
     dealerPricePending: "Încă nu există preț de dealer — prețul îl stabilește studioul.",

@@ -1,7 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { storedLinePriceStillApplies, type LineSpecSource } from "@/lib/orderLines/lineSpecKey";
 import { renameGeneratedLayoutsInTx } from "@/lib/files/generatedLayoutName";
-import { isManualUnitPriceType } from "@/lib/orderLines/manualLinePrice";
+import {
+  isManualUnitPriceType,
+  resolveManualPriceInput,
+  storedManualLineTotalMdl,
+} from "@/lib/orderLines/manualLinePrice";
 import type { File as DbFile, Order, OrderLine } from "@prisma/client";
 import type { Prisma } from "@prisma/client";
 import { lineLfContourCut, storedLfContourCutInput } from "@/lib/largeFormat/lfContourCut";
@@ -395,6 +399,23 @@ function dbLineSpecSource(l: OrderWithLinesAndFiles["orderLines"][number]): Line
   };
 }
 
+/**
+ * Staff «ручная цена» an edited UV / sublimation line ends up with: the
+ * payload's figure when sent (null clears), else the stored line's (same
+ * type). Null for other product types.
+ */
+export function printManualLineTotalAfterEdit(
+  pl: { productType: string; manualLineTotalMdl?: number | null },
+  dbLine: Pick<OrderLine, "productType" | "uvLineData" | "sublimationLineData"> | null | undefined,
+): number | null {
+  if (pl.productType !== "uv_print" && pl.productType !== "sublimation_print") return null;
+  const same = dbLine && dbLine.productType === pl.productType ? dbLine : null;
+  const stored = storedManualLineTotalMdl(
+    pl.productType === "uv_print" ? same?.uvLineData : same?.sublimationLineData,
+  );
+  return resolveManualPriceInput(pl.manualLineTotalMdl, stored);
+}
+
 /** Build resolver input from PATCH payload + DB row fallback for layouts. */
 export async function resolveLinesForAdminOrderUpdate(
   order: OrderWithLinesAndFiles,
@@ -456,7 +477,12 @@ export async function resolveLinesForAdminOrderUpdate(
   const dtfRuns = adminOrderDtfRunQuantities(lineInputs);
   for (let i = 0; i < lineInputs.length; i++) {
     if (resolved[i]) continue;
-    resolved[i] = await resolveAdminOrderLineProducts(lineInputs[i]!, dtfRuns[i]);
+    const pl = validated.lines[i];
+    const dbLine = pl?.orderLineId ? storedById.get(pl.orderLineId) : undefined;
+    resolved[i] = await resolveAdminOrderLineProducts(lineInputs[i]!, dtfRuns[i], {
+      // UV / sublimation without a rate: the staff «ручная цена» (sent or kept) bills it.
+      allowUnpricedPrint: pl ? printManualLineTotalAfterEdit(pl, dbLine) != null : false,
+    });
   }
 
   applyStoredLinePricesToResolved(order, validated.lines, resolved);

@@ -71,6 +71,8 @@ export const uvRu: UvDictionary = {
     zonePrice: (price) => `+${price} за шт.`,
     priceNotSet: "Цена печати UV не задана — укажите ставку за м² на странице",
     priceNotSetLink: "«UV: цены и нормы»",
+    manualPriceHint: "или впишите цену строки вручную в колонке «Цена».",
+    manualPriceUsed: "Тарифа нет — строка считается по ручной цене.",
     tier: (minQty) => (minQty > 1 ? `цена от ${minQty} шт.` : "цена за 1 шт."),
     dealerPrice: "цена дилера",
     itemTotal: "Изделия",

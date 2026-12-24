@@ -329,6 +329,10 @@ export async function resolveAdminOrderLineProducts(
   /**
    * Dealer cabinet orders: a UV / sublimation print without a rate goes in
    * unpriced (`pricing.priceNotSet`, the studio prices it) instead of failing.
+   * Staff lines with a «ручная цена» (`manualLineTotalMdl`) are let through the
+   * same way on their own: the manual figure bills the line (dealer schemas
+   * never carry it). An order edit that keeps a stored manual price passes
+   * `allowUnpricedPrint` itself.
    */
   opts?: { allowUnpricedPrint?: boolean },
 ): Promise<ResolvedAdminOrderLine> {
@@ -536,7 +540,7 @@ export async function resolveAdminOrderLineProducts(
           line.set?.role === "ready" && line.uv.source === "stock"
             ? await resolveReadyGiftSetUvLine(line.uv, line.customerType ?? "retail")
             : await resolveUvLine(line.uv, line.customerType ?? "retail", {
-                allowUnpriced: opts?.allowUnpricedPrint || Boolean(line.set),
+                allowUnpriced: opts?.allowUnpricedPrint || Boolean(line.set) || line.manualLineTotalMdl != null,
               }),
       };
     } catch (e) {
@@ -562,7 +566,8 @@ export async function resolveAdminOrderLineProducts(
           line.set ? { ...line.sublimation, sides: undefined } : line.sublimation,
           line.customerType ?? "retail",
           {
-            allowUnpriced: opts?.allowUnpricedPrint,
+            // Staff «ручная цена» prices a client's item that has no rate.
+            allowUnpriced: opts?.allowUnpricedPrint || line.manualLineTotalMdl != null,
           },
         ),
       };

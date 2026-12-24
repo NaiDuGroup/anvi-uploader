@@ -32,6 +32,10 @@ export interface SublimationDictionary {
     heightCm: string;
     priceNotSet: string;
     priceNotSetLink: string;
+    /** Staff row without a rate: the line can still be saved with a manual price. */
+    manualPriceHint: string;
+    /** Staff row without a rate that has a manual line price: it is billed at that price. */
+    manualPriceUsed: string;
     /** Toggle on stock items that offer it; also the price row. */
     secondSide: string;
     sides: Record<SublimationSide, string>;

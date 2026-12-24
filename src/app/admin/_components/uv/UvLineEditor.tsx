@@ -76,6 +76,8 @@ export interface UvLineEditorProps {
   renderZoneFile?: (zone: UvZoneDraft, index: number) => ReactNode;
   /** False hides a zone's «×» (the wizard keeps a zone for the row's own file). */
   canRemoveZone?: (zoneId: string) => boolean;
+  /** Staff row with a «ручная цена»: no rate is fine, the line is billed at that price. */
+  manualPrice?: boolean;
 }
 
 const PHOTO_ACCEPT = "image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif,.jpg,.jpeg,.png,.webp";
@@ -105,6 +107,7 @@ export function UvLineEditor({
   artwork,
   renderZoneFile,
   canRemoveZone,
+  manualPrice = false,
 }: UvLineEditorProps) {
   const e = t.uv.editor;
   const photoInput = useRef<HTMLInputElement>(null);
@@ -477,12 +480,15 @@ export function UvLineEditor({
       ) : !quote.ok && quote.code === "uv_price_not_set" && hideCosts ? (
         // Dealer cabinet: no rate yet — the line goes in unpriced, the studio prices it.
         <p className="text-xs text-gray-600">{t.cabinet.newOrder.studioPricesLine}</p>
+      ) : !quote.ok && quote.code === "uv_price_not_set" && manualPrice ? (
+        <p className="text-xs text-gray-600">{e.manualPriceUsed}</p>
       ) : !quote.ok && quote.code === "uv_price_not_set" ? (
         <p className="text-xs text-amber-700">
           {e.priceNotSet}{" "}
           <Link href={printMethodPagePath(PrintMethodCode.Uv)} className="font-medium underline hover:text-amber-900">
             {e.priceNotSetLink}
-          </Link>
+          </Link>{" "}
+          {e.manualPriceHint}
         </p>
       ) : (
         !quote.ok && quote.code !== "uv_incomplete" && <p className="text-xs text-red-600">{t.uv.errors[quote.code]}</p>

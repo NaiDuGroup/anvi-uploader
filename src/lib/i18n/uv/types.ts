@@ -48,6 +48,10 @@ export interface UvDictionary {
     zonePrice: (price: string) => string;
     priceNotSet: string;
     priceNotSetLink: string;
+    /** Staff row without a rate: the line can still be saved with a manual price. */
+    manualPriceHint: string;
+    /** Staff row without a rate that has a manual line price: it is billed at that price. */
+    manualPriceUsed: string;
     tier: (minQty: number) => string;
     dealerPrice: string;
     itemTotal: string;
