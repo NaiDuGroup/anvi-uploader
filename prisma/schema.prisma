@@ -1704,6 +1704,12 @@ model AccountingSettings {
   reminderDefaultLang     String    @default("ru") @map("reminder_default_lang")
   /// Sender name in reminder e-mails and signatures; null = company profile name.
   reminderSenderName      String?   @map("reminder_sender_name")
+  /// «Срок оплаты поставщикам, дней»: an unpaid supplier invoice older than this is «пора платить»
+  /// («Поставщики → К оплате», «Сегодня», «Проверить»), see `src/lib/bookkeeping/payables.ts`.
+  supplierPaymentTermDays Int       @default(30) @map("supplier_payment_term_days")
+  /// «До начала учёта склада»: open purchase invoices issued before this day are set aside
+  /// (lines ignored with `auto_ignored_by = cutoff`, restorable). null = not set.
+  stockStartDate          DateTime? @map("stock_start_date") @db.Date
   createdAt               DateTime  @default(now()) @map("created_at")
   updatedAt               DateTime  @updatedAt @map("updated_at")
 
@@ -2087,6 +2093,11 @@ model PurchaseInvoice {
   cashMarkedById   String?   @map("cash_marked_by_id")
   cashMarkedByName String?   @map("cash_marked_by_name")
   cashMarkedAt     DateTime? @map("cash_marked_at")
+  /// Expense category key (`src/lib/purchasing/expenseCategories.ts`); null = not set
+  /// (an invoice with lines posted to stock then counts as «materials»).
+  expenseCategory       String?   @map("expense_category")
+  /// rule | manual: who set `expenseCategory` (a supplier rule only rewrites its own).
+  expenseCategorySource String?   @map("expense_category_source")
   lastSyncedAt     DateTime  @default(now()) @map("last_synced_at")
   createdAt        DateTime  @default(now()) @map("created_at")
   updatedAt        DateTime  @updatedAt @map("updated_at")
@@ -2128,6 +2139,10 @@ model PurchaseInvoiceLine {
   postedAt       DateTime? @map("posted_at")
   postedAuto     Boolean   @default(false) @map("posted_auto")
   postedById     String?   @map("posted_by_id")
+  /// Set when the line was ignored automatically: supplier_rule (rule «Расход») | cutoff
+  /// («до начала учёта склада»). null = ignored / posted by a person. A rule change or a new
+  /// cutoff re-opens exactly these lines.
+  autoIgnoredBy  String?   @map("auto_ignored_by")
   createdAt      DateTime  @default(now()) @map("created_at")
   updatedAt      DateTime  @updatedAt @map("updated_at")
 
@@ -2146,7 +2161,42 @@ model PurchaseInvoiceLine {
 
   @@unique([invoiceId, position])
   @@index([status])
+  @@index([autoIgnoredBy])
   @@map("purchase_invoice_lines")
+}
+
+/// «Разбор по поставщикам»: what a supplier sells, answered once per supplier.
+/// expense = every open line is «не складская позиция» (auto-ignored, category on the invoice);
+/// stock = confident mappings post in bulk, the rest waits; mixed = line by line (category default).
+model SupplierRule {
+  id              String   @id @default(uuid())
+  /// Supplier key as in `SupplierItemMapping` (IDNO, or `name:<normalized>` without one).
+  supplierIdno    String   @unique @map("supplier_idno")
+  supplierName    String?  @map("supplier_name")
+  /// expense | stock | mixed
+  mode            String
+  expenseCategory String?  @map("expense_category")
+  note            String?
+  updatedById     String?  @map("updated_by_id")
+  updatedByName   String?  @map("updated_by_name")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  @@map("supplier_rules")
+}
+
+/// Supplier bank account parsed from the newest purchase invoice XML (`<Supplier><BankAccount>`).
+/// A cache: the XML stays the source; refreshed when a newer invoice of the supplier arrives.
+model SupplierBankAccount {
+  supplierIdno    String    @id @map("supplier_idno")
+  iban            String
+  bankName        String?   @map("bank_name")
+  bic             String?
+  sourceInvoiceId String?   @map("source_invoice_id")
+  sourceIssueDate DateTime? @map("source_issue_date")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  @@map("supplier_bank_accounts")
 }
 
 /// Learned link: a supplier's invoice line name → one of our stock items.
