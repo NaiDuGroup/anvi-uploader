@@ -5,6 +5,8 @@ import { notebookRowUvDtf } from "./notebookRowUvDtf";
 import { shopPriceSignature, shopRowPrices } from "./shopEditPrices";
 import { GIFT_SET_CATEGORY_CODE } from "@/lib/giftSet/giftSetCategory";
 import {
+  boxSizeFromSku,
+  giftSetUnitPrice,
   isGiftSetBoxLineType,
   isLegacyReadySetLine,
   parseOrderLineSetData,
@@ -28,6 +30,7 @@ import {
   giftSetRowPlans,
   giftSetRowTotals,
   giftSetRowKeepsSet,
+  giftSetPricedTemplate,
   dissolveGiftSetAssigns,
   type GiftSetCatalogs,
   type GiftSetChoice,
@@ -38,12 +41,21 @@ import { GiftSetItemThumb } from "@/components/orders/GiftSetItemThumb";
 import { procurementVariantIds } from "@/lib/giftSet/giftSetBoard";
 import { readySetRowLine } from "./giftSetLines";
 import { GiftSetDialog } from "@/app/admin/_components/GiftSetDialog";
+import { GiftSetPickerModal } from "@/app/admin/_components/GiftSetPickerModal";
 import { GiftSetBadge } from "@/components/orders/GiftSetBadge";
+import { GiftSetBlockFooter, GiftSetBlockHeader, GiftSetBlockItemRow } from "@/app/admin/_components/GiftSetOrderBlock";
+import {
+  giftSetCardPhoto,
+  giftSetSameFileSources,
+  giftSetUnitStock,
+  withGiftSetManualPrice,
+  withGiftSetQuantity,
+  type GiftSetFileSource,
+} from "@/lib/giftSet/giftSetCards";
 import { AdminConfirmDialog } from "@/app/admin/_components/AdminConfirmDialog";
-import { PRODUCT_TYPE_ICONS } from "@/lib/productTypeIcons";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { AlertTriangle, Check, ChevronLeft, Flame, Link2, Loader2, Plus, Trash2, X } from "lucide-react";
+import { AlertTriangle, Check, ChevronLeft, Copy, FileText, Flame, Link2, Loader2, Plus, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FileDropzone } from "@/components/upload/FileDropzone";
 import { NavLinkButton } from "@/components/ui/NavLinkButton";
@@ -66,7 +78,7 @@ import {
   parseAdminCopiesInput,
   type CustomerFormValue,
 } from "@/app/admin/_components/orderForms";
-import { resolveR2Key, uploadFile, type UploadResult } from "@/app/admin/_components/orderForms/uploadHelpers";
+import { resolveR2Key, uploadFile, uploadOncePerFile, type UploadResult } from "@/app/admin/_components/orderForms/uploadHelpers";
 import { WizardLibraryPickButton, WizardReuseInfo, WizardMissingFileNote, WizardExpiredPhotosNote } from "@/app/admin/_components/library/WizardLibraryParts";
 import { LibraryPickerDialog } from "@/app/admin/_components/library/LibraryPickerDialog";
 import type { LibraryItem } from "@/app/admin/_components/library/libraryClient";
@@ -723,6 +735,8 @@ export interface AdminWizardSlot {
     color: string;
     paperType: string | null;
     pageCount: number | null;
+    /** Storage key of the stored file (staff edit), when the order payload has it: «Тот же файл» in a set reuses it. */
+    fileUrl?: string;
   };
   /** Present when loaded from `order_lines`; groups rows on PATCH. */
   sourceOrderLineId: string | null;
@@ -3789,6 +3803,26 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     [uvCatalog, sublimationCatalog],
   );
   const [giftSetDialog, setGiftSetDialog] = useState<{ slotId: string; initial: GiftSetChoice | null } | null>(null);
+  /** «Подарочные наборы» cards opened from this row (a card adds the set there). */
+  const [giftSetPicker, setGiftSetPicker] = useState<string | null>(null);
+  /** Public photo of each template (settings «Фото набора»). */
+  const giftSetTemplateImages: Readonly<Record<string, string>> = useMemo(
+    () => bootstrap.giftSetTemplateImages ?? {},
+    [bootstrap.giftSetTemplateImages],
+  );
+  /** The «Подарочные наборы» tile in the product menu: like a stock category tile (photo + number of sets). */
+  const giftSetMenuTile: { imageUrl: string | null; count: number; hint: string } = useMemo(() => {
+    const active = giftSetTemplates.filter((x) => x.active);
+    let imageUrl: string | null = null;
+    for (const x of active) {
+      const photo = giftSetCardPhoto(x, { templateImageUrl: giftSetTemplateImages[x.id] ?? null, catalogs: giftSetCatalogs });
+      if (photo.kind === "photo") {
+        imageUrl = photo.url;
+        break;
+      }
+    }
+    return { imageUrl, count: active.length, hint: active.map((x) => x.name).join(" · ") };
+  }, [giftSetTemplates, giftSetTemplateImages, giftSetCatalogs]);
   /** Edit: product type of each stored line (a ready-set row keeps its line id only on a line of its type). */
   const storedLineTypesRef = useRef<Map<string, string>>(new Map());
   /** «Набор»: stored box line id by set group (edit: the box line is not a row; it keeps its id on save). */
@@ -4328,6 +4362,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                           color: f.color,
                           paperType: f.paperType,
                           pageCount: f.pageCount,
+                          ...(f.fileUrl ? { fileUrl: f.fileUrl } : {}),
                         },
                       }
                     : {}),
@@ -4478,6 +4513,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                   color: f.color,
                   paperType: f.paperType,
                   pageCount: f.pageCount,
+                  ...(f.fileUrl ? { fileUrl: f.fileUrl } : {}),
                 },
                 sourceOrderLineId: line.id,
               });
@@ -6184,7 +6220,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         ? { copiesStr: String(quantity) }
         : {};
     if (target === "set") {
-      setGiftSetDialog({ slotId, initial: null });
+      setGiftSetPicker(slotId);
       return;
     }
     const category = TYPE_HINT_STOCK_CATEGORY[target];
@@ -6317,135 +6353,6 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     return { widthCm: zone.widthCm, heightCm: zone.heightCm };
   }
 
-  /**
-   * Product / item / price / quantity cells of a «Набор» row: the set badge
-   * (every row of the set), the item with its photo and colour, the row's
-   * share of the set price, N sets (changed in the set dialog only). The
-   * set's actions sit in its header row ({@link renderGiftSetHeaderRow}).
-   */
-  function renderGiftSetCells(s: AdminWizardSlot, a: SlotAssign, layoutCheck: SizeValidationResult | null | undefined) {
-    const gs = a.giftSet!;
-    const g = t.giftSet;
-    const template = giftSetTemplates.find((x) => x.id === gs.templateId) ?? null;
-    const comp = template?.components.find((c) => c.role === gs.role);
-    const zone = gs.zoneId ? template?.zones.find((z) => z.id === gs.zoneId) : undefined;
-    const label = zone?.label ?? comp?.label ?? (gs.role === "ready" ? "" : g.roleNames[gs.role]);
-    const item = giftSetRowItem(a);
-    const readyType = zone ? readyZoneLineType(zone.id) : null;
-    const Icon =
-      gs.role === "ready"
-        ? readyType === "notebook" || readyType === "pen"
-          ? PRODUCT_TYPE_ICONS[readyType]
-          : PRODUCT_TYPE_ICONS.uv_print
-        : PRODUCT_TYPE_ICONS[gs.role];
-    const total = slotLineTotalMdl(s.id);
-    const ready = gs.role === "ready";
-    return (
-      <>
-        <td className="min-w-0 px-2.5 py-2 align-top" data-testid="gift-set-row">
-          <GiftSetBadge label={g.badge(template?.name ?? gs.templateId, gs.quantity)} className="max-w-full whitespace-normal" />
-          <p className="mt-1 flex items-center gap-1.5 text-sm font-medium text-gray-900">
-            <Icon className="h-4 w-4 shrink-0 text-gray-500" aria-hidden />
-            {ready ? g.fileFor(label) : label}
-          </p>
-        </td>
-        <td className="min-w-0 px-2.5 py-2 align-top text-xs text-gray-700">
-          {item ? (
-            <span className="flex min-w-0 items-center gap-2" data-testid="gift-set-row-item">
-              {/* A ready set's notebook / pen row: the type icon with the colour dot (the set photo shows the whole set). */}
-              <GiftSetItemThumb
-                imageUrl={ready && (readyType === "notebook" || readyType === "pen") ? null : item.imageUrl}
-                swatch={giftSetSwatchHex(item)}
-                alt={giftSetItemAlt(item)}
-                icon={ready && (readyType === "notebook" || readyType === "pen") ? readyType : undefined}
-              />
-              <span className="min-w-0">
-                <span className="block font-medium text-gray-900">
-                  {ready
-                    ? zone
-                      ? readySetUvDescription(zone, item.variantLabel ?? null)
-                      : (item.variantLabel ?? item.itemNames.ru)
-                    : `${item.itemNames.ru}${item.variantLabel ? ` · ${item.variantLabel}` : ""}`}
-                </span>
-                {/* A ready set's print row is the component, not the set item: its SKU belongs to the set's stock row. */}
-                {ready ? null : <span className="block text-gray-400">{item.sku}</span>}
-              </span>
-            </span>
-          ) : (
-            // Dealers get no pointer to admin settings («Настройки → Шаблоны наборов»).
-            <span className="text-amber-700">{ready && !dealerMode ? g.readyItemMissing : g.noVariants}</span>
-          )}
-          {zone ? <p className="mt-0.5 text-gray-500">{g.zoneSize(String(zone.widthCm).replace(".", ","), String(zone.heightCm).replace(".", ","))}</p> : null}
-          {layoutCheck?.unreadable ? (
-            <p className="mt-0.5 text-amber-700">{t.admin.newOrderPage.layoutCheckUnreadable}</p>
-          ) : null}
-          {layoutCheck && layoutLowDpiNote(layoutCheck, t, locale) ? (
-            <p className="mt-0.5 text-amber-700">{layoutLowDpiNote(layoutCheck, t, locale)}</p>
-          ) : null}
-          {layoutCheck && !layoutCheck.ok ? (
-            <p className="mt-0.5 text-red-600">
-              {layoutSizeProblemText(layoutCheck, t, locale)}
-            </p>
-          ) : null}
-        </td>
-        <td className="min-w-0 px-1 py-2 align-top text-center tabular-nums">
-          <span className="py-1 text-[13px] font-medium text-gray-900" data-testid="gift-set-row-total">
-            {total > 0 ? formatAmountMdl(total, t.admin.currency) : "—"}
-          </span>
-          {gs.quantity > 0 && total > 0 ? (
-            <p className="text-[10px] leading-tight text-gray-500">{g.lineShare(String(Math.round((total / gs.quantity) * 100) / 100))}</p>
-          ) : null}
-        </td>
-        <td className="max-w-[4.75rem] px-1 py-2 align-top text-center">
-          <input
-            readOnly
-            aria-label={g.quantity}
-            className="mx-auto block w-full min-w-[3.75rem] max-w-[4.5rem] rounded-md border border-gray-300 bg-gray-50 px-2 py-1 text-center text-sm tabular-nums text-gray-500"
-            value={String(gs.quantity)}
-          />
-        </td>
-      </>
-    );
-  }
-
-  /** Set badge + item label over an assembled set row's product picker. */
-  function renderGiftSetRowBadge(gs: GiftSetRowAssign) {
-    const g = t.giftSet;
-    const template = giftSetTemplates.find((x) => x.id === gs.templateId) ?? null;
-    return (
-      <div className="mb-1" data-testid="gift-set-row">
-        <GiftSetBadge label={g.badge(template?.name ?? gs.templateId, gs.quantity)} className="max-w-full whitespace-normal" />
-      </div>
-    );
-  }
-
-  /** Price + quantity cells of an assembled set row: its share of the set price, N sets (changed in «Изменить набор»). */
-  function renderGiftSetPriceQtyCells(s: AdminWizardSlot, gs: GiftSetRowAssign) {
-    const g = t.giftSet;
-    const total = slotLineTotalMdl(s.id);
-    return (
-      <>
-        <td className="min-w-0 px-1 py-2 align-top text-center tabular-nums">
-          <span className="py-1 text-[13px] font-medium text-gray-900" data-testid="gift-set-row-total">
-            {total > 0 ? formatAmountMdl(total, t.admin.currency) : "—"}
-          </span>
-          {gs.quantity > 0 && total > 0 ? (
-            <p className="text-[10px] leading-tight text-gray-500">{g.lineShare(String(Math.round((total / gs.quantity) * 100) / 100))}</p>
-          ) : null}
-        </td>
-        <td className="max-w-[4.75rem] px-1 py-2 align-top text-center">
-          <input
-            readOnly
-            aria-label={g.quantity}
-            title={g.quantityInSetDialog}
-            className="mx-auto block w-full min-w-[3.75rem] max-w-[4.5rem] rounded-md border border-gray-300 bg-gray-50 px-2 py-1 text-center text-sm tabular-nums text-gray-500"
-            value={String(gs.quantity)}
-          />
-        </td>
-      </>
-    );
-  }
-
   /** Stock item (variant) of a «Набор» row: the component, or the ready set's colour. */
   function giftSetRowItem(a: SlotAssign): UvStockItemJson | null {
     const gs = a.giftSet;
@@ -6455,121 +6362,319 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     return uvCatalog.items.find((i) => i.id === variantId) ?? sublimationCatalog.items.find((i) => i.id === variantId) ?? null;
   }
 
-  /** Header row of a «Набор» in the wizard table: the set, its price, «Изменить набор» / «Убрать набор» (once per set). */
-  function renderGiftSetHeaderRow(s: AdminWizardSlot, gs: GiftSetRowAssign) {
+  /** «Проверка макета» of a set row (mug / notebook / pen catalog item, or a ready set's notebook / pen place). */
+  function giftSetLayoutNote(v: SizeValidationResult | null | undefined, hasFile: boolean): ReactNode {
+    if (!hasFile || v === undefined) return null;
+    if (v == null) return <span className="text-gray-500">{t.admin.newOrderPage.layoutCheckPending}</span>;
+    if (v.unreadable) return <span className="text-amber-700">{t.admin.newOrderPage.layoutCheckUnreadable}</span>;
+    if (!v.ok) return <span className="text-red-600">{layoutSizeProblemText(v, t, locale)}</span>;
+    const lowDpi = layoutLowDpiNote(v, t, locale);
+    if (lowDpi) return <span className="text-amber-700">{lowDpi}</span>;
+    return <span className="font-medium text-green-700">{t.admin.newOrderPage.layoutCheckOkShort}</span>;
+  }
+
+  /**
+   * File of a set row inside the set block: name + size line, or «Прикрепить
+   * файл» / «Из библиотеки» / «Тот же файл, что на кружке» while it has none.
+   */
+  function renderGiftSetRowFile(s: AdminWizardSlot, a: SlotAssign): ReactNode {
     const g = t.giftSet;
-    const template = giftSetTemplates.find((x) => x.id === gs.templateId) ?? null;
-    const total = giftSetGroupSlotIds(s.id, giftSetRows()).reduce((sum, id) => sum + (giftSetTotals.get(id) ?? 0), 0);
+    const hasArt = slotHasArtwork(s);
+    const name = slotArtworkName(s);
+    const rowPaper = slotRowFilePaperType(a, s.existingFile?.paperType ?? null);
+    const sources = hasArt ? [] : giftSetFileSources(s.id);
+    const template = a.giftSet ? giftSetTemplates.find((x) => x.id === a.giftSet!.templateId) : undefined;
+    const sourceLabel = (src: GiftSetFileSource): string => {
+      const where = g.cards.sameFileWhere;
+      if (src.role !== "ready") return g.cards.sameFile(where[src.role]);
+      if (src.zoneId === "thermos" || src.zoneId === "notebook" || src.zoneId === "pen") return g.cards.sameFile(where[src.zoneId]);
+      return g.cards.sameFileIn(template?.zones.find((z) => z.id === src.zoneId)?.label ?? src.zoneId ?? "");
+    };
     return (
-      <tr className="border-b border-fuchsia-100 bg-fuchsia-50/70" data-testid="gift-set-group-header">
-        <td colSpan={6} className="border-l-4 border-l-fuchsia-400 py-1.5 pl-3 pr-3">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-            <GiftSetBadge label={g.badge(template?.name ?? gs.templateId, gs.quantity)} className="text-xs" />
-            {total > 0 ? (
-              <span className="tabular-nums text-fuchsia-900">
-                {gs.quantity > 1 ? `${formatAmountMdl(Math.round((total / gs.quantity) * 100) / 100, t.admin.currency)} × ${gs.quantity} = ` : ""}
-                <b>{formatAmountMdl(total, t.admin.currency)}</b>
-              </span>
-            ) : null}
-            {!template?.boxSku && template?.kind === "assembled" ? <span className="text-gray-500">{g.noBox}</span> : null}
-            <span className="ml-auto flex flex-wrap gap-x-3">
-              <button
-                type="button"
-                data-testid="gift-set-change"
-                className="font-medium text-amber-700 hover:underline"
-                onClick={() => setGiftSetDialog({ slotId: s.id, initial: giftSetChoiceForSlot(s.id) })}
-              >
-                {g.change}
-              </button>
-              <button type="button" data-testid="gift-set-remove" className="text-gray-500 hover:text-red-600" onClick={() => removeGiftSet(s.id)}>
-                {g.remove}
-              </button>
+      <div className="flex min-w-0 flex-col gap-1 text-xs [&_.ml-7]:ml-0">
+        {hasArt ? (
+          <span className="flex min-w-0 items-center gap-1.5" data-testid="gift-set-row-file">
+            <FileText className="h-3.5 w-3.5 shrink-0 text-gray-400" aria-hidden />
+            <span className="min-w-0 truncate text-[13px] font-medium text-gray-900" title={name ?? undefined}>
+              {name}
             </span>
-          </div>
-        </td>
-      </tr>
+          </span>
+        ) : (
+          <span className="text-gray-400">{s.missingFileName ? null : g.cards.noFile}</span>
+        )}
+        {(s.file || s.existingFile) && !a.cardPackLocked ? (
+          <ArtworkSizeCheckLine
+            file={s.file ?? null}
+            fileId={s.existingFile?.id ?? null}
+            metaEndpoint={dealerMode ? CABINET_FILE_META_ENDPOINT : undefined}
+            exact={exactSizeFor(a, rowPaper) !== null}
+            realSize={exactDraftRule(a)?.realSize}
+            declared={exactSizeFor(a, rowPaper) ?? giftSetDeclaredSize(a)}
+            itemSize={null}
+          />
+        ) : null}
+        {s.reuse && !s.file ? (
+          <WizardReuseInfo
+            reuse={s.reuse}
+            onClear={() => setSlots((prev) => prev.map((row) => (row.id === s.id ? { ...row, reuse: undefined } : row)))}
+          />
+        ) : null}
+        {!hasArt && s.missingFileName ? <WizardMissingFileNote fileName={s.missingFileName} /> : null}
+        {s.expiredPhotoCount ? <WizardExpiredPhotosNote count={s.expiredPhotoCount} /> : null}
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <FileDropzone
+            onFiles={(files) => {
+              const f = files[0];
+              if (f) setSlots((prev) => prev.map((row) => (row.id === s.id ? { ...row, file: f, linkUrl: undefined } : row)));
+            }}
+            ariaLabel={hasArt ? g.replaceFile : t.admin.newOrderPage.attachFileRowAriaLabel}
+            className="flex cursor-pointer rounded text-xs font-medium text-gold hover:text-amber-900"
+            dragActiveClassName="bg-gold-light/50 outline-2 outline-dashed outline-gold"
+          >
+            <span data-testid={hasArt ? "gift-set-replace-file" : "gift-set-attach-file"}>
+              {hasArt ? g.replaceFile : t.admin.newOrderPage.attachFileRow}
+            </span>
+          </FileDropzone>
+          {!hasArt && !dealerMode ? (
+            <WizardLibraryPickButton onClick={() => setLibraryPickFor(s.id)} className="inline-flex items-center gap-1 text-xs font-medium text-amber-700 hover:text-amber-900" />
+          ) : null}
+          {sources.map((src) => (
+            <button
+              key={src.slotId}
+              type="button"
+              data-testid="gift-set-same-file"
+              className="inline-flex items-center gap-1 rounded-md border border-fuchsia-200 bg-fuchsia-50 px-1.5 py-0.5 font-medium text-fuchsia-800 hover:bg-fuchsia-100"
+              title={slotArtworkName(slots.find((x) => x.id === src.slotId)!) ?? undefined}
+              onClick={() => copyGiftSetFile(s.id, src.slotId)}
+            >
+              <Copy className="h-3 w-3" aria-hidden />
+              {sourceLabel(src)}
+            </button>
+          ))}
+        </div>
+      </div>
     );
   }
 
   /**
-   * The stock row of a set: the box of an assembled set / the set item of a
-   * ready set (its colour variant). No file, «входит в набор», N units off the stock.
+   * One row of a «Набор» as part of the set block: the header first (once per
+   * set), then this item as a compact sub-row, then the box / set item line
+   * after the set's last row.
    */
-  function renderGiftSetBoxRow(box: GiftSetBoxRow) {
+  function renderGiftSetBlockRows(
+    s: AdminWizardSlot,
+    a: SlotAssign,
+    checks: { mugV: SizeValidationResult | null | undefined; nbV: SizeValidationResult | null | undefined; penV: SizeValidationResult | null | undefined },
+  ): ReactNode {
+    const gs = a.giftSet!;
     const g = t.giftSet;
-    const ready = box.kind === "ready";
-    const variantItem = ready && box.variantId ? uvCatalog.items.find((i) => i.id === box.variantId) : undefined;
-    const onHand = ready ? variantItem?.stockQuantity : bootstrap.giftSetBoxStock?.[box.boxSku];
-    // Edit: what the saved set already holds of this unit comes back before it is taken again.
-    const saved = savedSetUnitRef.current.get(box.groupId);
-    const savedSame = Boolean(saved && ((saved.sku && saved.sku === box.boxSku) || (saved.variantId && saved.variantId === box.variantId)));
-    // The ledger's held units when known (a set saved short holds 0), else the saved quantity.
-    const ledgerHeld = savedSetHeldRef.current ? (savedSetHeldRef.current.get(box.groupId) ?? new Map<string, number>()) : null;
-    const heldBack = ledgerHeld
-      ? Math.min(saved?.quantity ?? 0, ready ? (box.variantId ? (ledgerHeld.get(box.variantId) ?? 0) : 0) : (ledgerHeld.get(`box:${box.boxSku}`) ?? 0))
-      : saved?.quantity ?? 0;
-    const stock = onHand === undefined ? undefined : onHand + (savedSame ? heldBack : 0);
-    // Item column: the stock item's own name («Коробка 30×23×8,5 см (набор с кружкой)» / «Набор: ручка + блокнот + термос · чёрный»).
-    const fullName = ready
-      ? variantItem
-        ? `${variantItem.itemNames.ru ?? variantItem.name}${variantItem.variantLabel ? ` · ${variantItem.variantLabel}` : ""}`
-        : box.name
-      : (bootstrap.giftSetBoxNames?.[box.boxSku] ?? box.name);
-    const photo = ready ? (variantItem?.imageUrl ?? null) : (bootstrap.giftSetBoxImages?.[box.boxSku] ?? null);
-    const setGs = slots.map((x) => assignBySlot[x.id]?.giftSet).find((x) => x?.groupId === box.groupId) ?? null;
-    const setTemplate = setGs ? giftSetTemplates.find((x) => x.id === setGs.templateId) : undefined;
-    const BoxIcon = ready ? PRODUCT_TYPE_ICONS.gift_set : PRODUCT_TYPE_ICONS.set_box;
-    return (
-      <tr className="border-b border-gray-100 bg-fuchsia-50/30" data-testid="gift-set-box-row">
-        <td className="min-w-0 border-l-4 border-l-fuchsia-300 py-2 pl-3 pr-2 align-top text-xs text-gray-500">
-          <span className="ml-7 inline-flex items-center gap-1.5">{ready ? g.readyUnitNoFile : g.boxNoFile}</span>
-        </td>
-        <td className="min-w-0 px-2.5 py-2 align-top">
-          <GiftSetBadge label={g.badge(setTemplate?.name ?? "", box.quantity)} className="max-w-full whitespace-normal" />
-          <p className="mt-1 flex items-center gap-1.5 text-sm font-medium text-gray-900">
-            <BoxIcon className="h-4 w-4 shrink-0 text-gray-500" aria-hidden />
-            {box.name}
+    const template = giftSetTemplates.find((x) => x.id === gs.templateId) ?? null;
+    const ids = giftSetGroupSlotIds(s.id, giftSetRows());
+    const first = ids[0] === s.id;
+    const last = ids[ids.length - 1] === s.id;
+    const ready = gs.role === "ready";
+    const currency = t.admin.currency;
+    const want = Math.max(0, gs.quantity);
+    // Staff: stock left for this set (other rows of the unsaved order taken off, the edited set's own given back).
+    const reserved: Map<string, number> | null = !dealerMode && (first || last) ? giftSetReservedFor(gs.groupId) : null;
+    const left = (i: UvStockItemJson): number => i.stockQuantity - (reserved?.get(i.id) ?? 0);
+    const findItem = (id: string | null | undefined): UvStockItemJson | undefined =>
+      id ? (uvCatalog.items.find((i) => i.id === id) ?? sublimationCatalog.items.find((i) => i.id === id)) : undefined;
+    const readyItem = ready ? findItem(gs.readyVariantId) : undefined;
+    const boxSku = template?.kind === "assembled" ? template.boxSku : null;
+    const boxStock = boxSku && reserved ? giftSetUnitStock(bootstrap.giftSetBoxStock?.[boxSku], reserved.get(`box:${boxSku}`) ?? 0, want) : null;
+
+    let header: ReactNode = null;
+    if (first) {
+      const total = ids.reduce((sum, id) => sum + (giftSetTotals.get(id) ?? 0), 0);
+      const unit = want > 0 ? Math.round((total / want) * 100) / 100 : 0;
+      const rowItems = ids.map((id) => {
+        const row = assignBySlot[id];
+        return row?.giftSet && row.giftSet.role !== "ready" ? designerRowVariantId(row) : null;
+      });
+      const photo = template
+        ? giftSetCardPhoto(template, {
+            templateImageUrl: giftSetTemplateImages[template.id] ?? null,
+            catalogs: giftSetCatalogs,
+            readyVariantId: gs.readyVariantId ?? null,
+            ...(template.kind === "assembled" ? { itemIds: rowItems } : {}),
+          })
+        : ({ kind: "icon" } as const);
+      const notes: string[] = [];
+      if (template) {
+        // The saved order keeps the price it was sold at: say what the template says today.
+        const priced = giftSetPricedTemplate(template, gs.readyVariantId ?? null, uvCatalog.items);
+        const now = giftSetUnitPrice(priced, dealerMode ? "dealer" : customer.customerType).unitPriceMdl;
+        const sp = gs.savedPrice;
+        if (sp && sp.templateId === template.id && gs.manualUnitPriceMdl == null && sp.priceSource !== "manual" && unit > 0 && unit !== now) {
+          notes.push(g.keptOldPrice(String(now).replace(".", ",")));
+        }
+        if (!dealerMode && customer.customerType === "dealer" && priced.dealerPriceMdl == null) notes.push(g.dealerPriceMissing);
+      }
+      // Items / boxes short for N sets (staff): the order still goes in, marked «Закупка».
+      const short =
+        reserved != null &&
+        (ready
+          ? Boolean(readyItem && left(readyItem) < want)
+          : ids.some((id) => {
+              const row = assignBySlot[id];
+              const item = row ? findItem(designerRowVariantId(row)) : undefined;
+              return Boolean(item && left(item) < want);
+            }) || Boolean(boxStock?.short));
+      header = (
+        <GiftSetBlockHeader
+          key={`${s.id}-head`}
+          photo={photo}
+          name={template?.name ?? gs.templateId}
+          colour={readyItem?.variantLabel ?? null}
+          quantity={gs.quantity}
+          onQuantity={(n) => setGiftSetQuantity(s.id, n)}
+          unitPrice={total > 0 ? formatAmountMdl(unit, currency) : null}
+          totalPrice={total > 0 ? formatAmountMdl(total, currency) : null}
+          manualPrice={gs.manualUnitPriceMdl}
+          allowManualPrice={!dealerMode}
+          onManualPrice={(price) => setGiftSetManualPrice(s.id, price)}
+          onChangeSet={() => setGiftSetDialog({ slotId: s.id, initial: giftSetChoiceForSlot(s.id) })}
+          onRemoveSet={() => removeGiftSet(s.id)}
+          notes={notes}
+          warning={short ? g.shortWarning : null}
+          t={t}
+        />
+      );
+    }
+
+    // The item: photo, name + variant («сменить»), print method, layout check.
+    const item = giftSetRowItem(a);
+    const comp = template?.components.find((c) => c.role === gs.role);
+    const zone = gs.zoneId ? template?.zones.find((z) => z.id === gs.zoneId) : undefined;
+    const readyType = zone ? readyZoneLineType(zone.id) : null;
+    const label = zone?.label ?? comp?.label ?? (ready ? "" : g.roleNames[gs.role as GiftSetRole]);
+    const method = ready ? "uv_print" : printMethodForDesignerProduct(gs.role as GiftSetRole);
+    const methodTitle =
+      method === "uv_print" && !ready && item?.printNorms?.transfer
+        ? UV_DTF_METHOD_LABEL
+        : method
+          ? (getProductTypeConfig(method)?.getTitle(t) ?? method)
+          : "";
+    const hasFile = Boolean(s.file || s.existingFile || s.reuse) && !s.linkUrl;
+    const check: SizeValidationResult | null | undefined = ready
+      ? readySetLayoutCheck(s.id, a)
+      : a.productType === "mug"
+        ? checks.mugV
+        : a.productType === "notebook"
+          ? checks.nbV
+          : a.productType === "pen"
+            ? checks.penV
+            : undefined;
+    const iconOnly = ready && (readyType === "notebook" || readyType === "pen");
+    const rowTotal = slotLineTotalMdl(s.id);
+    const menuState: RowMenuState = slotMenuState(a);
+    const itemCell = (
+      <div className="flex min-w-0 items-start gap-2.5" data-testid="gift-set-row-item">
+        {item ? (
+          <GiftSetItemThumb
+            imageUrl={iconOnly ? null : item.imageUrl}
+            swatch={giftSetSwatchHex(item)}
+            alt={giftSetItemAlt(item)}
+            icon={iconOnly ? (readyType as "notebook" | "pen") : undefined}
+          />
+        ) : (
+          <GiftSetItemThumb imageUrl={null} swatch={null} alt={label} icon="gift" />
+        )}
+        <div className="min-w-0 text-xs leading-snug">
+          <p className="text-[13px] font-semibold text-gray-900">
+            {ready ? g.fileFor(label) : label}
+            {methodTitle ? " " : null}
+            {methodTitle ? (
+              <span className="ml-0.5 inline-block rounded bg-gold-light px-1 py-px align-middle text-[10px] font-medium text-gold-text">{methodTitle}</span>
+            ) : null}
           </p>
-        </td>
-        <td className="min-w-0 px-2.5 py-2 align-top text-xs text-gray-700">
-          <span className="flex min-w-0 items-center gap-2">
-            <GiftSetItemThumb
-              imageUrl={photo}
-              swatch={variantItem ? giftSetSwatchHex(variantItem) : null}
-              alt={fullName}
-              icon={ready ? "gift" : "box"}
-            />
-            <span className="min-w-0">
-              <span className="block font-medium text-gray-900">{fullName}</span>
-              <span className="block text-gray-400">{box.boxSku}</span>
-            </span>
-          </span>
-          {/* Stock write-off, stock left and «Закупка» are staff-only, like hideStock elsewhere. */}
-          {!dealerMode && (
-            <p className="mt-0.5 text-gray-500">
-              {g.boxStockNote}
-              {stock !== undefined ? (
-                <span className={cn("ml-1", stock < box.quantity ? "text-red-600" : "text-gray-400")}>
-                  · {stock > 0 ? g.stockLeft(stock) : g.variantOutOfStock}
-                  {stock < box.quantity ? ` · ${g.boardProcurement}` : ""}
-                </span>
+          {item ? (
+            <p className="text-gray-600">
+              {ready
+                ? zone
+                  ? readySetUvDescription(zone, item.variantLabel ?? null)
+                  : (item.variantLabel ?? item.itemNames.ru)
+                : `${item.itemNames.ru ?? item.name}${item.variantLabel ? ` · ${item.variantLabel}` : ""}`}
+              {!ready ? " " : null}
+              {!ready ? (
+                <button
+                  type="button"
+                  data-testid="gift-set-change-item"
+                  title={g.cards.changeItemTitle}
+                  className="ml-0.5 font-medium text-amber-700 underline-offset-2 hover:underline"
+                  onClick={() => setStockPicker({ slotId: s.id, category: menuState.kind === "stock" ? menuState.entry.categoryCode : null })}
+                >
+                  {g.cards.changeItem}
+                </button>
               ) : null}
             </p>
+          ) : (
+            // Dealers get no pointer to admin settings («Настройки → Шаблоны наборов»).
+            <p className="text-amber-700">{ready && !dealerMode ? g.readyItemMissing : g.noVariants}</p>
           )}
-        </td>
-        <td className="min-w-0 px-1 py-2 align-top text-center text-[11px] leading-tight text-fuchsia-800" data-testid="gift-set-box-price">
-          {g.boxIncluded}
-        </td>
-        <td className="max-w-[4.75rem] px-1 py-2 align-top text-center">
-          <input
-            readOnly
-            aria-label={g.quantity}
-            className="mx-auto block w-full min-w-[3.75rem] max-w-[4.5rem] rounded-md border border-gray-300 bg-gray-50 px-2 py-1 text-center text-sm tabular-nums text-gray-500"
-            value={String(box.quantity)}
+          {zone ? (
+            <p className="text-gray-500">{g.zoneSize(String(zone.widthCm).replace(".", ","), String(zone.heightCm).replace(".", ","))}</p>
+          ) : null}
+          {check !== undefined ? <p className="text-[11px]">{giftSetLayoutNote(check, hasFile)}</p> : null}
+        </div>
+      </div>
+    );
+    const priceCell = (
+      <div className="leading-tight">
+        <span className="block text-[13px] font-medium text-gray-700" data-testid="gift-set-row-total">
+          {rowTotal > 0 ? formatAmountMdl(rowTotal, currency) : "—"}
+        </span>
+        {want > 0 && rowTotal > 0 ? (
+          <span className="block text-[10px] text-gray-400">{g.lineShare(String(Math.round((rowTotal / want) * 100) / 100).replace(".", ","))}</span>
+        ) : null}
+      </div>
+    );
+
+    let footer: ReactNode = null;
+    if (last) {
+      const box = giftSetBoxRowsBySlot.get(s.id);
+      if (box?.kind === "ready") {
+        const variant = box.variantId ? uvCatalog.items.find((i) => i.id === box.variantId) : undefined;
+        const st = variant && reserved ? giftSetUnitStock(variant.stockQuantity, reserved.get(variant.id) ?? 0, want) : null;
+        footer = (
+          <GiftSetBlockFooter
+            key={`${s.id}-box`}
+            icon={<GiftSetItemThumb imageUrl={variant?.imageUrl ?? null} swatch={variant ? giftSetSwatchHex(variant) : null} alt={box.name} size="sm" icon="gift" className="h-6 w-6" />}
+            text={dealerMode ? g.cards.readyIncluded(box.name) : g.cards.readyAuto(box.name)}
+            stock={st ? (st.left > 0 ? g.stockLeft(st.left) : g.variantOutOfStock) : null}
+            short={st?.short ? g.boardProcurement : null}
           />
-        </td>
-        <td aria-hidden />
-      </tr>
+        );
+      } else if (box) {
+        const name = g.boxLine(boxSizeFromSku(box.boxSku) ?? box.boxSku);
+        footer = (
+          <GiftSetBlockFooter
+            key={`${s.id}-box`}
+            icon={<GiftSetItemThumb imageUrl={bootstrap.giftSetBoxImages?.[box.boxSku] ?? null} swatch={null} alt={name} size="sm" icon="box" className="h-6 w-6" />}
+            text={dealerMode ? g.cards.boxIncluded(name) : g.cards.boxAuto(name)}
+            stock={boxStock ? (boxStock.left > 0 ? g.stockLeft(boxStock.left) : g.variantOutOfStock) : null}
+            short={boxStock?.short ? g.boardProcurement : null}
+          />
+        );
+      } else {
+        footer = <GiftSetBlockFooter key={`${s.id}-box`} icon={null} text={g.noBox} testId="gift-set-no-box" />;
+      }
+    }
+
+    return (
+      <Fragment key={s.id}>
+        {header}
+        <GiftSetBlockItemRow
+          groupId={gs.groupId}
+          item={itemCell}
+          file={renderGiftSetRowFile(s, a)}
+          price={priceCell}
+          onRemove={() => removeSlot(s.id)}
+          removeLabel={ready ? g.remove : g.cards.removeItem}
+        />
+        {footer}
+      </Fragment>
     );
   }
 
@@ -6596,6 +6701,94 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       return;
     }
     removeSlotIds(ids);
+  }
+
+  /**
+   * Units the unsaved order takes beyond the stock counts (variant id,
+   * `box:<SKU>`), apart from the set `excludeGroupId` — the set cards, the set
+   * dialog and the set block subtract them from the stock they show.
+   */
+  function giftSetReservedFor(excludeGroupId: string | null): Map<string, number> {
+    return giftSetReservedStock(
+      slots.map((x) => {
+        const row = assignBySlot[x.id];
+        return {
+          slotId: x.id,
+          giftSet: row?.giftSet,
+          variantId: row
+            ? (designerRowVariantId(row) ??
+              (row.productType === "uv_print" && row.uv?.source === "stock" ? row.uv.variantId : null) ??
+              (row.productType === "sublimation_print" && row.sublimation?.source === "stock" ? row.sublimation.variantId : null))
+            : null,
+          quantity: row ? (parseAdminCopiesInput(row.copiesStr) ?? 0) : 0,
+          saved: x.sourceOrderLineId != null,
+        };
+      }),
+      giftSetTemplates,
+      excludeGroupId,
+      savedSetHeldRef.current ?? undefined,
+    );
+  }
+
+  /** Number of sets typed in the set block: every row of the set (and so its box) takes it. */
+  function setGiftSetQuantity(slotId: string, quantity: number): void {
+    const groupId = assignBySlot[slotId]?.giftSet?.groupId;
+    if (!groupId) return;
+    setAssignBySlot((prev) => withGiftSetQuantity(prev, groupId, quantity));
+  }
+
+  /** «Своя цена за набор» (staff) from the set block's ⋯ menu; null = the template / saved price again. */
+  function setGiftSetManualPrice(slotId: string, price: number | null): void {
+    const groupId = assignBySlot[slotId]?.giftSet?.groupId;
+    if (!groupId || dealerMode) return;
+    setAssignBySlot((prev) => withGiftSetManualPrice(prev, groupId, price));
+  }
+
+  /** Rows of this row's set that have a file it may take («Тот же файл, что на кружке»). */
+  function giftSetFileSources(slotId: string): GiftSetFileSource[] {
+    return giftSetSameFileSources(
+      slots.map((x) => ({
+        slotId: x.id,
+        giftSet: assignBySlot[x.id]?.giftSet,
+        hasArtwork: slotHasArtwork(x),
+        fileKey: x.file ?? x.reuse?.fileUrl ?? x.existingFile?.fileUrl ?? x.existingFile?.id ?? null,
+        // A link, or a stored file whose key the page does not know (or a dealer may not reuse), cannot be shared.
+        linkOnly: Boolean(
+          (x.linkUrl && !x.file && !x.reuse) ||
+            (x.existingFile && !x.file && !x.reuse && !sharableStoredKey(x.existingFile.fileUrl)),
+        ),
+      })),
+      slotId,
+    );
+  }
+
+  /** A stored file key another row may point at (dealers: only their own uploads). */
+  function sharableStoredKey(key: string | undefined): string | null {
+    if (!key) return null;
+    if (dealerMode) return key.startsWith("uploads/") ? key : null;
+    return key;
+  }
+
+  /**
+   * «Тот же файл»: this row takes the file of another row of its set — the same
+   * picked File (uploaded once on save), the same library / stored key. No
+   * new upload; this row's own size checks run on it as on any file.
+   */
+  function copyGiftSetFile(targetSlotId: string, sourceSlotId: string): void {
+    const src = slots.find((x) => x.id === sourceSlotId);
+    if (!src) return;
+    const storedKey = src.existingFile ? sharableStoredKey(src.existingFile.fileUrl) : null;
+    const patch: Partial<AdminWizardSlot> | null = src.file
+      ? { file: src.file }
+      : src.reuse
+        ? { reuse: src.reuse }
+        : src.existingFile && storedKey
+          ? { reuse: { fileName: src.existingFile.fileName, fileUrl: storedKey, source: "storage", libraryFileId: null } }
+          : null;
+    if (!patch) return;
+    setSlots((prev) =>
+      prev.map((row) => (row.id === targetSlotId ? { ...row, ...patch, linkUrl: undefined, missingFileName: undefined } : row)),
+    );
   }
 
   /** «Убрать набор»: every row of the set goes (after a confirm). */
@@ -8090,7 +8283,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
           bcPaperById,
           (slotId, status) =>
             setUploadStatuses((prev) => ({ ...prev, [slotId]: status })),
-          undefined,
+          uploadOncePerFile(uploadFile),
           giftSetTemplates,
           storedLineTypesRef.current,
           setBoxLineIdsRef.current,
@@ -8174,7 +8367,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         dealerMode ? { notes: customer.notes.trim(), urgent: dealerUrgentForSubmit() === true } : staffForm,
       );
       const lines: AdminOrderLineInput[] = await buildCreateLines(
-        uploadFile,
+        uploadOncePerFile(uploadFile),
         (slotId, status) => setUploadStatuses((prev) => ({ ...prev, [slotId]: status })),
         onBulkProgress,
       );
@@ -9484,6 +9677,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                         const mugV = mugUploadOk[s.id];
                         const nbV = nbUploadOk[s.id];
                         const penV = penUploadOk[s.id];
+                        // «Набор»: the set's rows are one block (header, items, box line).
+                        if (a.giftSet) return renderGiftSetBlockRows(s, a, { mugV, nbV, penV });
 
                         const suggestedUnitMdl = catalogUnitMdl(
                           a,
@@ -9505,21 +9700,11 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                               costsIncludeVat={printEconomics?.purchaseCostsIncludeVat ?? true}
                               hideCosts={dealerMode}
                               sell={
-                                a.giftSet
-                                  ? {
-                                      // «Набор»: the row's share of the set price.
-                                      unitPriceMdl:
-                                        a.giftSet.quantity > 0
-                                          ? Math.round((slotLineTotalMdl(s.id) / a.giftSet.quantity) * 100) / 100
-                                          : 0,
-                                      manual: true,
-                                      totalMdl: slotLineTotalMdl(s.id),
-                                    }
-                                  : {
-                                      unitPriceMdl: parsedLinePriceMdl(a.linePriceStr) ?? designerUv.pricing.unitItemPriceMdl,
-                                      manual: parsedLinePriceMdl(a.linePriceStr) != null,
-                                      ...(a.productType === "pen" ? { totalMdl: slotLineTotalMdl(s.id) } : {}),
-                                    }
+                                {
+                                  unitPriceMdl: parsedLinePriceMdl(a.linePriceStr) ?? designerUv.pricing.unitItemPriceMdl,
+                                  manual: parsedLinePriceMdl(a.linePriceStr) != null,
+                                  ...(a.productType === "pen" ? { totalMdl: slotLineTotalMdl(s.id) } : {}),
+                                }
                               }
                             />
                           ) : null;
@@ -9620,10 +9805,6 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                               wizardLineKey(s) === focusOrderLineParam,
                           ) && firstSlotIdByLineKey.get(lk) === s.id;
 
-                        // «Набор»: the set's rows are one tinted group — header (once), item rows, box row.
-                        const setGs = a.giftSet ?? null;
-                        const setFirst = setGs ? giftSetGroupSlotIds(s.id, giftSetRows())[0] === s.id : false;
-                        const setBoxRow = setGs ? (giftSetBoxRowsBySlot.get(s.id) ?? null) : null;
 
                         /** An archive waits in this row: it is printed only after it is opened as a pack. */
                         const archiveName = !dealerMode && !a.giftSet && !a.cardPack ? rowArchiveName(s) : null;
@@ -9653,17 +9834,15 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                         const hasNameHints = rowHint === "type" || quantityHint !== null || paperHint !== null;
                         return (
                           <Fragment key={s.id}>
-                          {setGs && setFirst ? renderGiftSetHeaderRow(s, setGs) : null}
                           <tr
                             id={
                               layoutFocusAnchor
                                 ? "wizard-layout-focus"
                                 : undefined
                             }
-                            className={cn(!hasNameHints && !cardPack && "border-b border-gray-100", setGs && "bg-fuchsia-50/30")}
-                            data-gift-set-group={setGs?.groupId}
+                            className={cn(!hasNameHints && !cardPack && "border-b border-gray-100")}
                           >
-                            <td className={cn("min-w-0 py-2 pl-3 pr-2 align-top", setGs && "border-l-4 border-l-fuchsia-300")}>
+                            <td className="min-w-0 py-2 pl-3 pr-2 align-top">
                               <div className="flex min-w-0 flex-col gap-1.5">
                                 <div className="flex min-w-0 items-center gap-3">
                                   <input
@@ -9854,23 +10033,11 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                   )}
                               </div>
                             </td>
-                            {a.giftSet?.role === "ready" ? (
-                              renderGiftSetCells(
-                                s,
-                                a,
-                                a.giftSet.role === "ready"
-                                  ? (readySetLayoutCheck(s.id, a) ?? null)
-                                  : a.productType === "mug" ? mugV : a.productType === "notebook" ? nbV : a.productType === "pen" ? penV : null,
-                              )
-                            ) : (
-                            <>
                             <td className="min-w-0 px-2.5 py-2 align-top">
                               {(() => {
                                 const menuState: RowMenuState = slotMenuState(a);
                                 return (
                                   <>
-                                    {/* An assembled «Набор» row: the set badge over the row's normal product picker. */}
-                                    {a.giftSet ? renderGiftSetRowBadge(a.giftSet) : null}
                                     <ProductTypeMenu
                                       className="w-full max-w-full min-w-0"
                                       disabled={a.cardPackLocked === true}
@@ -9903,11 +10070,13 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                           : slotMenuCurrent(menuState)
                                       }
                                       giftSetEntry={
-                                        !a.giftSet && giftSetTemplates.some((x) => x.active)
+                                        !a.giftSet && giftSetMenuTile.count > 0
                                           ? {
-                                              title: t.giftSet.typeLabel,
-                                              hint: t.giftSet.typeHint,
-                                              onPick: () => setGiftSetDialog({ slotId: s.id, initial: null }),
+                                              title: t.giftSet.cards.menuTitle,
+                                              hint: giftSetMenuTile.hint,
+                                              imageUrl: giftSetMenuTile.imageUrl,
+                                              count: giftSetMenuTile.count,
+                                              onPick: () => setGiftSetPicker(s.id),
                                             }
                                           : null
                                       }
@@ -11187,10 +11356,6 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                 </div>
                               )}
                             </td>
-                            {a.giftSet ? (
-                              renderGiftSetPriceQtyCells(s, a.giftSet)
-                            ) : (
-                            <>
                             <td className="min-w-0 px-1 py-2 align-top text-center tabular-nums">
                               <div className="flex flex-col items-center gap-0.5">
                                 {dealerMode ? (
@@ -11345,10 +11510,6 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                 </span>
                               ) : null}
                             </td>
-                            </>
-                            )}
-                            </>
-                            )}
                             <td className="py-2 text-right align-top">
                               <Button
                                 type="button"
@@ -11421,7 +11582,6 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                               </td>
                             </tr>
                           ) : null}
-                          {setBoxRow ? renderGiftSetBoxRow(setBoxRow) : null}
                           </Fragment>
                         );
                       })}
@@ -11688,6 +11848,24 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         t={t}
         locale={locale}
       />
+      <GiftSetPickerModal
+        open={giftSetPicker !== null}
+        onClose={() => setGiftSetPicker(null)}
+        templates={giftSetTemplates}
+        catalogs={giftSetCatalogs}
+        customerType={dealerMode ? "dealer" : customer.customerType}
+        hideStock={dealerMode}
+        templateImages={giftSetTemplateImages}
+        reserved={giftSetPicker !== null ? giftSetReservedFor(null) : new Map()}
+        boxStock={bootstrap.giftSetBoxStock}
+        onPick={(template, choice) => {
+          const slotId = giftSetPicker;
+          // The row may have gone meanwhile (it never does while the cards are open, but stay safe).
+          if (slotId && assignBySlot[slotId] && !assignBySlot[slotId]!.giftSet) applyGiftSet(slotId, template, choice);
+        }}
+        t={t}
+        locale={locale}
+      />
       {giftSetDialog ? (
         <GiftSetDialog
           templates={giftSetTemplates}
@@ -11696,25 +11874,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
           allowManualPrice={!dealerMode}
           initial={giftSetDialog.initial}
           savedPrice={assignBySlot[giftSetDialog.slotId]?.giftSet?.savedPrice ?? null}
-          reserved={giftSetReservedStock(
-            slots.map((x) => {
-              const row = assignBySlot[x.id];
-              return {
-                slotId: x.id,
-                giftSet: row?.giftSet,
-                variantId: row
-                  ? (designerRowVariantId(row) ??
-                    (row.productType === "uv_print" && row.uv?.source === "stock" ? row.uv.variantId : null) ??
-                    (row.productType === "sublimation_print" && row.sublimation?.source === "stock" ? row.sublimation.variantId : null))
-                  : null,
-                quantity: row ? (parseAdminCopiesInput(row.copiesStr) ?? 0) : 0,
-                saved: x.sourceOrderLineId != null,
-              };
-            }),
-            giftSetTemplates,
-            assignBySlot[giftSetDialog.slotId]?.giftSet?.groupId ?? null,
-            savedSetHeldRef.current ?? undefined,
-          )}
+          reserved={giftSetReservedFor(assignBySlot[giftSetDialog.slotId]?.giftSet?.groupId ?? null)}
           boxStock={bootstrap.giftSetBoxStock}
           boxNames={bootstrap.giftSetBoxNames}
           boxImages={bootstrap.giftSetBoxImages}

@@ -83,3 +83,22 @@ export async function uploadPhotoUrl(url: string): Promise<string> {
   const { fileUrl } = await uploadFile(file);
   return fileUrl;
 }
+
+/**
+ * One upload per picked file within one save: rows of a gift set that took
+ * «Тот же файл» share the same File, so it is uploaded once and both lines
+ * point at the same storage key (as library files are shared). A failed
+ * upload is tried again by the next row that needs it.
+ */
+export function uploadOncePerFile<R>(upload: (file: File) => Promise<R>): (file: File) => Promise<R> {
+  const seen = new Map<File, Promise<R>>();
+  return (file) => {
+    let p = seen.get(file);
+    if (!p) {
+      p = upload(file);
+      seen.set(file, p);
+      p.catch(() => seen.delete(file));
+    }
+    return p;
+  };
+}
