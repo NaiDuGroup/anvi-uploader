@@ -7,7 +7,8 @@
  * and it can be bought from stock (not «made to order»).
  *
  * Listings put the new products first (newest on top), then the rest in their
- * usual hand-made order, then the made-to-order ones. The usual order is kept
+ * usual hand-made order (made-to-order ones keep their place, owner
+ * 2026-12-24). The usual order is kept
  * on purpose: most cards share one stocktake date (2026-10-25…28), so sorting
  * old products by date would only shuffle the shop.
  *
@@ -44,12 +45,12 @@ export function withArrival(product: ShopProduct, firstArrivedAt: string | null,
 
 /**
  * Listing order: «Nou» products first, newest first arrival on top; then the
- * others in the given order; products made to order last. A new array; ties keep the given order.
+ * others in the given order (made-to-order ones too). A new array; ties keep the given order.
  */
 export function sortNewArrivalsFirst<T extends Pick<ShopProduct, "isNew" | "firstArrivedAt" | "madeToOrder">>(
   products: readonly T[],
 ): T[] {
-  const rank = (p: T): number => (p.isNew ? 0 : p.madeToOrder === true ? 2 : 1);
+  const rank = (p: T): number => (p.isNew ? 0 : 1);
   return products
     .map((p, i) => ({ p, i }))
     .sort((a, b) => {
@@ -68,10 +69,10 @@ export function sortNewArrivalsFirst<T extends Pick<ShopProduct, "isNew" | "firs
 
 /**
  * Chips of a card / product page: the automatic «Nou» and the product's own
- * badge. «Nou» follows the stock data only: a hand-written «Nou» badge (some
- * products of the code catalog: marble mug, 2027 planner, pillow, puzzle,
- * mouse pad, thermos with display) is never shown — neither twice next to the
- * automatic one nor on a product that is no longer new or is made to order.
+ * badge. A hand-written «Nou» badge (some products of the code catalog: marble
+ * mug, 2027 planner, pillow, puzzle, mouse pad, thermos with display) stays
+ * (owner 2026-12-24); it is only dropped next to the automatic one, so «Nou»
+ * is never shown twice.
  */
 export function productChips(
   product: Pick<ShopProduct, "isNew" | "badge">,
@@ -79,5 +80,5 @@ export function productChips(
 ): { isNew: boolean; badge: string | null } {
   const isNew: boolean = product.isNew === true;
   const same: boolean = product.badge != null && product.badge.trim().toLowerCase() === newLabel.trim().toLowerCase();
-  return { isNew, badge: same ? null : product.badge };
+  return { isNew, badge: isNew && same ? null : product.badge };
 }

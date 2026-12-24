@@ -87,7 +87,7 @@ describe("withArrival («Nou»)", () => {
 });
 
 describe("sortNewArrivalsFirst", () => {
-  it("new first (newest on top), then the usual order, made to order last", () => {
+  it("new first (newest on top), then the usual order, made to order keeps its place", () => {
     const list = [
       product("curated-1", { firstArrivedAt: daysAgo(100) }),
       product("print-no-date"),
@@ -101,8 +101,8 @@ describe("sortNewArrivalsFirst", () => {
       "new-older",
       "curated-1",
       "print-no-date",
-      "curated-2",
       "to-order",
+      "curated-2",
     ]);
     // A new array; the input is not reordered.
     expect(list[0]!.slug).toBe("curated-1");
@@ -165,8 +165,8 @@ describe("«Nou» label", () => {
 });
 
 describe("productChips", () => {
-  it("a hand-written «Nou» badge is never shown: «Nou» follows the stock data", () => {
-    expect(productChips({ badge: "Nou" }, "Nou")).toEqual({ isNew: false, badge: null });
+  it("a hand-written «Nou» badge stays, but never twice next to the automatic one", () => {
+    expect(productChips({ badge: "Nou" }, "Nou")).toEqual({ isNew: false, badge: "Nou" });
     expect(productChips({ isNew: true, badge: "Nou" }, "Nou")).toEqual({ isNew: true, badge: null });
     expect(productChips({ isNew: true, badge: "Новинка" }, "Новинка")).toEqual({ isNew: true, badge: null });
   });
