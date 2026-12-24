@@ -37,6 +37,8 @@ export async function GET() {
  *  - `{ mode: "import" }` — real import of the last 7 days (as the cron does);
  *  - `{ mode: "dry_run", from: "YYYY-MM-DD", to: "YYYY-MM-DD" }` — read from
  *    the bank and compare with what is stored, without saving anything.
+ *  - `history: true` (with a period) — «Старый период»: compare by day +
+ *    direction + amount, for months loaded from the MAIB TXT (both modes).
  */
 export async function POST(request: Request) {
   const g = await requireSuperAdmin();
@@ -57,6 +59,10 @@ export async function POST(request: Request) {
   // A dry run always needs a period; an import takes one when given (the
   // «Загрузить эти операции» button in the check dialog), else the last 7 days.
   const hasPeriod = typeof body.from === "string" || typeof body.to === "string";
+  const history = body.history === true;
+  if (history && !hasPeriod) {
+    return NextResponse.json({ error: "Укажите даты периода", errorKind: "invalid_period" }, { status: 400 });
+  }
   if (mode === "dry_run" || hasPeriod) {
     from = typeof body.from === "string" ? body.from : "";
     to = typeof body.to === "string" ? body.to : "";
@@ -71,6 +77,7 @@ export async function POST(request: Request) {
       from,
       to,
       dryRun: mode === "dry_run",
+      history,
       triggeredBy: actorOf(g.user),
     });
     return NextResponse.json({ result, lastRun: await getLastMaibImportRun() });

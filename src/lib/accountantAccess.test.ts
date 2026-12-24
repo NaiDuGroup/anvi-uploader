@@ -23,6 +23,8 @@ const EXPECTED_ALLOWED = [
   // «Выписка из банка (API maib)» status line (read-only; POST stays super admin).
   "GET /api/admin/bank-statements/maib-api",
   "GET /api/admin/bank-transactions",
+  // «Данные обновлены» strip on every «Бухгалтерия» tab (read-only).
+  "GET /api/admin/bookkeeping/data-freshness",
   "GET /api/admin/file-by-key",
   "GET /api/admin/fiscal-invoices",
   "GET /api/admin/fiscal-invoices/[id]",

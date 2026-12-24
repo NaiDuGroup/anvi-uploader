@@ -25,6 +25,9 @@ describe("import window helpers", () => {
     expect(apiStatementFileName({ number: "22586568000", group: "Card" }, "2026-12-17", "2026-12-24")).toBe(
       "maib API · карта 22586568000 · 17.12–24.12.2026",
     );
+    expect(
+      apiStatementFileName({ number: "22516850000", group: "Operational" }, "2024-10-01", "2024-12-31", { history: true }),
+    ).toBe("maib API · история · 22516850000 · 01.10–31.12.2024");
   });
 
   it("validates manual periods", () => {

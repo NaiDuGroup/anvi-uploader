@@ -14,6 +14,14 @@
       "schedule": "30 5 * * *"
     },
     {
+      "path": "/api/cron/efactura-sync-retry",
+      "schedule": "0 10 * * *"
+    },
+    {
+      "path": "/api/cron/efactura-purchases-retry",
+      "schedule": "30 10 * * *"
+    },
+    {
       "path": "/api/cron/shop-order-files",
       "schedule": "15 3 * * *"
     },
@@ -32,6 +40,10 @@
     {
       "path": "/api/cron/maib-statements",
       "schedule": "0 5 * * *"
+    },
+    {
+      "path": "/api/cron/jobs-watchdog",
+      "schedule": "0 11 * * *"
     }
   ],
   "functions": {

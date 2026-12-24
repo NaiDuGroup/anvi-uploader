@@ -85,6 +85,9 @@ const LABELS = {
     loading: "Загружаю…",
     loadedOk: (n: number) => (n > 0 ? `Загружено: ${countRu(n, "операция", "операции", "операций")}` : "Новых операций нет"),
     nothingToLoad: "Всё уже в системе — загружать нечего",
+    historyLabel: "Старый период: сверять по дате и сумме (для выписок, загруженных из TXT)",
+    historyHint:
+      "Операция считается загруженной, если в «Сверке» уже есть операция того же дня, направления и суммы — даже с другим номером документа. Добавятся только недостающие, например комиссии банка, которые TXT слил в одну строку.",
   },
   ro: {
     title: "Extras din bancă (API maib)",
@@ -138,6 +141,9 @@ const LABELS = {
     loading: "Se încarcă…",
     loadedOk: (n: number) => (n > 0 ? `Încărcate: ${n}` : "Nu sunt operațiuni noi"),
     nothingToLoad: "Totul este deja în sistem — nimic de încărcat",
+    historyLabel: "Perioadă veche: compară după dată și sumă (pentru extrase încărcate din TXT)",
+    historyHint:
+      "O operație se consideră încărcată dacă în «Reconciliere» există deja o operație din aceeași zi, cu aceeași direcție și sumă — chiar cu alt număr de document. Se adaugă doar cele lipsă, de exemplu comisioanele băncii unite de TXT într-un singur rând.",
   },
   en: {
     title: "Bank statement (maib API)",
@@ -191,6 +197,9 @@ const LABELS = {
     loading: "Loading…",
     loadedOk: (n: number) => (n > 0 ? `Loaded: ${n}` : "No new operations"),
     nothingToLoad: "Everything is already in the system — nothing to load",
+    historyLabel: "Old period: match by date and amount (for statements loaded from TXT)",
+    historyHint:
+      "A transaction counts as loaded when «Reconciliation» already has one of the same day, direction and amount — even with another document number. Only the missing ones are added, e.g. bank fees the TXT merged into one row.",
   },
 };
 
@@ -366,8 +375,10 @@ function DryRunModal({
   const [result, setResult] = useState<MaibImportResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  /** The period the shown result belongs to (dates may be changed after a check). */
-  const [checked, setChecked] = useState<{ from: string; to: string } | null>(null);
+  /** «Старый период»: compare by day + direction + amount (both the check and the load). */
+  const [history, setHistory] = useState(false);
+  /** The period (and mode) the shown result belongs to (dates may be changed after a check). */
+  const [checked, setChecked] = useState<{ from: string; to: string; history: boolean } | null>(null);
 
   async function loadChecked() {
     if (!checked) return;
@@ -377,7 +388,7 @@ function DryRunModal({
       const res = await fetch("/api/admin/bank-statements/maib-api", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mode: "import", from: checked.from, to: checked.to }),
+        body: JSON.stringify({ mode: "import", from: checked.from, to: checked.to, history: checked.history }),
       });
       const json = await res.json().catch(() => null);
       if (!res.ok) {
@@ -398,8 +409,8 @@ function DryRunModal({
     }
   }
 
-  async function run(period: { from: string; to: string } = { from, to }) {
-    const { from, to } = period;
+  async function run(period: { from: string; to: string; history: boolean } = { from, to, history }) {
+    const { from, to, history } = period;
     if (!from || !to) {
       setError(L.pickDates);
       return;
@@ -412,7 +423,7 @@ function DryRunModal({
       const res = await fetch("/api/admin/bank-statements/maib-api", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mode: "dry_run", from, to }),
+        body: JSON.stringify({ mode: "dry_run", from, to, history }),
       });
       const json = await res.json().catch(() => null);
       if (!res.ok) {
@@ -422,7 +433,7 @@ function DryRunModal({
         return;
       }
       setResult(json.result as MaibImportResult);
-      setChecked({ from, to });
+      setChecked({ from, to, history });
     } catch {
       setError(L.errors.unavailable);
       toast.error(L.errors.unavailable);
@@ -473,6 +484,25 @@ function DryRunModal({
             {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <SearchCheck className="mr-2 h-4 w-4" />}
             {busy ? L.running : L.run}
           </Button>
+        </div>
+
+        <div className="mb-4">
+          <label className="flex cursor-pointer items-start gap-2 text-sm text-gray-800">
+            <input
+              type="checkbox"
+              className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer rounded border-gray-300 accent-amber-600"
+              checked={history}
+              disabled={busy || loading}
+              onChange={(ev) => {
+                setHistory(ev.target.checked);
+                // A shown result belongs to the other mode: check again.
+                setResult(null);
+                setChecked(null);
+              }}
+            />
+            <span>{L.historyLabel}</span>
+          </label>
+          <p className="ml-6 mt-1 text-xs text-gray-500">{L.historyHint}</p>
         </div>
 
         {error ? (

@@ -1,27 +1,16 @@
-import { NextRequest, NextResponse } from "next/server";
-import { syncPurchaseInvoices } from "@/lib/purchasing/syncPurchaseInvoices";
+import type { NextRequest } from "next/server";
+import { handleEfacturaPurchasesCron } from "@/lib/jobs/cronJobs";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
 
 /**
- * Incoming supplier invoices (we are the buyer): import new e-Factura invoices
- * and auto-post lines covered by trusted supplier mappings. Vercel Cron calls GET.
+ * Incoming supplier invoices (we are the buyer), Vercel cron 05:30 UTC: import
+ * new e-Factura invoices and auto-post lines covered by trusted supplier
+ * mappings. Recorded as `job_run`; a failure alerts the staff chat.
  */
-async function handle(request: NextRequest): Promise<NextResponse> {
-  const cronSecret = process.env.CRON_SECRET;
-  if (cronSecret && request.headers.get("authorization") !== `Bearer ${cronSecret}`) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
-  try {
-    const result = await syncPurchaseInvoices();
-    return NextResponse.json({ ok: true, ...result });
-  } catch (error) {
-    console.error("e-Factura purchase sync failed:", error);
-    return NextResponse.json({ error: "purchase_sync_failed" }, { status: 500 });
-  }
+export async function POST(request: NextRequest) {
+  return handleEfacturaPurchasesCron(request, "main");
 }
 
-export const GET = handle;
-export const POST = handle;
+export { POST as GET };

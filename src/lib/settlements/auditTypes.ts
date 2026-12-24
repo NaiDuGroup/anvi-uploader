@@ -25,6 +25,10 @@ export const AUDIT_ACTIONS = [
   "statement_deleted",
   /** «Выписка из банка (API maib)»: one entry per real import run (ok or failed). */
   "bank_api_import",
+  /** Nightly data job run (e-Factura sales / purchases, MAIB statements): ok, skipped or failed. */
+  "job_run",
+  /** Watchdog: a nightly job had no successful run for more than 26 h (staff chat alerted). */
+  "job_stale_alert",
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];

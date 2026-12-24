@@ -10,6 +10,12 @@
  *
  * Every real run (ok or failed) is written to the «Журнал» as
  * `bank_api_import`; the latest entry is the «Последняя загрузка» line.
+ *
+ * History mode («Старый период», super admin): for months first loaded from
+ * the MAIB «extras» TXT, rows are compared by day + direction + amount as
+ * multisets (see `historyMatch.ts`), so only the operations really missing
+ * (collapsed same-day fees, a lost payment…) are saved — not the whole period
+ * again under different document numbers.
  */
 import { prisma } from "@/lib/prisma";
 import { getOrCreateCompanyProfile } from "@/lib/invoice/companyProfile";
@@ -27,6 +33,7 @@ import {
 } from "./client";
 import { MaibApiError, maibErrorTextRu, toMaibApiError, type MaibApiErrorKind } from "./errors";
 import { mergeAccountStatements, parseMaibApiStatement, type ParsedApiAccountStatement } from "./parseStatement";
+import { pickHistoryNewKeys, type LooseRow } from "./historyMatch";
 
 export const MAIB_API_FORMAT = "maib_api";
 export const MAIB_IMPORT_AUDIT_ACTION = "bank_api_import";
@@ -59,9 +66,14 @@ export function formatPeriodLabel(from: string, to: string): string {
   return `${left}–${td}.${tm}.${ty}`;
 }
 
-export function apiStatementFileName(account: { number: string; group: MaibAccountGroup }, from: string, to: string): string {
+export function apiStatementFileName(
+  account: { number: string; group: MaibAccountGroup },
+  from: string,
+  to: string,
+  opts: { history?: boolean } = {},
+): string {
   const acc = account.group === "Card" ? `карта ${account.number}` : account.number;
-  return `maib API · ${acc} · ${formatPeriodLabel(from, to)}`;
+  return `maib API${opts.history ? " · история" : ""} · ${acc} · ${formatPeriodLabel(from, to)}`;
 }
 
 /** Validates a manual period; returns an error text (Russian) or null. */
@@ -113,6 +125,8 @@ export interface MaibImportAccountResult {
 
 export interface MaibImportResult {
   dryRun: boolean;
+  /** «Старый период»: compared by day + direction + amount. */
+  history: boolean;
   from: string;
   to: string;
   accounts: MaibImportAccountResult[];
@@ -135,6 +149,12 @@ export interface MaibImportOptions {
   fetchImpl?: typeof fetch;
   /** Run auto-match after inserts (default true). */
   runMatch?: boolean;
+  /**
+   * «Старый период»: a row counts as stored when a stored row has the same
+   * day + direction + amount (multiset), not only the same dedupe key — for
+   * months loaded from the MAIB TXT, whose rows carry other document numbers.
+   */
+  history?: boolean;
 }
 
 // ── Last run («Последняя загрузка») ────────────────────────────────────────
@@ -190,6 +210,29 @@ async function existingKeys(keys: string[]): Promise<Set<string>> {
   return found;
 }
 
+/**
+ * History mode: every stored bank row of the period (any statement — current
+ * account and card, CSV, TXT or API: the TXT stamps each account's own IBAN,
+ * the CSV/API the company IBAN, so the IBAN cannot tell them apart), plus any
+ * row with one of the bank rows' exact keys.
+ */
+async function storedRowsForHistory(
+  periodWhere: { bookingDate: { gte: Date; lt: Date } },
+  bankKeys: string[],
+): Promise<LooseRow[]> {
+  const select = { dedupeKey: true, bookingDate: true, direction: true, amount: true, documentNumber: true } as const;
+  const rows = await prisma.bankTransaction.findMany({ where: periodWhere, select });
+  const byKey = new Map<string, LooseRow>(rows.map((r) => [r.dedupeKey, r]));
+  for (let i = 0; i < bankKeys.length; i += 1000) {
+    const extra = await prisma.bankTransaction.findMany({
+      where: { dedupeKey: { in: bankKeys.slice(i, i + 1000) } },
+      select,
+    });
+    for (const r of extra) byKey.set(r.dedupeKey, r);
+  }
+  return [...byKey.values()];
+}
+
 function toSample(tx: ParsedApiAccountStatement["statement"]["transactions"][number]): MaibSampleRow {
   return {
     date: tx.bookingDate.toISOString().slice(0, 10),
@@ -211,6 +254,7 @@ export async function importFromMaibApi(opts: MaibImportOptions): Promise<MaibIm
         action: MAIB_IMPORT_AUDIT_ACTION,
         details: {
           ok: true,
+          ...(result.history ? { history: true } : {}),
           from: result.from,
           to: result.to,
           fetched: result.fetchedTotal,
@@ -233,6 +277,7 @@ export async function importFromMaibApi(opts: MaibImportOptions): Promise<MaibIm
         action: MAIB_IMPORT_AUDIT_ACTION,
         details: {
           ok: false,
+          ...(opts.history ? { history: true } : {}),
           from: opts.from,
           to: opts.to,
           inserted: 0,
@@ -276,14 +321,22 @@ async function runImport(opts: MaibImportOptions): Promise<MaibImportResult> {
 
   const allKeys = [...merged.values()].flatMap((p) => p.statement.transactions.map((t) => t.dedupeKey));
   const known = await existingKeys(allKeys);
-  const systemRowsInPeriod = await prisma.bankTransaction.count({
-    where: {
-      bookingDate: {
-        gte: new Date(`${from}T00:00:00Z`),
-        lt: new Date(`${shiftIsoDay(to, 1)}T00:00:00Z`),
-      },
+  const periodWhere = {
+    bookingDate: {
+      gte: new Date(`${from}T00:00:00Z`),
+      lt: new Date(`${shiftIsoDay(to, 1)}T00:00:00Z`),
     },
-  });
+  };
+  const systemRowsInPeriod = await prisma.bankTransaction.count({ where: periodWhere });
+  const history = opts.history === true;
+  // History mode: the bank rows that are really missing (multiset by day + direction + amount).
+  const historyNew = history
+    ? pickHistoryNewKeys(
+        [...merged.values()].flatMap((p) => p.statement.transactions),
+        await storedRowsForHistory(periodWhere, allKeys),
+      )
+    : null;
+  const isFresh = (t: { dedupeKey: string }) => (historyNew ? historyNew.has(t.dedupeKey) : !known.has(t.dedupeKey));
 
   const results: MaibImportAccountResult[] = [];
   // One card account can come once per card (PAN) with the same rows: count
@@ -294,7 +347,7 @@ async function runImport(opts: MaibImportOptions): Promise<MaibImportResult> {
     const key = accountKey(account);
     const parsed = merged.get(key) ?? null;
     const txs = parsed?.statement.transactions ?? [];
-    const fresh = txs.filter((t) => !known.has(t.dedupeKey));
+    const fresh = txs.filter(isFresh);
     for (const t of fresh) freshKeys.add(t.dedupeKey);
     const row: MaibImportAccountResult = {
       accountNumber: account.number,
@@ -316,15 +369,17 @@ async function runImport(opts: MaibImportOptions): Promise<MaibImportResult> {
       saved.add(key);
       const raw = (rawByAccount.get(key) ?? []).join("\n");
       const savedStatement = await saveParsedStatement({
-        parsed: parsed.statement,
-        fileName: apiStatementFileName(account, from, to),
+        // History mode saves only the picked rows: the others are already in the
+        // system under another dedupe key, and `skipDuplicates` would not see that.
+        parsed: history ? { ...parsed.statement, transactions: fresh } : parsed.statement,
+        fileName: apiStatementFileName(account, from, to, { history }),
         format: MAIB_API_FORMAT,
         uploadedById: opts.triggeredBy?.id ?? null,
         raw: raw
           ? {
               body: Buffer.from(raw, "utf8"),
               contentType: "application/xml",
-              name: `maib-api-${account.number}-${from}-${to}.xml`,
+              name: `maib-api-${history ? "history-" : ""}${account.number}-${from}-${to}.xml`,
             }
           : null,
         dropIfNothingInserted: true,
@@ -347,6 +402,7 @@ async function runImport(opts: MaibImportOptions): Promise<MaibImportResult> {
 
   return {
     dryRun: opts.dryRun,
+    history,
     from,
     to,
     accounts: results,

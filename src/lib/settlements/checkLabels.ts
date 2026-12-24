@@ -1,6 +1,7 @@
 import type { Locale } from "@/lib/i18n/types";
 import { countEn, countRo, countRu, pluralRo, pluralRu } from "./plural";
 import type { AuditAction } from "./auditTypes";
+import { formatChisinauShort } from "@/lib/jobs/jobStatus";
 import type { InvoicePaymentStatus } from "./supplierMatch";
 import type { CheckSignal, CheckType, CounterpartyCategoryCode, VatAnomalyReason } from "./types";
 
@@ -135,6 +136,14 @@ interface DetailsDict {
   statementDeleted: (transactions: unknown, reopened: string[]) => string;
   /** «Выписка из банка (API maib)» run: rows added, or the failure kind. */
   bankApiImport: (ok: boolean, inserted: unknown, errorKind: string | null) => string;
+  /** «Старый период» (history mode) bank import. */
+  bankApiHistory: string;
+  /** Nightly job names (e-Factura sales / purchases, MAIB statements). */
+  jobNames: Record<string, string>;
+  /** Nightly job run: «повтор» slot, failure prefix. */
+  jobRetry: string;
+  jobFailed: (error: string) => string;
+  jobStale: (lastOkAt: string | null) => string;
 }
 
 function makeDetails(w: DetailsDict): SettlementExtraLabels["journal"]["details"] {
@@ -168,8 +177,23 @@ function makeDetails(w: DetailsDict): SettlementExtraLabels["journal"]["details"
       const from = str(d.from);
       const to = str(d.to);
       if (from || to) parts.push(`${from ?? "…"} – ${to ?? "…"}`);
+      if (d.history === true) parts.push(w.bankApiHistory);
       parts.push(w.bankApiImport(d.ok === true, d.inserted ?? 0, str(d.errorKind)));
     }
+    if (action === "job_run" || action === "job_stale_alert") {
+      const job = str(d.job) ?? str(d.jobKey);
+      if (job) parts.push(w.jobNames[job] ?? job);
+    }
+    if (action === "job_run") {
+      if (d.slot === "retry") parts.push(w.jobRetry);
+      if (d.ok === true) {
+        const summary = str(d.summary);
+        if (summary) parts.push(summary);
+      } else {
+        parts.push(w.jobFailed(str(d.error) ?? "—"));
+      }
+    }
+    if (action === "job_stale_alert") parts.push(w.jobStale(str(d.lastOkAt)));
     if (action === "cash_paid_marked" || action === "cash_paid_unmarked") {
       const src = str(d.source);
       if (src) parts.push(w.cashSources[src] ?? src);
@@ -392,6 +416,8 @@ const RU: SettlementExtraLabels = {
       cutover_set: "Изменил дату начала учёта",
       statement_deleted: "Удалил выписку банка",
       bank_api_import: "Выписка из банка (API maib)",
+      job_run: "Ночная загрузка",
+      job_stale_alert: "Данные устарели (предупреждение)",
     },
     colAt: "Когда",
     colUser: "Кто",
@@ -431,6 +457,11 @@ const RU: SettlementExtraLabels = {
                     ? "банк не ответил"
                     : "ошибка банка"
             }`,
+      jobNames: { efactura_sales: "e-Factura продажи", efactura_purchases: "e-Factura закупки", maib_statements: "Банк maib" },
+      jobRetry: "повтор",
+      bankApiHistory: "старый период (по дате и сумме)",
+      jobFailed: (e) => `не прошла: ${e}`,
+      jobStale: (at) => (at ? `нет успешной загрузки с ${formatChisinauShort(at)}` : "ещё ни разу не загружалось"),
     }),
     openFull: "Весь журнал",
   },
@@ -631,6 +662,8 @@ const RO: SettlementExtraLabels = {
       cutover_set: "A schimbat data începutului evidenței",
       statement_deleted: "A șters extrasul bancar",
       bank_api_import: "Extras din bancă (API maib)",
+      job_run: "Încărcare de noapte",
+      job_stale_alert: "Date învechite (avertizare)",
     },
     colAt: "Când",
     colUser: "Cine",
@@ -670,6 +703,11 @@ const RO: SettlementExtraLabels = {
                     ? "banca nu a răspuns"
                     : "eroare a băncii"
             }`,
+      jobNames: { efactura_sales: "e-Factura vânzări", efactura_purchases: "e-Factura achiziții", maib_statements: "Banca maib" },
+      jobRetry: "reîncercare",
+      bankApiHistory: "perioadă veche (după dată și sumă)",
+      jobFailed: (e) => `eșuat: ${e}`,
+      jobStale: (at) => (at ? `nicio încărcare reușită din ${formatChisinauShort(at)}` : "nu s-a încărcat niciodată"),
     }),
     openFull: "Tot jurnalul",
   },
@@ -870,6 +908,8 @@ const EN: SettlementExtraLabels = {
       cutover_set: "Changed the accounting start date",
       statement_deleted: "Deleted a bank statement",
       bank_api_import: "Bank statement (maib API)",
+      job_run: "Nightly load",
+      job_stale_alert: "Data out of date (warning)",
     },
     colAt: "When",
     colUser: "Who",
@@ -909,6 +949,11 @@ const EN: SettlementExtraLabels = {
                     ? "the bank did not answer"
                     : "bank error"
             }`,
+      jobNames: { efactura_sales: "e-Factura sales", efactura_purchases: "e-Factura purchases", maib_statements: "maib bank" },
+      jobRetry: "retry",
+      bankApiHistory: "old period (by date and amount)",
+      jobFailed: (e) => `failed: ${e}`,
+      jobStale: (at) => (at ? `no successful load since ${formatChisinauShort(at)}` : "never loaded yet"),
     }),
     openFull: "Full log",
   },

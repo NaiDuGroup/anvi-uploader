@@ -6,6 +6,7 @@
  *    the same dedupe key is not duplicated), a second run inserts 0 and leaves
  *    no empty statement;
  *  - every real run (ok / failed) becomes the «Последняя загрузка»;
+ *  - history mode («Старый период»): rows compared by day + direction + amount;
  *  - the admin route: accountant / studio admin cannot run it.
  * No network: fetch is injected. Dates are in 2031 so real rows never collide.
  */
@@ -230,6 +231,96 @@ describe.skipIf(!shouldRun)("integration: MAIB API statement import", () => {
     expect(real.insertedTotal).toBe(1);
     expect(real.accounts.filter((a) => a.statementId).length).toBe(1);
     expect((await ourRows()).filter((r) => r.documentNumber === doc(9))).toHaveLength(1);
+  });
+
+  it("history mode («Старый период»): only rows missing by day + direction + amount are saved", async () => {
+    // Months loaded from the MAIB TXT: 7 same-day fees collapsed into one row, a payment
+    // stored under another document number and without IDNO.
+    const txt = await prisma.bankStatement.create({
+      data: { fileName: `it-maib-txt-${RUN}.txt`, format: "maib_extras_txt", accountIban: iban, rowCount: 2 },
+    });
+    csvStatementIds.push(txt.id);
+    const txtRow = (n: number, date: string, direction: "CREDIT" | "DEBIT", amount: string) =>
+      prisma.bankTransaction.create({
+        data: {
+          statementId: txt.id,
+          bookingDate: new Date(`${date}T00:00:00Z`),
+          direction,
+          amount,
+          documentNumber: doc(n),
+          purpose: "txt row",
+          dedupeKey: buildBankTxDedupeKey({
+            accountIban: iban,
+            bookingDate: new Date(`${date}T00:00:00Z`),
+            direction,
+            amount,
+            documentNumber: doc(n),
+            counterpartyIban: null,
+            counterpartyIdno: null,
+            purpose: "txt row",
+          }),
+        },
+      });
+    await txtRow(30, "2031-05-02", "DEBIT", "3.50");
+    await txtRow(21, "2031-05-03", "CREDIT", "9165.00");
+
+    const fee = (n: number) =>
+      `<Transaction><DocumentNumber>${doc(n)}</DocumentNumber><ContraParty value="BC MAIB"><FiscalCode>1002600003778</FiscalCode></ContraParty><PaymentDestination>comision ${n}</PaymentDestination><CreditOrDebit>D</CreditOrDebit><TransactionId>TF${n}</TransactionId><TransactionAmount>3.50</TransactionAmount></Transaction>`;
+    const statementXml = `<root>
+  <Operational>
+    <Account value="22516850000"><Currency>MDL</Currency>
+      <Date value="20310502">${[31, 32, 33, 34, 35, 36, 37].map(fee).join("")}</Date>
+      <Date value="20310503"><Transaction><DocumentNumber>${doc(22)}</DocumentNumber><ContraParty value="CRIO-SG SRL"><FiscalCode>${BUYER}</FiscalCode></ContraParty><PaymentDestination>plata</PaymentDestination><CreditOrDebit>C</CreditOrDebit><TransactionId>TP</TransactionId><TransactionAmount>9165.00</TransactionAmount></Transaction></Date>
+      <Date value="20310504"><Transaction><DocumentNumber>${doc(40)}</DocumentNumber><ContraParty value="IT BUYER SRL"><FiscalCode>${BUYER}</FiscalCode></ContraParty><PaymentDestination>plata noua</PaymentDestination><CreditOrDebit>C</CreditOrDebit><TransactionId>TN</TransactionId><TransactionAmount>777.00</TransactionAmount></Transaction></Date>
+    </Account>
+  </Operational>
+  <Card><Account value="22586568000"><Currency>MDL</Currency><Message>No data</Message></Account></Card>
+</root>`;
+    const fetchImpl = (async (url: string | URL | Request) => {
+      const u = String(url);
+      if (u.endsWith("/connect/token")) {
+        return new Response(JSON.stringify({ access_token: "it-token", expires_in: 7199 }), { status: 200 });
+      }
+      if (u.endsWith("/api/customer-accounts-queries")) return new Response(ACCOUNTS_XML, { status: 200 });
+      if (u.endsWith("/api/account-statement-queries")) return new Response(statementXml, { status: 200 });
+      throw new Error(`unexpected call ${u}`);
+    }) as typeof fetch;
+    const period = { from: "2031-05-01", to: "2031-05-05", triggeredBy: null, config: CONFIG, fetchImpl, runMatch: false };
+
+    // The normal check would load everything again (other dedupe keys).
+    const normal = await importFromMaibApi({ ...period, dryRun: true });
+    expect(normal.accounts[0]).toMatchObject({ fetched: 9, newCount: 9 });
+
+    const dry = await importFromMaibApi({ ...period, dryRun: true, history: true });
+    expect(dry.history).toBe(true);
+    expect(dry.accounts[0]).toMatchObject({ fetched: 9, alreadyInSystem: 2, newCount: 7, inserted: 0 });
+    expect(dry.newTotal).toBe(7);
+    const sample = dry.accounts[0]!.sample;
+    expect(sample.filter((r) => r.amount === "3.50")).toHaveLength(6);
+    expect(sample.find((r) => r.amount === "777.00")?.documentNumber).toBe(doc(40));
+    expect(sample.some((r) => r.amount === "9165.00")).toBe(false);
+
+    const real = await importFromMaibApi({ ...period, dryRun: false, history: true });
+    expect(real.insertedTotal).toBe(7);
+    const saved = await prisma.bankStatement.findUniqueOrThrow({ where: { id: real.accounts[0]!.statementId! } });
+    expect(saved).toMatchObject({ format: "maib_api", fileName: "maib API · история · 22516850000 · 01.05–05.05.2031", rowCount: 7 });
+    const may = (await ourRows()).filter((r) => r.bookingDate >= new Date("2031-05-01T00:00:00Z") && r.bookingDate < new Date("2031-06-01T00:00:00Z"));
+    expect(may.filter((r) => String(r.amount) === "3.5")).toHaveLength(7);
+    expect(may.filter((r) => String(r.amount) === "9165")).toHaveLength(1);
+    expect(may.filter((r) => String(r.amount) === "777")).toHaveLength(1);
+    expect(await getLastMaibImportRun()).toMatchObject({ ok: true, inserted: 7 });
+    const audit = await prisma.reconciliationAuditLog.findFirst({
+      where: { action: MAIB_IMPORT_AUDIT_ACTION, at: { gte: startedAt } },
+      orderBy: { at: "desc" },
+    });
+    expect(audit?.details).toMatchObject({ history: true, inserted: 7 });
+
+    // Repeat: nothing missing any more, no empty statement left behind.
+    const statementsBefore = await prisma.bankStatement.count();
+    const again = await importFromMaibApi({ ...period, dryRun: false, history: true });
+    expect(again.insertedTotal).toBe(0);
+    expect(again.accounts[0]).toMatchObject({ newCount: 0, statementId: null });
+    expect(await prisma.bankStatement.count()).toBe(statementsBefore);
   });
 
   it("a bank refusal is recorded as the last run and rethrown", async () => {

@@ -28,6 +28,8 @@ const SEG = "[^/]+";
 
 /** Read-only endpoints the «Бухгалтерия» pages load (GET / HEAD). Exact paths, no prefixes. */
 const READ_PATTERNS: readonly RegExp[] = [
+  // «Данные обновлены» strip (every tab)
+  /^\/api\/admin\/bookkeeping\/data-freshness$/,
   // Сверка
   /^\/api\/admin\/bank-statements$/,
   new RegExp(`^/api/admin/bank-statements/${SEG}$`),

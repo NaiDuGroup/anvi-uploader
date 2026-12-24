@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 import { isAccountant } from "@/lib/roles";
 import { getAccountantQuestionLabels } from "@/lib/accountantQuestions/labels";
 import { useAccountantQuestionCounts } from "./accountantQuestions/questionsApi";
+import { DataFreshnessStrip } from "./DataFreshnessStrip";
 
 const TABS = [
   {
@@ -136,6 +137,7 @@ export default function BookkeepingLayoutClient({
           </nav>
         </div>
       </div>
+      <DataFreshnessStrip />
       {accountant && !onQuestions ? (
         <div className="mx-auto w-full max-w-[1600px] px-3 pt-3 sm:px-5">
           <p className="flex items-start gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
