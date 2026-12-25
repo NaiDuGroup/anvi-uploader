@@ -121,7 +121,8 @@ export async function saveParsedStatement(input: SaveParsedStatementInput): Prom
         purpose: tx.purpose,
         documentNumber: tx.documentNumber,
         bankRef: tx.bankRef,
-        txTypeCode: tx.txTypeCode,
+        // An API row has no TD of its own: keep the stored CSV one then.
+        txTypeCode: tx.txTypeCode ?? undefined,
         valueDate: tx.valueDate ?? undefined,
         dedupeKey: tx.dedupeKey,
         matchStatus: statusFor(tx),

@@ -33,7 +33,7 @@ type Credit = {
   allocations?: Array<{ buyer: string; amount: number }>;
   status?: string;
 };
-type Debit = { id: string; to: string; amount: number; date: string; td?: string; name?: string };
+type Debit = { id: string; to: string; amount: number; date: string; td?: string | null; name?: string };
 
 function scenario(opts: {
   invoices?: Inv[];
@@ -155,7 +155,7 @@ function scenario(opts: {
         bookingDate: day(x.date),
         counterpartyIdno: x.to,
         counterpartyName: x.name ?? null,
-        txTypeCode: x.td ?? "1",
+        txTypeCode: x.td === undefined ? "1" : x.td,
         documentNumber: x.id,
       }),
     ),
@@ -378,6 +378,40 @@ describe("computeSettlements", () => {
     // A TD=6 row is never a payment, so the supplier has nothing at all.
     expect(row(SUPPLIER)).toBeUndefined();
     expect(result.summary).toMatchObject({ weOverpaid: 0, theyOwe: 0, serviceCount: 2 });
+  });
+
+  it("maib API debit without TD pays the supplier like a CSV transfer (INPRINT 10.12.2026)", () => {
+    const MAIB = "1002600003778";
+    const { row, result } = scenario({
+      purchases: [
+        { supplier: SUPPLIER, total: 6822, date: "2026-12-10", doc: "EBP000280800" },
+        { supplier: SUPPLIER, total: 4427, date: "2026-12-20", doc: "EBP000290000" },
+      ],
+      debits: [
+        { id: "api1", to: SUPPLIER, amount: 6822, date: "2026-12-10", td: null },
+        // Code-less rows to maib or to us stay out, as before.
+        { id: "api2", to: MAIB, amount: 12.4, date: "2026-12-10", td: null },
+        { id: "api3", to: OWN, amount: 5000, date: "2026-12-10", td: null },
+      ],
+      now: "2026-12-25",
+    });
+    expect(row(SUPPLIER)).toMatchObject({ state: "we_owe", paidToThem: 6822, balance: -4427 });
+    expect(row(MAIB)).toBeUndefined();
+    expect(row(OWN)).toBeUndefined();
+    expect(result.summary.weOwe).toBe(4427);
+  });
+
+  it("a stored TD wins over the inference: a TD=6 row to a firm is still not a payment", () => {
+    const { row } = scenario({
+      purchases: [{ supplier: SUPPLIER, total: 100, date: "2026-12-01", doc: "X1" }],
+      debits: [
+        { id: "a", to: SUPPLIER, amount: 100, date: "2026-12-02", td: "6" },
+        { id: "b", to: SUPPLIER, amount: 40, date: "2026-12-02", td: " " },
+      ],
+      now: "2026-12-25",
+    });
+    // " " = no TD → inferred transfer; "6" stays a fee.
+    expect(row(SUPPLIER)).toMatchObject({ paidToThem: 40, balance: -60 });
   });
 
   it("unknown IDNO without invoices goes to «Не размечено» until classified", () => {

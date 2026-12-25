@@ -120,6 +120,18 @@ describe("parseMaibApiStatement", () => {
     expect(buyer!.amount).toBe("1234.50");
   });
 
+  it("TD: a firm other than maib/us gets the transfer code «1», bank / IDNO-less rows none", () => {
+    const codes = op.statement.transactions.map((t) => t.txTypeCode);
+    // KONSTAOIL credit → 1; maib fee → null; POS without IDNO → null; empty IDNO → null.
+    expect(codes).toEqual(["1", null, null, null]);
+    expect(card.statement.transactions[0]!.txTypeCode).toBeNull();
+    const own = parseMaibApiStatement(
+      parseXml(STATEMENT.replace("1002600012266", "1009999999999")),
+      { ourIban: OUR_IBAN, ownIdno: "1009999999999" },
+    );
+    expect(own[0]!.statement.transactions[0]!.txTypeCode).toBeNull();
+  });
+
   it("card section is parsed like the current account", () => {
     expect(card.statement.transactions).toHaveLength(1);
     expect(card.statement.transactions[0]).toMatchObject({ direction: "DEBIT", amount: "350.00", documentNumber: "9001" });

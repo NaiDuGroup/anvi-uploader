@@ -8,6 +8,7 @@
  * would come back as new.
  */
 import { buildBankTxDedupeKey } from "@/lib/bankStatement/dedupeKey";
+import { inferTxTypeCode } from "@/lib/bankStatement/txType";
 import type { NormalizedTransaction, ParsedStatement, ParseWarning } from "@/lib/bankStatement/types";
 import type { MaibAccountGroup } from "./client";
 import { xmlChild, xmlText, type XmlNode } from "./xml";
@@ -21,6 +22,8 @@ export interface ParsedApiAccountStatement {
 export interface ParseApiStatementOptions {
   /** Company profile IBAN (same value the CSV parser uses). */
   ourIban: string | null;
+  /** Our IDNO (company profile): a row booked to it is not a transfer to another party. */
+  ownIdno?: string | null;
   /** Requested period (YYYY-MM-DD), recorded as the statement period. */
   periodFrom?: string;
   periodTo?: string;
@@ -140,7 +143,8 @@ function parseAccount(
         purpose,
         documentNumber,
         bankRef: transactionId ?? documentNumber,
-        txTypeCode: null,
+        // The XML has no maib TD; the CSV would say "1" for a transfer to another party.
+        txTypeCode: inferTxTypeCode({ counterpartyIdno }, opts.ownIdno),
         dedupeKey,
       });
     }

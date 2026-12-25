@@ -324,6 +324,7 @@ async function runImport(opts: MaibImportOptions): Promise<MaibImportResult> {
   for (const chunk of chunks) {
     const parsed = parseMaibApiStatement(chunk.root, {
       ourIban: profile.iban || null,
+      ownIdno: profile.fiscalCode || null,
       periodFrom: chunk.plan.from,
       periodTo: chunk.plan.to,
     });

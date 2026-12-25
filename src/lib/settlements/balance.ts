@@ -20,6 +20,7 @@
  * The sales side is taken as-is from `computeSalesBalances` (the «Должники»
  * figure). Pure: everything arrives as plain data, amounts are summed in cents.
  */
+import { isTransferRow } from "@/lib/bankStatement/txType";
 import type { Prisma } from "@prisma/client";
 import type { SalesBalance } from "@/lib/reconciliation/report";
 import { isPurchaseOnlyCategory, resolveCategory } from "./categories";
@@ -168,7 +169,7 @@ export interface SettlementResult {
 }
 
 /** Bank transfer to a party (MAIB TD=1); fees (6) and others are not payments. */
-export const TRANSFER_TX_TYPE = "1";
+export { TRANSFER_TX_TYPE } from "@/lib/bankStatement/txType";
 
 const cents = (n: number | Prisma.Decimal): number => Math.round(Number(n) * 100);
 const mdl = (c: number): number => c / 100;
@@ -215,7 +216,8 @@ export function supplierPaymentCents(
   debit: SettlementDebit,
   refundedByTx: ReadonlyMap<string, number>,
 ): number {
-  if (debit.txTypeCode !== TRANSFER_TX_TYPE) return 0;
+  // maib API rows carry no TD: a debit to another firm counts as a transfer.
+  if (!isTransferRow(debit)) return 0;
   const rest = cents(debit.amount) - cents(refundedByTx.get(debit.id) ?? 0);
   return rest > 0 ? rest : 0;
 }
