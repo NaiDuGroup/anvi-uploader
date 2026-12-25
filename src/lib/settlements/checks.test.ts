@@ -120,6 +120,24 @@ describe("computeChecks", () => {
     expect(computeChecks(input({ rows: [row("4", { state: "settled" })], suppliers })).some((x) => x.type === "supplier_unpaid")).toBe(false);
   });
 
+  it("unpaid supplier invoices follow «Срок оплаты поставщикам»", () => {
+    const suppliers = sup({
+      idno: "4",
+      invoices: [
+        { id: "i1", document: "EBF1", total: 300, issueDate: day("2026-08-01"), paidOnSpot: false },
+        { id: "i2", document: "EBF2", total: 200, issueDate: day("2026-11-05"), paidOnSpot: false },
+      ],
+    });
+    const owe = row("4", { state: "we_owe", purchaseNet: 500, balance: -500 });
+    const at = (supplierTermDays: number) =>
+      computeChecks(input({ rows: [owe], suppliers, supplierTermDays })).find((x) => x.type === "supplier_unpaid");
+    // 5 days old: due with a 3-day term, not with 5 (strictly more), the August one is due with 100.
+    expect(at(3)).toMatchObject({ amount: 500, count: 2 });
+    expect(at(5)).toMatchObject({ amount: 300, count: 1 });
+    expect(at(100)).toMatchObject({ amount: 300, count: 1 });
+    expect(at(101)).toBeUndefined();
+  });
+
   it("payment without any link after 30 days", () => {
     const suppliers = sup({
       idno: "5",

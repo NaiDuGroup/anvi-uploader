@@ -267,3 +267,54 @@ describe("«Сегодня» aggregation", () => {
     ]);
   });
 });
+
+describe("«Сегодня» stage 3 supplier blocks", () => {
+  const mk = (extra: Partial<Parameters<typeof buildToday>[0]>) =>
+    buildToday({
+      now: new Date("2026-12-25T10:00:00.000Z"),
+      paymentTermDays: 14,
+      rows: [],
+      summary: { theyOwe: 0, weOwe: 0 },
+      signals: [],
+      money: [],
+      queue: { suggested: 0, unmatched: 0 },
+      purchasesToReview: 0,
+      questions: { open: 0, answered: 0 },
+      ...extra,
+    });
+
+  it("«Закупки к разбору»: invoices, suppliers, without a rule", () => {
+    expect(mk({ purchasesToReview: { invoices: 546, suppliers: 68, withoutRule: 60 } }).purchasesToReview).toEqual({
+      count: 546,
+      suppliers: 68,
+      withoutRule: 60,
+    });
+  });
+
+  it("«Поставщикам к оплате» from the payables (term setting), not the signals", () => {
+    const t = mk({
+      supplierTermDays: 45,
+      suppliersDue: [
+        { idno: "1", name: "A", dueAmount: 100.1, oldestDays: 50, dueCount: 1 },
+        { idno: "2", name: "B", dueAmount: 200.2, oldestDays: 90, dueCount: 3 },
+      ],
+      supplierPayments: 7,
+    });
+    expect(t.supplierTermDays).toBe(45);
+    expect(t.suppliersToPay).toEqual({
+      count: 2,
+      total: 300.3,
+      items: [
+        { idno: "1", name: "A", amount: 100.1, ageDays: 50, invoices: 1 },
+        { idno: "2", name: "B", amount: 200.2, ageDays: 90, invoices: 3 },
+      ],
+    });
+    expect(t.supplierPayments).toEqual({ count: 7 });
+  });
+
+  it("without payables (contexts not built) the signals still feed the block", () => {
+    const t = mk({ suppliersDue: null, supplierPayments: null });
+    expect(t.suppliersToPay).toEqual({ count: 0, total: 0, items: [] });
+    expect(t.supplierPayments).toBeNull();
+  });
+});
