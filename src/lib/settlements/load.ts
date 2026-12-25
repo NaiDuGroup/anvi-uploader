@@ -430,6 +430,8 @@ export interface SettlementsInternals {
     totalAmount: Prisma.Decimal | null;
     vatAmount: Prisma.Decimal | null;
     issueDate: Date | null;
+    receiptRef?: string | null;
+    receiptSettledAt?: Date | null;
   }>;
   names: Map<string, string>;
   /** «Дата начала учёта» the report was built with. */
@@ -499,6 +501,7 @@ export async function computeSettlementsReportFull(): Promise<{
           totalAmount: true,
           vatAmount: true,
           issueDate: true,
+          receiptRef: true,
           receiptSettledAt: true,
         },
       }),

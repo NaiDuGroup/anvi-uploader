@@ -111,6 +111,32 @@ export interface VatPurchaseInvoice extends VatSalesInvoice {
   linesVat: number | null;
 }
 
+/**
+ * Our sales invoice paid on the spot: the receipt reference is what the accountant
+ * wrote in the e-Factura XML («b/f 25.12.2025 (card)») — we do not match it, so
+ * the money stays as the invoice says; odd cases only become checks.
+ */
+export interface SalesReceiptInvoice {
+  id: string;
+  document: string;
+  idno: string | null;
+  total: number;
+  issueDate: Date | null;
+  receiptRef: string | null;
+  receiptDate: Date | null;
+}
+
+/** A receipt this many days (or more) before the invoice date is «Чек раньше фактуры». */
+export const RECEIPT_EARLY_DAYS = 14;
+
+/** Receipt text as a grouping key: case, spaces and punctuation do not matter. */
+export function receiptRefKey(ref: string): string {
+  return ref.toLowerCase().replace(/[\s.,;:()]+/g, " ").trim();
+}
+
+/** The reference names a real receipt (a date in it), not just «numerar» / «card». */
+const DATED_REF = /\d{1,2}[./-]\d{1,2}[./-]\d{2,4}/;
+
 export interface ChecksInput {
   now: Date;
   rows: readonly SettlementRow[];
@@ -126,6 +152,8 @@ export interface ChecksInput {
   lowConfidenceSales: readonly LowConfidenceSale[];
   vatSales: readonly VatSalesInvoice[];
   vatPurchases: readonly VatPurchaseInvoice[];
+  /** Our invoices with a B/f receipt (signals «Чек раньше фактуры» / «Один чек на две фактуры»). */
+  salesReceipts?: readonly SalesReceiptInvoice[];
   names?: ReadonlyMap<string, string>;
   /**
    * «Дата начала учёта»: documents before a party's start raise no signal
@@ -532,6 +560,51 @@ export function computeChecks(raw: ChecksInput): CheckSignal[] {
     });
   }
 
+  // «Чек раньше фактуры» / «Один чек на две фактуры»: our invoices closed by a B/f
+  // receipt from the invoice XML. The money is not touched (it is what the invoice
+  // says); the owner / accountant decides.
+  const receipts = (input.salesReceipts ?? []).filter((r) => r.idno && r.receiptRef && r.receiptDate && r.issueDate);
+  const live = (r: SalesReceiptInvoice) => !isBeforeStart(cut, r.idno, r.issueDate);
+  for (const r of receipts) {
+    if (!live(r)) continue;
+    const early = chisinauDaysSince(r.receiptDate!, r.issueDate!);
+    if (early < RECEIPT_EARLY_DAYS || !DATED_REF.test(r.receiptRef!)) continue;
+    out.push({
+      key: `receipt_early:${r.idno}:${r.id}`,
+      type: "receipt_early",
+      idno: r.idno,
+      name: nameOf(input, rows, r.idno!),
+      amount: r.total,
+      date: iso(r.issueDate),
+      documents: [r.document, r.receiptRef!.trim().slice(0, 80)],
+      ageDays: early,
+      side: "sales",
+    });
+  }
+  const byReceipt = new Map<string, SalesReceiptInvoice[]>();
+  for (const r of receipts) {
+    if (!DATED_REF.test(r.receiptRef!)) continue;
+    const k = `${r.idno}|${receiptRefKey(r.receiptRef!)}`;
+    byReceipt.set(k, [...(byReceipt.get(k) ?? []), r]);
+  }
+  for (const group of byReceipt.values()) {
+    if (group.length < 2 || !group.some(live)) continue;
+    const sorted = [...group].sort((a, b) => a.issueDate!.getTime() - b.issueDate!.getTime());
+    const first = sorted[0]!;
+    out.push({
+      key: `receipt_shared:${first.idno}:${stableHash(sorted.map((g) => g.id))}`,
+      type: "receipt_shared",
+      idno: first.idno,
+      name: nameOf(input, rows, first.idno!),
+      amount: mdl(sorted.reduce((t, g) => t + cents(g.total), 0)),
+      date: iso(sorted[sorted.length - 1]!.issueDate),
+      // Receipt text first, then the invoices.
+      documents: [first.receiptRef!.trim().slice(0, 80), ...docsOf(sorted.map((g) => g.document))],
+      count: sorted.length,
+      side: "sales",
+    });
+  }
+
   const order = new Map<string, number>(
     [
       "duplicate_payment",
@@ -539,6 +612,8 @@ export function computeChecks(raw: ChecksInput): CheckSignal[] {
       "over_allocated",
       "stale_link",
       "duplicate_sale",
+      "receipt_shared",
+      "receipt_early",
       "supplier_overpaid",
       "vat_anomaly",
       "supplier_unpaid",

@@ -208,6 +208,10 @@ export const CHECK_TYPES = [
   "receipt_and_bank",
   "over_allocated",
   "stale_link",
+  /** Our invoice marked paid by a B/f receipt dated well before the invoice (from the invoice XML). */
+  "receipt_early",
+  /** One B/f receipt written on two or more of our invoices to the same buyer. */
+  "receipt_shared",
 ] as const;
 
 /** «Проверить»: kinds of automatic signals. */

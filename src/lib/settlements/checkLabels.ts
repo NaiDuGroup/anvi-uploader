@@ -367,6 +367,8 @@ const RU: SettlementExtraLabels = {
       receipt_and_bank: "B/f + перевод",
       over_allocated: "Привязано больше суммы фактуры",
       stale_link: "Устаревшая привязка",
+      receipt_early: "Чек раньше фактуры",
+      receipt_shared: "Один чек на две фактуры",
     },
     text: (s, money, date) => {
       const docList = docsOf(s);
@@ -396,6 +398,10 @@ const RU: SettlementExtraLabels = {
           return `Фактура ${s.documents[0] ?? ""} оплачена на месте (B/f), и ещё есть перевод той же суммы ${money(s.amount)} (п/п ${s.documents[1] ?? "—"}) — возможна двойная оплата.`;
         case "over_allocated":
           return `К фактуре ${docList} привязано платежей на ${money(s.amount)} больше её суммы (сумма фактуры уменьшилась?). Лишнее не учитывается — отвяжите или перепривяжите платёж.`;
+        case "receipt_early":
+          return `Фактура ${s.documents[0] ?? ""} от ${date(s.date)} на ${money(s.amount)} отмечена оплаченной чеком «${s.documents[1] ?? ""}» — чек на ${countRu(s.ageDays ?? 0, "день", "дня", "дней")} раньше фактуры. Если чек от другой продажи, настоящая оплата может висеть в «Деньги без фактуры».`;
+        case "receipt_shared":
+          return `Один и тот же чек «${s.documents[0] ?? ""}» указан в ${countRu(n, "фактуре", "фактурах", "фактурах")} (${s.documents.slice(1).join(", ")}) на ${money(s.amount)}. Проверьте, оплатил ли он их все.`;
         case "stale_link":
           return `${n} ${pluralRu(n, "подтверждённая связь", "подтверждённые связи", "подтверждённых связей")} на ${money(s.amount)} больше не ${pluralRu(n, "действует", "действуют", "действуют")}: платёж теперь отнесён к другому поставщику или фактура отменена.${docList ? ` Фактуры: ${docList}` : ""} ${n === 1 ? "Она не учитывается — отвяжите её." : "Они не учитываются — отвяжите их."}`;
       }
@@ -413,6 +419,8 @@ const RU: SettlementExtraLabels = {
       receipt_and_bank: "Открыть карточку",
       over_allocated: "Сопоставить оплаты",
       stale_link: "Сопоставить оплаты",
+      receipt_early: "Открыть карточку",
+      receipt_shared: "Открыть карточку",
     },
     open: "Открыть",
     dismiss: "Проверено",
@@ -651,6 +659,8 @@ const RO: SettlementExtraLabels = {
       receipt_and_bank: "B/f + transfer",
       over_allocated: "Legat peste suma facturii",
       stale_link: "Legătură învechită",
+      receipt_early: "Bon fiscal înaintea facturii",
+      receipt_shared: "Un bon pe două facturi",
     },
     text: (s, money, date) => {
       const docList = docsOf(s);
@@ -680,6 +690,10 @@ const RO: SettlementExtraLabels = {
           return `Factura ${s.documents[0] ?? ""} a fost achitată pe loc (B/f), dar există și un transfer de aceeași sumă ${money(s.amount)} (OP ${s.documents[1] ?? "—"}) — posibil plată dublă.`;
         case "over_allocated":
           return `De factura ${docList} sunt legate plăți cu ${money(s.amount)} peste suma ei (suma facturii s-a micșorat?). Surplusul nu se ia în calcul — dezlegați sau relegați plata.`;
+        case "receipt_early":
+          return `Factura ${s.documents[0] ?? ""} din ${date(s.date)} pe ${money(s.amount)} e marcată achitată cu bonul «${s.documents[1] ?? ""}» — bonul e cu ${s.ageDays ?? 0} zile înaintea facturii. Dacă bonul e de la altă vânzare, plata reală poate fi în «Bani fără factură».`;
+        case "receipt_shared":
+          return `Același bon «${s.documents[0] ?? ""}» e scris în ${n} facturi (${s.documents.slice(1).join(", ")}) pe ${money(s.amount)}. Verificați dacă le-a achitat pe toate.`;
         case "stale_link":
           return `${countRo(n, "legătură confirmată", "legături confirmate")} în sumă de ${money(s.amount)} nu mai ${pluralRo(n, "este valabilă", "sunt valabile")}: plata este acum atribuită altui furnizor sau factura a fost anulată.${docList ? ` Facturi: ${docList}` : ""} ${n === 1 ? "Nu se ia în calcul — dezlegați-o." : "Nu se iau în calcul — dezlegați-le."}`;
       }
@@ -697,6 +711,8 @@ const RO: SettlementExtraLabels = {
       receipt_and_bank: "Deschide fișa",
       over_allocated: "Asociază plățile",
       stale_link: "Asociază plățile",
+      receipt_early: "Deschide fișa",
+      receipt_shared: "Deschide fișa",
     },
     open: "Deschide",
     dismiss: "Verificat",
@@ -935,6 +951,8 @@ const EN: SettlementExtraLabels = {
       receipt_and_bank: "B/f + transfer",
       over_allocated: "Linked above invoice total",
       stale_link: "Stale link",
+      receipt_early: "Receipt before the invoice",
+      receipt_shared: "One receipt on two invoices",
     },
     text: (s, money, date) => {
       const docList = docsOf(s);
@@ -964,6 +982,10 @@ const EN: SettlementExtraLabels = {
           return `Invoice ${s.documents[0] ?? ""} was paid on the spot (B/f) and there is also a transfer of the same ${money(s.amount)} (PO ${s.documents[1] ?? "—"}) — possible double payment.`;
         case "over_allocated":
           return `Invoice ${docList} has ${money(s.amount)} more payments linked than its total (did the invoice shrink?). The excess is ignored — unlink or relink the payment.`;
+        case "receipt_early":
+          return `Invoice ${s.documents[0] ?? ""} of ${date(s.date)} for ${money(s.amount)} is marked paid by receipt «${s.documents[1] ?? ""}» — ${s.ageDays ?? 0} days before the invoice. If the receipt is from another sale, the real payment may sit in «Money without an invoice».`;
+        case "receipt_shared":
+          return `The same receipt «${s.documents[0] ?? ""}» is on ${n} invoices (${s.documents.slice(1).join(", ")}) for ${money(s.amount)}. Check that it paid them all.`;
         case "stale_link":
           return `${countEn(n, "confirmed link", "confirmed links")} for ${money(s.amount)} no longer ${n === 1 ? "applies" : "apply"}: the payment now belongs to another supplier or the invoice was cancelled.${docList ? ` Invoices: ${docList}` : ""} ${n === 1 ? "It is ignored — unlink it." : "They are ignored — unlink them."}`;
       }
@@ -981,6 +1003,8 @@ const EN: SettlementExtraLabels = {
       receipt_and_bank: "Open card",
       over_allocated: "Match payments",
       stale_link: "Match payments",
+      receipt_early: "Open card",
+      receipt_shared: "Open card",
     },
     open: "Open",
     dismiss: "Checked",

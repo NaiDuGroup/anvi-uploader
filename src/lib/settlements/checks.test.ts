@@ -8,6 +8,8 @@ import {
   type ChecksInput,
 } from "./checks";
 import type { SettlementRow } from "./types";
+import { buildCutover } from "./cutover";
+import { getSettlementExtraLabels } from "./checkLabels";
 
 const day = (s: string) => new Date(`${s}T00:00:00.000Z`);
 const NOW = day("2026-11-10");
@@ -205,5 +207,54 @@ describe("VAT anomaly rules", () => {
     const base = { document: "x", idno: null, total: 120, vat: 20, date: null };
     expect(purchaseVatAnomaly({ ...base, totalExVat: 100, linesVat: 20 })).toBeNull();
     expect(purchaseVatAnomaly({ ...base, totalExVat: 100, linesVat: 25 })).toBe("lines_mismatch");
+  });
+});
+
+describe("B/f receipts from the invoice XML (QA #6)", () => {
+  const SALT = "1019600052466";
+  const AURUS = "1009600036483";
+  const cutover = buildCutover({ startDate: "2026-01-01", carryMonths: 3 });
+  const r = (id: string, idno: string, issue: string, receipt: string, ref: string, total: number) => ({
+    id,
+    document: id,
+    idno,
+    total,
+    issueDate: day(issue),
+    receiptRef: ref,
+    receiptDate: day(receipt),
+  });
+
+  it("flags a receipt dated well before the invoice and one receipt on two invoices; money untouched", () => {
+    const signals = computeChecks(
+      input({
+        cutover,
+        rows: [row(SALT, { name: "SALT EDGE", category: "customer" })],
+        salesReceipts: [
+          r("EBE000984611", SALT, "2026-01-29", "2025-12-25", "b/f 25.12.2025 (card)", 456),
+          r("EBE000230856", SALT, "2025-12-26", "2025-12-25", "b/f 25.12.2025 (card)", 414),
+          // A normal receipt a few days before the invoice: fine.
+          r("EBG000000001", SALT, "2026-03-31", "2026-03-27", "b/f 0006 din 27.03.2026 (card)", 100),
+          // Both before the start (AURUS-PROD 2025): not in the live books, no signal.
+          r("EAY000580336", AURUS, "2025-06-19", "2025-06-19", "b/f din 19.06.2025 (card)", 1440),
+          r("EAY000704580", AURUS, "2025-06-25", "2025-06-19", "b/f din 19.06.2025 (card)", 1440),
+          // «numerar» without a date is no specific receipt.
+          r("X1", SALT, "2026-02-01", "2026-02-01", "NUMERAR", 10),
+          r("X2", SALT, "2026-02-03", "2026-02-03", "numerar", 20),
+        ],
+      }),
+    );
+    const early = signals.filter((x) => x.type === "receipt_early");
+    const shared = signals.filter((x) => x.type === "receipt_shared");
+    expect(early).toHaveLength(1);
+    expect(early[0]).toMatchObject({ idno: SALT, amount: 456, documents: ["EBE000984611", "b/f 25.12.2025 (card)"], ageDays: 35 });
+    expect(shared).toHaveLength(1);
+    expect(shared[0]).toMatchObject({ idno: SALT, amount: 870, count: 2, documents: ["b/f 25.12.2025 (card)", "EBE000230856", "EBE000984611"] });
+    // Plain Russian text.
+    const X = getSettlementExtraLabels("ru").checks;
+    const money = (n: number) => n.toFixed(2);
+    const date = (d: string | null) => (d ? d.slice(0, 10) : "");
+    expect(X.types.receipt_early).toBe("Чек раньше фактуры");
+    expect(X.text(early[0]!, money, date)).toContain("на 35 дней раньше фактуры");
+    expect(X.text(shared[0]!, money, date)).toContain("указан в 2 фактурах");
   });
 });

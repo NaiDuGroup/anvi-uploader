@@ -144,6 +144,8 @@ const CHECKS_RU: Record<CheckType, string> = {
   receipt_and_bank: "Оплачено и чеком, и банком",
   over_allocated: "Привязано больше суммы фактуры",
   stale_link: "Привязка устарела",
+  receipt_early: "Чек раньше фактуры",
+  receipt_shared: "Один чек на две фактуры",
 };
 
 const CHECKS_RO: Record<CheckType, string> = {
@@ -159,6 +161,8 @@ const CHECKS_RO: Record<CheckType, string> = {
   receipt_and_bank: "Plătit și cu bon, și prin bancă",
   over_allocated: "Legat peste suma facturii",
   stale_link: "Legătură învechită",
+  receipt_early: "Bon fiscal înaintea facturii",
+  receipt_shared: "Un bon pe două facturi",
 };
 
 const CHECKS_EN: Record<CheckType, string> = {
@@ -174,6 +178,8 @@ const CHECKS_EN: Record<CheckType, string> = {
   receipt_and_bank: "Paid by receipt and by bank",
   over_allocated: "Linked above the invoice total",
   stale_link: "Outdated link",
+  receipt_early: "Receipt before the invoice",
+  receipt_shared: "One receipt on two invoices",
 };
 
 const RU: BookkeepingLabels = {

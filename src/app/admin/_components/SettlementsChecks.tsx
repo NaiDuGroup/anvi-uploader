@@ -30,6 +30,8 @@ const TYPE_TONE: Record<CheckType, string> = {
   receipt_and_bank: "bg-rose-50 text-rose-800 ring-rose-200",
   over_allocated: "bg-rose-50 text-rose-800 ring-rose-200",
   stale_link: "bg-amber-50 text-amber-800 ring-amber-200",
+  receipt_early: "bg-amber-50 text-amber-800 ring-amber-200",
+  receipt_shared: "bg-amber-50 text-amber-800 ring-amber-200",
 };
 
 /** Firm cards per page («Показать ещё»). */

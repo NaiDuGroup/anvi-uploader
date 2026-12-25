@@ -147,6 +147,8 @@ const RU: SimpleLabels = {
       receipt_and_bank: "Фактуру оплатили на месте чеком и ещё переводом — возможно, дважды.",
       over_allocated: "К фактуре привязано больше денег, чем её сумма.",
       stale_link: "Старая привязка платежа больше не действует: платёж или фактура изменились.",
+      receipt_early: "В нашей фактуре написано, что её оплатили чеком (B/f), но чек выбит намного раньше фактуры — возможно, вписан чек от другой продажи.",
+      receipt_shared: "Один и тот же чек (B/f) вписан в несколько наших фактур — одной оплатой закрыто несколько фактур.",
     },
     todo: {
       duplicate_sale: "Откройте обе фактуры. Если это дубль — сторнируйте одну в e-Factura. Если работ было две — «Проверено».",
@@ -161,6 +163,8 @@ const RU: SimpleLabels = {
       receipt_and_bank: "Сверьте чек и перевод. Если заплатили дважды — попросите вернуть.",
       over_allocated: "Отвяжите лишний платёж и привяжите его к другой фактуре.",
       stale_link: "Отвяжите старую связь и, если нужно, привяжите платёж заново.",
+      receipt_early: "Сверьте чек с фактурой. Если чек от другой продажи — попросите бухгалтера исправить фактуру в e-Factura, тогда оплату можно будет привязать. Если всё верно — «Проверено».",
+      receipt_shared: "Если чек действительно оплатил все эти фактуры (суммы сходятся) — «Проверено». Если нет — попросите бухгалтера исправить фактуру; настоящую оплату ищите в «Деньги без фактуры».",
     },
     primary: {
       duplicate_sale: "Открыть обе фактуры",
@@ -175,6 +179,8 @@ const RU: SimpleLabels = {
       receipt_and_bank: "Открыть платежи",
       over_allocated: "Исправить привязку",
       stale_link: "Исправить привязку",
+      receipt_early: "Открыть акт сверки",
+      receipt_shared: "Открыть акт сверки",
     },
     chips: {
       duplicate_sale: "Возможный дубль фактуры",
@@ -189,6 +195,8 @@ const RU: SimpleLabels = {
       receipt_and_bank: "Чек + перевод",
       over_allocated: "Привязано лишнее",
       stale_link: "Старая привязка",
+      receipt_early: "Чек раньше фактуры",
+      receipt_shared: "Один чек на две фактуры",
     },
     ask: "Спросить бухгалтера",
     withAccountant: (n) => `Уже у бухгалтера (${n})`,
@@ -301,6 +309,8 @@ const RO: SimpleLabels = {
       receipt_and_bank: "Factura a fost achitată pe loc cu bon și încă prin transfer — posibil de două ori.",
       over_allocated: "De factură sunt legați mai mulți bani decât suma ei.",
       stale_link: "O legătură veche a plății nu mai e valabilă: plata sau factura s-au schimbat.",
+      receipt_early: "Factura noastră spune că a fost achitată cu bon fiscal (B/f), dar bonul e cu mult înaintea facturii — poate e bonul altei vânzări.",
+      receipt_shared: "Același bon fiscal (B/f) e scris în mai multe facturi ale noastre — o plată închide mai multe facturi.",
     },
     todo: {
       duplicate_sale: "Deschideți ambele facturi. Dacă e dublură — stornați una în e-Factura. Dacă au fost două lucrări — «Verificat».",
@@ -315,6 +325,8 @@ const RO: SimpleLabels = {
       receipt_and_bank: "Comparați bonul și transferul. Dacă am plătit de două ori — cereți returnarea.",
       over_allocated: "Dezlegați plata în plus și legați-o de altă factură.",
       stale_link: "Dezlegați legătura veche și, dacă e nevoie, legați plata din nou.",
+      receipt_early: "Comparați bonul cu factura. Dacă bonul e de la altă vânzare — rugați contabilul să corecteze factura în e-Factura. Dacă totul e corect — «Verificat».",
+      receipt_shared: "Dacă bonul a achitat într-adevăr toate facturile (sumele se potrivesc) — «Verificat». Dacă nu — rugați contabilul să corecteze factura; plata reală căutați-o în «Bani fără factură».",
     },
     primary: {
       duplicate_sale: "Deschide ambele facturi",
@@ -329,6 +341,8 @@ const RO: SimpleLabels = {
       receipt_and_bank: "Deschide plățile",
       over_allocated: "Corectează legătura",
       stale_link: "Corectează legătura",
+      receipt_early: "Deschide actul de verificare",
+      receipt_shared: "Deschide actul de verificare",
     },
     chips: {
       duplicate_sale: "Posibilă factură dublă",
@@ -343,6 +357,8 @@ const RO: SimpleLabels = {
       receipt_and_bank: "Bon + transfer",
       over_allocated: "Legat în plus",
       stale_link: "Legătură veche",
+      receipt_early: "Bon fiscal înaintea facturii",
+      receipt_shared: "Un bon pe două facturi",
     },
     ask: "Întreabă contabilul",
     withAccountant: (n) => `Deja la contabil (${n})`,
@@ -455,6 +471,8 @@ const EN: SimpleLabels = {
       receipt_and_bank: "The invoice was paid on the spot by receipt and also by transfer — possibly twice.",
       over_allocated: "More money is linked to the invoice than its total.",
       stale_link: "An old payment link no longer applies: the payment or the invoice changed.",
+      receipt_early: "Our invoice says it was paid by a fiscal receipt (B/f), but the receipt is much older than the invoice — maybe it belongs to another sale.",
+      receipt_shared: "The same fiscal receipt (B/f) is written on several of our invoices — one payment closes several invoices.",
     },
     todo: {
       duplicate_sale: "Open both invoices. If it is a duplicate — cancel one in e-Factura. If there were two jobs — «Checked».",
@@ -469,6 +487,8 @@ const EN: SimpleLabels = {
       receipt_and_bank: "Compare the receipt and the transfer. If we paid twice — ask for a refund.",
       over_allocated: "Unlink the extra payment and link it to another invoice.",
       stale_link: "Remove the old link and relink the payment if needed.",
+      receipt_early: "Compare the receipt with the invoice. If it belongs to another sale, ask the accountant to fix the invoice in e-Factura. If all is right — «Checked».",
+      receipt_shared: "If the receipt really paid all these invoices (the amounts add up) — «Checked». If not, ask the accountant to fix the invoice; look for the real payment in «Money without an invoice».",
     },
     primary: {
       duplicate_sale: "Open both invoices",
@@ -483,6 +503,8 @@ const EN: SimpleLabels = {
       receipt_and_bank: "Open payments",
       over_allocated: "Fix the link",
       stale_link: "Fix the link",
+      receipt_early: "Open the statement",
+      receipt_shared: "Open the statement",
     },
     chips: {
       duplicate_sale: "Possible duplicate invoice",
@@ -497,6 +519,8 @@ const EN: SimpleLabels = {
       receipt_and_bank: "Receipt + transfer",
       over_allocated: "Linked too much",
       stale_link: "Old link",
+      receipt_early: "Receipt before the invoice",
+      receipt_shared: "One receipt on two invoices",
     },
     ask: "Ask the accountant",
     withAccountant: (n) => `Already with the accountant (${n})`,

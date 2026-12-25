@@ -121,6 +121,17 @@ async function buildChecks(
       linesVat: linesVat.get(p.id) ?? null,
       date: p.issueDate,
     })),
+    salesReceipts: internals.salesInvoices
+      .filter((i) => i.receiptRef && i.receiptSettledAt)
+      .map((i) => ({
+        id: i.id,
+        document: `${i.seria}${i.number}`,
+        idno: i.buyerIdno,
+        total: Number(i.totalAmount ?? 0),
+        issueDate: i.issueDate,
+        receiptRef: i.receiptRef ?? null,
+        receiptDate: i.receiptSettledAt ?? null,
+      })),
     names: internals.names,
   });
 
