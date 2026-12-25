@@ -49,6 +49,7 @@ export default function TodayPageClient({ role }: { role: string }) {
   if (!data) return <LoadingBlock />;
 
   const q = data.queue;
+  const startText = data.settlementsStart ? data.settlementsStart.split("-").reverse().join(".") : "";
   const refresh = () => void mutate();
 
   return (
@@ -77,9 +78,31 @@ export default function TodayPageClient({ role }: { role: string }) {
         count={q.count}
         hint={q.count > 0 ? `${T.queue.hint} ${T.queue.counts(q.suggested, q.unmatched)}` : T.queue.hint}
         emptyText={T.queue.empty}
-        empty={q.count === 0 && !payerMode}
+        empty={q.count === 0 && !q.old && !payerMode}
       >
-        <ReconciliationPageClient mode="queue" role={role} onChanged={refresh} />
+        <ReconciliationPageClient
+          mode="queue"
+          role={role}
+          onChanged={refresh}
+          period={data.settlementsStart ? { since: data.settlementsStart } : undefined}
+        />
+        {data.settlementsStart && q.old ? (
+          <details className="mt-3 rounded-lg border border-amber-200 bg-amber-50/40">
+            <summary className="min-h-10 cursor-pointer px-3 py-2 text-sm font-medium text-amber-900 md:min-h-0">
+              {T.queue.oldTitle(startText, q.old)}
+            </summary>
+            <div className="border-t border-amber-200 px-3 pb-3">
+              <p className="my-2 text-xs text-amber-900">{T.queue.oldWarning(startText)}</p>
+              <ReconciliationPageClient
+                mode="queue"
+                role={role}
+                onChanged={refresh}
+                period={{ before: data.settlementsStart }}
+                confirmWarning={{ title: T.queue.oldConfirmTitle, text: T.queue.oldWarning(startText) }}
+              />
+            </div>
+          </details>
+        ) : null}
       </TodayBlock>
 
       {/* 2. Деньги без фактуры */}

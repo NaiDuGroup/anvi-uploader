@@ -34,10 +34,14 @@ export function useReconciliationQueue(
   pageSize = 50,
   payerIdno?: string,
   enabled = true,
+  /** «Сегодня»: since / before the accounting start (YYYY-MM-DD). */
+  period?: { since?: string; before?: string },
 ) {
   const params = new URLSearchParams();
   if (statementId) params.set("statementId", statementId);
   if (payerIdno) params.set("idno", payerIdno);
+  if (period?.since) params.set("since", period.since);
+  if (period?.before) params.set("before", period.before);
   params.set("page", String(page));
   params.set("pageSize", String(pageSize));
   const key = `/api/admin/reconciliation/queue?${params.toString()}`;

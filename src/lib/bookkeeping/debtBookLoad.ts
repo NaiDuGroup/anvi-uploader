@@ -7,6 +7,8 @@ import { countQuestions } from "@/lib/accountantQuestions/server";
 import { countOpenPurchaseInvoices } from "@/lib/purchasing/purchaseQueries";
 import { loadOperationalIdnos } from "@/lib/reconciliation/operational";
 import { queueWhere } from "@/lib/reconciliation/queueWhere";
+import { chisinauDayStart } from "@/lib/chisinauDay";
+import { loadCutoverSettings } from "@/lib/settlements/cutoverLoad";
 import { loadSettlementsWithChecksFull } from "@/lib/settlements/checksLoad";
 import { computeSettlementsReportFull, type SettlementsInternals } from "@/lib/settlements/load";
 import type { CutoverDto } from "@/lib/settlements/cutover";
@@ -91,17 +93,30 @@ export async function loadDebtBook(): Promise<DebtBookResponse> {
   };
 }
 
-async function loadQueueCounts(): Promise<{ suggested: number; unmatched: number }> {
-  const where = queueWhere([...(await loadOperationalIdnos())]);
-  const groups = await prisma.bankTransaction.groupBy({ by: ["matchStatus"], where, _count: { _all: true } });
+/**
+ * «Платежи на подтверждение» counts from «Дата начала учёта»; payments before it
+ * (confirming them moves the opening balance) are counted apart as `old`.
+ */
+async function loadQueueCounts(startDay: string | null): Promise<{ suggested: number; unmatched: number; old: number }> {
+  const operational = [...(await loadOperationalIdnos())];
+  const start = chisinauDayStart(startDay);
+  const [groups, old] = await Promise.all([
+    prisma.bankTransaction.groupBy({
+      by: ["matchStatus"],
+      where: queueWhere(operational, start ? { since: start } : undefined),
+      _count: { _all: true },
+    }),
+    start ? prisma.bankTransaction.count({ where: queueWhere(operational, { before: start }) }) : Promise.resolve(0),
+  ]);
   const of = (s: string) => groups.find((g) => g.matchStatus === s)?._count._all ?? 0;
-  return { suggested: of("SUGGESTED"), unmatched: of("UNMATCHED") };
+  return { suggested: of("SUGGESTED"), unmatched: of("UNMATCHED"), old };
 }
 
 export async function loadToday(now: Date = new Date()): Promise<TodayResponse> {
+  const cutoverSettings = await loadCutoverSettings();
   const [{ report, internals }, queue, purchasesToReview, questions, reminders] = await Promise.all([
     loadSettlementsWithChecksFull(),
-    loadQueueCounts(),
+    loadQueueCounts(cutoverSettings.startDate),
     countPurchaseReview().catch((error) => {
       console.error("today: purchase review not counted:", error);
       return null;
@@ -128,6 +143,7 @@ export async function loadToday(now: Date = new Date()): Promise<TodayResponse> 
     signals: report.checks ? report.checks.signals : null,
     money,
     queue,
+    settlementsStart: cutoverSettings.startDate,
     purchasesToReview: purchasesToReview ?? (await countOpenPurchaseInvoices()),
     questions: { open: questions.open ?? 0, answered: questions.answered ?? 0 },
     reminders,

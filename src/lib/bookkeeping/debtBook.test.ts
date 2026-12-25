@@ -219,6 +219,10 @@ describe("«Сегодня» aggregation", () => {
 
     expect(t.header).toEqual({ theyOwe: 1800, weOweSuppliers: 700, moneyWithoutInvoice: 200 });
     expect(t.queue).toEqual({ count: 7, suggested: 3, unmatched: 4 });
+    // Old payments (before the start) are counted apart, not in «count» (QA #10).
+    const withOld = buildToday({ ...base, signals, money, queue: { suggested: 3, unmatched: 4, old: 2 }, settlementsStart: "2026-01-01" });
+    expect(withOld.queue).toEqual({ count: 7, suggested: 3, unmatched: 4, old: 2 });
+    expect(withOld.settlementsStart).toBe("2026-01-01");
     expect(t.money).toMatchObject({ count: 1, total: 200 });
     expect(t.money.items.map((i) => i.txId)).toEqual(["c1"]);
     expect(t.overdue).toMatchObject({ count: 1, total: 1000 });

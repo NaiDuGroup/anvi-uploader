@@ -361,7 +361,10 @@ export interface TodayResponse {
     /** «Деньги без фактуры» (undecided). */
     moneyWithoutInvoice: number;
   };
-  queue: { count: number; suggested: number; unmatched: number };
+  /** `old`: waiting payments before «Дата начала учёта» (not in `count`, shown collapsed). */
+  queue: { count: number; suggested: number; unmatched: number; old?: number };
+  /** «Дата начала учёта», YYYY-MM-DD (the queue is split by it). */
+  settlementsStart?: string;
   money: { count: number; total: number; items: MoneyItem[] };
   /**
    * Overdue debts, companies on pause left out. `items`: the first of those to
@@ -422,7 +425,8 @@ export function buildToday(input: {
   /** null: checks not built. */
   signals: readonly CheckSignal[] | null;
   money: readonly MoneyItem[];
-  queue: { suggested: number; unmatched: number };
+  queue: { suggested: number; unmatched: number; old?: number };
+  settlementsStart?: string;
   purchasesToReview: number | { invoices: number; suppliers: number; withoutRule: number };
   questions: { open: number; answered: number };
   /**
@@ -473,7 +477,9 @@ export function buildToday(input: {
       count: input.queue.suggested + input.queue.unmatched,
       suggested: input.queue.suggested,
       unmatched: input.queue.unmatched,
+      ...(input.queue.old ? { old: input.queue.old } : {}),
     },
+    ...(input.settlementsStart ? { settlementsStart: input.settlementsStart } : {}),
     money: { count: money.length, total: moneyTotal, items: money.slice(0, TODAY_ITEMS) },
     overdue: {
       count: overdueRows.length,

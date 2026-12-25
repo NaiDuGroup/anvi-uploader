@@ -249,6 +249,11 @@ export interface PendingPayment {
   amount: number;
   allocationIds: string[];
   invoices: Array<{ id: string; document: string | null; date: string | null; total: number | null; amount: number }>;
+  /**
+   * The payment is before «Дата начала учёта»: confirming it moves the automatic
+   * opening balance, so it is kept out of the default queue, the counts and the bulk.
+   */
+  beforeStart?: boolean;
 }
 
 /** Links (deduplicated by id) grouped per payment and supplier, surest first. */
@@ -290,7 +295,12 @@ export function groupPendingLinks(links: readonly PendingLinkInput[]): PendingPa
   );
 }
 
-/** Allocation ids of payments whose (lowest) confidence is at least `min`. */
+/** Allocation ids of payments whose (lowest) confidence is at least `min` (never ones before the start). */
 export function idsAtConfidence(groups: readonly PendingPayment[], min: number): string[] {
-  return groups.filter((g) => g.confidence >= min).flatMap((g) => g.allocationIds);
+  return groups.filter((g) => !g.beforeStart && g.confidence >= min).flatMap((g) => g.allocationIds);
+}
+
+/** Current queue vs payments before «Дата начала учёта» (they change the opening balance). */
+export function splitPendingByStart(groups: readonly PendingPayment[]): { current: PendingPayment[]; old: PendingPayment[] } {
+  return { current: groups.filter((g) => !g.beforeStart), old: groups.filter((g) => g.beforeStart) };
 }

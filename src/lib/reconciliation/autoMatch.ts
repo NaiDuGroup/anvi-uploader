@@ -648,7 +648,7 @@ export async function allocateRemainderFifo(
   db: Db,
   txId: string,
   options?: { confidence?: number },
-): Promise<{ allocated: boolean; amount: string }> {
+): Promise<{ allocated: boolean; amount: string; documents?: string[] }> {
   const tx = await db.bankTransaction.findUnique({
     where: { id: txId },
     select: {
@@ -663,11 +663,11 @@ export async function allocateRemainderFifo(
     return { allocated: false, amount: "0.00" };
   }
 
-  const beforeAgg = await db.paymentAllocation.aggregate({
+  const beforeRows = await db.paymentAllocation.findMany({
     where: { bankTransactionId: txId },
-    _sum: { amount: true },
+    select: { id: true, amount: true },
   });
-  const before = beforeAgg._sum.amount ?? ZERO;
+  const before = beforeRows.reduce((t, r) => t.plus(r.amount), ZERO);
   const leftover = tx.amount.minus(before);
   if (leftover.lessThanOrEqualTo(new Prisma.Decimal("0.005"))) {
     return { allocated: false, amount: "0.00" };
@@ -681,14 +681,20 @@ export async function allocateRemainderFifo(
   );
   if (!did) return { allocated: false, amount: "0.00" };
 
-  const afterAgg = await db.paymentAllocation.aggregate({
+  const afterRows = await db.paymentAllocation.findMany({
     where: { bankTransactionId: txId },
-    _sum: { amount: true },
+    select: { id: true, amount: true, fiscalInvoice: { select: { seria: true, number: true } } },
   });
-  const added = (afterAgg._sum.amount ?? ZERO).minus(before);
+  const added = afterRows.reduce((t, r) => t.plus(r.amount), ZERO).minus(before);
+  // Where the remainder went («Остаток 200,00 → EBM000724567»).
+  const old = new Set(beforeRows.map((r) => r.id));
+  const documents = afterRows
+    .filter((r) => !old.has(r.id) && r.fiscalInvoice)
+    .map((r) => `${r.fiscalInvoice!.seria}${r.fiscalInvoice!.number}`);
   return {
     allocated: added.greaterThan(0),
     amount: added.toFixed(2),
+    documents,
   };
 }
 

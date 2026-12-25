@@ -4,6 +4,7 @@ import {
   DEFAULT_SUPPLIER_TERM_DAYS,
   groupPendingLinks,
   idsAtConfidence,
+  splitPendingByStart,
   isSupplierInvoiceDue,
   normalizeSupplierTermDays,
   payableInvoices,
@@ -118,5 +119,14 @@ describe("«Оплаты на подтверждение»", () => {
     ]);
     expect(idsAtConfidence(g, 90)).toEqual(["y1"]);
     expect(idsAtConfidence(g, 80).sort()).toEqual(["x1", "x2", "y1"]);
+  });
+
+  it("payments before the accounting start stay out of the queue and the bulk (QA #10)", () => {
+    const g = groupPendingLinks(links).map((x) => (x.paymentId === "p1" ? { ...x, beforeStart: true } : x));
+    const { current, old } = splitPendingByStart(g);
+    expect(current.map((x) => x.paymentId)).toEqual(["p2"]);
+    expect(old.map((x) => x.paymentId)).toEqual(["p1"]);
+    // «Подтвердить все ≥ 80 %» never takes the old ones (they move the opening balance).
+    expect(idsAtConfidence(g, 80)).toEqual(["y1"]);
   });
 });

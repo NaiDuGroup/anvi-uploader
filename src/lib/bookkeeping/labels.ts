@@ -47,7 +47,16 @@ export interface BookkeepingLabels {
     title: string;
     hint: string;
     header: { theyOwe: string; weOweSuppliers: string; money: string };
-    queue: { title: string; hint: string; empty: string; counts: (suggested: number, unmatched: number) => string };
+    queue: {
+      title: string;
+      hint: string;
+      empty: string;
+      counts: (suggested: number, unmatched: number) => string;
+      /** Payments before «Дата начала учёта», collapsed. */
+      oldTitle: (date: string, n: number) => string;
+      oldWarning: (date: string) => string;
+      oldConfirmTitle: string;
+    };
     money: { title: string; hint: string; empty: string };
     overdue: { title: string; hint: (term: number) => string; empty: string; line: (days: number | null) => string };
     checks: {
@@ -219,6 +228,9 @@ const RU: BookkeepingLabels = {
       hint: "Деньги пришли на счёт — подтвердите, за какую фактуру.",
       empty: "Нет платежей на подтверждение",
       counts: (s, u) => `С подсказкой: ${s} · без подсказки: ${u}`,
+      oldConfirmTitle: "Привязать старый платёж?",
+      oldTitle: (d, n) => `Старые, до ${d} (${n})`,
+      oldWarning: (d) => `Платежи до начала учёта. Привязка к фактуре изменит входящее сальдо на ${d} и текущие долги — подтверждайте, только если уверены.`,
     },
     money: {
       title: "Деньги без фактуры",
@@ -374,6 +386,9 @@ const RO: BookkeepingLabels = {
       hint: "Au venit bani în cont — confirmați pentru ce factură.",
       empty: "Nu sunt plăți de confirmat",
       counts: (s, u) => `Cu sugestie: ${s} · fără sugestie: ${u}`,
+      oldConfirmTitle: "Legați plata veche?",
+      oldTitle: (d, n) => `Vechi, până la ${d} (${n})`,
+      oldWarning: (d) => `Plăți dinaintea începutului evidenței. Legarea de o factură va schimba soldul inițial la ${d} și datoriile curente — confirmați doar dacă sunteți siguri.`,
     },
     money: {
       title: "Bani fără factură",
@@ -528,6 +543,9 @@ const EN: BookkeepingLabels = {
       hint: "Money arrived — confirm which invoice it pays.",
       empty: "No payments to confirm",
       counts: (s, u) => `With a suggestion: ${s} · without: ${u}`,
+      oldConfirmTitle: "Link an old payment?",
+      oldTitle: (d, n) => `Old, before ${d} (${n})`,
+      oldWarning: (d) => `Payments before the accounting start. Linking one changes the opening balance on ${d} and the current debts — confirm only if sure.`,
     },
     money: {
       title: "Money without an invoice",

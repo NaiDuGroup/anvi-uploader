@@ -149,6 +149,11 @@ export interface PayablesLabels {
     rejected: string;
     error: string;
     showAll: (n: number) => string;
+    /** Payments before «Дата начала учёта», collapsed. */
+    oldTitle: (date: string, n: number) => string;
+    oldWarning: (date: string) => string;
+    oldConfirmTitle: string;
+    oldConfirmText: (date: string) => string;
   };
   showMore: (n: number) => string;
 }
@@ -301,6 +306,10 @@ const ru: { review: SupplierReviewLabels; pay: PayablesLabels } = {
       rejected: "Подсказка отклонена",
       error: "Не получилось. Попробуйте ещё раз.",
       showAll: (n) => `Показать все (${n})`,
+      oldTitle: (d, n) => `Старые, до ${d} (${n})`,
+      oldWarning: (d) => `Платежи до начала учёта. Подтверждение изменит входящее сальдо на ${d} и текущие долги.`,
+      oldConfirmTitle: "Подтвердить старую оплату?",
+      oldConfirmText: (d) => `Платёж сделан до начала учёта: подтверждение изменит входящее сальдо на ${d}, и «Мы должны поставщикам» пересчитается.`,
     },
     showMore: (n) => `Показать ещё ${n}`,
   },
@@ -451,6 +460,10 @@ const ro: typeof ru = {
       rejected: "Indiciul a fost respins",
       error: "Nu a reușit. Încercați din nou.",
       showAll: (n) => `Arată toate (${n})`,
+      oldTitle: (d, n) => `Vechi, până la ${d} (${n})`,
+      oldWarning: (d) => `Plăți dinaintea începutului evidenței. Confirmarea va schimba soldul inițial la ${d} și datoriile curente.`,
+      oldConfirmTitle: "Confirmați plata veche?",
+      oldConfirmText: (d) => `Plata e dinaintea începutului evidenței: confirmarea va schimba soldul inițial la ${d}, iar «Datorăm furnizorilor» se va recalcula.`,
     },
     showMore: (n) => `Arată încă ${n}`,
   },
@@ -601,6 +614,10 @@ const en: typeof ru = {
       rejected: "Suggestion rejected",
       error: "That did not work. Please try again.",
       showAll: (n) => `Show all (${n})`,
+      oldTitle: (d, n) => `Old, before ${d} (${n})`,
+      oldWarning: (d) => `Payments before the accounting start. Confirming changes the opening balance on ${d} and the current debts.`,
+      oldConfirmTitle: "Confirm an old payment?",
+      oldConfirmText: (d) => `The payment is before the accounting start: confirming changes the opening balance on ${d} and «We owe suppliers» is recalculated.`,
     },
     showMore: (n) => `Show ${n} more`,
   },

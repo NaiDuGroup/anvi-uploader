@@ -6,7 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { getOrCreateCompanyProfile } from "@/lib/invoice/companyProfile";
 import { loadOperationalIdnos } from "@/lib/reconciliation/operational";
 import { loadSupplierBankAccounts } from "@/lib/purchasing/supplierBankAccounts";
-import type { Cutover } from "@/lib/settlements/cutover";
+import { isBeforeStart, type Cutover } from "@/lib/settlements/cutover";
 import { computeSettlementsReportFull, type SettlementsInternals } from "@/lib/settlements/load";
 import { loadSupplierTermDays } from "@/lib/settlements/paymentTermLoad";
 import {
@@ -139,7 +139,11 @@ export function payablesFromContexts(input: {
       });
     }
   }
-  return { suppliers, overpaid: { total: overpaid / 100, count: overpaidCount }, pending: groupPendingLinks(links) };
+  // Payments before «Дата начала учёта»: confirming them changes the automatic opening balance.
+  const pending = groupPendingLinks(links).map((g) =>
+    isBeforeStart(input.cutover, g.idno, g.paymentDate) ? { ...g, beforeStart: true } : g,
+  );
+  return { suppliers, overpaid: { total: overpaid / 100, count: overpaidCount }, pending };
 }
 
 export async function loadPayables(now: Date = new Date()): Promise<PayablesResponse> {
@@ -195,7 +199,8 @@ export async function todaySupplierBlocks(input: {
   });
   // Invoices in an active maib payment order are not «пора платить» (dueCount leaves them out).
   const due = built.suppliers.filter((s) => s.dueCount > 0).sort((a, b) => cents(b.dueAmount) - cents(a.dueAmount));
-  return { termDays, due, pendingCount: built.pending.length, waitingOrders };
+  // «Сегодня» counts only the current queue (old ones wait on «Поставщики» under «Старые»).
+  return { termDays, due, pendingCount: built.pending.filter((g) => !g.beforeStart).length, waitingOrders };
 }
 
 /** Count of suggested supplier links straight from the table (fallback when no contexts). */

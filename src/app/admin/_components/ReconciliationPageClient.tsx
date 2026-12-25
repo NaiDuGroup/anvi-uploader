@@ -48,6 +48,7 @@ import { DateRangeFilter } from "./DateRangeFilter";
 import { MaibApiPanel } from "./MaibApiPanel";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 import { fuzzyReasonText } from "@/lib/reconciliation/fuzzyMatch";
+import { AdminConfirmDialog } from "./AdminConfirmDialog";
 
 type Loc = ReturnType<typeof useLanguageStore.getState>["locale"];
 type Labels = ReturnType<typeof getReconLabels>;
@@ -70,11 +71,17 @@ export default function ReconciliationPageClient({
   mode,
   role,
   onChanged,
+  period,
+  confirmWarning,
 }: {
   mode: ReconciliationMode;
   role: string;
   /** After any change (confirm, ignore, upload…): lets «Сегодня» refresh its counters. */
   onChanged?: () => void;
+  /** Queue: only payments since / before the accounting start (YYYY-MM-DD). */
+  period?: { since?: string; before?: string };
+  /** Queue of old payments: every confirm asks first (it moves the opening balance). */
+  confirmWarning?: { title: string; text: string };
 }) {
   const locale = useLanguageStore((s) => s.locale);
   const { t } = useLanguageStore();
@@ -118,6 +125,7 @@ export default function ReconciliationPageClient({
     queuePageSize,
     queuePayer?.idno,
     mode === "queue",
+    queuePayer ? undefined : period,
   );
   const {
     transactions: ledgerTxs,
@@ -232,13 +240,21 @@ export default function ReconciliationPageClient({
             data.transaction?.currency ?? "MDL",
             locale,
           ),
+          Array.isArray(data.remainder.documents) ? data.remainder.documents : undefined,
         ),
       );
     }
     return !!data.remainder?.allocated;
   }
 
-  async function confirmSuggestion(row: QueueRow, note?: string) {
+  /** Old-payment row waiting for the «изменит входящее сальдо» confirm. */
+  const [oldConfirmRow, setOldConfirmRow] = useState<QueueRow | null>(null);
+
+  async function confirmSuggestion(row: QueueRow, note?: string, warned = false) {
+    if (confirmWarning && !warned) {
+      setOldConfirmRow(row);
+      return;
+    }
     // Money moving between two legal entities is never confirmed in one
     // click — the accountant has to state the grounds first.
     if (note === undefined && row.suggestions[0]?.signals.crossPayerName) {
@@ -333,7 +349,7 @@ export default function ReconciliationPageClient({
   }
 
   const showUploads = mode !== "queue" && !readOnly;
-  const showAutoMatch = mode === "queue" && !readOnly;
+  const showAutoMatch = mode === "queue" && !readOnly && !period?.before;
   return (
     <div>
       {showUploads || showAutoMatch ? (
@@ -558,8 +574,27 @@ export default function ReconciliationPageClient({
           onConfirm={async (note) => {
             const row = crossPayerRow;
             setCrossPayerRow(null);
-            await confirmSuggestion(row, note);
+            await confirmSuggestion(row, note, true);
           }}
+        />
+      ) : null}
+
+      {confirmWarning ? (
+        <AdminConfirmDialog
+          open={oldConfirmRow !== null}
+          title={confirmWarning.title}
+          description={confirmWarning.text}
+          confirmLabel={L.confirm}
+          cancelLabel={t.common.cancel}
+          confirmVariant="default"
+          initialFocus="cancel"
+          busy={oldConfirmRow !== null && busyTxId === oldConfirmRow.transaction.id}
+          onConfirm={() => {
+            const row = oldConfirmRow;
+            setOldConfirmRow(null);
+            if (row) void confirmSuggestion(row, undefined, true);
+          }}
+          onClose={() => setOldConfirmRow(null)}
         />
       ) : null}
     </div>

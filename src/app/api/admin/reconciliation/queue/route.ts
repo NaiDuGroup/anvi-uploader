@@ -1,3 +1,4 @@
+import { chisinauDayStart } from "@/lib/chisinauDay";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getBookkeepingSessionUser } from "@/lib/auth";
@@ -32,6 +33,9 @@ export async function GET(request: NextRequest) {
     const includeMatched = searchParams.get("includeMatched") === "true";
     // Set when drilling in from a creditor row to that payer's own credits.
     const payerIdno = searchParams.get("idno")?.trim() || undefined;
+    // «Сегодня»: current queue (since the accounting start) / old one (before it).
+    const since = chisinauDayStart(searchParams.get("since"));
+    const before = chisinauDayStart(searchParams.get("before"));
 
     const page = Math.max(1, Number(searchParams.get("page")) || 1);
     const pageSize = Math.min(
@@ -44,6 +48,9 @@ export async function GET(request: NextRequest) {
     const where = {
       direction: "CREDIT",
       ...(statementId ? { statementId } : {}),
+      ...(since || before
+        ? { bookingDate: { ...(since ? { gte: since } : {}), ...(before ? { lt: before } : {}) } }
+        : {}),
       // A payer filter shows every status: drilling in from a creditor row
       // must never land on an empty list because the credit was ignored.
       ...(includeMatched || payerIdno

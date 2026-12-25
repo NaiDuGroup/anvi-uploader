@@ -17,6 +17,7 @@ import { getPayablesLabels, type PayablesLabels } from "@/lib/bookkeeping/suppli
 import { getBookkeepingLabels } from "@/lib/bookkeeping/labels";
 import {
   idsAtConfidence,
+  splitPendingByStart,
   selectionTotal,
   sortPayables,
   type PayableSupplier,
@@ -156,7 +157,7 @@ export default function SupplierPayablesPageClient({ role }: { role: string }) {
           className="text-left"
           onClick={() => document.getElementById("pending")?.scrollIntoView({ behavior: "smooth", block: "start" })}
         >
-          <StatTile label={P.tiles.pending} value={String(data.pending.length)} tone="text-sky-700" />
+          <StatTile label={P.tiles.pending} value={String(data.pending.filter((g) => !g.beforeStart).length)} tone="text-sky-700" />
         </button>
       </div>
 
@@ -243,7 +244,14 @@ export default function SupplierPayablesPageClient({ role }: { role: string }) {
         </div>
       ) : null}
 
-      <PendingSection pending={data.pending} P={P} money={money} readOnly={readOnly} onChanged={() => void mutate()} />
+      <PendingSection
+        pending={data.pending}
+        startDate={data.cutoverStart}
+        P={P}
+        money={money}
+        readOnly={readOnly}
+        onChanged={() => void mutate()}
+      />
 
       <p className="text-xs text-gray-500">
         <Link href={BOOKKEEPING_ROUTES.docsBalances} className="text-sky-700 hover:underline">
@@ -509,13 +517,16 @@ function TermLine({ days, canEdit, P, onSaved }: { days: number; canEdit: boolea
 }
 
 function PendingSection({
-  pending,
+  pending: allPending,
+  startDate,
   P,
   money,
   readOnly,
   onChanged,
 }: {
   pending: PendingPayment[];
+  /** «Дата начала учёта», YYYY-MM-DD. */
+  startDate: string | null;
   P: PayablesLabels;
   money: (n: number) => string;
   readOnly: boolean;
@@ -527,9 +538,66 @@ function PendingSection({
   const [bulkOpen, setBulkOpen] = useState(false);
   const [bulkError, setBulkError] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
+  /** An old payment (before the start) waiting for the explicit «изменит входящее сальдо» confirm. */
+  const [oldConfirm, setOldConfirm] = useState<PendingPayment | null>(null);
+  const { current: pending, old } = splitPendingByStart(allPending);
+  const startText = startDate ? docDate(startDate) : "";
   const eligible = pending.filter((g) => g.confidence >= min);
   const eligibleSum = eligible.reduce((t, g) => t + Math.round(g.amount * 100), 0) / 100;
   const list = showAll ? pending : pending.slice(0, 25);
+
+  const renderRow = (g: PendingPayment, isOld: boolean) => (
+        <li key={g.key} className="flex flex-col gap-2 py-2.5 lg:flex-row lg:items-start lg:justify-between">
+          <div className="min-w-0 text-sm">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span className="font-medium text-gray-900">{g.name}</span>
+              <span className={cn("rounded-full px-1.5 py-0.5 text-[11px] font-medium ring-1", confidenceTone(g.confidence))}>
+                {T.confidence(g.confidence)}
+              </span>
+            </div>
+            <div className="mt-0.5 text-xs text-gray-600">
+              {docDate(g.paymentDate)} · {T.paymentOf(g.paymentAmount != null ? money(g.paymentAmount) : "—")}
+              {g.paymentKind === "card" ? (
+                <span className="ml-1 inline-flex items-center gap-0.5 text-gray-500">
+                  <CreditCard className="h-3 w-3" aria-hidden />
+                  {T.card}
+                </span>
+              ) : g.paymentDocument && g.paymentDocument !== "—" ? (
+                ` · п/п ${g.paymentDocument}`
+              ) : null}
+            </div>
+            <div className="mt-0.5 text-xs text-gray-600">
+              →{" "}
+              {g.invoices.map((i, k) => (
+                <span key={i.id}>
+                  {k > 0 ? ", " : ""}
+                  <span className="font-medium text-gray-800">{i.document ?? "—"}</span>
+                  {i.date ? ` ${docDate(i.date)}` : ""} · {money(i.amount)}
+                </span>
+              ))}
+            </div>
+            {g.reason ? <div className="mt-0.5 text-xs text-gray-400">{g.reason}</div> : null}
+          </div>
+          {!readOnly ? (
+            <div className="flex shrink-0 gap-2">
+              <Button size="sm" className="min-h-10 flex-1 md:h-8 md:min-h-0" disabled={busy !== null} onClick={() => (isOld ? setOldConfirm(g) : void act(g, "confirm"))}>
+                <Check className="mr-1 h-4 w-4" aria-hidden />
+                {T.confirm}
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                className="min-h-10 flex-1 md:h-8 md:min-h-0"
+                disabled={busy !== null}
+                onClick={() => void act(g, "reject")}
+              >
+                <XIcon className="mr-1 h-4 w-4" aria-hidden />
+                {T.reject}
+              </Button>
+            </div>
+          ) : null}
+        </li>
+  );
 
   async function act(g: PendingPayment, kind: "confirm" | "reject") {
     setBusy(g.key);
@@ -605,58 +673,7 @@ function PendingSection({
         <p className="mt-3 text-sm text-gray-500">{T.empty}</p>
       ) : (
         <ul className="mt-3 divide-y divide-gray-100">
-          {list.map((g) => (
-            <li key={g.key} className="flex flex-col gap-2 py-2.5 lg:flex-row lg:items-start lg:justify-between">
-              <div className="min-w-0 text-sm">
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                  <span className="font-medium text-gray-900">{g.name}</span>
-                  <span className={cn("rounded-full px-1.5 py-0.5 text-[11px] font-medium ring-1", confidenceTone(g.confidence))}>
-                    {T.confidence(g.confidence)}
-                  </span>
-                </div>
-                <div className="mt-0.5 text-xs text-gray-600">
-                  {docDate(g.paymentDate)} · {T.paymentOf(g.paymentAmount != null ? money(g.paymentAmount) : "—")}
-                  {g.paymentKind === "card" ? (
-                    <span className="ml-1 inline-flex items-center gap-0.5 text-gray-500">
-                      <CreditCard className="h-3 w-3" aria-hidden />
-                      {T.card}
-                    </span>
-                  ) : g.paymentDocument && g.paymentDocument !== "—" ? (
-                    ` · п/п ${g.paymentDocument}`
-                  ) : null}
-                </div>
-                <div className="mt-0.5 text-xs text-gray-600">
-                  →{" "}
-                  {g.invoices.map((i, k) => (
-                    <span key={i.id}>
-                      {k > 0 ? ", " : ""}
-                      <span className="font-medium text-gray-800">{i.document ?? "—"}</span>
-                      {i.date ? ` ${docDate(i.date)}` : ""} · {money(i.amount)}
-                    </span>
-                  ))}
-                </div>
-                {g.reason ? <div className="mt-0.5 text-xs text-gray-400">{g.reason}</div> : null}
-              </div>
-              {!readOnly ? (
-                <div className="flex shrink-0 gap-2">
-                  <Button size="sm" className="min-h-10 flex-1 md:h-8 md:min-h-0" disabled={busy !== null} onClick={() => void act(g, "confirm")}>
-                    <Check className="mr-1 h-4 w-4" aria-hidden />
-                    {T.confirm}
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="min-h-10 flex-1 md:h-8 md:min-h-0"
-                    disabled={busy !== null}
-                    onClick={() => void act(g, "reject")}
-                  >
-                    <XIcon className="mr-1 h-4 w-4" aria-hidden />
-                    {T.reject}
-                  </Button>
-                </div>
-              ) : null}
-            </li>
-          ))}
+          {list.map((g) => renderRow(g, false))}
         </ul>
       )}
       {!showAll && pending.length > list.length ? (
@@ -664,6 +681,37 @@ function PendingSection({
           {T.showAll(pending.length)}
         </Button>
       ) : null}
+
+      {old.length > 0 ? (
+        <details className="mt-3 rounded-lg border border-amber-200 bg-amber-50/40">
+          <summary className="min-h-10 cursor-pointer px-3 py-2 text-sm font-medium text-amber-900 md:min-h-0">
+            {T.oldTitle(startText, old.length)}
+          </summary>
+          <div className="border-t border-amber-200 px-3 pb-2">
+            <p className="mt-2 text-xs text-amber-900">{T.oldWarning(startText)}</p>
+            <ul className="mt-1 divide-y divide-amber-100">{old.map((g) => renderRow(g, true))}</ul>
+          </div>
+        </details>
+      ) : null}
+
+      <AdminConfirmDialog
+        open={oldConfirm !== null}
+        title={T.oldConfirmTitle}
+        description={T.oldConfirmText(startText)}
+        confirmLabel={T.confirm}
+        cancelLabel={P.term.cancel}
+        confirmVariant="default"
+        initialFocus="cancel"
+        busy={oldConfirm !== null && busy === oldConfirm.key}
+        onConfirm={() => {
+          const g = oldConfirm;
+          if (!g) return;
+          void act(g, "confirm").finally(() => setOldConfirm(null));
+        }}
+        onClose={() => {
+          if (!busy) setOldConfirm(null);
+        }}
+      />
 
       <AdminConfirmDialog
         open={bulkOpen}

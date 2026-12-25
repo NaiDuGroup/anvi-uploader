@@ -71,7 +71,7 @@ export interface ReconLabels {
   remainderToAllocate: string;
   /** Button: FIFO leftover onto other open FFs of the same IDNO. */
   allocateRemainder: string;
-  remainderAllocatedOk: (amount: string) => string;
+  remainderAllocatedOk: (amount: string, documents?: readonly string[]) => string;
   perPage: string;
   pageOf: (page: number, total: number) => string;
   // Reconciliation act (ledger) + client selector + statements history
@@ -339,7 +339,7 @@ const RO: ReconLabels = {
   overpaid: "Supraplată",
   remainderToAllocate: "Rest de alocat",
   allocateRemainder: "Alocă restul",
-  remainderAllocatedOk: (amount) => `Rest alocat: ${amount}.`,
+  remainderAllocatedOk: (amount, docs) => (docs?.length ? `Restul ${amount} → ${docs.join(", ")}` : `Rest alocat: ${amount}.`),
   perPage: "Pe pagină",
   pageOf: (p, t) => `${p} din ${t}`,
   tabAct: "Act de verificare",
@@ -588,7 +588,7 @@ const RU: ReconLabels = {
   overpaid: "Переплата",
   remainderToAllocate: "Остаток к разносу",
   allocateRemainder: "Разнести остаток",
-  remainderAllocatedOk: (amount) => `Остаток разнесён: ${amount}.`,
+  remainderAllocatedOk: (amount, docs) => (docs?.length ? `Остаток ${amount} → ${docs.join(", ")}` : `Остаток разнесён: ${amount}.`),
   perPage: "На странице",
   pageOf: (p, t) => `${p} из ${t}`,
   tabAct: "Акт сверки",
@@ -837,7 +837,7 @@ const EN: ReconLabels = {
   overpaid: "Overpaid",
   remainderToAllocate: "Remainder to allocate",
   allocateRemainder: "Allocate remainder",
-  remainderAllocatedOk: (amount) => `Remainder allocated: ${amount}.`,
+  remainderAllocatedOk: (amount, docs) => (docs?.length ? `Remainder ${amount} → ${docs.join(", ")}` : `Remainder allocated: ${amount}.`),
   perPage: "Per page",
   pageOf: (p, t) => `${p} of ${t}`,
   tabAct: "Reconciliation act",
