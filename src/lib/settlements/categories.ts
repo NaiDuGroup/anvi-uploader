@@ -22,14 +22,30 @@ export const SERVICE_CATEGORIES: ReadonlySet<CounterpartyCategoryCode> = new Set
   "own",
   "bank",
   "staff",
-  "courier",
   "no_efactura",
 ]);
+
+/**
+ * Suppliers on the purchase side only: the courier (EVS) invoices us for delivery
+ * and we pay those invoices by transfer — an ordinary supplier debt. The money it
+ * sends us («RAMBURS», cash on delivery) is our buyers' money: it stays out of
+ * the firm's balance (Сверка ignores it as operational, «Итоги» count it as retail).
+ */
+export const PURCHASE_ONLY_CATEGORIES: ReadonlySet<CounterpartyCategoryCode> = new Set(["courier"]);
+
+export function isPurchaseOnlyCategory(category: CounterpartyCategoryCode | null | undefined): boolean {
+  return !!category && PURCHASE_ONLY_CATEGORIES.has(category);
+}
+
+/** Purchase-only party by its manual category, else the built-in one (a manual non-courier category lifts it). */
+export function isPurchaseOnlyParty(idno: string, manual: CounterpartyCategoryCode | null | undefined): boolean {
+  return isPurchaseOnlyCategory(manual ?? DEFAULT_COUNTERPARTY_CATEGORIES[idno] ?? null);
+}
 
 export interface ResolvedCategory {
   category: CounterpartyCategoryCode | null;
   source: CategorySource | null;
-  /** True when the party stays out of balances and supplier payments. */
+  /** True when the party stays out of balances and supplier payments (a courier is not: purchase side only). */
   service: boolean;
   /** What the category would be without the manual row (for «Авто: …» in the picker). */
   autoCategory: CounterpartyCategoryCode | null;

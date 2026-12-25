@@ -317,6 +317,7 @@ const RU: SettlementLabels = {
   },
   categoryHints: {
     no_efactura: "Без e-Factura (аренда, акты, бумажные фактуры): платим без электронных фактур — долг не считается.",
+    courier: "Курьер (EVS): долг — его фактуры за доставку минус наши оплаты. Наложенные платежи от него — деньги покупателей, на долг не влияют.",
   },
   noCategory: "Не размечено",
   autoCategory: (name) => `Авто: ${name}`,
@@ -567,6 +568,7 @@ const RO: SettlementLabels = {
   },
   categoryHints: {
     no_efactura: "Fără e-Factura (chirie, acte, facturi pe hârtie): plătim fără facturi electronice — datoria nu se calculează.",
+    courier: "Curier (EVS): datoria — facturile lui pentru livrare minus plățile noastre. Rambursurile de la el sunt banii cumpărătorilor și nu influențează datoria.",
   },
   noCategory: "Neclasificat",
   autoCategory: (name) => `Auto: ${name}`,
@@ -816,6 +818,7 @@ const EN: SettlementLabels = {
   },
   categoryHints: {
     no_efactura: "No e-Factura (rent, acts, paper invoices): we pay without electronic invoices — no debt is computed.",
+    courier: "Courier (EVS): the debt is its delivery invoices minus our payments. Cash on delivery it passes on is buyers' money and does not affect the debt.",
   },
   noCategory: "Unclassified",
   autoCategory: (name) => `Auto: ${name}`,

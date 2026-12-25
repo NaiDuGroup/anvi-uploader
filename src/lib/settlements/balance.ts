@@ -22,7 +22,7 @@
  */
 import type { Prisma } from "@prisma/client";
 import type { SalesBalance } from "@/lib/reconciliation/report";
-import { resolveCategory } from "./categories";
+import { isPurchaseOnlyCategory, resolveCategory } from "./categories";
 import { receiptsNotCoveredByCard } from "./cardPurchases";
 import { summarizeCash, type CashSource } from "./cashPaid";
 import { agingBucketOf, chisinauDaysSince, emptyAging, fifoDebtAge, type DebtItem } from "./debtAge";
@@ -634,13 +634,20 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
       purchasesInvoiced: acc.allPurchasesInvoiced,
     });
 
-    const salesNet = acc.salesInvoiced - acc.received;
+    // Courier (EVS): its delivery invoices − our payments only. The cash on delivery it
+    // passes on to us is buyers' money, never a payment against its invoices: the sales
+    // side (and its carried part) stays out; a manual opening sits on the purchase side.
+    const purchaseOnly = isPurchaseOnlyCategory(resolved.category);
+    const salesInvoiced = purchaseOnly ? 0 : acc.salesInvoiced;
+    const received = purchaseOnly ? 0 : acc.received;
+    const salesNet = salesInvoiced - received;
     const purchaseNet = acc.purchases - acc.paid;
     // Opening balance joins the side it belongs to: + old sales debt, − old purchase debt.
     // The automatic one is known per side (a carried advance stays on its own side).
     const ob = acc.openingBreakdown;
-    const carrySales = ob ? ob.sales.opening : Math.max(acc.opening, 0);
-    const carryPurchases = ob ? -ob.purchases.opening : Math.max(-acc.opening, 0);
+    const opening = purchaseOnly ? (ob ? ob.purchases.opening : acc.opening) : acc.opening;
+    const carrySales = purchaseOnly ? 0 : ob ? ob.sales.opening : Math.max(acc.opening, 0);
+    const carryPurchases = purchaseOnly ? -opening : ob ? -ob.purchases.opening : Math.max(-acc.opening, 0);
     const openSales = salesNet + carrySales;
     const openPurchases = purchaseNet + carryPurchases;
     let state: SettlementState;
@@ -754,8 +761,8 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
       categorySource: resolved.source,
       autoCategory: resolved.autoCategory,
       autoCategorySource: resolved.autoSource,
-      salesInvoiced: mdl(acc.salesInvoiced),
-      receivedFromThem: mdl(acc.received),
+      salesInvoiced: mdl(salesInvoiced),
+      receivedFromThem: mdl(received),
       purchasesInvoiced: mdl(acc.purchases),
       paidToThem: mdl(acc.paid),
       paidByCard: mdl(acc.paidCard),
@@ -763,8 +770,8 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
       paidByCash: mdl(acc.paidCash),
       salesNet: mdl(salesNet),
       purchaseNet: mdl(purchaseNet),
-      openingBalance: mdl(acc.opening),
-      openingSource: acc.opening !== 0 || cut ? acc.openingSource : null,
+      openingBalance: mdl(opening),
+      openingSource: opening !== 0 || cut ? acc.openingSource : null,
       balance: mdl(balance),
       state,
       flags,

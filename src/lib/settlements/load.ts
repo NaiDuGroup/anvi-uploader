@@ -15,7 +15,7 @@ import {
   type SettlementPurchase,
   type SettlementResult,
 } from "./balance";
-import { DEFAULT_COUNTERPARTY_CATEGORIES, resolveCategory, SERVICE_CATEGORIES } from "./categories";
+import { DEFAULT_COUNTERPARTY_CATEGORIES, isPurchaseOnlyCategory, isPurchaseOnlyParty, resolveCategory, SERVICE_CATEGORIES } from "./categories";
 import { sliceLedger, withRunningBalance } from "./period";
 import {
   buildCutover,
@@ -187,11 +187,14 @@ export async function loadCardNameBasis(categories: SettlementInput["categories"
     }),
   ]);
   const excluded = new Set<string>(operational);
+  // A courier is a supplier for its delivery invoices only (paid by transfer): card
+  // purchases are never attributed to it, as before it left the service categories.
+  const noCards = (cat: CounterpartyCategoryCode) => SERVICE_CATEGORIES.has(cat) || isPurchaseOnlyCategory(cat);
   for (const [idno, cat] of Object.entries(DEFAULT_COUNTERPARTY_CATEGORIES)) {
-    if (SERVICE_CATEGORIES.has(cat)) excluded.add(idno);
+    if (noCards(cat)) excluded.add(idno);
   }
   for (const [idno, c] of categories) {
-    if (SERVICE_CATEGORIES.has(c.category)) excluded.add(idno);
+    if (noCards(c.category)) excluded.add(idno);
     else excluded.delete(idno);
   }
   if (company.fiscalCode) excluded.add(company.fiscalCode);
@@ -771,7 +774,9 @@ export async function loadSettlementLedger(
   const raw: Raw[] = [];
   const sortOf = (iso: string | null): number => (iso ? new Date(iso).getTime() : Number.MAX_SAFE_INTEGER);
 
-  for (const e of statement?.entries ?? []) {
+  // Courier: purchase side only — its cash-on-delivery transfers are buyers' money (as in the list).
+  const purchaseOnly = isPurchaseOnlyParty(idno, categories.get(idno)?.category);
+  for (const e of purchaseOnly ? [] : statement?.entries ?? []) {
     const kind = STATEMENT_KIND[e.kind];
     if (!kind) continue;
     raw.push({

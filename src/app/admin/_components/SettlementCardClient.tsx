@@ -28,7 +28,7 @@ import { AdminConfirmDialog } from "./AdminConfirmDialog";
 import SupplierMatchPanel from "./SupplierMatchPanel";
 import SettlementsJournal from "./SettlementsJournal";
 import { getSettlementExtraLabels } from "@/lib/settlements/checkLabels";
-import { SERVICE_CATEGORIES } from "@/lib/settlements/categories";
+import { isPurchaseOnlyCategory, SERVICE_CATEGORIES } from "@/lib/settlements/categories";
 import { balanceClass, CategorySelect, ledgerNote, ledgerOpening, type CategoryTarget } from "./SettlementsPageClient";
 import CounterpartyQuestionsPanel from "./accountantQuestions/CounterpartyQuestionsPanel";
 import { chisinauDaysSince } from "@/lib/settlements/debtAge";
@@ -167,9 +167,11 @@ export default function SettlementCardClient({ idno, role }: { idno: string; rol
       : ledgerState(data.totals, data.opening, data.balance, data.cutover?.openingSplit)
     : "settled";
 
-  // «Напомнить» + «Контакты для напоминаний»: client-side parties only (not service categories).
+  // «Напомнить» + «Контакты для напоминаний»: client-side parties only (not service categories, not the courier).
   const clientParty =
-    !!data && !(data.category && SERVICE_CATEGORIES.has(data.category)) && (data.balance > 0.005 || data.totals.salesInvoiced > 0);
+    !!data &&
+    !(data.category && (SERVICE_CATEGORIES.has(data.category) || isPurchaseOnlyCategory(data.category))) &&
+    (data.balance > 0.005 || data.totals.salesInvoiced > 0);
   const { data: reminder, mutate: mutateReminder } = useSWR<ReminderContextResponse>(
     clientParty ? reminderApi(idno) : null,
     fetcher,

@@ -276,7 +276,7 @@ function categoryOf(idno: string, src: SupplierSources): CounterpartyCategoryCod
   return r.source === "manual" || r.source === "default" ? r.category : null;
 }
 
-/** Service party (tax, bank, own, staff, courier, no_efactura, operational IDNO) or our own IDNO: never matched. */
+/** Service party (tax, bank, own, staff, no_efactura, operational IDNO) or our own IDNO: never matched (a courier is: its invoices vs our transfers). */
 export function isSupplierMatchSkipped(idno: string, src: SupplierSources): boolean {
   if (src.ownIdno && idno === src.ownIdno) return true;
   return resolved(idno, src).service;
