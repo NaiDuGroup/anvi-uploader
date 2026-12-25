@@ -176,28 +176,55 @@ function fiscalKey(seria: string, number: string): string {
   return `${seria.toUpperCase()}|${number}`;
 }
 
+/**
+ * Time budget of a long sync: checked before each SOAP call; once it returns
+ * true no new call is started and the function returns what it has (already
+ * saved). The cron builds it from its deadline.
+ */
+export type ShouldStop = () => boolean;
+
 export async function syncArchivedInvoices(options?: {
   issuedFrom?: Date;
   issuedTo?: Date;
-}): Promise<{ listed: number; created: number; keys: Set<string> }> {
+  shouldStop?: ShouldStop;
+}): Promise<{ listed: number; created: number; keys: Set<string>; stoppedByTime: boolean }> {
   const client = getEFacturaClient();
   const keys = new Set<string>();
-  if (!client.listArchivedInvoices) return { listed: 0, created: 0, keys };
+  if (!client.listArchivedInvoices) return { listed: 0, created: 0, keys, stoppedByTime: false };
 
-  const invoices = await client.listArchivedInvoices(options);
+  let stoppedByTime = false;
+  const shouldStop = () => {
+    if (options?.shouldStop?.()) stoppedByTime = true;
+    return stoppedByTime;
+  };
   let created = 0;
-  for (const fi of invoices) {
-    if (!fi.seria || !fi.number) continue;
-    keys.add(fiscalKey(fi.seria, fi.number));
-    const isNew = await upsertFiscalInvoiceIdentity(
-      fi.seria,
-      fi.number,
-      fi.status,
-      fi.issueDate,
-    );
-    if (isNew) created++;
-  }
-  return { listed: invoices.length, created, keys };
+  const save = async (list: EFacturaInvoice[]) => {
+    for (const fi of list) {
+      if (!fi.seria || !fi.number) continue;
+      const key = fiscalKey(fi.seria, fi.number);
+      if (keys.has(key)) continue;
+      keys.add(key);
+      const isNew = await upsertFiscalInvoiceIdentity(
+        fi.seria,
+        fi.number,
+        fi.status,
+        fi.issueDate,
+      );
+      if (isNew) created++;
+    }
+  };
+
+  // Each page is saved as soon as it arrives, so a run stopped (or killed)
+  // half-way through the archive keeps the pages it already read.
+  const invoices = await client.listArchivedInvoices({
+    issuedFrom: options?.issuedFrom,
+    issuedTo: options?.issuedTo,
+    shouldStop,
+    onPage: save,
+  });
+  // A client that ignores onPage (mock) returns everything at the end.
+  await save(invoices);
+  return { listed: invoices.length, created, keys, stoppedByTime };
 }
 
 /**
@@ -207,8 +234,8 @@ export async function syncArchivedInvoices(options?: {
  */
 export async function refreshMissingInvoiceStatuses(
   seenKeys: Set<string>,
-  options?: { limit?: number; delayMs?: number },
-): Promise<{ checked: number; updated: number; dead: number }> {
+  options?: { limit?: number; delayMs?: number; shouldStop?: ShouldStop },
+): Promise<{ checked: number; updated: number; dead: number; stoppedByTime: boolean }> {
   const limit = options?.limit ?? 40;
   const delayMs = options?.delayMs ?? 400;
   const client = getEFacturaClient();
@@ -242,6 +269,8 @@ export async function refreshMissingInvoiceStatuses(
 
   let updated = 0;
   let dead = 0;
+  let checked = 0;
+  let stoppedByTime = false;
 
   for (const inv of missing) {
     const candidatesNums = [inv.number];
@@ -251,6 +280,10 @@ export async function refreshMissingInvoiceStatuses(
 
     let found: EFacturaInvoice | null = null;
     for (const num of candidatesNums) {
+      if (options?.shouldStop?.()) {
+        stoppedByTime = true;
+        break;
+      }
       try {
         found = await client.getInvoiceBySeriaNumber(inv.seria, num);
       } catch {
@@ -259,6 +292,9 @@ export async function refreshMissingInvoiceStatuses(
       if (delayMs) await new Promise((r) => setTimeout(r, delayMs));
       if (found) break;
     }
+    // Not fully checked: leave it untouched for the next run.
+    if (stoppedByTime && !found) break;
+    checked++;
 
     if (!found || !Number.isFinite(found.status) || found.status === inv.eFacturaStatus) {
       // Still touch lastSyncedAt so we rotate through the stale set over time.
@@ -279,7 +315,7 @@ export async function refreshMissingInvoiceStatuses(
     }
   }
 
-  return { checked: missing.length, updated, dead };
+  return { checked, updated, dead, stoppedByTime };
 }
 
 /** Portal «Отправлено» / «Завершённые» (+ nearby issued) via SearchInvoices. */
@@ -294,14 +330,15 @@ const SEARCH_DISCOVER_STATUSES = [
  * Discovers Sent/Completed identities via `SearchInvoices` (status filter).
  * SOAP still returns no buyer/amounts — enrich fills those later.
  */
-async function syncIssuedViaSearch(): Promise<{
+async function syncIssuedViaSearch(shouldStop?: ShouldStop): Promise<{
   listed: number;
   upserted: number;
   keys: Set<string>;
+  stoppedByTime: boolean;
 }> {
   const client = getEFacturaClient();
   const keys = new Set<string>();
-  if (!client.searchInvoices) return { listed: 0, upserted: 0, keys };
+  if (!client.searchInvoices) return { listed: 0, upserted: 0, keys, stoppedByTime: false };
 
   // Prefer a StartDate so the service does not try to return unbounded history.
   const issuedFrom = new Date();
@@ -309,7 +346,12 @@ async function syncIssuedViaSearch(): Promise<{
 
   let listed = 0;
   let upserted = 0;
+  let stoppedByTime = false;
   for (const status of SEARCH_DISCOVER_STATUSES) {
+    if (shouldStop?.()) {
+      stoppedByTime = true;
+      break;
+    }
     let found: Awaited<ReturnType<NonNullable<typeof client.searchInvoices>>>;
     try {
       found = await client.searchInvoices({
@@ -331,7 +373,7 @@ async function syncIssuedViaSearch(): Promise<{
       upserted++;
     }
   }
-  return { listed, upserted, keys };
+  return { listed, upserted, keys, stoppedByTime };
 }
 
 /**
@@ -342,8 +384,13 @@ async function syncIssuedViaSearch(): Promise<{
  *  3. archive pages (`GetArchivedInvoices`);
  *  4. status refresh for rows that left those lists (rejected/cancelled).
  * Amounts/buyer still come from XML enrich (`GetInvoicesBySeriaNumber`).
+ *
+ * Every step saves as it goes. With `shouldStop` (the cron's time budget) no
+ * new SOAP call starts once it returns true: the result has partial counts and
+ * `stoppedByTime`, and the status refresh (4) is skipped because an unfinished
+ * discovery would make every unseen invoice look «missing».
  */
-export async function syncFiscalInvoices(): Promise<
+export async function syncFiscalInvoices(options?: { shouldStop?: ShouldStop }): Promise<
   FiscalSyncResult & {
     archivedListed: number;
     archivedCreated: number;
@@ -352,10 +399,13 @@ export async function syncFiscalInvoices(): Promise<
     statusChecked: number;
     statusUpdated: number;
     markedDead: number;
+    stoppedByTime: boolean;
   }
 > {
+  const shouldStop = options?.shouldStop;
   const client = getEFacturaClient();
-  const invoices = await client.listSupplierInvoices();
+  const acceptedSkipped = !!shouldStop?.();
+  const invoices = acceptedSkipped ? [] : await client.listSupplierInvoices();
   const seenKeys = new Set<string>();
 
   let upserted = 0;
@@ -371,13 +421,16 @@ export async function syncFiscalInvoices(): Promise<
     upserted++;
   }
 
-  const searched = await syncIssuedViaSearch();
+  const searched = await syncIssuedViaSearch(shouldStop);
   for (const key of searched.keys) seenKeys.add(key);
 
-  const archived = await syncArchivedInvoices();
+  const archived = await syncArchivedInvoices({ shouldStop });
   for (const key of archived.keys) seenKeys.add(key);
 
-  const statusRefresh = await refreshMissingInvoiceStatuses(seenKeys);
+  const discoveryStopped = acceptedSkipped || searched.stoppedByTime || archived.stoppedByTime;
+  const statusRefresh = discoveryStopped
+    ? { checked: 0, updated: 0, dead: 0, stoppedByTime: true }
+    : await refreshMissingInvoiceStatuses(seenKeys, { shouldStop });
 
   return {
     fetched: invoices.length,
@@ -391,6 +444,7 @@ export async function syncFiscalInvoices(): Promise<
     statusChecked: statusRefresh.checked,
     statusUpdated: statusRefresh.updated,
     markedDead: statusRefresh.dead,
+    stoppedByTime: discoveryStopped || statusRefresh.stoppedByTime,
   };
 }
 
@@ -651,6 +705,8 @@ export interface EnrichDetailsResult {
   retryLater: number;
   /** Invoices still awaiting detail enrichment after this run. */
   remaining: number;
+  /** The time budget ran out: the rest of the chunk was left for the next run. */
+  stoppedByTime: boolean;
 }
 
 /**
@@ -666,6 +722,8 @@ export interface EnrichDetailsResult {
 export async function enrichFiscalInvoiceDetails(options?: {
   limit?: number;
   delayMs?: number;
+  /** Time budget: checked before each SOAP call; true = start no more calls. */
+  shouldStop?: ShouldStop;
 }): Promise<EnrichDetailsResult> {
   const limit = options?.limit ?? 50;
   const delayMs = options?.delayMs ?? 400;
@@ -687,6 +745,7 @@ export async function enrichFiscalInvoiceDetails(options?: {
   let processed = 0;
   let settledFound = 0;
   let retryLater = 0;
+  let stoppedByTime = false;
 
   for (const inv of pending) {
     // SFS numbers are typically 9 digits; try as-is, then zero-padded.
@@ -696,6 +755,10 @@ export async function enrichFiscalInvoiceDetails(options?: {
     let found: EFacturaInvoice | null = null;
     let errored = false;
     for (const num of candidates) {
+      if (options?.shouldStop?.()) {
+        stoppedByTime = true;
+        break;
+      }
       try {
         found = await client.getInvoiceBySeriaNumber(inv.seria, num);
       } catch {
@@ -705,6 +768,9 @@ export async function enrichFiscalInvoiceDetails(options?: {
       if (delayMs) await new Promise((r) => setTimeout(r, delayMs));
       if (found) break;
     }
+
+    // Budget spent before every candidate was tried: not checked, next run.
+    if (stoppedByTime && !found) break;
 
     // Transient failure with no result: leave it for the next run.
     if (!found && errored) {
@@ -758,7 +824,7 @@ export async function enrichFiscalInvoiceDetails(options?: {
     },
   });
 
-  return { processed, settledFound, retryLater, remaining };
+  return { processed, settledFound, retryLater, remaining, stoppedByTime };
 }
 
 /**

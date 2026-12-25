@@ -1,0 +1,140 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const m = vi.hoisted(() => ({
+  live: true,
+  syncFiscalInvoices: vi.fn(),
+  enrichFiscalInvoiceDetails: vi.fn(),
+  runAutoMatch: vi.fn(),
+  syncPurchaseInvoices: vi.fn(),
+}));
+vi.mock("@/lib/prisma", () => ({ prisma: {} }));
+vi.mock("@/lib/notify/telegram", () => ({ sendTelegram: vi.fn() }));
+vi.mock("@/lib/efactura", () => ({ isEFacturaLive: () => m.live }));
+vi.mock("@/lib/efactura/sync", () => ({
+  syncFiscalInvoices: m.syncFiscalInvoices,
+  enrichFiscalInvoiceDetails: m.enrichFiscalInvoiceDetails,
+}));
+vi.mock("@/lib/reconciliation/autoMatch", () => ({ runAutoMatch: m.runAutoMatch }));
+vi.mock("@/lib/purchasing/syncPurchaseInvoices", () => ({ syncPurchaseInvoices: m.syncPurchaseInvoices }));
+vi.mock("@/lib/maibApi/importStatements", () => ({ importFromMaibApi: vi.fn(), recentImportWindow: vi.fn() }));
+vi.mock("@/lib/bookkeeping/supplierPaymentsLoad", () => ({ refreshSupplierPaymentStates: vi.fn() }));
+
+import { JOB_TIME_BUDGET_MS, purchasesSummary, runEfacturaPurchasesJob, runEfacturaSalesJob, salesSummary } from "./cronJobs";
+import type { PurchaseSyncResult } from "@/lib/purchasing/dto";
+
+const syncResult = (stoppedByTime = false) => ({
+  fetched: 12,
+  upserted: 12,
+  linkedClients: 0,
+  linkedInvoices: 0,
+  archivedListed: 0,
+  archivedCreated: 0,
+  searchedListed: 0,
+  searchedUpserted: 0,
+  statusChecked: 0,
+  statusUpdated: 0,
+  markedDead: 0,
+  stoppedByTime,
+});
+
+/** Fake clock: every SOAP-ish step advances it. */
+function clock() {
+  let t = 1_000_000;
+  return { now: () => t, advance: (ms: number) => (t += ms) };
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  m.live = true;
+  m.runAutoMatch.mockResolvedValue({ applied: 3 });
+});
+
+describe("e-Factura sales job time budget", () => {
+  it("within budget: sync, enrich chunks until done, auto-match", async () => {
+    m.syncFiscalInvoices.mockResolvedValue(syncResult());
+    m.enrichFiscalInvoiceDetails
+      .mockResolvedValueOnce({ processed: 50, settledFound: 0, retryLater: 0, remaining: 20, stoppedByTime: false })
+      .mockResolvedValueOnce({ processed: 20, settledFound: 1, retryLater: 0, remaining: 0, stoppedByTime: false });
+    const out = await runEfacturaSalesJob();
+    expect(m.enrichFiscalInvoiceDetails).toHaveBeenCalledTimes(2);
+    expect(m.runAutoMatch).toHaveBeenCalledTimes(1);
+    expect(out.summary).toBe("фактур в e-Factura: 12, сохранено: 12, детали: 70, оплат сопоставлено: 3");
+    expect(out.value).toMatchObject({ ok: true, stoppedByTime: false });
+    // The deadline reaches the SOAP loops.
+    expect(typeof m.syncFiscalInvoices.mock.calls[0]![0].shouldStop).toBe("function");
+    expect(typeof m.enrichFiscalInvoiceDetails.mock.calls[0]![0].shouldStop).toBe("function");
+  });
+
+  it("deadline hit during enrich: remaining chunks and auto-match skipped, still ok", async () => {
+    const c = clock();
+    m.syncFiscalInvoices.mockImplementation(async () => {
+      c.advance(100_000);
+      return syncResult();
+    });
+    m.enrichFiscalInvoiceDetails.mockImplementation(async ({ shouldStop }: { shouldStop: () => boolean }) => {
+      c.advance(100_000);
+      return { processed: 40, settledFound: 0, retryLater: 0, remaining: 300, stoppedByTime: shouldStop() };
+    });
+    const out = await runEfacturaSalesJob({ now: c.now, budgetMs: JOB_TIME_BUDGET_MS });
+    // 100 s sync + 100 s chunk 1 + 100 s chunk 2 (stopped inside at 300 s ≥ 240 s).
+    expect(m.enrichFiscalInvoiceDetails).toHaveBeenCalledTimes(2);
+    expect(m.runAutoMatch).not.toHaveBeenCalled();
+    expect(out.summary).toBe(
+      "фактур в e-Factura: 12, сохранено: 12, детали: 80 (осталось 300), сопоставление оплат — в следующий запуск; остановлено по времени, остаток — в следующий запуск",
+    );
+    expect(out.value).toMatchObject({ ok: true, stoppedByTime: true, match: { skipped: "time_budget" } });
+  });
+
+  it("deadline hit during discovery: no enrich, no auto-match", async () => {
+    m.syncFiscalInvoices.mockResolvedValue({ ...syncResult(true), fetched: 5, upserted: 5 });
+    const out = await runEfacturaSalesJob();
+    expect(m.enrichFiscalInvoiceDetails).not.toHaveBeenCalled();
+    expect(m.runAutoMatch).not.toHaveBeenCalled();
+    expect(out.summary).toContain("; остановлено по времени, остаток — в следующий запуск");
+  });
+
+  it("mock mode is a skip", async () => {
+    m.live = false;
+    expect(await runEfacturaSalesJob()).toMatchObject({ skipped: "efactura_mock" });
+    expect(m.syncFiscalInvoices).not.toHaveBeenCalled();
+  });
+
+  it("summary wording", () => {
+    expect(salesSummary({ fetched: 1, upserted: 1, enrichProcessed: 0, enrichRemaining: 0, matched: 0, stoppedByTime: false })).toBe(
+      "фактур в e-Factura: 1, сохранено: 1, детали: 0, оплат сопоставлено: 0",
+    );
+  });
+});
+
+describe("e-Factura purchases job", () => {
+  const base: PurchaseSyncResult = {
+    skipped: null,
+    discovered: 40,
+    imported: 3,
+    autoPosted: 7,
+    autoIgnored: 2,
+    needsReview: 2109,
+    needsReviewInvoices: 555,
+    remainingDetails: 0,
+    failedDetails: 0,
+    stoppedByTime: false,
+  };
+
+  it("summary counts invoices to review, lines in brackets", () => {
+    expect(purchasesSummary(base)).toBe("найдено: 40, новых фактур: 3, строк проведено авто: 7, фактур к разбору: 555 (строк: 2109)");
+    expect(purchasesSummary({ ...base, failedDetails: 2, stoppedByTime: true })).toBe(
+      "найдено: 40, новых фактур: 3, строк проведено авто: 7, фактур к разбору: 555 (строк: 2109), не скачано XML: 2; остановлено по времени, остаток — в следующий запуск",
+    );
+  });
+
+  it("passes the deadline into the sync", async () => {
+    m.syncPurchaseInvoices.mockResolvedValue(base);
+    const c = clock();
+    const out = await runEfacturaPurchasesJob({ now: c.now, budgetMs: 1000 });
+    const { shouldStop } = m.syncPurchaseInvoices.mock.calls[0]![0] as { shouldStop: () => boolean };
+    expect(shouldStop()).toBe(false);
+    c.advance(1000);
+    expect(shouldStop()).toBe(true);
+    expect(out.summary).toContain("фактур к разбору: 555");
+  });
+});

@@ -156,6 +156,10 @@ export interface EFacturaClient {
   listArchivedInvoices(options?: {
     issuedFrom?: Date;
     issuedTo?: Date;
+    /** Checked before each page request: true = start no more SOAP calls (time budget spent). */
+    shouldStop?: () => boolean;
+    /** Called with each page's new invoices as soon as it arrives (save as you go). */
+    onPage?: (invoices: EFacturaInvoice[]) => Promise<void>;
   }): Promise<EFacturaInvoice[]>;
 
   /**

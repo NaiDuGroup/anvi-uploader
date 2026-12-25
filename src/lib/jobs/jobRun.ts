@@ -2,21 +2,29 @@
  * Nightly data jobs, server side: every cron run (ok, skipped or failed) is one
  * `job_run` row in the «Журнал» (ReconciliationAuditLog, entity_type `job`,
  * entity_id = job key); a failure also goes to the staff Telegram chat. The
+ * row is written as «started» BEFORE the task runs and updated in place when
+ * it ends, so a run Vercel kills at its time limit still leaves a trace (read
+ * as «оборван» once it is older than JOB_ABORTED_AFTER_MS). The
  * watchdog alerts once a day per job that has had no successful run for more
  * than 26 hours (whatever the cause: the cron never fired, or kept failing).
  */
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { writeAudit } from "@/lib/settlements/audit";
 import { sendTelegram } from "@/lib/notify/telegram";
 import {
+  JOB_ABORTED_TEXT_RU,
   JOB_ENTITY_TYPE,
   JOB_KEYS,
   JOB_RUN_AUDIT_ACTION,
+  JOB_RUN_STATE_FINISHED,
+  JOB_RUN_STATE_STARTED,
   JOB_STALE_ALERT_AUDIT_ACTION,
   cleanJobError,
   formatJobFailedAlert,
   formatStaleJobsAlert,
   isStale,
+  jobRunState,
   staleJobsToAlert,
   type JobKey,
   type JobStatusDto,
@@ -43,23 +51,82 @@ export interface JobRunRecord {
   slot?: JobSlot;
 }
 
-/** Writes one `job_run` row. Never throws (the log write is best effort). */
+function finalDetails(r: JobRunRecord): Record<string, unknown> {
+  return {
+    job: r.job,
+    state: JOB_RUN_STATE_FINISHED,
+    ok: r.ok,
+    startedAt: r.startedAt.toISOString(),
+    durationMs: Math.max(0, Math.round(r.durationMs)),
+    summary: r.skipped ? `skipped: ${r.skipped}` : (r.summary ?? null),
+    skipped: r.skipped ?? null,
+    error: r.ok ? null : cleanJobError(r.error ?? "неизвестная ошибка"),
+    slot: r.slot ?? "main",
+  };
+}
+
+/** Writes one finished `job_run` row. Never throws (the log write is best effort). */
 export async function recordJobRun(r: JobRunRecord): Promise<void> {
   await writeAudit(null, {
     action: JOB_RUN_AUDIT_ACTION,
     entityType: JOB_ENTITY_TYPE,
     entityId: r.job,
-    details: {
-      job: r.job,
-      ok: r.ok,
-      startedAt: r.startedAt.toISOString(),
-      durationMs: Math.max(0, Math.round(r.durationMs)),
-      summary: r.skipped ? `skipped: ${r.skipped}` : (r.summary ?? null),
-      skipped: r.skipped ?? null,
-      error: r.ok ? null : cleanJobError(r.error ?? "неизвестная ошибка"),
-      slot: r.slot ?? "main",
-    },
+    details: finalDetails(r),
   });
+}
+
+/**
+ * Writes the «started» row of a run before its task begins; returns its id,
+ * or null when the write failed (never throws).
+ */
+export async function recordJobStart(job: JobKey, startedAt: Date, slot: JobSlot = "main"): Promise<string | null> {
+  try {
+    const row = await prisma.reconciliationAuditLog.create({
+      data: {
+        userId: null,
+        userName: null,
+        action: JOB_RUN_AUDIT_ACTION,
+        entityType: JOB_ENTITY_TYPE,
+        entityId: job,
+        details: {
+          job,
+          state: JOB_RUN_STATE_STARTED,
+          ok: null,
+          startedAt: startedAt.toISOString(),
+          durationMs: null,
+          summary: null,
+          skipped: null,
+          error: null,
+          slot,
+        } as Prisma.InputJsonValue,
+      },
+      select: { id: true },
+    });
+    return row.id;
+  } catch (error) {
+    console.error("[jobs] start row not written:", error);
+    return null;
+  }
+}
+
+/**
+ * Turns the run's «started» row into its final outcome (row time = finish
+ * time, as before). Without a started row, or when the update fails, writes a
+ * new finished row instead. Never throws.
+ */
+export async function finishJobRun(startedRowId: string | null, r: JobRunRecord): Promise<void> {
+  if (startedRowId) {
+    try {
+      await prisma.reconciliationAuditLog.update({
+        where: { id: startedRowId },
+        data: { at: new Date(), details: finalDetails(r) as Prisma.InputJsonValue },
+      });
+      return;
+    } catch (error) {
+      console.error("[jobs] start row not updated, writing a new one:", error);
+    }
+  }
+  await recordJobRun(r);
 }
 
 export interface JobOutcome<T> {
@@ -78,7 +145,8 @@ export interface TrackJobDeps {
 export type TrackedJob<T> = { ok: true; value: T; durationMs: number } | { ok: false; error: string; durationMs: number };
 
 /**
- * Runs one nightly job: records the run, alerts the staff chat on failure.
+ * Runs one nightly job: records a «started» row, runs the task, then updates
+ * that row to ok / skipped / failed and alerts the staff chat on failure.
  * Never throws — the cron route answers from the returned outcome.
  */
 export async function trackJob<T>(
@@ -88,10 +156,11 @@ export async function trackJob<T>(
 ): Promise<TrackedJob<T>> {
   const now = opts.now ?? Date.now;
   const started = now();
+  const startedRowId = await recordJobStart(job, new Date(started), opts.slot ?? "main");
   try {
     const out = await task();
     const durationMs = now() - started;
-    await recordJobRun({
+    await finishJobRun(startedRowId, {
       job,
       ok: true,
       startedAt: new Date(started),
@@ -110,7 +179,7 @@ export async function trackJob<T>(
     } catch {
       text = cleanJobError(error);
     }
-    await recordJobRun({ job, ok: false, startedAt: new Date(started), durationMs, error: text, slot: opts.slot });
+    await finishJobRun(startedRowId, { job, ok: false, startedAt: new Date(started), durationMs, error: text, slot: opts.slot });
     try {
       await (opts.notify ?? sendTelegram)(formatJobFailedAlert(job, text));
     } catch (e) {
@@ -158,7 +227,11 @@ async function lastBankImportOkAt(): Promise<Date | null> {
   return row?.at ?? null;
 }
 
-export async function getJobStatus(job: JobKey): Promise<JobStatusDto> {
+/**
+ * Status of one job. A «started» row counts as no success: still running if
+ * younger than JOB_ABORTED_AFTER_MS, otherwise a failed (aborted) run.
+ */
+export async function getJobStatus(job: JobKey, now: Date = new Date()): Promise<JobStatusDto> {
   const where = { action: JOB_RUN_AUDIT_ACTION, entityType: JOB_ENTITY_TYPE, entityId: job };
   const [lastRun, lastOk] = await Promise.all([
     prisma.reconciliationAuditLog.findFirst({ where, orderBy: [{ at: "desc" }, { id: "desc" }] }),
@@ -176,18 +249,20 @@ export async function getJobStatus(job: JobKey): Promise<JobStatusDto> {
     if (bankAt && (!okAt || bankAt.getTime() > okAt.getTime())) skipped = null;
     okAt = newer(okAt, bankAt);
   }
+  const state = lastRun ? jobRunState(runDetails, lastRun.at, now) : null;
   return {
     job,
     lastOkAt: okAt?.toISOString() ?? null,
     lastOkSkipped: skipped,
     lastRunAt: lastRun?.at.toISOString() ?? null,
-    lastRunOk: lastRun ? runDetails.ok === true : null,
-    lastError: lastRun && runDetails.ok !== true ? str(runDetails.error) : null,
+    lastRunOk: state === null || state === "running" ? null : state === "ok",
+    lastError: state === "aborted" ? JOB_ABORTED_TEXT_RU : state === "failed" ? str(runDetails.error) : null,
+    lastRunState: state,
   };
 }
 
-export async function getJobStatuses(): Promise<JobStatusDto[]> {
-  return Promise.all(JOB_KEYS.map((job) => getJobStatus(job)));
+export async function getJobStatuses(now: Date = new Date()): Promise<JobStatusDto[]> {
+  return Promise.all(JOB_KEYS.map((job) => getJobStatus(job, now)));
 }
 
 export interface WatchdogResult {
@@ -198,7 +273,7 @@ export interface WatchdogResult {
 /** Daily check: one Telegram alert listing stale jobs, at most once per job per Chișinău day. */
 export async function runJobsWatchdog(deps: { notify?: (html: string) => Promise<{ status?: string } | unknown>; now?: Date } = {}): Promise<WatchdogResult> {
   const now = deps.now ?? new Date();
-  const statuses = await getJobStatuses();
+  const statuses = await getJobStatuses(now);
   const alerts = await Promise.all(
     JOB_KEYS.map((job) =>
       prisma.reconciliationAuditLog.findFirst({

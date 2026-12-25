@@ -2,7 +2,7 @@ import type { Locale } from "@/lib/i18n/types";
 import { expenseCategoryLabels } from "@/lib/purchasing/expenseCategories";
 import { countEn, countRo, countRu, pluralRo, pluralRu } from "./plural";
 import type { AuditAction } from "./auditTypes";
-import { formatChisinauShort } from "@/lib/jobs/jobStatus";
+import { formatChisinauShort, jobRunState } from "@/lib/jobs/jobStatus";
 import type { InvoicePaymentStatus } from "./supplierMatch";
 import { PAYMENT_STATUS_EN, PAYMENT_STATUS_RO, PAYMENT_STATUS_RU } from "@/lib/bookkeeping/supplierPaymentLabels";
 import type { CheckSignal, CheckType, CounterpartyCategoryCode, VatAnomalyReason } from "./types";
@@ -145,6 +145,10 @@ interface DetailsDict {
   /** Nightly job run: «повтор» slot, failure prefix. */
   jobRetry: string;
   jobFailed: (error: string) => string;
+  /** Run still going (its «started» row, younger than 10 min). */
+  jobRunning: string;
+  /** Run killed at the 5-minute limit: «started» row never finished. */
+  jobAborted: string;
   jobStale: (lastOkAt: string | null) => string;
   /** «Срок оплаты» changed with the start date. */
   paymentTerm: (days: number) => string;
@@ -219,9 +223,14 @@ function makeDetails(w: DetailsDict): SettlementExtraLabels["journal"]["details"
     }
     if (action === "job_run") {
       if (d.slot === "retry") parts.push(w.jobRetry);
-      if (d.ok === true) {
+      const state = jobRunState(d, null);
+      if (state === "ok") {
         const summary = str(d.summary);
         if (summary) parts.push(summary);
+      } else if (state === "running") {
+        parts.push(w.jobRunning);
+      } else if (state === "aborted") {
+        parts.push(w.jobAborted);
       } else {
         parts.push(w.jobFailed(str(d.error) ?? "—"));
       }
@@ -573,6 +582,8 @@ const RU: SettlementExtraLabels = {
       jobRetry: "повтор",
       bankApiHistory: "старый период (по дате и сумме)",
       jobFailed: (e) => `не прошла: ${e}`,
+      jobRunning: "идёт…",
+      jobAborted: "оборвана: не закончила за 5 минут, остаток — в следующий запуск",
       jobStale: (at) => (at ? `нет успешной загрузки с ${formatChisinauShort(at)}` : "ещё ни разу не загружалось"),
       paymentTerm: (n) => `срок оплаты ${n} дн.`,
       moneyDecision: (v) => (v === "advance" ? "аванс — фактура будет" : v === "refund" ? "вернуть деньги" : "снова на «Сегодня»"),
@@ -855,6 +866,8 @@ const RO: SettlementExtraLabels = {
       jobRetry: "reîncercare",
       bankApiHistory: "perioadă veche (după dată și sumă)",
       jobFailed: (e) => `eșuat: ${e}`,
+      jobRunning: "în curs…",
+      jobAborted: "întreruptă: nu s-a terminat în 5 minute, restul — la următoarea rulare",
       jobStale: (at) => (at ? `nicio încărcare reușită din ${formatChisinauShort(at)}` : "nu s-a încărcat niciodată"),
       paymentTerm: (n) => `termen de plată ${n} zile`,
       moneyDecision: (v) => (v === "advance" ? "avans — factura va fi" : v === "refund" ? "de returnat banii" : "din nou pe «Azi»"),
@@ -1137,6 +1150,8 @@ const EN: SettlementExtraLabels = {
       jobRetry: "retry",
       bankApiHistory: "old period (by date and amount)",
       jobFailed: (e) => `failed: ${e}`,
+      jobRunning: "running…",
+      jobAborted: "cut off: did not finish within 5 minutes, the rest goes to the next run",
       jobStale: (at) => (at ? `no successful load since ${formatChisinauShort(at)}` : "never loaded yet"),
       paymentTerm: (n) => `payment term ${n} days`,
       moneyDecision: (v) => (v === "advance" ? "advance — invoice to follow" : v === "refund" ? "refund the money" : "back on «Today»"),

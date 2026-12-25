@@ -12,7 +12,8 @@ import { isMaibApiConfigured, isMaibAutoImportEnabled } from "@/lib/maibApi/conf
 import { MaibApiError, maibErrorTextRu } from "@/lib/maibApi/errors";
 import { importFromMaibApi, recentImportWindow } from "@/lib/maibApi/importStatements";
 import { refreshSupplierPaymentStates } from "@/lib/bookkeeping/supplierPaymentsLoad";
-import { runJobsWatchdog, trackJob, type JobSlot } from "./jobRun";
+import type { PurchaseSyncResult } from "@/lib/purchasing/dto";
+import { runJobsWatchdog, trackJob, type JobOutcome, type JobSlot } from "./jobRun";
 
 /** Vercel Cron sends `Authorization: Bearer <CRON_SECRET>`; without the env var the check is off (local dev). */
 export function cronUnauthorized(request: NextRequest): NextResponse | null {
@@ -23,81 +24,139 @@ export function cronUnauthorized(request: NextRequest): NextResponse | null {
   return null;
 }
 
+// ── Time budget ─────────────────────────────────────────────────────────────
+
+/**
+ * Long e-Factura jobs stop starting new SOAP calls this long after they begin.
+ * Vercel kills the function at 300 s (maxDuration); one SOAP call may still
+ * take its own 25 s timeout after the deadline, plus the final log write.
+ */
+export const JOB_TIME_BUDGET_MS = 240_000;
+
+/** Summary tail of a run stopped by its time budget (still a successful run). */
+export const STOPPED_BY_TIME_RU = "остановлено по времени, остаток — в следующий запуск";
+
+export interface JobBudgetDeps {
+  /** Overall budget from the job start (default {@link JOB_TIME_BUDGET_MS}). */
+  budgetMs?: number;
+  now?: () => number;
+}
+
+function makeShouldStop(deps: JobBudgetDeps): () => boolean {
+  const now = deps.now ?? Date.now;
+  const stopAt = now() + (deps.budgetMs ?? JOB_TIME_BUDGET_MS);
+  return () => now() >= stopAt;
+}
+
 // ── e-Factura sales ─────────────────────────────────────────────────────────
 
-/** Max enrich chunks per cron run (~50 invoices × delay ≈ stays under 300s). */
+/** Max enrich chunks per cron run (each also stops at the time budget). */
 const ENRICH_CHUNKS = 6;
 const ENRICH_LIMIT = 50;
+
+/** «Журнал» line of a sales run. */
+export function salesSummary(r: {
+  fetched: number;
+  upserted: number;
+  enrichProcessed: number;
+  enrichRemaining: number;
+  /** null = auto-match skipped (no time left; it reruns next time). */
+  matched: number | null;
+  stoppedByTime: boolean;
+}): string {
+  return (
+    `фактур в e-Factura: ${r.fetched}, сохранено: ${r.upserted}` +
+    `, детали: ${r.enrichProcessed}${r.enrichRemaining > 0 ? ` (осталось ${r.enrichRemaining})` : ""}` +
+    (r.matched === null ? ", сопоставление оплат — в следующий запуск" : `, оплат сопоставлено: ${r.matched}`) +
+    (r.stoppedByTime ? `; ${STOPPED_BY_TIME_RU}` : "")
+  );
+}
 
 /**
  * Daily e-Factura sync: discover identities (Accepted + Search Sent/Completed +
  * Archive), drain a large slice of missing XML details, then auto-match bank
- * payments. Idempotent; leftover enrich work resumes on the next run.
+ * payments. Idempotent; leftover work resumes on the next run. Stops starting
+ * SOAP calls at the time budget: what is saved stays, the run is still ok and
+ * its summary says it was stopped; auto-match runs only if time is left.
  */
+export async function runEfacturaSalesJob(deps: JobBudgetDeps = {}): Promise<JobOutcome<Record<string, unknown>>> {
+  if (!isEFacturaLive()) {
+    return { value: { ok: true, skipped: "efactura_mock" }, skipped: "efactura_mock" };
+  }
+  const shouldStop = makeShouldStop(deps);
+  const sync = await syncFiscalInvoices({ shouldStop });
+  let stoppedByTime = sync.stoppedByTime;
+  const enrichRuns: Array<{ processed: number; settledFound: number; remaining: number }> = [];
+  for (let i = 0; i < ENRICH_CHUNKS && !stoppedByTime; i++) {
+    if (shouldStop()) {
+      stoppedByTime = true;
+      break;
+    }
+    const enrich = await enrichFiscalInvoiceDetails({ limit: ENRICH_LIMIT, shouldStop });
+    enrichRuns.push({ processed: enrich.processed, settledFound: enrich.settledFound, remaining: enrich.remaining });
+    if (enrich.stoppedByTime) stoppedByTime = true;
+    if (enrich.remaining <= 0 || enrich.processed === 0) break;
+  }
+  if (!stoppedByTime && shouldStop()) stoppedByTime = true;
+  // DB only, but skipped when the budget is spent: the next run matches the same payments.
+  const match = stoppedByTime ? null : await runAutoMatch({ autoApply: true });
+  const enrichProcessed = enrichRuns.reduce((n, r) => n + r.processed, 0);
+  const enrichRemaining = enrichRuns.length > 0 ? enrichRuns[enrichRuns.length - 1]!.remaining : 0;
+  return {
+    value: {
+      ok: true,
+      sync,
+      enrich: { chunks: enrichRuns.length, processed: enrichProcessed, remaining: enrichRemaining },
+      match: match ?? { skipped: "time_budget" },
+      stoppedByTime,
+    },
+    summary: salesSummary({
+      fetched: sync.fetched,
+      upserted: sync.upserted,
+      enrichProcessed,
+      enrichRemaining,
+      matched: match ? match.applied : null,
+      stoppedByTime,
+    }),
+  };
+}
+
 export async function handleEfacturaSalesCron(request: NextRequest, slot: JobSlot): Promise<NextResponse> {
   const denied = cronUnauthorized(request);
   if (denied) return denied;
 
-  const run = await trackJob(
-    "efactura_sales",
-    async () => {
-      if (!isEFacturaLive()) {
-        return { value: { ok: true, skipped: "efactura_mock" } as Record<string, unknown>, skipped: "efactura_mock" };
-      }
-      const sync = await syncFiscalInvoices();
-      const enrichRuns: Array<{ processed: number; settledFound: number; remaining: number }> = [];
-      for (let i = 0; i < ENRICH_CHUNKS; i++) {
-        const enrich = await enrichFiscalInvoiceDetails({ limit: ENRICH_LIMIT });
-        enrichRuns.push({ processed: enrich.processed, settledFound: enrich.settledFound, remaining: enrich.remaining });
-        if (enrich.remaining <= 0 || enrich.processed === 0) break;
-      }
-      const match = await runAutoMatch({ autoApply: true });
-      const enrichProcessed = enrichRuns.reduce((n, r) => n + r.processed, 0);
-      const enrichRemaining = enrichRuns.length > 0 ? enrichRuns[enrichRuns.length - 1]!.remaining : 0;
-      return {
-        value: {
-          ok: true,
-          sync,
-          enrich: { chunks: enrichRuns.length, processed: enrichProcessed, remaining: enrichRemaining },
-          match,
-        } as Record<string, unknown>,
-        summary:
-          `фактур в e-Factura: ${sync.fetched}, сохранено: ${sync.upserted}` +
-          `, детали: ${enrichProcessed}${enrichRemaining > 0 ? ` (осталось ${enrichRemaining})` : ""}` +
-          `, оплат сопоставлено: ${match.applied}`,
-      };
-    },
-    { slot },
-  );
+  const run = await trackJob("efactura_sales", () => runEfacturaSalesJob(), { slot });
   if (!run.ok) return NextResponse.json({ error: "e-Factura sync failed" }, { status: 500 });
   return NextResponse.json(run.value);
 }
 
 // ── e-Factura purchases ─────────────────────────────────────────────────────
 
+/** «Журнал» line of a purchases run: invoices to review first, their lines in brackets. */
+export function purchasesSummary(r: PurchaseSyncResult): string {
+  return (
+    `найдено: ${r.discovered}, новых фактур: ${r.imported}, строк проведено авто: ${r.autoPosted}` +
+    `, фактур к разбору: ${r.needsReviewInvoices} (строк: ${r.needsReview})` +
+    (r.failedDetails > 0 ? `, не скачано XML: ${r.failedDetails}` : "") +
+    (r.stoppedByTime ? `; ${STOPPED_BY_TIME_RU}` : "")
+  );
+}
+
 /**
  * Incoming supplier invoices (we are the buyer): import new e-Factura invoices
- * and auto-post lines covered by trusted supplier mappings.
+ * and auto-post lines covered by trusted supplier mappings (same time budget).
  */
+export async function runEfacturaPurchasesJob(deps: JobBudgetDeps = {}): Promise<JobOutcome<PurchaseSyncResult>> {
+  const result = await syncPurchaseInvoices({ shouldStop: makeShouldStop(deps) });
+  if (result.skipped) return { value: result, skipped: result.skipped };
+  return { value: result, summary: purchasesSummary(result) };
+}
+
 export async function handleEfacturaPurchasesCron(request: NextRequest, slot: JobSlot): Promise<NextResponse> {
   const denied = cronUnauthorized(request);
   if (denied) return denied;
 
-  const run = await trackJob(
-    "efactura_purchases",
-    async () => {
-      const result = await syncPurchaseInvoices();
-      if (result.skipped) return { value: result, skipped: result.skipped };
-      return {
-        value: result,
-        summary:
-          `найдено: ${result.discovered}, новых фактур: ${result.imported}, проведено авто: ${result.autoPosted}` +
-          `, к разбору: ${result.needsReview}` +
-          (result.failedDetails > 0 ? `, не скачано XML: ${result.failedDetails}` : ""),
-      };
-    },
-    { slot },
-  );
+  const run = await trackJob("efactura_purchases", () => runEfacturaPurchasesJob(), { slot });
   if (!run.ok) return NextResponse.json({ error: "purchase_sync_failed" }, { status: 500 });
   return NextResponse.json({ ok: true, ...run.value });
 }

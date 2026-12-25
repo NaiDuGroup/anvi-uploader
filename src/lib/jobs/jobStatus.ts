@@ -21,6 +21,39 @@ export const JOB_ENTITY_TYPE = "job";
 export const JOB_STALE_HOURS = 26;
 const HOUR_MS = 3_600_000;
 
+/**
+ * A run is written as «started» before it begins and updated when it ends. A
+ * started row older than this never finished: Vercel killed the function at
+ * its 5-minute limit (maxDuration 300 s), so it counts as a failed run.
+ */
+export const JOB_ABORTED_AFTER_MS = 10 * 60_000;
+/** Log / alert text of such a killed run. */
+export const JOB_ABORTED_TEXT_RU = "оборван (не закончил за 5 минут)";
+
+/** `details.state` of a run row: written before the task, then replaced by «finished». */
+export const JOB_RUN_STATE_STARTED = "started";
+export const JOB_RUN_STATE_FINISHED = "finished";
+
+/** Outcome of the newest run as shown to people. */
+export type JobRunState = "ok" | "failed" | "aborted" | "running";
+
+/**
+ * Reads one `job_run` row's details: finished ok / failed, still running
+ * (started less than {@link JOB_ABORTED_AFTER_MS} ago) or aborted (started
+ * long ago and never finished). `at` = the row's own time, used when the
+ * details carry no startedAt.
+ */
+export function jobRunState(details: Record<string, unknown> | null | undefined, at: Date | string | null, now: Date = new Date()): JobRunState {
+  const d = details ?? {};
+  if (d.ok === true) return "ok";
+  if (d.state === JOB_RUN_STATE_STARTED && typeof d.ok !== "boolean") {
+    const started = typeof d.startedAt === "string" ? Date.parse(d.startedAt) : at ? new Date(at).getTime() : NaN;
+    if (!Number.isFinite(started)) return "aborted";
+    return now.getTime() - started > JOB_ABORTED_AFTER_MS ? "aborted" : "running";
+  }
+  return "failed";
+}
+
 /** What the «Данные обновлены» strip gets per job. */
 export interface JobStatusDto {
   job: JobKey;
@@ -30,9 +63,12 @@ export interface JobStatusDto {
   lastOkSkipped: string | null;
   /** Newest run of any outcome. */
   lastRunAt: string | null;
+  /** false when the newest run failed or was aborted; null while it is still running (or none yet). */
   lastRunOk: boolean | null;
-  /** Error text of the newest run when it failed. */
+  /** Error text of the newest run when it failed (aborted: {@link JOB_ABORTED_TEXT_RU}). */
   lastError: string | null;
+  /** Outcome of the newest run (null = no run recorded yet). */
+  lastRunState: JobRunState | null;
 }
 
 export interface DataFreshnessResponse {
@@ -93,10 +129,15 @@ export function formatJobFailedAlert(job: JobKey, error: string): string {
 }
 
 /** Telegram text (HTML) for the watchdog: jobs without a successful run for > 26 h. */
-export function formatStaleJobsAlert(stale: readonly { job: JobKey; lastOkAt: string | null }[]): string {
+export function formatStaleJobsAlert(
+  stale: readonly { job: JobKey; lastOkAt: string | null; lastRunState?: JobRunState | null; lastRunAt?: string | null }[],
+): string {
   const rows = stale.map(
     (s) =>
-      `• ${JOB_NAMES_RU[s.job]}: ${s.lastOkAt ? `не обновлялось с ${formatChisinauShort(s.lastOkAt)}` : "ещё ни разу не загружалось"}`,
+      `• ${JOB_NAMES_RU[s.job]}: ${s.lastOkAt ? `не обновлялось с ${formatChisinauShort(s.lastOkAt)}` : "ещё ни разу не загружалось"}` +
+      (s.lastRunState === "aborted"
+        ? `; последний запуск${s.lastRunAt ? ` ${formatChisinauShort(s.lastRunAt)}` : ""} ${JOB_ABORTED_TEXT_RU}`
+        : ""),
   );
   return [
     `⚠️ <b>Данные в бухгалтерии устарели</b> (больше ${JOB_STALE_HOURS} ч без успешной загрузки):`,
@@ -109,11 +150,11 @@ export function formatStaleJobsAlert(stale: readonly { job: JobKey; lastOkAt: st
  * Watchdog decision: stale jobs that were not alerted yet today (Chișinău day).
  * `alertedAt` = newest watchdog alert per job.
  */
-export function staleJobsToAlert(
-  statuses: readonly Pick<JobStatusDto, "job" | "lastOkAt">[],
+export function staleJobsToAlert<S extends Pick<JobStatusDto, "job" | "lastOkAt">>(
+  statuses: readonly S[],
   alertedAt: Readonly<Partial<Record<JobKey, string | Date | null>>>,
   now: Date = new Date(),
-): { job: JobKey; lastOkAt: string | null }[] {
+): S[] {
   const today = chisinauDay(now);
   return statuses
     .filter((s) => isStale(s.lastOkAt, now))
@@ -122,8 +163,7 @@ export function staleJobsToAlert(
       if (!a) return true;
       const d = typeof a === "string" ? new Date(a) : a;
       return Number.isNaN(d.getTime()) || chisinauDay(d) !== today;
-    })
-    .map((s) => ({ job: s.job, lastOkAt: s.lastOkAt }));
+    });
 }
 
 /**

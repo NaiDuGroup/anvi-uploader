@@ -250,15 +250,20 @@ export async function applyMappings(invoiceId: string, costsIncludeVat: boolean)
 
 export type InvoiceIdentity = { seria: string; number: string; status: number };
 
-/** Lists invoice identities (no totals) issued in the range, per e-Factura status. */
+/**
+ * Lists invoice identities (no totals) issued in the range, per e-Factura status.
+ * `shouldStop` (time budget) is checked before each search call.
+ */
 export async function discoverPurchaseInvoices(
   client: EFacturaClient,
   range: { issuedFrom: Date; issuedTo: Date; statuses?: readonly number[] },
+  shouldStop?: () => boolean,
 ): Promise<InvoiceIdentity[]> {
   if (!client.searchInvoices) return [];
   const { issuedFrom, issuedTo } = range;
   const found: InvoiceIdentity[] = [];
   for (const invoiceStatus of range.statuses ?? INCOMING_STATUSES) {
+    if (shouldStop?.()) break;
     const rows = await client.searchInvoices({ invoiceStatus, issuedFrom, issuedTo });
     for (const r of rows) {
       if (r.seria && r.number) found.push({ seria: r.seria, number: r.number, status: r.status });
@@ -271,9 +276,13 @@ export async function discoverPurchaseInvoices(
  * Pulls incoming supplier invoices (we are the buyer) from e-Factura, stores
  * their lines and auto-posts lines covered by trusted supplier mappings.
  * Idempotent: re-running only refreshes statuses and resumes pending work.
+ *
+ * `shouldStop` (the cron's time budget) is checked before every SOAP call and
+ * before each invoice's mapping pass: once true, the run keeps what it saved
+ * and returns `stoppedByTime` (the rest resumes next run).
  */
 export async function syncPurchaseInvoices(
-  options: { lookbackDays?: number; statuses?: readonly number[] } = {},
+  options: { lookbackDays?: number; statuses?: readonly number[]; shouldStop?: () => boolean } = {},
 ): Promise<PurchaseSyncResult> {
   const result: PurchaseSyncResult = {
     skipped: null,
@@ -282,8 +291,14 @@ export async function syncPurchaseInvoices(
     autoPosted: 0,
     autoIgnored: 0,
     needsReview: 0,
+    needsReviewInvoices: 0,
     remainingDetails: 0,
     failedDetails: 0,
+    stoppedByTime: false,
+  };
+  const shouldStop = (): boolean => {
+    if (options.shouldStop?.()) result.stoppedByTime = true;
+    return result.stoppedByTime;
   };
 
   const client: EFacturaClient | null = getEFacturaBuyerClient();
@@ -295,7 +310,7 @@ export async function syncPurchaseInvoices(
     issuedFrom,
     issuedTo: new Date(),
     statuses: options.statuses,
-  });
+  }, shouldStop);
   result.discovered = identities.length;
 
   for (const id of identities) {
@@ -313,7 +328,10 @@ export async function syncPurchaseInvoices(
     select: { id: true, seria: true, number: true },
   });
 
+  let attempted = 0;
   for (const inv of pending.slice(0, MAX_DETAIL_FETCHES)) {
+    if (shouldStop()) break;
+    attempted += 1;
     try {
       const full = await client.getInvoiceBySeriaNumber(inv.seria, inv.number);
       const xml: string | null = typeof full?.raw === "string" ? full.raw : null;
@@ -333,7 +351,7 @@ export async function syncPurchaseInvoices(
       result.failedDetails += 1;
     }
   }
-  result.remainingDetails = Math.max(0, pending.length - MAX_DETAIL_FETCHES);
+  result.remainingDetails = Math.max(0, pending.length - attempted);
 
   const openWhere = {
     detailsFetchedAt: { not: null },
@@ -354,11 +372,17 @@ export async function syncPurchaseInvoices(
   const open = await prisma.purchaseInvoice.findMany({ where: openWhere, select: { id: true } });
   const costsIncludeVat: boolean = await purchaseCostsIncludeVat();
   for (const inv of open) {
+    if (shouldStop()) break;
+    let review = false;
     for (const outcome of await applyMappings(inv.id, costsIncludeVat)) {
       if (outcome === "posted") result.autoPosted += 1;
       else if (outcome === "ignored") result.autoIgnored += 1;
-      else result.needsReview += 1;
+      else {
+        result.needsReview += 1;
+        review = true;
+      }
     }
+    if (review) result.needsReviewInvoices += 1;
   }
 
   return result;

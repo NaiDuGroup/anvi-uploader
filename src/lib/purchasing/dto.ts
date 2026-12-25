@@ -35,10 +35,15 @@ export type PurchaseSyncResult = {
   imported: number;
   autoPosted: number;
   autoIgnored: number;
+  /** Invoice LINES left for a person to review (after auto-posting). */
   needsReview: number;
+  /** Invoices with at least one such line («фактур к разбору»). */
+  needsReviewInvoices: number;
   remainingDetails: number;
   /** Invoices whose XML could not be fetched or stored this run (retried next run). */
   failedDetails: number;
+  /** The cron's time budget ran out: the rest waits for the next run. */
+  stoppedByTime: boolean;
 };
 
 export enum PurchaseSyncFailure {

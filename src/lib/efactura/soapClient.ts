@@ -267,6 +267,8 @@ export function createSoapEFacturaClient(
   async function listArchivedInvoices(options?: {
     issuedFrom?: Date;
     issuedTo?: Date;
+    shouldStop?: () => boolean;
+    onPage?: (invoices: EFacturaInvoice[]) => Promise<void>;
   }): Promise<EFacturaInvoice[]> {
     // ArchivedRequest: { ActorRole, IssuedOn?{StartDate,EndDate}, Page }.
     // IMPORTANT: the service 500s on Page=0 and on a bare EndDate; pages are
@@ -286,6 +288,7 @@ export function createSoapEFacturaClient(
         : "";
 
     for (let page = 1; page <= 200; page++) {
+      if (options?.shouldStop?.()) break;
       const xml = await call(
         "GetArchivedInvoices",
         `<d:ActorRole>${actorRole}</d:ActorRole>${issuedOn}<d:Page>${page}</d:Page>`,
@@ -295,14 +298,16 @@ export function createSoapEFacturaClient(
       const blocks = extractAll(results, "Invoice");
       if (blocks.length === 0) break;
 
-      let added = 0;
+      const fresh: EFacturaInvoice[] = [];
       for (const inv of parseInvoiceIdentityBlocks(blocks)) {
         const key = `${inv.seria}/${inv.number}`;
         if (seen.has(key)) continue;
         seen.add(key);
-        added++;
+        fresh.push(inv);
         out.push(inv);
       }
+      const added = fresh.length;
+      if (added > 0 && options?.onPage) await options.onPage(fresh);
       // A page with only duplicates means the service ignores paging for this
       // query (single-page result) — stop to avoid an infinite loop.
       if (added === 0) break;

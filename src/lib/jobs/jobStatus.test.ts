@@ -7,6 +7,7 @@ import {
   formatStaleJobsAlert,
   isJobKey,
   isStale,
+  jobRunState,
   staleJobsToAlert,
 } from "./jobStatus";
 import { describeJob, freshnessLabels } from "./freshnessLabels";
@@ -29,6 +30,24 @@ describe("staleness (26 h)", () => {
     expect(isJobKey("efactura_sales")).toBe(true);
     expect(isJobKey("maib_statements")).toBe(true);
     expect(isJobKey("bank_api_import")).toBe(false);
+  });
+});
+
+describe("run state of a job_run row", () => {
+  const now = new Date("2026-12-25T04:20:00Z");
+  it("finished rows: ok / failed (old rows without state too)", () => {
+    expect(jobRunState({ ok: true }, null, now)).toBe("ok");
+    expect(jobRunState({ state: "finished", ok: false }, null, now)).toBe("failed");
+    expect(jobRunState({ ok: false }, null, now)).toBe("failed");
+    expect(jobRunState(null, null, now)).toBe("failed");
+  });
+  it("started rows: running up to 10 min, then aborted", () => {
+    expect(jobRunState({ state: "started", ok: null, startedAt: "2026-12-25T04:11:00Z" }, null, now)).toBe("running");
+    expect(jobRunState({ state: "started", ok: null, startedAt: "2026-12-25T04:10:00Z" }, null, now)).toBe("running");
+    expect(jobRunState({ state: "started", ok: null, startedAt: "2026-12-25T04:09:59Z" }, null, now)).toBe("aborted");
+    // No startedAt: the row time decides.
+    expect(jobRunState({ state: "started", ok: null }, new Date("2026-12-25T04:00:00Z"), now)).toBe("aborted");
+    expect(jobRunState({ state: "started", ok: null }, null, now)).toBe("aborted");
   });
 });
 
@@ -92,6 +111,14 @@ describe("alert texts", () => {
     expect(text).toContain("e-Factura продажи: не обновлялось с 20.12 06:02");
     expect(text).toContain("Банк maib: ещё ни разу не загружалось");
   });
+  it("stale list names a killed last run", () => {
+    const text = formatStaleJobsAlert([
+      { job: "efactura_sales", lastOkAt: "2026-12-20T04:02:00Z", lastRunState: "aborted", lastRunAt: "2026-12-25T04:00:00Z" },
+      { job: "efactura_purchases", lastOkAt: "2026-12-20T05:30:00Z", lastRunState: "failed", lastRunAt: "2026-12-25T05:30:00Z" },
+    ]);
+    expect(text).toContain("e-Factura продажи: не обновлялось с 20.12 06:02; последний запуск 25.12 06:00 оборван (не закончил за 5 минут)");
+    expect(text).toContain("e-Factura закупки: не обновлялось с 20.12 07:30\n");
+  });
 });
 
 describe("cleanJobError", () => {
@@ -112,7 +139,7 @@ describe("cleanJobError", () => {
 describe("«Данные обновлены» items", () => {
   const L = freshnessLabels("ru");
   const now = new Date("2026-12-25T10:00:00Z");
-  const base = { job: "efactura_sales" as const, lastOkSkipped: null, lastRunAt: null, lastRunOk: null, lastError: null };
+  const base = { job: "efactura_sales" as const, lastOkSkipped: null, lastRunAt: null, lastRunOk: null, lastError: null, lastRunState: null };
   it("fresh", () => {
     expect(describeJob({ ...base, lastOkAt: "2026-12-25T04:02:00Z", lastRunAt: "2026-12-25T04:02:00Z", lastRunOk: true }, L, now)).toEqual({
       text: "e-Factura продажи · 25.12 06:02",
@@ -140,6 +167,22 @@ describe("«Данные обновлены» items", () => {
     );
     expect(d.tone).toBe("ok");
     expect(d.title).toBe("Последняя попытка 25.12 10:00 не прошла: timeout");
+  });
+  it("killed run: amber dot via lastRunOk=false, localized «оборвана» in the tooltip", () => {
+    const s = {
+      ...base,
+      lastOkAt: "2026-12-24T09:00:00Z",
+      lastRunAt: "2026-12-25T04:00:00Z",
+      lastRunOk: false,
+      lastError: "оборван (не закончил за 5 минут)",
+      lastRunState: "aborted" as const,
+    };
+    expect(describeJob(s, L, now)).toEqual({
+      text: "e-Factura продажи · 24.12 11:00",
+      tone: "ok",
+      title: "Последняя попытка 25.12 06:00 не прошла: оборвана — не закончила за 5 минут",
+    });
+    expect(describeJob(s, freshnessLabels("en"), now).title).toBe("Last attempt 25.12 06:00 failed: cut off — did not finish within 5 minutes");
   });
   it("never loaded / switched off", () => {
     expect(describeJob({ ...base, lastOkAt: null }, L, now)).toMatchObject({ text: "e-Factura продажи · ещё не загружалось", tone: "stale" });
