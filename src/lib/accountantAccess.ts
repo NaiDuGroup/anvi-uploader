@@ -41,6 +41,8 @@ const READ_PATTERNS: readonly RegExp[] = [
   /^\/api\/admin\/bookkeeping\/payables$/,
   // Stage 4: «Платёжки» list (creating, review, refresh, cancel, BIC stay super admin: POST / PUT → refused)
   /^\/api\/admin\/bookkeeping\/supplier-payments$/,
+  // Stage 5: «Итоги» (profit, money by bank, top clients; read-only by design)
+  /^\/api\/admin\/bookkeeping\/results$/,
   // Сверка
   /^\/api\/admin\/bank-statements$/,
   new RegExp(`^/api/admin/bank-statements/${SEG}$`),

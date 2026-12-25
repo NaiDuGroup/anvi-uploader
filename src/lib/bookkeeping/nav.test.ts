@@ -22,6 +22,8 @@ describe("«Бухгалтерия» tabs", () => {
     expect(bookkeepingTabOf("/admin/bookkeeping/documents/bank")).toBe("documents");
     expect(bookkeepingTabOf("/admin/bookkeeping/documents/journal/")).toBe("documents");
     expect(bookkeepingTabOf("/admin/bookkeeping/questions")).toBe("questions");
+    expect(bookkeepingTabOf("/admin/bookkeeping/results")).toBe("results");
+    expect(R.results).toBe("/admin/bookkeeping/results");
     expect(bookkeepingTabOf("/admin/orders")).toBeNull();
     expect(bookkeepingTabOf("/admin/bookkeepingx")).toBeNull();
   });

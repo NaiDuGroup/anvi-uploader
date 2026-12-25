@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { CalendarCheck, Eye, FolderOpen, MessageCircleQuestion, Truck, Users } from "lucide-react";
+import { CalendarCheck, Eye, FolderOpen, MessageCircleQuestion, TrendingUp, Truck, Users } from "lucide-react";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import { cn } from "@/lib/utils";
 import { isAccountant } from "@/lib/roles";
@@ -18,6 +18,7 @@ const TABS: Array<{ key: BookkeepingTab; href: string; Icon: typeof Users; compa
   { key: "clients", href: BOOKKEEPING_ROUTES.clients, Icon: Users },
   { key: "suppliers", href: BOOKKEEPING_ROUTES.suppliers, Icon: Truck },
   { key: "documents", href: BOOKKEEPING_ROUTES.docsSales, Icon: FolderOpen },
+  { key: "results", href: BOOKKEEPING_ROUTES.results, Icon: TrendingUp },
   /** Icon + badge only (label from lg up), so the row still fits a phone. */
   { key: "questions", href: BOOKKEEPING_ROUTES.questions, Icon: MessageCircleQuestion, compact: true },
 ];

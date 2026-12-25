@@ -16,7 +16,7 @@ const ruPlural = (n: number, one: string, few: string, many: string): string => 
 
 export interface BookkeepingLabels {
   subtitle: string;
-  tabs: { today: string; clients: string; suppliers: string; documents: string; questions: string };
+  tabs: { today: string; clients: string; suppliers: string; documents: string; results: string; questions: string };
   sub: {
     clientsDebts: string;
     clientsChecks: string;
@@ -171,7 +171,7 @@ const CHECKS_EN: Record<CheckType, string> = {
 
 const RU: BookkeepingLabels = {
   subtitle: "Кто кому должен, что сделать сегодня, документы для бухгалтера",
-  tabs: { today: "Сегодня", clients: "Клиенты", suppliers: "Поставщики", documents: "Документы", questions: "Вопросы бухгалтеру" },
+  tabs: { today: "Сегодня", clients: "Клиенты", suppliers: "Поставщики", documents: "Документы", results: "Итоги", questions: "Вопросы бухгалтеру" },
   sub: {
     clientsDebts: "Долги клиентов",
     clientsChecks: "Проверить ошибки",
@@ -324,7 +324,7 @@ const RU: BookkeepingLabels = {
 
 const RO: BookkeepingLabels = {
   subtitle: "Cine cui datorează, ce e de făcut azi, documente pentru contabil",
-  tabs: { today: "Azi", clients: "Clienți", suppliers: "Furnizori", documents: "Documente", questions: "Întrebări contabilului" },
+  tabs: { today: "Azi", clients: "Clienți", suppliers: "Furnizori", documents: "Documente", results: "Rezultate", questions: "Întrebări contabilului" },
   sub: {
     clientsDebts: "Datoriile clienților",
     clientsChecks: "De verificat",
@@ -476,7 +476,7 @@ const RO: BookkeepingLabels = {
 
 const EN: BookkeepingLabels = {
   subtitle: "Who owes whom, today's tasks, documents for the accountant",
-  tabs: { today: "Today", clients: "Clients", suppliers: "Suppliers", documents: "Documents", questions: "Questions for accountant" },
+  tabs: { today: "Today", clients: "Clients", suppliers: "Suppliers", documents: "Documents", results: "Results", questions: "Questions for accountant" },
   sub: {
     clientsDebts: "Client debts",
     clientsChecks: "To check",

@@ -1,5 +1,5 @@
 /**
- * «Бухгалтерия» structure (stage 1): four top tabs + «Вопросы бухгалтеру», their
+ * «Бухгалтерия» structure (stage 1, «Итоги» since stage 5): five top tabs + «Вопросы бухгалтеру», their
  * sub-pages, and where the old URLs now lead. Pure (used by pages, the layout
  * and tests).
  */
@@ -25,10 +25,12 @@ export const BOOKKEEPING_ROUTES = {
   docsStatements: `${BK}/documents/statements`,
   docsBalances: `${BK}/documents/balances`,
   docsJournal: `${BK}/documents/journal`,
+  /** Stage 5: «Итоги» (profit by month, money by bank, top clients). */
+  results: `${BK}/results`,
   questions: `${BK}/questions`,
 } as const;
 
-export type BookkeepingTab = "today" | "clients" | "suppliers" | "documents" | "questions";
+export type BookkeepingTab = "today" | "clients" | "suppliers" | "documents" | "results" | "questions";
 
 const under = (p: string, base: string) => p === base || p.startsWith(`${base}/`);
 
@@ -37,6 +39,7 @@ export function bookkeepingTabOf(pathname: string): BookkeepingTab | null {
   const p = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
   if (!under(p, BK)) return null;
   if (under(p, `${BK}/questions`)) return "questions";
+  if (under(p, `${BK}/results`)) return "results";
   if (under(p, `${BK}/clients`)) return "clients";
   // Firm card: shown as a client or supplier card; the tab is chosen by the page (?from=).
   if (under(p, `${BK}/settlements`)) return "clients";
