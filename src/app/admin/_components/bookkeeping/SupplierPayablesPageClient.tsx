@@ -427,7 +427,7 @@ function SupplierCard({
                     >
                       {P.beforeStartChip}
                     </span>
-                  ) : null}
+                  ) : null}{" "}
                   {i.days !== null ? (
                     <span className={cn("ml-1.5 whitespace-nowrap text-xs", i.due ? "font-medium text-amber-700" : "text-gray-500")}>
                       {P.days(i.days)}

@@ -1154,7 +1154,7 @@ function QueueTable({
             <tr>
               <th className={TH}>{L.colDate}</th>
               <th className={TH}>{L.colPayer}</th>
-              <th className={cn(TH, "hidden lg:table-cell")}>{L.colPurpose}</th>
+              <th className={cn(TH, "hidden xl:table-cell")}>{L.colPurpose}</th>
               <th className={cn(TH, "text-right")}>{L.colAmount}</th>
               <th className={TH}>{L.colSuggestion}</th>
               <th className={cn(TH, "text-right")}>{L.colActions}</th>
@@ -1175,8 +1175,12 @@ function QueueTable({
                     <div className="text-xs text-gray-500">
                       {tx.counterpartyIdno ?? ""}
                     </div>
+                    {/* 1024–1279 px: the purpose sits under the payer (its own column from xl). */}
+                    {tx.purpose ? (
+                      <div className="mt-0.5 line-clamp-2 max-w-[16rem] text-xs text-gray-400 xl:hidden">{tx.purpose}</div>
+                    ) : null}
                   </td>
-                  <td className={cn(TD, "hidden max-w-xs text-xs text-gray-500 lg:table-cell")}>
+                  <td className={cn(TD, "hidden max-w-xs text-xs text-gray-500 xl:table-cell")}>
                     {tx.purpose ?? "—"}
                   </td>
                   <td className={cn(TD, "whitespace-nowrap text-right font-medium")}>
