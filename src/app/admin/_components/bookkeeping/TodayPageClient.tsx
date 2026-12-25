@@ -195,10 +195,10 @@ export default function TodayPageClient({ role }: { role: string }) {
           title={T.suppliers.title}
           count={data.suppliersToPay ? data.suppliersToPay.count : null}
           countTone="bg-rose-100 text-rose-800"
-          hint={T.suppliers.hint}
+          hint={T.suppliers.hint(data.supplierTermDays ?? 30)}
           emptyText={T.suppliers.empty}
           empty={data.suppliersToPay !== null && data.suppliersToPay.count === 0}
-          href={R.suppliers}
+          href={`${R.suppliers}?filter=due`}
           hrefLabel={T.seeAll}
           aside={
             data.suppliersToPay ? (
@@ -211,7 +211,7 @@ export default function TodayPageClient({ role }: { role: string }) {
               {data.suppliersToPay.items.map((i) => (
                 <BlockRow
                   key={i.idno || i.name}
-                  href={i.idno ? firmCardHref(i.idno, "suppliers", "supplier-match") : R.suppliers}
+                  href={i.idno ? `${R.suppliers}?filter=due&q=${encodeURIComponent(i.idno)}` : R.suppliers}
                   title={i.name}
                   sub={T.suppliers.line(i.ageDays, i.invoices)}
                   amount={money(i.amount)}
@@ -223,18 +223,40 @@ export default function TodayPageClient({ role }: { role: string }) {
         </TodayBlock>
 
         <div className="space-y-4">
-          {/* 6. Закупки к разбору */}
+          {/* 6. Оплаты поставщикам на подтверждение */}
+          {data.supplierPayments ? (
+            <TodayBlock
+              title={T.supplierPayments.title}
+              count={data.supplierPayments.count}
+              countTone="bg-sky-100 text-sky-800"
+              hint={T.supplierPayments.hint}
+              emptyText={T.supplierPayments.empty}
+              empty={data.supplierPayments.count === 0}
+              href={`${R.suppliers}#pending`}
+              hrefLabel={T.seeAll}
+            />
+          ) : null}
+
+          {/* 7. Закупки к разбору */}
           <TodayBlock
             title={T.purchases.title}
             count={data.purchasesToReview.count}
-            hint={`${T.purchases.hint} ${T.purchases.count(data.purchasesToReview.count)}`}
+            hint={
+              data.purchasesToReview.suppliers !== undefined
+                ? T.purchases.bySuppliers(
+                    data.purchasesToReview.count,
+                    data.purchasesToReview.suppliers,
+                    data.purchasesToReview.withoutRule ?? 0,
+                  )
+                : `${T.purchases.hint} ${T.purchases.count(data.purchasesToReview.count)}`
+            }
             emptyText={T.purchases.empty}
             empty={data.purchasesToReview.count === 0}
-            href={R.suppliersInvoices}
+            href={R.suppliersReview}
             hrefLabel={T.seeAll}
           />
 
-          {/* 7. Вопросы бухгалтеру */}
+          {/* 8. Вопросы бухгалтеру */}
           <TodayBlock
             title={T.questions.title}
             count={data.questions.open + data.questions.answered}
