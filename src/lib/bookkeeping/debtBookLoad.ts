@@ -25,6 +25,8 @@ import {
   type SupplierSummary,
   type TodayResponse,
 } from "./debtBook";
+import { countPurchaseReview } from "@/lib/purchasing/supplierRulesApply";
+import { todaySupplierBlocks } from "./payablesLoad";
 import { loadLastReminders, loadPausedIdnos, loadReminderSettings } from "./reminderLoad";
 import type { LastReminder } from "./reminders";
 
@@ -100,12 +102,24 @@ export async function loadToday(now: Date = new Date()): Promise<TodayResponse> 
   const [{ report, internals }, queue, purchasesToReview, questions, reminders] = await Promise.all([
     loadSettlementsWithChecksFull(),
     loadQueueCounts(),
-    countOpenPurchaseInvoices(),
+    countPurchaseReview().catch((error) => {
+      console.error("today: purchase review not counted:", error);
+      return null;
+    }),
     countQuestions(),
     loadReminderState(),
   ]);
-  const money = await loadMoney(report, internals);
+  const [money, suppliers] = await Promise.all([
+    loadMoney(report, internals),
+    todaySupplierBlocks({ rows: report.rows, internals, now }).catch((error) => {
+      console.error("today: supplier blocks not built:", error);
+      return null;
+    }),
+  ]);
   return buildToday({
+    suppliersDue: suppliers?.due ?? null,
+    supplierTermDays: suppliers?.termDays,
+    supplierPayments: suppliers ? suppliers.pendingCount : null,
     now,
     paymentTermDays: internals.paymentTermDays,
     rows: report.rows,
@@ -113,7 +127,7 @@ export async function loadToday(now: Date = new Date()): Promise<TodayResponse> 
     signals: report.checks ? report.checks.signals : null,
     money,
     queue,
-    purchasesToReview,
+    purchasesToReview: purchasesToReview ?? (await countOpenPurchaseInvoices()),
     questions: { open: questions.open ?? 0, answered: questions.answered ?? 0 },
     reminders,
   });

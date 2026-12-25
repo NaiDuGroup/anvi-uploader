@@ -30,6 +30,9 @@ const EXPECTED_ALLOWED = [
   // Stage 2 «Напомнить»: dialog data + reminder settings (read-only; sending, contacts and settings stay super admin).
   "GET /api/admin/bookkeeping/reminder-settings",
   "GET /api/admin/bookkeeping/reminders/[idno]",
+  // Stage 3: «К оплате» + «Разбор по поставщикам» (read-only; rules, cutoff, bulk confirm and term stay super admin).
+  "GET /api/admin/bookkeeping/payables",
+  "GET /api/admin/bookkeeping/purchase-review",
   "GET /api/admin/bookkeeping/today",
   "GET /api/admin/file-by-key",
   "GET /api/admin/fiscal-invoices",

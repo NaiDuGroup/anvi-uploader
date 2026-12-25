@@ -17,6 +17,8 @@
  */
 import { creditNoteOffsets } from "./supplierMatch";
 import { isBeforeStart, type Cutover } from "./cutover";
+import { chisinauDaysSince } from "./debtAge";
+import { isSupplierInvoiceDue } from "@/lib/bookkeeping/payables";
 import type { CheckSignal, SettlementRow, VatAnomalyReason } from "./types";
 
 const DAY_MS = 86_400_000;
@@ -115,6 +117,11 @@ export interface ChecksInput {
   suppliers: ReadonlyMap<string, CheckSupplier>;
   /** Supplier matching has run at least once (else 5–6 would flag everything). */
   matchingRan: boolean;
+  /**
+   * «Срок оплаты поставщикам» (accounting settings, default 30): signal 5 flags
+   * invoices older than this many Chișinău days — the same rule as «К оплате».
+   */
+  supplierTermDays?: number;
   cards: { unattributedCount: number; unattributedSum: number; merchantKeys?: readonly string[] };
   lowConfidenceSales: readonly LowConfidenceSale[];
   vatSales: readonly VatSalesInvoice[];
@@ -330,7 +337,12 @@ export function computeChecks(raw: ChecksInput): CheckSignal[] {
         new Map([...paidByInvoice].map(([id, c]) => [id, mdl(c)])),
       );
       const open = s.invoices
-        .filter((inv) => !inv.paidOnSpot && inv.issueDate && nowMs - inv.issueDate.getTime() > STALE_DAYS * DAY_MS)
+        .filter(
+          (inv) =>
+            !inv.paidOnSpot &&
+            inv.issueDate &&
+            isSupplierInvoiceDue(chisinauDaysSince(inv.issueDate, input.now), input.supplierTermDays ?? STALE_DAYS),
+        )
         .map((inv) => ({
           inv,
           left: cents(inv.total) - (paidByInvoice.get(inv.id) ?? 0) - cents(offsets.get(inv.id) ?? 0),

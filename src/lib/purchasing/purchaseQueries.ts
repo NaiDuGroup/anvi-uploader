@@ -131,11 +131,14 @@ export function countOpenPurchaseInvoices(): Promise<number> {
 
 export async function listPurchaseInvoices(
   filter: InvoiceListFilter,
+  /** «Разбор по поставщикам → Смешанный»: one supplier's invoices (IDNO). */
+  supplierIdno?: string | null,
 ): Promise<PurchaseInvoiceListResponse> {
   const openWhere = OPEN_PURCHASE_INVOICE_WHERE;
+  const supplierWhere: Prisma.PurchaseInvoiceWhereInput = supplierIdno ? { supplierIdno } : {};
   const [invoices, openInvoiceCount, openLineCount, lastSync] = await Promise.all([
     prisma.purchaseInvoice.findMany({
-      where: filter === InvoiceListFilter.Open ? openWhere : undefined,
+      where: filter === InvoiceListFilter.Open ? { ...openWhere, ...supplierWhere } : supplierWhere,
       include: { lines: { select: { status: true } } },
       orderBy: [{ issueDate: { sort: "desc", nulls: "first" } }, { createdAt: "desc" }],
       take: 200,

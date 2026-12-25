@@ -440,6 +440,11 @@ export interface SettlementsInternals {
   paymentTermDays: number;
   /** Open sales documents of parties that owe us (payment reminders). */
   openSales: SettlementResult["openSales"];
+  /**
+   * Supplier matching contexts, set by the «Проверить» build (`checksLoad.ts`)
+   * so «Сегодня» reuses them; undefined when the checks did not run.
+   */
+  supplierContexts?: Map<string, import("./supplierMatchLoad").SupplierContext>;
 }
 
 /** An incoming payment as the debt book needs it. */

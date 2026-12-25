@@ -11,6 +11,7 @@ import { computeChecks, LOW_CONFIDENCE, LOW_CONFIDENCE_MONTHS, type LowConfidenc
 import { computeSettlementsReportFull } from "./load";
 import { buildSupplierContexts, loadSupplierAllocations } from "./supplierMatchLoad";
 import type { CheckSignal, SettlementChecks, SettlementsResponse } from "./types";
+import { loadSupplierTermDays } from "./paymentTermLoad";
 
 const num = (d: unknown): number | null => (d == null ? null : Number(d));
 
@@ -20,7 +21,7 @@ async function buildChecks(
 ): Promise<SettlementChecks> {
   const lowSince = new Date();
   lowSince.setUTCMonth(lowSince.getUTCMonth() - LOW_CONFIDENCE_MONTHS);
-  const [allocations, dismissals, lowConf, lineVat, company, operational] = await Promise.all([
+  const [allocations, dismissals, lowConf, lineVat, company, operational, supplierTermDays] = await Promise.all([
     loadSupplierAllocations(),
     prisma.settlementCheckDismissal.findMany(),
     prisma.paymentAllocation.findMany({
@@ -46,6 +47,7 @@ async function buildChecks(
     }),
     getOrCreateCompanyProfile(),
     loadOperationalIdnos(),
+    loadSupplierTermDays(),
   ]);
 
   const ctxs = buildSupplierContexts(
@@ -60,6 +62,8 @@ async function buildChecks(
     },
     allocations,
   );
+  // «Сегодня» reuses the contexts for «К оплате» / «Оплаты на подтверждение» (no second load).
+  internals.supplierContexts = ctxs;
 
   const linesVat = new Map(
     lineVat
@@ -92,6 +96,7 @@ async function buildChecks(
     rows: report.rows,
     suppliers: ctxs,
     matchingRan: allocations.length > 0,
+    supplierTermDays,
     cards: {
       unattributedCount: openCards.length,
       unattributedSum: openCards.reduce((t, c) => t + Math.round(c.amount * 100), 0) / 100,

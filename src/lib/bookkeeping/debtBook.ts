@@ -380,7 +380,12 @@ export interface TodayResponse {
   /** null when the checks could not be built. */
   checks: { count: number; groups: TodayCheckGroup[] } | null;
   suppliersToPay: { count: number; total: number; items: TodaySupplierItem[] } | null;
-  purchasesToReview: { count: number };
+  /** «Срок оплаты поставщикам» behind «Поставщикам к оплате». */
+  supplierTermDays?: number;
+  /** Open purchase invoices; with the stage 3 review: their suppliers and those without a rule. */
+  purchasesToReview: { count: number; suppliers?: number; withoutRule?: number };
+  /** «Оплаты поставщикам на подтверждение» (payments with suggested invoice links); null = not built. */
+  supplierPayments?: { count: number } | null;
   questions: { open: number; answered: number };
 }
 
@@ -412,8 +417,15 @@ export function buildToday(input: {
   signals: readonly CheckSignal[] | null;
   money: readonly MoneyItem[];
   queue: { suggested: number; unmatched: number };
-  purchasesToReview: number;
+  purchasesToReview: number | { invoices: number; suppliers: number; withoutRule: number };
   questions: { open: number; answered: number };
+  /**
+   * Stage 3: suppliers with invoices past «Срок оплаты поставщикам» (replaces the
+   * «Не оплачено поставщику» signals in «Поставщикам к оплате» when given).
+   */
+  suppliersDue?: ReadonlyArray<{ idno: string; name: string; dueAmount: number; oldestDays: number | null; dueCount: number }> | null;
+  supplierTermDays?: number;
+  supplierPayments?: number | null;
   /** Reminder state; omitted = nobody reminded, nobody paused, interval 7. */
   reminders?: { last: ReadonlyMap<string, LastReminder>; paused: ReadonlySet<string>; intervalDays: number };
 }): TodayResponse {
@@ -466,7 +478,19 @@ export function buildToday(input: {
       intervalDays: rem.intervalDays,
     },
     checks: checkSignals ? { count: checkSignals.length, groups: groupChecksByType(checkSignals) } : null,
-    suppliersToPay: unpaid
+    suppliersToPay: input.suppliersDue
+      ? {
+          count: input.suppliersDue.length,
+          total: mdl(input.suppliersDue.reduce((t, s) => t + cents(s.dueAmount), 0)),
+          items: input.suppliersDue.slice(0, TODAY_ITEMS).map((s) => ({
+            idno: s.idno,
+            name: s.name,
+            amount: s.dueAmount,
+            ageDays: s.oldestDays,
+            invoices: s.dueCount,
+          })),
+        }
+      : unpaid
       ? {
           count: unpaid.length,
           total: mdl(unpaid.reduce((t, s) => t + cents(Math.abs(s.amount)), 0)),
@@ -479,7 +503,18 @@ export function buildToday(input: {
           })),
         }
       : null,
-    purchasesToReview: { count: input.purchasesToReview },
+    ...(input.supplierTermDays !== undefined ? { supplierTermDays: input.supplierTermDays } : {}),
+    purchasesToReview:
+      typeof input.purchasesToReview === "number"
+        ? { count: input.purchasesToReview }
+        : {
+            count: input.purchasesToReview.invoices,
+            suppliers: input.purchasesToReview.suppliers,
+            withoutRule: input.purchasesToReview.withoutRule,
+          },
+    ...(input.supplierPayments !== undefined
+      ? { supplierPayments: input.supplierPayments === null ? null : { count: input.supplierPayments } }
+      : {}),
     questions: input.questions,
   };
 }

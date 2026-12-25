@@ -36,6 +36,9 @@ const READ_PATTERNS: readonly RegExp[] = [
   // «Напомнить»: the dialog / contacts (read-only for the accountant; sending is a POST → refused)
   new RegExp(`^/api/admin/bookkeeping/reminders/${SEG}$`),
   /^\/api\/admin\/bookkeeping\/reminder-settings$/,
+  // Stage 3: «Разбор по поставщикам» + «К оплате» (read-only; rules, cutoff, confirms, term stay super admin)
+  /^\/api\/admin\/bookkeeping\/purchase-review$/,
+  /^\/api\/admin\/bookkeeping\/payables$/,
   // Сверка
   /^\/api\/admin\/bank-statements$/,
   new RegExp(`^/api/admin/bank-statements/${SEG}$`),

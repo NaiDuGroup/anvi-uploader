@@ -9,7 +9,7 @@ import { classifySyncFailure, syncFailureDetail } from "@/lib/purchasing/syncFai
 export const runtime = "nodejs";
 export const maxDuration = 300;
 
-/** Incoming supplier invoices (open by default; `?filter=all` for history). */
+/** Incoming supplier invoices (open by default; `?filter=all` for history; `?supplier=<IDNO>` one supplier). */
 export async function GET(request: NextRequest) {
   const user = await getBookkeepingSessionUser();
   if (!user || !canViewBookkeeping(user.role)) {
@@ -19,8 +19,12 @@ export async function GET(request: NextRequest) {
     request.nextUrl.searchParams.get("filter") === InvoiceListFilter.All
       ? InvoiceListFilter.All
       : InvoiceListFilter.Open;
+  const supplier = request.nextUrl.searchParams.get("supplier")?.trim() || null;
+  if (supplier && !/^[0-9A-Za-z]{4,20}$/.test(supplier)) {
+    return NextResponse.json({ error: "invalid_supplier" }, { status: 400 });
+  }
   try {
-    return NextResponse.json(await listPurchaseInvoices(filter));
+    return NextResponse.json(await listPurchaseInvoices(filter, supplier));
   } catch (error) {
     console.error("purchase invoices list:", error);
     if (classifySyncFailure(error) === PurchaseSyncFailure.DatabaseSchemaOutdated) {
