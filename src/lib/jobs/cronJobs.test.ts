@@ -58,7 +58,7 @@ describe("e-Factura sales job time budget", () => {
     const out = await runEfacturaSalesJob();
     expect(m.enrichFiscalInvoiceDetails).toHaveBeenCalledTimes(2);
     expect(m.runAutoMatch).toHaveBeenCalledTimes(1);
-    expect(out.summary).toBe("фактур в e-Factura: 12, сохранено: 12, детали: 70, оплат сопоставлено: 3");
+    expect(out.summary).toBe("найдено в e-Factura: 12 (принятые 12, поиск 0, архив 0), новых из архива: 0, детали: 70, оплат сопоставлено: 3");
     expect(out.value).toMatchObject({ ok: true, stoppedByTime: false });
     // The deadline reaches the SOAP loops.
     expect(typeof m.syncFiscalInvoices.mock.calls[0]![0].shouldStop).toBe("function");
@@ -80,7 +80,7 @@ describe("e-Factura sales job time budget", () => {
     expect(m.enrichFiscalInvoiceDetails).toHaveBeenCalledTimes(2);
     expect(m.runAutoMatch).not.toHaveBeenCalled();
     expect(out.summary).toBe(
-      "фактур в e-Factura: 12, сохранено: 12, детали: 80 (осталось 300), сопоставление оплат — в следующий запуск; остановлено по времени, остаток — в следующий запуск",
+      "найдено в e-Factura: 12 (принятые 12, поиск 0, архив 0), новых из архива: 0, детали: 80 (осталось 300), сопоставление оплат — в следующий запуск; остановлено по времени, остаток — в следующий запуск",
     );
     expect(out.value).toMatchObject({ ok: true, stoppedByTime: true, match: { skipped: "time_budget" } });
   });
@@ -100,8 +100,37 @@ describe("e-Factura sales job time budget", () => {
   });
 
   it("summary wording", () => {
-    expect(salesSummary({ fetched: 1, upserted: 1, enrichProcessed: 0, enrichRemaining: 0, matched: 0, stoppedByTime: false })).toBe(
-      "фактур в e-Factura: 1, сохранено: 1, детали: 0, оплат сопоставлено: 0",
+    const base = {
+      fetched: 1,
+      searchedListed: 0,
+      archivedListed: 0,
+      archivedCreated: 0,
+      statusUpdated: 0,
+      enrichProcessed: 0,
+      enrichRemaining: 0,
+      matched: 0,
+      stoppedByTime: false,
+    };
+    expect(salesSummary(base)).toBe(
+      "найдено в e-Factura: 1 (принятые 1, поиск 0, архив 0), новых из архива: 0, детали: 0, оплат сопоставлено: 0",
+    );
+  });
+
+  it("a run with an empty accepted list still shows what search + archive refreshed", async () => {
+    m.syncFiscalInvoices.mockResolvedValue({
+      ...syncResult(),
+      fetched: 0,
+      upserted: 0,
+      searchedListed: 410,
+      searchedUpserted: 410,
+      archivedListed: 663,
+      archivedCreated: 2,
+      statusUpdated: 1,
+    });
+    m.enrichFiscalInvoiceDetails.mockResolvedValue({ processed: 5, settledFound: 0, retryLater: 0, remaining: 0, stoppedByTime: false });
+    const out = await runEfacturaSalesJob();
+    expect(out.summary).toBe(
+      "найдено в e-Factura: 1073 (принятые 0, поиск 410, архив 663), новых из архива: 2, статус изменился: 1, детали: 5, оплат сопоставлено: 3",
     );
   });
 });

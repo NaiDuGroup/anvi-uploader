@@ -56,16 +56,28 @@ const ENRICH_LIMIT = 50;
 
 /** «Журнал» line of a sales run. */
 export function salesSummary(r: {
+  /** Accepted list (`GetAcceptedInvoices`). */
   fetched: number;
-  upserted: number;
+  /** Rows found by `SearchInvoices` (Sent / Completed folders). */
+  searchedListed: number;
+  /** Rows on the archive pages. */
+  archivedListed: number;
+  /** Archive rows that were not in the table yet. */
+  archivedCreated: number;
+  /** Rows that left the lists and got a new status (rejected / cancelled). */
+  statusUpdated: number;
   enrichProcessed: number;
   enrichRemaining: number;
   /** null = auto-match skipped (no time left; it reruns next time). */
   matched: number | null;
   stoppedByTime: boolean;
 }): string {
+  // The three lists may overlap: «найдено» is what e-Factura returned, not distinct invoices.
+  const found = r.fetched + r.searchedListed + r.archivedListed;
   return (
-    `фактур в e-Factura: ${r.fetched}, сохранено: ${r.upserted}` +
+    `найдено в e-Factura: ${found} (принятые ${r.fetched}, поиск ${r.searchedListed}, архив ${r.archivedListed})` +
+    `, новых из архива: ${r.archivedCreated}` +
+    (r.statusUpdated > 0 ? `, статус изменился: ${r.statusUpdated}` : "") +
     `, детали: ${r.enrichProcessed}${r.enrichRemaining > 0 ? ` (осталось ${r.enrichRemaining})` : ""}` +
     (r.matched === null ? ", сопоставление оплат — в следующий запуск" : `, оплат сопоставлено: ${r.matched}`) +
     (r.stoppedByTime ? `; ${STOPPED_BY_TIME_RU}` : "")
@@ -112,7 +124,10 @@ export async function runEfacturaSalesJob(deps: JobBudgetDeps = {}): Promise<Job
     },
     summary: salesSummary({
       fetched: sync.fetched,
-      upserted: sync.upserted,
+      searchedListed: sync.searchedListed,
+      archivedListed: sync.archivedListed,
+      archivedCreated: sync.archivedCreated,
+      statusUpdated: sync.statusUpdated,
       enrichProcessed,
       enrichRemaining,
       matched: match ? match.applied : null,
