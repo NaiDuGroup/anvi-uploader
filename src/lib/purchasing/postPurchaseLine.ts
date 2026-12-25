@@ -225,6 +225,8 @@ export async function postPurchaseLine(input: PostLineInput): Promise<PostLineRe
         postedAt: new Date(),
         postedAuto: input.auto,
         postedById: input.createdById,
+        // A person decided this line: it no longer belongs to a supplier rule / the cutoff.
+        autoIgnoredBy: null,
       },
     });
     await refreshInvoiceStatus(tx, invoice.id);
@@ -331,6 +333,7 @@ export async function unpostPurchaseLine(params: {
         postedAt: null,
         postedAuto: false,
         postedById: null,
+        autoIgnoredBy: null,
       },
     });
     await refreshInvoiceStatus(tx, line.invoiceId);
