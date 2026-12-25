@@ -23,6 +23,7 @@ import type { CounterpartyCategoryCode } from "@/lib/settlements/types";
 import type { CardPurchase } from "@/lib/settlements/cardPurchases";
 import { effectiveExpenseCategory, type ExpenseCategory } from "@/lib/purchasing/expenseCategories";
 import { PurchaseLineStatus } from "@/lib/purchasing/types";
+import { findNamelessTwinIds, statementAccountScope } from "@/lib/bankStatement/namelessTwins";
 import { classifyBankRow, type BankKind, type BankKindContext } from "./bankKinds";
 import { sideOf, summarizeClients, summarizeSuppliers } from "./debtBook";
 import {
@@ -51,6 +52,8 @@ const BANK_SELECT = {
   purpose: true,
   txTypeCode: true,
   matchStatus: true,
+  statement: { select: { format: true, fileName: true, accountIban: true } },
+  _count: { select: { allocations: true, supplierAllocations: true } },
 } satisfies Prisma.BankTransactionSelect;
 
 type BankRow = Prisma.BankTransactionGetPayload<{ select: typeof BANK_SELECT }>;
@@ -92,6 +95,31 @@ async function loadBankContext(cards: readonly CardPurchase[] | null): Promise<B
   };
 }
 
+/**
+ * «Повторы без названия» of the period: a nameless row that only repeats a
+ * named row of the same account, day, direction and amount (a later maib card
+ * CSV listed the operation again without the payer). Never money: left out of
+ * every sum. Other IGNORED rows stay (own transfers, terminal settlements… are
+ * real money and have their own kinds).
+ */
+function namelessTwinIds(rows: readonly BankRow[]): Set<string> {
+  return findNamelessTwinIds(
+    rows.map((r) => ({
+      id: r.id,
+      scope: statementAccountScope(r.statement),
+      bookingDate: r.bookingDate,
+      direction: r.direction,
+      amount: r.amount.toString(),
+      counterpartyName: r.counterpartyName,
+      counterpartyIdno: r.counterpartyIdno,
+      counterpartyIban: r.counterpartyIban,
+      purpose: r.purpose,
+      matchStatus: r.matchStatus,
+      hasAllocations: r._count.allocations + r._count.supplierAllocations > 0,
+    })),
+  );
+}
+
 /** Bank rows of the period with their kind; non-MDL rows counted apart (never summed). */
 async function loadClassifiedBank(
   period: ResultsPeriod,
@@ -107,7 +135,9 @@ async function loadClassifiedBank(
   ]);
   const out: ClassifiedBankRow[] = [];
   let foreign = 0;
+  const twins = namelessTwinIds(rows);
   for (const r of rows) {
+    if (twins.has(r.id)) continue;
     if ((r.currency ?? "MDL").toUpperCase() !== "MDL") {
       foreign += 1;
       continue;

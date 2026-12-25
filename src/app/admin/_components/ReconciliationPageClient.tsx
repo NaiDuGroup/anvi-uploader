@@ -177,7 +177,12 @@ export default function ReconciliationPageClient({
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data?.error ?? L.uploadFail);
-      toast.success(L.uploadOk(data.insertedCount ?? data.parsedCount ?? 0));
+      toast.success(
+        L.uploadOk(data.insertedCount ?? data.parsedCount ?? 0, {
+          twins: data.namelessTwinCount ?? 0,
+          enriched: data.enrichedCount ?? 0,
+        }),
+      );
       refreshAll();
       // Run auto-match right after a successful upload so only the uncertain
       // transactions remain in the queue for manual review.

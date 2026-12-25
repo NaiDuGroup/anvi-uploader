@@ -225,7 +225,10 @@ export async function handleMaibStatementsCron(request: NextRequest): Promise<Ne
           })),
           match: result.match,
         },
-        summary: `${from} – ${to}: из банка ${result.fetchedTotal}, новых: ${result.insertedTotal}`,
+        summary:
+          `${from} – ${to}: из банка ${result.fetchedTotal}, новых: ${result.insertedTotal}` +
+          (result.namelessTwinsTotal ? `, повторов без названия: ${result.namelessTwinsTotal}` : "") +
+          (result.enrichedTotal ? `, дополнено плательщиком: ${result.enrichedTotal}` : ""),
       };
     },
     { errorText: (e) => (e instanceof MaibApiError ? maibErrorTextRu(e) : e instanceof Error ? e.message : String(e)) },

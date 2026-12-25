@@ -4,10 +4,23 @@
  * `skipDuplicates` on `dedupeKey` (re-imports are idempotent), operational
  * credits (terminal settlements, own transfers…) set to IGNORED, and the raw
  * file archived to R2.
+ *
+ * «Повторы без названия» (`namelessTwins.ts`): a row without any payer
+ * details that repeats a stored named row of the same account, day, direction
+ * and amount is not saved; a named row whose nameless twin is already stored
+ * (and still free: UNMATCHED / IGNORED, no allocations) fills that row in
+ * instead of adding a second one.
  */
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import type { ParsedStatement } from "@/lib/bankStatement";
+import type { NormalizedTransaction, ParsedStatement } from "@/lib/bankStatement";
+import {
+  hasPayerDetails,
+  planNamelessTwins,
+  statementAccountScope,
+  twinGroupKey,
+  type StoredTwinRow,
+} from "@/lib/bankStatement/namelessTwins";
 import { putObjectBuffer, isLocalObjectStorage } from "@/lib/r2";
 import { BANK_STATEMENT_INCLUDE, type BankStatementWithMeta } from "@/lib/reconciliation/serialize";
 import {
@@ -36,7 +49,12 @@ export interface SaveParsedStatementResult {
   statement: BankStatementWithMeta | null;
   insertedCount: number;
   parsedCount: number;
+  /** Rows already stored under the same dedupe key. */
   duplicateCount: number;
+  /** Nameless rows not saved: a named row of the same operation is stored. */
+  namelessTwinCount: number;
+  /** Named rows that filled in a stored nameless row instead of a new row. */
+  enrichedCount: number;
 }
 
 export async function saveParsedStatement(input: SaveParsedStatementInput): Promise<SaveParsedStatementResult> {
@@ -61,8 +79,16 @@ export async function saveParsedStatement(input: SaveParsedStatementInput): Prom
   });
 
   const operationalIdnos = await loadOperationalIdnos();
+  const statusFor = (tx: Pick<NormalizedTransaction, "direction" | "counterpartyIdno">) =>
+    tx.direction === "CREDIT" && isOperationalIdno(tx.counterpartyIdno, operationalIdnos) ? "IGNORED" : "UNMATCHED";
+
+  const twins = await planStatementTwins(
+    parsed.transactions,
+    statementAccountScope({ format: input.format, fileName: input.fileName, accountIban: parsed.accountIban }),
+  );
+  const toInsert = parsed.transactions.filter((tx) => !twins.skipped.has(tx) && !twins.enrich.has(tx));
   const inserted = await prisma.bankTransaction.createMany({
-    data: parsed.transactions.map((tx) => ({
+    data: toInsert.map((tx) => ({
       statementId: statement.id,
       bookingDate: tx.bookingDate,
       valueDate: tx.valueDate,
@@ -77,19 +103,39 @@ export async function saveParsedStatement(input: SaveParsedStatementInput): Prom
       bankRef: tx.bankRef,
       txTypeCode: tx.txTypeCode,
       dedupeKey: tx.dedupeKey,
-      matchStatus:
-        tx.direction === "CREDIT" &&
-        isOperationalIdno(tx.counterpartyIdno, operationalIdnos)
-          ? "IGNORED"
-          : "UNMATCHED",
+      matchStatus: statusFor(tx),
     })),
     skipDuplicates: true,
   });
 
+  // The stored nameless row takes the named row's details and dedupe key (so
+  // re-importing either file stays a no-op); its id, statement and notes stay.
+  // A free twin has no allocations, so its status is reset as for a new row.
+  for (const [tx, id] of twins.enrich) {
+    await prisma.bankTransaction.update({
+      where: { id },
+      data: {
+        counterpartyName: tx.counterpartyName,
+        counterpartyIdno: tx.counterpartyIdno,
+        counterpartyIban: tx.counterpartyIban,
+        purpose: tx.purpose,
+        documentNumber: tx.documentNumber,
+        bankRef: tx.bankRef,
+        txTypeCode: tx.txTypeCode,
+        valueDate: tx.valueDate ?? undefined,
+        dedupeKey: tx.dedupeKey,
+        matchStatus: statusFor(tx),
+        historicalDocument: null,
+      },
+    });
+  }
+
   const counts = {
     insertedCount: inserted.count,
     parsedCount: parsed.transactions.length,
-    duplicateCount: parsed.transactions.length - inserted.count,
+    duplicateCount: toInsert.length - inserted.count,
+    namelessTwinCount: twins.skipped.size,
+    enrichedCount: twins.enrich.size,
   };
 
   if (input.dropIfNothingInserted && inserted.count === 0) {
@@ -124,4 +170,86 @@ export async function saveParsedStatement(input: SaveParsedStatementInput): Prom
     include: BANK_STATEMENT_INCLUDE,
   });
   return { statement: withMeta, ...counts };
+}
+
+interface StatementTwins {
+  /** Incoming nameless rows that repeat a stored named row. */
+  skipped: Set<NormalizedTransaction>;
+  /** Incoming named row → stored nameless twin it fills in. */
+  enrich: Map<NormalizedTransaction, string>;
+}
+
+/**
+ * Applies the «повтор без названия» rule to the rows of one statement that
+ * are not stored yet under their own dedupe key. Only the days, amounts and
+ * directions of those rows are loaded.
+ */
+async function planStatementTwins(transactions: readonly NormalizedTransaction[], scope: string): Promise<StatementTwins> {
+  const result: StatementTwins = { skipped: new Set(), enrich: new Map() };
+  if (transactions.length === 0) return result;
+
+  const storedKeys = new Set<string>();
+  const keys = [...new Set(transactions.map((t) => t.dedupeKey))];
+  for (let i = 0; i < keys.length; i += 1000) {
+    const rows = await prisma.bankTransaction.findMany({
+      where: { dedupeKey: { in: keys.slice(i, i + 1000) } },
+      select: { dedupeKey: true },
+    });
+    for (const r of rows) storedKeys.add(r.dedupeKey);
+  }
+  // New rows, each dedupe key once (the insert skips repeats within the file too).
+  const seen = new Set<string>();
+  const fresh = transactions.filter((t) => {
+    if (storedKeys.has(t.dedupeKey) || seen.has(t.dedupeKey)) return false;
+    seen.add(t.dedupeKey);
+    return true;
+  });
+  if (fresh.length === 0) return result;
+
+  const incoming = fresh.map((t) => ({ ...t, scope }));
+  const groups = new Set(incoming.map(twinGroupKey));
+  const candidates = await prisma.bankTransaction.findMany({
+    where: {
+      bookingDate: { in: [...new Set(fresh.map((t) => t.bookingDate.getTime()))].map((ms) => new Date(ms)) },
+      amount: { in: [...new Set(fresh.map((t) => t.amount))] },
+    },
+    select: {
+      id: true,
+      bookingDate: true,
+      direction: true,
+      amount: true,
+      counterpartyName: true,
+      counterpartyIdno: true,
+      counterpartyIban: true,
+      purpose: true,
+      matchStatus: true,
+      statement: { select: { format: true, fileName: true, accountIban: true } },
+      _count: { select: { allocations: true, supplierAllocations: true } },
+    },
+  });
+  const stored: StoredTwinRow[] = [];
+  for (const c of candidates) {
+    const row: StoredTwinRow = {
+      id: c.id,
+      scope: statementAccountScope(c.statement),
+      bookingDate: c.bookingDate,
+      direction: c.direction,
+      amount: c.amount.toString(),
+      counterpartyName: c.counterpartyName,
+      counterpartyIdno: c.counterpartyIdno,
+      counterpartyIban: c.counterpartyIban,
+      purpose: c.purpose,
+      matchStatus: c.matchStatus,
+      hasAllocations: c._count.allocations + c._count.supplierAllocations > 0,
+    };
+    if (groups.has(twinGroupKey(row))) stored.push(row);
+  }
+  if (stored.length === 0) return result;
+
+  const plan = planNamelessTwins(incoming, stored);
+  for (const i of plan.skip) result.skipped.add(fresh[i]);
+  for (const [i, id] of plan.enrich) {
+    if (hasPayerDetails(fresh[i])) result.enrich.set(fresh[i], id);
+  }
+  return result;
 }

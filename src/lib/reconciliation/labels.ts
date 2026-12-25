@@ -194,7 +194,8 @@ export interface ReconLabels {
   unpaid: string;
   notLinked: string;
   // toasts
-  uploadOk: (n: number) => string;
+  /** `twins`: «повторы без названия» not saved; `enriched`: stored nameless rows filled in. */
+  uploadOk: (n: number, extra?: { twins?: number; enriched?: number }) => string;
   uploadFail: string;
   autoMatchOk: (
     applied: number,
@@ -451,7 +452,11 @@ const RO: ReconLabels = {
   paid: "Achitat (transfer)",
   unpaid: "Neachitat",
   notLinked: "Nelegat",
-  uploadOk: (n) => `Import reușit: ${n} tranzacții.`,
+  uploadOk: (n, x) =>
+    `Import reușit: ${n} tranzacții` +
+    (x?.twins ? `; repetări fără denumire: ${x.twins}` : "") +
+    (x?.enriched ? `; completate cu plătitorul: ${x.enriched}` : "") +
+    ".",
   uploadFail: "Încărcarea a eșuat.",
   autoMatchOk: (a, s, act, rem) => {
     const parts = [`Potrivire automată: ${a} din ${s} aplicate`];
@@ -700,7 +705,11 @@ const RU: ReconLabels = {
   paid: "Оплачено (перевод)",
   unpaid: "Не оплачено",
   notLinked: "Не связан",
-  uploadOk: (n) => `Импортировано: ${n} транзакций.`,
+  uploadOk: (n, x) =>
+    `Импортировано: ${n} транзакций` +
+    (x?.twins ? `; повторов без названия: ${x.twins}` : "") +
+    (x?.enriched ? `; дополнено плательщиком: ${x.enriched}` : "") +
+    ".",
   uploadFail: "Ошибка загрузки.",
   autoMatchOk: (a, s, act, rem) => {
     const parts = [`Авто-сопоставление: применено ${a} из ${s}`];
@@ -949,7 +958,11 @@ const EN: ReconLabels = {
   paid: "Paid (transfer)",
   unpaid: "Unpaid",
   notLinked: "Not linked",
-  uploadOk: (n) => `Imported ${n} transactions.`,
+  uploadOk: (n, x) =>
+    `Imported ${n} transactions` +
+    (x?.twins ? `; repeats without a name: ${x.twins}` : "") +
+    (x?.enriched ? `; filled in with the payer: ${x.enriched}` : "") +
+    ".",
   uploadFail: "Upload failed.",
   autoMatchOk: (a, s, act, rem) => {
     const parts = [`Auto-match: applied ${a} of ${s}`];

@@ -16,6 +16,13 @@
  * multisets (see `historyMatch.ts`), so only the operations really missing
  * (collapsed same-day fees, a lost payment…) are saved — not the whole period
  * again under different document numbers.
+ *
+ * «Повторы без названия» (`bankStatement/namelessTwins.ts`) are handled by
+ * `saveParsedStatement` on real runs: an API row repeating a card-CSV row of
+ * the same card account, day, direction and amount without any payer details
+ * is not saved, and a named API row fills in a nameless card-CSV twin. The
+ * API sends payer names, so in practice only the second case can occur. The
+ * dry run counts by dedupe key only.
  */
 import { prisma } from "@/lib/prisma";
 import { getOrCreateCompanyProfile } from "@/lib/invoice/companyProfile";
@@ -117,6 +124,10 @@ export interface MaibImportAccountResult {
   newCount: number;
   /** Real run: rows actually saved. */
   inserted: number;
+  /** Real run: rows without payer details not saved, a named row of the same operation is stored («повторы без названия»). */
+  namelessTwins: number;
+  /** Real run: named rows that filled in a stored nameless row instead of a new row. */
+  enriched: number;
   statementId: string | null;
   /** Dry run: up to 20 of the new rows. */
   sample: MaibSampleRow[];
@@ -133,6 +144,10 @@ export interface MaibImportResult {
   fetchedTotal: number;
   newTotal: number;
   insertedTotal: number;
+  /** Real run: «повторы без названия» not saved (see `namelessTwins.ts`). */
+  namelessTwinsTotal: number;
+  /** Real run: stored nameless rows filled in with the bank's payer details. */
+  enrichedTotal: number;
   /** All bank rows already stored with a booking date inside the period (any account / source). */
   systemRowsInPeriod: number;
   match: AutoMatchResult | null;
@@ -259,6 +274,8 @@ export async function importFromMaibApi(opts: MaibImportOptions): Promise<MaibIm
           to: result.to,
           fetched: result.fetchedTotal,
           inserted: result.insertedTotal,
+          ...(result.namelessTwinsTotal ? { namelessTwins: result.namelessTwinsTotal } : {}),
+          ...(result.enrichedTotal ? { enriched: result.enrichedTotal } : {}),
           accounts: result.accounts.map((a) => ({
             account: a.accountNumber,
             group: a.group,
@@ -360,6 +377,8 @@ async function runImport(opts: MaibImportOptions): Promise<MaibImportResult> {
       alreadyInSystem: txs.length - fresh.length,
       newCount: fresh.length,
       inserted: 0,
+      namelessTwins: 0,
+      enriched: 0,
       statementId: null,
       sample: opts.dryRun ? fresh.slice(0, SAMPLE_SIZE).map(toSample) : [],
       warnings: parsed?.statement.warnings.map((w) => w.message) ?? [],
@@ -385,14 +404,17 @@ async function runImport(opts: MaibImportOptions): Promise<MaibImportResult> {
         dropIfNothingInserted: true,
       });
       row.inserted = savedStatement.insertedCount;
+      row.namelessTwins = savedStatement.namelessTwinCount;
+      row.enriched = savedStatement.enrichedCount;
       row.statementId = savedStatement.statement?.id ?? null;
     }
     results.push(row);
   }
 
   const insertedTotal = results.reduce((n, r) => n + r.inserted, 0);
+  const enrichedAny = results.some((r) => r.enriched > 0);
   let match: AutoMatchResult | null = null;
-  if (!opts.dryRun && insertedTotal > 0 && opts.runMatch !== false) {
+  if (!opts.dryRun && (insertedTotal > 0 || enrichedAny) && opts.runMatch !== false) {
     try {
       match = await runAutoMatch({ autoApply: true });
     } catch (error) {
@@ -409,6 +431,8 @@ async function runImport(opts: MaibImportOptions): Promise<MaibImportResult> {
     fetchedTotal: results.reduce((n, r) => n + r.fetched, 0),
     newTotal: freshKeys.size,
     insertedTotal,
+    namelessTwinsTotal: results.reduce((n, r) => n + r.namelessTwins, 0),
+    enrichedTotal: results.reduce((n, r) => n + r.enriched, 0),
     systemRowsInPeriod,
     match,
   };

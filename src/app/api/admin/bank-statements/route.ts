@@ -127,6 +127,8 @@ export async function POST(request: NextRequest) {
         insertedCount: saved.insertedCount,
         parsedCount: saved.parsedCount,
         duplicateCount: saved.duplicateCount,
+        namelessTwinCount: saved.namelessTwinCount,
+        enrichedCount: saved.enrichedCount,
         warnings: parsed.warnings,
       },
       { status: 201 },
