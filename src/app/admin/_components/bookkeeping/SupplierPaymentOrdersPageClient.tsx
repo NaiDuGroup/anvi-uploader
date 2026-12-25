@@ -123,7 +123,7 @@ export default function SupplierPaymentOrdersPageClient({ role }: { role: string
       ) : (
         <>
           {/* Desktop table */}
-          <div className="hidden overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm md:block">
+          <div className="hidden overflow-x-auto rounded-xl border border-gray-200 bg-white shadow-sm md:block">
             <table className="w-full text-sm">
               <thead className="bg-gray-50 text-left text-xs font-medium uppercase tracking-wide text-gray-500">
                 <tr>
@@ -133,7 +133,6 @@ export default function SupplierPaymentOrdersPageClient({ role }: { role: string
                   <th className="px-3 py-2 text-right">{T.colAmount}</th>
                   <th className="px-3 py-2">{T.colStatus}</th>
                   <th className="px-3 py-2">{T.colMaib}</th>
-                  {!readOnly ? <th className="px-3 py-2" /> : null}
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
@@ -162,19 +161,19 @@ export default function SupplierPaymentOrdersPageClient({ role }: { role: string
                       {money(o.amount)}
                       {o.paymentType === "URGENT" ? <span className="block text-[11px] font-medium text-rose-700">{SP.review.urgent}</span> : null}
                     </td>
-                    <td className="px-3 py-2.5">
+                    <td className="max-w-[18rem] px-3 py-2.5">
                       <StatusChip status={o.status} text={statusText(o.status)} />
                       {o.linked ? <span className="mt-0.5 block text-xs text-emerald-700">{T.linked}</span> : null}
                       {o.status === "send_unknown" ? <span className="mt-0.5 block text-xs text-orange-800">{T.unknownHint}</span> : null}
                       {o.lastError && o.status !== "send_unknown" ? <span className="mt-0.5 block max-w-[16rem] text-xs text-rose-700">{o.lastError}</span> : null}
                       {o.lastStateAt ? <span className="mt-0.5 block text-[11px] text-gray-400">{T.lastCheck(formatChisinauShort(o.lastStateAt))}</span> : null}
+                      {!readOnly && (o.canRefresh || o.canCancel) ? (
+                        <span className="mt-1.5 block">
+                          <RowActions o={o} busy={busy} T={T} onRefresh={() => void refresh([o.id])} onCancel={() => setCancelFor(o)} configured={data.configured} />
+                        </span>
+                      ) : null}
                     </td>
                     <td className="whitespace-nowrap px-3 py-2.5 text-xs tabular-nums text-gray-600">{o.instructionId ?? "—"}</td>
-                    {!readOnly ? (
-                      <td className="whitespace-nowrap px-3 py-2.5 text-right">
-                        <RowActions o={o} busy={busy} T={T} onRefresh={() => void refresh([o.id])} onCancel={() => setCancelFor(o)} configured={data.configured} />
-                      </td>
-                    ) : null}
                   </tr>
                 ))}
               </tbody>
