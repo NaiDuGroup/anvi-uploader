@@ -53,6 +53,14 @@ export const AUDIT_ACTIONS = [
   "supplier_alloc_bulk_confirm",
   /** «Срок оплаты поставщикам» changed. */
   "supplier_term_set",
+  /** Stage 4: a payment order created in maib business by the API (waits for a signature there). */
+  "supplier_payment_created",
+  /** Stage 4: a payment order the bank refused, or whose sending ended without an answer. */
+  "supplier_payment_failed",
+  /** Stage 4: a payment order changed state (bank state query, statement match, «Отметить отменённой»). */
+  "supplier_payment_status",
+  /** Stage 4: a BIC typed by hand for a supplier's bank account. */
+  "supplier_bic_set",
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];

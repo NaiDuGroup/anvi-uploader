@@ -42,12 +42,15 @@ export async function rememberSupplierBankAccount(input: {
     await prisma.supplierBankAccount.upsert({
       where: { supplierIdno: input.supplierIdno },
       create: { supplierIdno: input.supplierIdno, ...data },
-      update: data,
+      // A BIC typed for another account does not carry over to a new IBAN.
+      update: existing && existing.iban !== account.iban ? { ...data, ...CLEAR_MANUAL_BIC } : data,
     });
   } catch (error) {
     console.error("supplier bank account not saved:", error);
   }
 }
+
+const CLEAR_MANUAL_BIC = { manualBic: null, manualBicBy: null, manualBicAt: null } as const;
 
 interface SectionRow {
   supplier_idno: string;
@@ -74,7 +77,7 @@ export async function loadSupplierBankAccounts(
     const c = byIdno.get(idno);
     const latest = newest?.get(idno) ?? null;
     if (!c || (latest && c.sourceIssueDate && latest > c.sourceIssueDate)) todo.push(idno);
-    if (c) out.set(idno, { iban: c.iban, bankName: c.bankName, bic: c.bic });
+    if (c) out.set(idno, { iban: c.iban, bankName: c.bankName, bic: c.bic, manualBic: c.manualBic });
   }
   if (todo.length === 0) return out;
 
@@ -92,12 +95,14 @@ export async function loadSupplierBankAccounts(
     for (const r of rows) {
       const account = parseSupplierBankAccount(r.section, own);
       if (!account) continue;
-      out.set(r.supplier_idno, { iban: account.iban, bankName: account.bankName, bic: account.bic });
+      const prev = byIdno.get(r.supplier_idno);
+      const keepManual = prev && prev.iban === account.iban ? prev.manualBic : null;
+      out.set(r.supplier_idno, { iban: account.iban, bankName: account.bankName, bic: account.bic, manualBic: keepManual });
       const data = { ...account, sourceInvoiceId: r.id, sourceIssueDate: r.issue_date };
       await prisma.supplierBankAccount.upsert({
         where: { supplierIdno: r.supplier_idno },
         create: { supplierIdno: r.supplier_idno, ...data },
-        update: data,
+        update: prev && prev.iban !== account.iban ? { ...data, ...CLEAR_MANUAL_BIC } : data,
       });
     }
   } catch (error) {

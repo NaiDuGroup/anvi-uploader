@@ -1,8 +1,10 @@
 /**
- * MAIB Business API client — READ-ONLY. Only three calls exist here: the OAuth
- * token, the account list and the account statement. Transfer / payment
- * endpoints of the same API are deliberately not implemented, and `postXml`
- * refuses any path outside the allow-list below.
+ * MAIB Business API client. Calls that exist: the OAuth token, the account
+ * list, the account statement and (bookkeeping stage 4) one ordinary MDL
+ * transfer + its state. A transfer created here only waits in maib business
+ * for the owner's signature: nothing here can sign it. Every other transfer /
+ * payment endpoint of the API (between own accounts, treasury, FX, signing) is
+ * refused by the allow-list below, enforced in every POST.
  */
 import type { MaibApiConfig } from "./config";
 import { MaibApiError } from "./errors";
@@ -11,8 +13,14 @@ import { escapeXml, parseXml, xmlChild, xmlText, XmlParseError, type XmlNode } f
 export const MAIB_ALLOWED_API_PATHS = [
   "/api/customer-accounts-queries",
   "/api/account-statement-queries",
+  /** Stage 4: one ordinary MDL transfer to a supplier (waits for a signature in maib business). */
+  "/api/transfers/mdl/ordinary",
+  /** Stage 4: state of transfers created above (read only). */
+  "/api/transfers/state-queries",
 ] as const;
 export type MaibApiPath = (typeof MAIB_ALLOWED_API_PATHS)[number];
+export const MAIB_TRANSFER_CREATE_PATH = "/api/transfers/mdl/ordinary" satisfies MaibApiPath;
+export const MAIB_TRANSFER_STATE_PATH = "/api/transfers/state-queries" satisfies MaibApiPath;
 
 /** The bank waits up to 25 s for its back end; give it some head-room. */
 export const MAIB_REQUEST_TIMEOUT_MS = 45_000;
@@ -167,6 +175,8 @@ export async function postMaibXml(
   if (!(MAIB_ALLOWED_API_PATHS as readonly string[]).includes(path)) {
     throw new Error(`MAIB API path not allowed: ${path}`);
   }
+  // Creating a transfer must never be retried (401 retry below): see postMaibXmlOnce.
+  if (path === MAIB_TRANSFER_CREATE_PATH) throw new Error(`MAIB API path needs postMaibXmlOnce: ${path}`);
   const label = path;
   let attempt = 0;
   for (;;) {
@@ -224,6 +234,71 @@ export async function postMaibXml(
     }
     return { raw: body, root };
   }
+}
+
+/**
+ * One POST, no retry of any kind (not even on 401) and no throw on an HTTP
+ * status: for calls that CREATE something at the bank, where a second request
+ * would be a second payment. Throws MaibApiError("unavailable") only when no
+ * answer came (timeout / network) — the caller must then treat the outcome as
+ * unknown. Token problems throw before anything is posted (`tokenFailed`).
+ */
+export async function postMaibXmlOnce(
+  opts: MaibClientOptions,
+  path: MaibApiPath,
+  xmlBody: string,
+): Promise<{ status: number; raw: string; root: XmlNode | null; bankError: { code: string | null; message: string | null } | null }> {
+  if (!(MAIB_ALLOWED_API_PATHS as readonly string[]).includes(path)) {
+    throw new Error(`MAIB API path not allowed: ${path}`);
+  }
+  let token: string;
+  try {
+    token = await getMaibAccessToken(opts);
+  } catch (error) {
+    throw new MaibTokenError(toTokenError(error));
+  }
+  const { status, body } = await doFetch(
+    opts,
+    `${opts.config.apiBase}${path}`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/xml",
+        Accept: "application/xml",
+        Authorization: `Bearer ${token}`,
+      },
+      body: xmlBody,
+    },
+    path,
+  );
+  let root: XmlNode | null = null;
+  if (body.trim().startsWith("<")) {
+    try {
+      root = parseXml(body);
+    } catch (e) {
+      if (!(e instanceof XmlParseError)) throw e;
+      root = null;
+    }
+  }
+  const bankError = root ? (root.name === "Error" ? { code: xmlText(root, "ErrorCode"), message: xmlText(root, "ErrorMessage") } : readXmlError(root)) : null;
+  if (status < 200 || status >= 300 || bankError) {
+    console.error(`[maib-api] ${path} HTTP ${status}: ${bankError ? `bank error ${bankError.code ?? "?"} ${bankError.message ?? ""}` : shortBody(body) || "(empty body)"}`);
+  }
+  return { status, raw: body, root, bankError };
+}
+
+/** The token could not be had: nothing was posted. */
+export class MaibTokenError extends Error {
+  readonly reason: MaibApiError;
+  constructor(reason: MaibApiError) {
+    super(`token: ${reason.message}`);
+    this.name = "MaibTokenError";
+    this.reason = reason;
+  }
+}
+
+function toTokenError(error: unknown): MaibApiError {
+  return error instanceof MaibApiError ? error : new MaibApiError("unavailable", "token: internal error");
 }
 
 // ── Accounts ────────────────────────────────────────────────────────────────

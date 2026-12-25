@@ -85,7 +85,7 @@ export const HEAVY_TX_OPTIONS = {
  * long-running dev server keeps an old client and Prisma throws
  * `Unknown argument '…'`.
  */
-const PRISMA_CLIENT_EPOCH = 89;
+const PRISMA_CLIENT_EPOCH = 90;
 
 const clientEpochByClient = new WeakMap<PrismaClient, number>();
 

@@ -2057,50 +2057,50 @@ model ReconciliationAuditLog {
 /// Incoming fiscal invoice from e-Factura where ANVI is the buyer (supplier purchases).
 /// Kept apart from `FiscalInvoice` (our receivables) so reconciliation is unaffected.
 model PurchaseInvoice {
-  id               String    @id @default(uuid())
-  seria            String
-  number           String
-  eFacturaStatus   Int       @map("efactura_status")
-  supplierIdno     String?   @map("supplier_idno")
-  supplierName     String?   @map("supplier_name")
-  issueDate        DateTime? @map("issue_date")
-  deliveryDate     DateTime? @map("delivery_date")
-  totalExVat       Decimal?  @map("total_ex_vat") @db.Decimal(14, 2)
-  vatAmount        Decimal?  @map("vat_amount") @db.Decimal(14, 2)
-  totalAmount      Decimal?  @map("total_amount") @db.Decimal(14, 2)
+  id                    String    @id @default(uuid())
+  seria                 String
+  number                String
+  eFacturaStatus        Int       @map("efactura_status")
+  supplierIdno          String?   @map("supplier_idno")
+  supplierName          String?   @map("supplier_name")
+  issueDate             DateTime? @map("issue_date")
+  deliveryDate          DateTime? @map("delivery_date")
+  totalExVat            Decimal?  @map("total_ex_vat") @db.Decimal(14, 2)
+  vatAmount             Decimal?  @map("vat_amount") @db.Decimal(14, 2)
+  totalAmount           Decimal?  @map("total_amount") @db.Decimal(14, 2)
   /// new | needs_review | partially_posted | posted | ignored
-  status           String    @default("new")
+  status                String    @default("new")
   /// Imported by the history backfill (issued before the normal sync window).
   /// Totals only: no lines, never enters the stock review / auto-post flow.
-  historical       Boolean   @default(false)
-  rawXml           String?   @map("raw_xml") @db.Text
-  detailsFetchedAt DateTime? @map("details_fetched_at")
+  historical            Boolean   @default(false)
+  rawXml                String?   @map("raw_xml") @db.Text
+  detailsFetchedAt      DateTime? @map("details_fetched_at")
   /// Fiscal receipt reference from the XML ("B/f 0013 din 09.07.2026 (card)"):
   /// we paid at the counter, so no bank transfer exists.
-  receiptRef       String?   @map("receipt_ref")
+  receiptRef            String?   @map("receipt_ref")
   /// "card" | "cash" | null (receipt without a method marker).
-  receiptMethod    String?   @map("receipt_method")
+  receiptMethod         String?   @map("receipt_method")
   /// Set when the invoice was settled by a fiscal receipt (B/f).
-  receiptSettledAt DateTime? @map("receipt_settled_at")
+  receiptSettledAt      DateTime? @map("receipt_settled_at")
   /// When the stored XML was last checked for a receipt reference.
-  receiptCheckedAt DateTime? @map("receipt_checked_at")
+  receiptCheckedAt      DateTime? @map("receipt_checked_at")
   /// «Оплачено наличными» (set by hand): paid in cash at the supplier — from the till or the
   /// owner's pocket. Counts as fully paid everywhere in «Взаиморасчёты»; null = not marked.
-  cashPaidAt       DateTime? @map("cash_paid_at")
+  cashPaidAt            DateTime? @map("cash_paid_at")
   /// till | owner | unknown (the accountant clarifies).
-  cashSource       String?   @map("cash_source")
-  cashNote         String?   @map("cash_note")
-  cashMarkedById   String?   @map("cash_marked_by_id")
-  cashMarkedByName String?   @map("cash_marked_by_name")
-  cashMarkedAt     DateTime? @map("cash_marked_at")
+  cashSource            String?   @map("cash_source")
+  cashNote              String?   @map("cash_note")
+  cashMarkedById        String?   @map("cash_marked_by_id")
+  cashMarkedByName      String?   @map("cash_marked_by_name")
+  cashMarkedAt          DateTime? @map("cash_marked_at")
   /// Expense category key (`src/lib/purchasing/expenseCategories.ts`); null = not set
   /// (an invoice with lines posted to stock then counts as «materials»).
   expenseCategory       String?   @map("expense_category")
   /// rule | manual: who set `expenseCategory` (a supplier rule only rewrites its own).
   expenseCategorySource String?   @map("expense_category_source")
-  lastSyncedAt     DateTime  @default(now()) @map("last_synced_at")
-  createdAt        DateTime  @default(now()) @map("created_at")
-  updatedAt        DateTime  @updatedAt @map("updated_at")
+  lastSyncedAt          DateTime  @default(now()) @map("last_synced_at")
+  createdAt             DateTime  @default(now()) @map("created_at")
+  updatedAt             DateTime  @updatedAt @map("updated_at")
 
   lines               PurchaseInvoiceLine[]
   paymentAllocations  SupplierPaymentAllocation[]
@@ -2194,9 +2194,90 @@ model SupplierBankAccount {
   bic             String?
   sourceInvoiceId String?   @map("source_invoice_id")
   sourceIssueDate DateTime? @map("source_issue_date")
+  /// Stage 4: BIC typed by the super admin (wins over the XML / IBAN table; kept when the XML account refreshes).
+  manualBic       String?   @map("manual_bic")
+  manualBicBy     String?   @map("manual_bic_by")
+  manualBicAt     DateTime? @map("manual_bic_at")
   updatedAt       DateTime  @updatedAt @map("updated_at")
 
   @@map("supplier_bank_accounts")
+}
+
+/// Stage 4: one press of «Создать» in «Создать платёжки в maib» (idempotent by the client's submitId).
+model SupplierPaymentBatch {
+  id            String   @id @default(uuid())
+  submitId      String   @unique @map("submit_id")
+  createdById   String?  @map("created_by_id")
+  createdByName String?  @map("created_by_name")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  orders SupplierPaymentOrder[]
+
+  @@map("supplier_payment_batches")
+}
+
+/// Stage 4: a payment order to one supplier, created in maib business by the API (waits for the owner's signature there).
+model SupplierPaymentOrder {
+  id                  String    @id @default(uuid())
+  batchId             String    @map("batch_id")
+  supplierIdno        String    @map("supplier_idno")
+  /// As sent (transliterated, allowed characters only).
+  beneficiaryName     String    @map("beneficiary_name")
+  fiscalCode          String    @map("fiscal_code")
+  iban                String
+  bic                 String
+  /// manual | xml | table
+  bicSource           String?   @map("bic_source")
+  amount              Decimal   @db.Decimal(14, 2)
+  purpose             String
+  /// NORMAL | URGENT
+  paymentType         String    @default("NORMAL") @map("payment_type")
+  paymentDate         DateTime  @map("payment_date") @db.Date
+  /// Our own number (digits, ≤ 12): YYMMDD + 3-digit counter.
+  documentNumber      String    @unique @map("document_number")
+  /// draft | sending | sent | send_unknown | failed_validation | waiting_signature | processing |
+  /// succeeded | rejected | failed | canceled | expired
+  status              String    @default("draft")
+  instructionId       String?   @unique @map("instruction_id")
+  /// Raw INSTRUCTION_STATUS of the last state query.
+  bankStatus          String?   @map("bank_status")
+  lastError           String?   @map("last_error")
+  sentAt              DateTime? @map("sent_at")
+  sentById            String?   @map("sent_by_id")
+  sentByName          String?   @map("sent_by_name")
+  lastStateAt         DateTime? @map("last_state_at")
+  completedAt         DateTime? @map("completed_at")
+  /// Outgoing bank statement row this order was matched to (invoices linked from it).
+  linkedTransactionId String?   @map("linked_transaction_id")
+  linkedAt            DateTime? @map("linked_at")
+  canceledByName      String?   @map("canceled_by_name")
+  createdById         String?   @map("created_by_id")
+  createdByName       String?   @map("created_by_name")
+  createdAt           DateTime  @default(now()) @map("created_at")
+  updatedAt           DateTime  @updatedAt @map("updated_at")
+
+  batch    SupplierPaymentBatch          @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  invoices SupplierPaymentOrderInvoice[]
+
+  @@index([status])
+  @@index([supplierIdno])
+  @@index([createdAt])
+  @@map("supplier_payment_orders")
+}
+
+/// Stage 4: invoices paid by a payment order (amount = unpaid part when the order was made).
+model SupplierPaymentOrderInvoice {
+  orderId           String    @map("order_id")
+  purchaseInvoiceId String    @map("purchase_invoice_id")
+  document          String
+  issueDate         DateTime? @map("issue_date")
+  amount            Decimal   @db.Decimal(14, 2)
+
+  order SupplierPaymentOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@id([orderId, purchaseInvoiceId])
+  @@index([purchaseInvoiceId])
+  @@map("supplier_payment_order_invoices")
 }
 
 /// Learned link: a supplier's invoice line name → one of our stock items.

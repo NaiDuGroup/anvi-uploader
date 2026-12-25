@@ -4,6 +4,7 @@ import { countEn, countRo, countRu, pluralRo, pluralRu } from "./plural";
 import type { AuditAction } from "./auditTypes";
 import { formatChisinauShort } from "@/lib/jobs/jobStatus";
 import type { InvoicePaymentStatus } from "./supplierMatch";
+import { PAYMENT_STATUS_EN, PAYMENT_STATUS_RO, PAYMENT_STATUS_RU } from "@/lib/bookkeeping/supplierPaymentLabels";
 import type { CheckSignal, CheckType, CounterpartyCategoryCode, VatAnomalyReason } from "./types";
 
 export type SettlementsView = "who" | "balances" | "checks" | "journal";
@@ -169,6 +170,12 @@ interface DetailsDict {
   bulkConfirm: (min: unknown, done: unknown, skipped: unknown) => string;
   /** «Срок оплаты поставщикам». */
   supplierTerm: (days: unknown) => string;
+  /** Stage 4 payment orders: status word, maib id, «created by» note. */
+  paymentStatus: Record<string, string>;
+  paymentInstruction: (id: string) => string;
+  paymentDoc: (n: string) => string;
+  paymentLinked: (done: unknown) => string;
+  paymentLocal: string;
 }
 
 function makeDetails(w: DetailsDict): SettlementExtraLabels["journal"]["details"] {
@@ -261,6 +268,29 @@ function makeDetails(w: DetailsDict): SettlementExtraLabels["journal"]["details"
     if (action === "purchases_cutoff_set") parts.push(w.stockCutoff(str(d.day), d.ignored ?? 0, d.reopened ?? 0));
     if (action === "supplier_alloc_bulk_confirm") parts.push(w.bulkConfirm(d.minConfidence, d.done ?? 0, d.skipped ?? 0));
     if (action === "supplier_term_set") parts.push(w.supplierTerm(d.days));
+    if (action === "supplier_payment_created" || action === "supplier_payment_failed" || action === "supplier_payment_status") {
+      const name = str(d.supplierName);
+      if (name) parts.push(name);
+      const st = str(d.status);
+      if (st) parts.push(`${str(d.previousStatus) ? `${w.paymentStatus[String(d.previousStatus)] ?? d.previousStatus} → ` : ""}${w.paymentStatus[st] ?? st}`);
+      const docNo = str(d.documentNumber);
+      if (docNo) parts.push(w.paymentDoc(docNo));
+      if (Array.isArray(d.invoices)) {
+        const inv = d.invoices.filter((x) => typeof x === "string");
+        if (inv.length) parts.push(inv.length > 4 ? `${inv.slice(0, 4).join(", ")} +${inv.length - 4}` : inv.join(", "));
+      }
+      const iid = str(d.instructionId);
+      if (iid) parts.push(w.paymentInstruction(iid));
+      if (d.linked === true) parts.push(w.paymentLinked(d.done ?? 0));
+      if (d.local === true) parts.push(w.paymentLocal);
+      const err = str(d.error);
+      if (err) parts.push(err);
+    }
+    if (action === "supplier_bic_set") {
+      const name = str(d.supplierName);
+      if (name) parts.push(name);
+      parts.push(str(d.bic) ?? "—");
+    }
     if (action === "cash_paid_marked" || action === "cash_paid_unmarked") {
       const src = str(d.source);
       if (src) parts.push(w.cashSources[src] ?? src);
@@ -496,6 +526,10 @@ const RU: SettlementExtraLabels = {
       purchases_cutoff_set: "Дата начала учёта склада",
       supplier_alloc_bulk_confirm: "Подтвердил оплаты поставщикам пачкой",
       supplier_term_set: "Срок оплаты поставщикам",
+      supplier_payment_created: "Платёжка создана в maib",
+      supplier_payment_failed: "Платёжка не создана",
+      supplier_payment_status: "Статус платёжки",
+      supplier_bic_set: "BIC поставщика",
     },
     colAt: "Когда",
     colUser: "Кто",
@@ -556,6 +590,11 @@ const RU: SettlementExtraLabels = {
         `${day ? `до ${day}` : "дата снята"}${Number(ig) > 0 ? ` · отложено строк: ${ig}` : ""}${Number(re) > 0 ? ` · вернул на разбор: ${re}` : ""}`,
       bulkConfirm: (min, done, sk) => `уверенность ≥ ${min}% · подтверждено: ${done}${Number(sk) > 0 ? ` · пропущено: ${sk}` : ""}`,
       supplierTerm: (n) => `${n} дн.`,
+      paymentStatus: PAYMENT_STATUS_RU,
+      paymentInstruction: (id) => `maib ${id}`,
+      paymentDoc: (n) => `№ ${n}`,
+      paymentLinked: (n) => `найдена в выписке, фактур связано: ${n}`,
+      paymentLocal: "отмечено вручную, без банка",
     }),
     openFull: "Весь журнал",
   },
@@ -769,6 +808,10 @@ const RO: SettlementExtraLabels = {
       purchases_cutoff_set: "Data începerii evidenței stocului",
       supplier_alloc_bulk_confirm: "A confirmat plăți către furnizori în bloc",
       supplier_term_set: "Termen de plată furnizori",
+      supplier_payment_created: "Ordin de plată creat în maib",
+      supplier_payment_failed: "Ordinul de plată nu a fost creat",
+      supplier_payment_status: "Starea ordinului de plată",
+      supplier_bic_set: "BIC furnizor",
     },
     colAt: "Când",
     colUser: "Cine",
@@ -829,6 +872,11 @@ const RO: SettlementExtraLabels = {
         `${day ? `până la ${day}` : "data scoasă"}${Number(ig) > 0 ? ` · rânduri amânate: ${ig}` : ""}${Number(re) > 0 ? ` · întoarse la analiză: ${re}` : ""}`,
       bulkConfirm: (min, done, sk) => `încredere ≥ ${min}% · confirmate: ${done}${Number(sk) > 0 ? ` · sărite: ${sk}` : ""}`,
       supplierTerm: (n) => `${n} zile`,
+      paymentStatus: PAYMENT_STATUS_RO,
+      paymentInstruction: (id) => `maib ${id}`,
+      paymentDoc: (n) => `nr. ${n}`,
+      paymentLinked: (n) => `găsit în extras, facturi legate: ${n}`,
+      paymentLocal: "marcat manual, fără bancă",
     }),
     openFull: "Tot jurnalul",
   },
@@ -1042,6 +1090,10 @@ const EN: SettlementExtraLabels = {
       purchases_cutoff_set: "Stock accounting start date",
       supplier_alloc_bulk_confirm: "Confirmed supplier payments in bulk",
       supplier_term_set: "Supplier payment term",
+      supplier_payment_created: "Payment order created in maib",
+      supplier_payment_failed: "Payment order not created",
+      supplier_payment_status: "Payment order status",
+      supplier_bic_set: "Supplier BIC",
     },
     colAt: "When",
     colUser: "Who",
@@ -1102,6 +1154,11 @@ const EN: SettlementExtraLabels = {
         `${day ? `before ${day}` : "date cleared"}${Number(ig) > 0 ? ` · lines set aside: ${ig}` : ""}${Number(re) > 0 ? ` · back to review: ${re}` : ""}`,
       bulkConfirm: (min, done, sk) => `confidence ≥ ${min}% · confirmed: ${done}${Number(sk) > 0 ? ` · skipped: ${sk}` : ""}`,
       supplierTerm: (n) => `${n} days`,
+      paymentStatus: PAYMENT_STATUS_EN,
+      paymentInstruction: (id) => `maib ${id}`,
+      paymentDoc: (n) => `no. ${n}`,
+      paymentLinked: (n) => `found in the statement, invoices linked: ${n}`,
+      paymentLocal: "marked by hand, no bank call",
     }),
     openFull: "Full log",
   },

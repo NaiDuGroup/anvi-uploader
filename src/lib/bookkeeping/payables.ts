@@ -48,11 +48,22 @@ export interface PayableInvoice {
   document: string;
   issueDate: string | null;
   total: number;
+  /** Not covered by confirmed links / credit notes (MDL); stage 4 pays this. */
+  left: number;
   /** Part of it to pay now (≤ left). */
   toPay: number;
   /** Chișinău days since the invoice date; null when undated. */
   days: number | null;
   due: boolean;
+  /** Stage 4: in an active maib payment order (not selectable again; not «пора платить»). */
+  order?: PayableOrderRef | null;
+}
+
+/** Active payment order an invoice is in. */
+export interface PayableOrderRef {
+  orderId: string;
+  status: string;
+  documentNumber: string;
 }
 
 /**
@@ -80,6 +91,7 @@ export function payableInvoices(
       document: inv.document,
       issueDate: inv.issueDate ? inv.issueDate.toISOString() : null,
       total: inv.total,
+      left: mdl(cents(inv.left)),
       toPay: mdl(part),
       days,
       due: isSupplierInvoiceDue(days, termDays),
@@ -93,6 +105,8 @@ export interface SupplierBankDto {
   iban: string;
   bankName: string | null;
   bic: string | null;
+  /** Stage 4: BIC typed by hand for this account (wins for payment orders). */
+  manualBic?: string | null;
 }
 
 export interface PayableSupplier {
@@ -130,8 +144,17 @@ export function buildPayableSupplier(input: {
   termDays: number;
   lastPaymentAt?: string | null;
   bank?: SupplierBankDto | null;
+  /** Stage 4: invoice id → active payment order. */
+  inOrder?: ReadonlyMap<string, PayableOrderRef>;
 }): PayableSupplier {
-  const { invoices, withoutInvoice } = payableInvoices(input.open, input.owed, input.now, input.termDays);
+  const listed = payableInvoices(input.open, input.owed, input.now, input.termDays);
+  const withoutInvoice = listed.withoutInvoice;
+  const invoices = input.inOrder
+    ? listed.invoices.map((i) => {
+        const order = input.inOrder!.get(i.id);
+        return order ? { ...i, order, due: false } : i;
+      })
+    : listed.invoices;
   const due = invoices.filter((i) => i.due);
   const days = invoices.map((i) => i.days).filter((d): d is number => d !== null);
   return {
@@ -181,7 +204,7 @@ export function selectionTotal(suppliers: readonly PayableSupplier[], selected: 
   let total = 0;
   for (const s of suppliers) {
     for (const i of s.invoices) {
-      if (!selected.has(i.id)) continue;
+      if (!selected.has(i.id) || i.order) continue;
       count += 1;
       total += cents(i.toPay);
     }

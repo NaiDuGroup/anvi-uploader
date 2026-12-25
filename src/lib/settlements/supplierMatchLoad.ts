@@ -1128,6 +1128,8 @@ export class SupplierMatchError extends Error {
 export async function manualSupplierAllocate(
   input: { bankTransactionId: string; allocations: Array<{ purchaseInvoiceId: string; amount: number }> },
   actor: AuditActor | null,
+  /** Stage 4 (maib payment order matched to its statement row): own reason, the caller writes one journal entry. */
+  opts: { reason?: string; audit?: boolean } = {},
 ): Promise<ActionResult> {
   const log: AuditEntry[] = [];
   let done = 0;
@@ -1204,7 +1206,7 @@ export async function manualSupplierAllocate(
         amount: new Prisma.Decimal(amount.toFixed(2)),
         status: "confirmed",
         confidence: 100,
-        reason: "Связано вручную",
+        reason: opts.reason ?? "Связано вручную",
         staleReason: null,
         createdById: actor?.id ?? null,
         confirmedById: actor?.id ?? null,
@@ -1244,7 +1246,7 @@ export async function manualSupplierAllocate(
       });
     }
   }, TX_OPTIONS);
-  await writeAudit(actor, log);
+  if (opts.audit !== false) await writeAudit(actor, log);
   return { done, skipped, skippedReasons };
 }
 

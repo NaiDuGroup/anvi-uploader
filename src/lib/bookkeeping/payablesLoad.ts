@@ -16,12 +16,15 @@ import {
   type SupplierContext,
 } from "@/lib/settlements/supplierMatchLoad";
 import type { SettlementRow } from "@/lib/settlements/types";
+import { isMaibApiConfigured } from "@/lib/maibApi/config";
 import { sideOf } from "./debtBook";
+import { loadActiveOrderInvoices, loadWaitingOrdersSummary } from "./supplierPaymentsRepo";
 import {
   buildPayableSupplier,
   groupPendingLinks,
   summarizePayables,
   type PayableInvoiceInput,
+  type PayableOrderRef,
   type PayableSupplier,
   type PayablesSummary,
   type PendingLinkInput,
@@ -40,6 +43,8 @@ export interface PayablesResponse {
   pending: PendingPayment[];
   /** «Дата начала учёта» (invoices before it are not listed). */
   cutoverStart: string | null;
+  /** Stage 4: «Создать платёжки в maib» available (API keys set); orders waiting for a signature. */
+  maibPayments: { configured: boolean; waiting: { count: number; total: number } };
 }
 
 /** Contexts for every supplier, the same build as «Проверить» (stale links recomputed in memory). */
@@ -71,6 +76,8 @@ export function payablesFromContexts(input: {
   cutover: Cutover | null;
   termDays: number;
   now: Date;
+  /** Stage 4: invoice id → active maib payment order. */
+  inOrder?: ReadonlyMap<string, PayableOrderRef>;
 }): { suppliers: PayableSupplier[]; overpaid: { total: number; count: number }; pending: PendingPayment[] } {
   const suppliers: PayableSupplier[] = [];
   let overpaid = 0;
@@ -103,6 +110,7 @@ export function payablesFromContexts(input: {
         now: input.now,
         termDays: input.termDays,
         lastPaymentAt: row.lastPaymentOutAt,
+        inOrder: input.inOrder,
       }),
     );
   }
@@ -136,8 +144,13 @@ export function payablesFromContexts(input: {
 
 export async function loadPayables(now: Date = new Date()): Promise<PayablesResponse> {
   const { report, internals } = await computeSettlementsReportFull();
-  const [ctxs, termDays] = await Promise.all([loadSupplierContexts(internals), loadSupplierTermDays()]);
-  const built = payablesFromContexts({ rows: report.rows, ctxs, cutover: internals.cutover, termDays, now });
+  const [ctxs, termDays, inOrder, waiting] = await Promise.all([
+    loadSupplierContexts(internals),
+    loadSupplierTermDays(),
+    loadActiveOrderInvoices(),
+    loadWaitingOrdersSummary(),
+  ]);
+  const built = payablesFromContexts({ rows: report.rows, ctxs, cutover: internals.cutover, termDays, now, inOrder });
 
   // Newest invoice per supplier refreshes an account cached from an older one.
   const newest = new Map<string, Date | null>();
@@ -156,6 +169,7 @@ export async function loadPayables(now: Date = new Date()): Promise<PayablesResp
     summary: summarizePayables(suppliers, built.overpaid),
     pending: built.pending,
     cutoverStart: report.cutover?.startDate ?? null,
+    maibPayments: { configured: isMaibApiConfigured(), waiting },
   };
 }
 
@@ -164,18 +178,24 @@ export async function todaySupplierBlocks(input: {
   rows: readonly SettlementRow[];
   internals: SettlementsInternals;
   now: Date;
-}): Promise<{ termDays: number; due: PayableSupplier[]; pendingCount: number } | null> {
+}): Promise<{ termDays: number; due: PayableSupplier[]; pendingCount: number; waitingOrders: { count: number; total: number } } | null> {
   if (!input.internals.supplierContexts) return null;
-  const termDays = await loadSupplierTermDays();
+  const [termDays, inOrder, waitingOrders] = await Promise.all([
+    loadSupplierTermDays(),
+    loadActiveOrderInvoices(),
+    loadWaitingOrdersSummary(),
+  ]);
   const built = payablesFromContexts({
     rows: input.rows,
     ctxs: input.internals.supplierContexts,
     cutover: input.internals.cutover,
     termDays,
     now: input.now,
+    inOrder,
   });
+  // Invoices in an active maib payment order are not «пора платить» (dueCount leaves them out).
   const due = built.suppliers.filter((s) => s.dueCount > 0).sort((a, b) => cents(b.dueAmount) - cents(a.dueAmount));
-  return { termDays, due, pendingCount: built.pending.length };
+  return { termDays, due, pendingCount: built.pending.length, waitingOrders };
 }
 
 /** Count of suggested supplier links straight from the table (fallback when no contexts). */
