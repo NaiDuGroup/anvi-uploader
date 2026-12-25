@@ -228,7 +228,7 @@ export interface PendingPayment {
   invoices: Array<{ id: string; document: string | null; date: string | null; total: number | null; amount: number }>;
 }
 
-/** Links (deduplicated by id) grouped per payment and supplier, newest payment first. */
+/** Links (deduplicated by id) grouped per payment and supplier, surest first. */
 export function groupPendingLinks(links: readonly PendingLinkInput[]): PendingPayment[] {
   const seen = new Set<string>();
   const by = new Map<string, PendingPayment>();
@@ -261,8 +261,9 @@ export function groupPendingLinks(links: readonly PendingLinkInput[]): PendingPa
     g.allocationIds.push(l.allocationId);
     g.invoices.push({ id: l.invoiceId, document: l.invoiceDocument, date: l.invoiceDate, total: l.invoiceTotal, amount: l.amount });
   }
+  // Surest first (what «Подтвердить все ≥ N» takes), then newest payment.
   return [...by.values()].sort(
-    (a, b) => (b.paymentDate ?? "").localeCompare(a.paymentDate ?? "") || b.confidence - a.confidence || a.key.localeCompare(b.key),
+    (a, b) => b.confidence - a.confidence || (b.paymentDate ?? "").localeCompare(a.paymentDate ?? "") || a.key.localeCompare(b.key),
   );
 }
 

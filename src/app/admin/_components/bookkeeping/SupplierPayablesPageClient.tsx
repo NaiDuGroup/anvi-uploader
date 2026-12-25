@@ -33,7 +33,7 @@ import { docDate } from "./PurchaseReviewPageClient";
 
 export const PAYABLES_API = "/api/admin/bookkeeping/payables";
 const PAGE = 40;
-const THRESHOLDS = [95, 90, 80, 70, 60] as const;
+const THRESHOLDS = [95, 90, 80, 70, 60, 50] as const;
 type Filter = "all" | "due";
 
 function confidenceTone(n: number): string {
@@ -52,6 +52,7 @@ export default function SupplierPayablesPageClient({ role }: { role: string }) {
   const locale = useLanguageStore((s) => s.locale);
   const P = getPayablesLabels(locale);
   const money = useMoney(locale);
+  const B = getBookkeepingLabels(locale);
   const readOnly = isAccountant(role) || !isSuperAdmin(role);
   const params = useSearchParams();
   const { data, error, mutate } = useSWR<PayablesResponse>(PAYABLES_API, fetcher, {
@@ -111,7 +112,7 @@ export default function SupplierPayablesPageClient({ role }: { role: string }) {
         <StatTile
           label={P.tiles.owed}
           value={money(s.owed)}
-          sub={`${s.owedCount}`}
+          sub={B.common.companies(s.owedCount)}
           tone="text-rose-700"
           active={filter === "all"}
           onClick={() => {
@@ -122,7 +123,7 @@ export default function SupplierPayablesPageClient({ role }: { role: string }) {
         <StatTile
           label={P.tiles.due(data.termDays)}
           value={money(s.due)}
-          sub={`${s.dueCount}`}
+          sub={B.common.companies(s.dueCount)}
           tone="text-amber-700"
           active={filter === "due"}
           onClick={() => {
@@ -131,7 +132,7 @@ export default function SupplierPayablesPageClient({ role }: { role: string }) {
             setLimit(PAGE);
           }}
         />
-        <StatTile label={P.tiles.overpaid} value={money(s.overpaid)} sub={`${s.overpaidCount}`} tone="text-violet-700" />
+        <StatTile label={P.tiles.overpaid} value={money(s.overpaid)} sub={B.common.companies(s.overpaidCount)} tone="text-violet-700" />
         <button
           type="button"
           className="text-left"
@@ -227,7 +228,7 @@ export default function SupplierPayablesPageClient({ role }: { role: string }) {
 
       <p className="text-xs text-gray-500">
         <Link href={BOOKKEEPING_ROUTES.docsBalances} className="text-sky-700 hover:underline">
-          {getBookkeepingLabels(locale).book.balancesLink}
+          {B.book.balancesLink}
         </Link>
       </p>
 
@@ -471,7 +472,7 @@ function PendingSection({
   onChanged: () => void;
 }) {
   const T = P.pending;
-  const [min, setMin] = useState<number>(90);
+  const [min, setMin] = useState<number>(80);
   const [busy, setBusy] = useState<string | null>(null);
   const [bulkOpen, setBulkOpen] = useState(false);
   const [bulkError, setBulkError] = useState<string | null>(null);

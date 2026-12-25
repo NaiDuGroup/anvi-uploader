@@ -53,7 +53,7 @@ const RULE_TONE: Record<SupplierRuleMode, string> = {
 };
 
 function RuleChip({ rule, L, cats }: { rule: SupplierRuleDto | null; L: SupplierReviewLabels; cats: Record<ExpenseCategory, string> }) {
-  if (!rule) return <span className="text-xs text-gray-400">{L.noRule}</span>;
+  if (!rule) return <span className="whitespace-nowrap text-xs text-gray-400">{L.noRule}</span>;
   return (
     <span className={cn("inline-flex max-w-full items-center rounded-full px-2 py-0.5 text-xs font-medium ring-1", RULE_TONE[rule.mode])}>
       <span className="truncate">
@@ -139,7 +139,14 @@ export default function PurchaseReviewPageClient({ role }: { role: string }) {
           const suppliers = cur.suppliers
             .map((s) => (s.key === p.key ? { ...s, rule: r.rule } : s))
             .filter((s) => !(s.key === p.key && (p.action.mode === "expense" || (r.posted > 0 && r.posted >= s.openLines))));
-          return { ...cur, suppliers };
+          const totals = {
+            invoices: suppliers.reduce((n, s) => n + s.openInvoices, 0),
+            suppliers: suppliers.length,
+            withoutRule: suppliers.filter((s) => !s.rule).length,
+            lines: suppliers.reduce((n, s) => n + s.openLines, 0),
+            sum: Math.round(suppliers.reduce((n, s) => n + s.total * 100, 0)) / 100,
+          };
+          return { ...cur, suppliers, totals };
         },
         { revalidate: true },
       );
@@ -334,7 +341,7 @@ export default function PurchaseReviewPageClient({ role }: { role: string }) {
       {rows.length > limit ? (
         <div className="flex justify-center">
           <Button variant="outline" size="sm" className="min-h-10 md:min-h-0" onClick={() => setLimit(limit + PAGE)}>
-            {L.allInvoices} · +{Math.min(PAGE, rows.length - limit)}
+            {L.showMore(Math.min(PAGE, rows.length - limit))}
           </Button>
         </div>
       ) : null}

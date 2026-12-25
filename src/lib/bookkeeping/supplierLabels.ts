@@ -90,6 +90,7 @@ export interface SupplierReviewLabels {
   supplierFilter: (name: string) => string;
   supplierFilterClear: string;
   backToReview: string;
+  showMore: (n: number) => string;
 }
 
 export interface PayablesLabels {
@@ -234,6 +235,7 @@ const ru: { review: SupplierReviewLabels; pay: PayablesLabels } = {
     supplierFilter: (n) => `Поставщик: ${n}`,
     supplierFilterClear: "Все поставщики",
     backToReview: "← Разбор по поставщикам",
+    showMore: (n) => `Показать ещё ${n}`,
   },
   pay: {
     title: "Кому мы должны и что пора платить",
@@ -383,6 +385,7 @@ const ro: typeof ru = {
     supplierFilter: (n) => `Furnizor: ${n}`,
     supplierFilterClear: "Toți furnizorii",
     backToReview: "← Analiza pe furnizori",
+    showMore: (n) => `Arată încă ${n}`,
   },
   pay: {
     title: "Cui datorăm și ce e timpul să plătim",
@@ -532,6 +535,7 @@ const en: typeof ru = {
     supplierFilter: (n) => `Supplier: ${n}`,
     supplierFilterClear: "All suppliers",
     backToReview: "← Review by supplier",
+    showMore: (n) => `Show ${n} more`,
   },
   pay: {
     title: "Who we owe and what to pay now",
