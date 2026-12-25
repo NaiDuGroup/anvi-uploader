@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { summarizeClients } from "@/lib/bookkeeping/debtBook";
 import { Prisma } from "@prisma/client";
 import { attributeCredits, type RefundEntry } from "@/lib/reconciliation/credits";
 import {
@@ -307,6 +308,30 @@ describe("computeSettlements", () => {
     expect(result.summary.theyOwe).toBe(0);
   });
 
+  it("a firm that is net a debtor client is not «supplier-overpaid» (BIROTIC, QA #4)", () => {
+    const { row, result } = scenario({
+      invoices: [{ buyer: SUPPLIER, total: 13190.56, date: "2026-07-01", doc: "EAA9" }],
+      purchases: [{ supplier: SUPPLIER, total: 800, date: "2026-07-01", doc: "SUP1" }],
+      debits: [{ id: "d1", to: SUPPLIER, amount: 1000, date: "2026-07-02" }],
+    });
+    const r = row(SUPPLIER)!;
+    expect(r.state).toBe("they_owe");
+    expect(r.balance).toBe(13390.56);
+    expect(r.flags.map((f) => f.kind)).not.toContain("supplier_overpaid");
+    expect(result.summary.weOverpaid).toBe(0);
+  });
+
+  it("«Заплатили вперёд» flag amount = the firm's balance, as on «Поставщики»", () => {
+    const { row } = scenario({
+      invoices: [{ buyer: SUPPLIER, total: 35, date: "2026-07-01", doc: "EAA8" }],
+      purchases: [{ supplier: SUPPLIER, total: 800, date: "2026-07-01", doc: "SUP1" }],
+      debits: [{ id: "d1", to: SUPPLIER, amount: 1000, date: "2026-07-02" }],
+    });
+    const r = row(SUPPLIER)!;
+    expect(r).toMatchObject({ state: "we_overpaid", balance: 235 });
+    expect(r.flags.find((f) => f.kind === "supplier_overpaid")?.amount).toBe(235);
+  });
+
   it("client overpaid is told apart from a supplier debt", () => {
     const { row, result } = scenario({
       invoices: [{ buyer: CLIENT, total: 1000, date: "2026-03-01", doc: "EAA1" }],
@@ -315,6 +340,24 @@ describe("computeSettlements", () => {
     expect(row(CLIENT)).toMatchObject({ balance: -200, state: "they_overpaid" });
     expect(result.summary.theyOverpaid).toBe(200);
     expect(result.summary.weOwe).toBe(0);
+  });
+
+  it("money from a firm without a category counts in «Мы должны клиентам» like on «Клиенты» (QA #3)", () => {
+    const STRANGER = "1023604000349";
+    const { row, result } = scenario({
+      invoices: [{ buyer: CLIENT, total: 1000, date: "2026-03-01", doc: "EAA1" }],
+      credits: [
+        { id: "c1", payer: CLIENT, amount: 1200, date: "2026-03-02" },
+        { id: "c2", payer: STRANGER, amount: 5338, date: "2026-03-05" },
+      ],
+    });
+    expect(row(STRANGER)).toMatchObject({ balance: -5338, state: "unclassified" });
+    expect(result.summary.theyOverpaid).toBe(200 + 5338);
+    expect(result.summary.theyOverpaidCount).toBe(2);
+    // The debt book («Клиенты», «Итоги») gives the same figure.
+    const c = summarizeClients(result.rows);
+    expect(c.weOwe).toBe(result.summary.theyOverpaid);
+    expect(c.weOweCount).toBe(result.summary.theyOverpaidCount);
   });
 
   it("service categories and own IDNO stay out of balances; fees are not payments", () => {

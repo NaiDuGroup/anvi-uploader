@@ -8,6 +8,7 @@
  */
 import type { LedgerEntry, LedgerEntryKind } from "./types";
 import type { LedgerSlice } from "./period";
+import { isStornoEntry } from "./simple";
 
 export interface SettlementActRow {
   date: string | null;
@@ -16,6 +17,8 @@ export interface SettlementActRow {
   description: string | null;
   debit: number;
   credit: number;
+  /** Storno / correction invoice (see `isStornoEntry`): named so in the act, not «Наша фактура». */
+  storno: boolean;
 }
 
 export interface SettlementAct {
@@ -56,6 +59,7 @@ export function buildSettlementAct(slice: Pick<LedgerSlice, "opening" | "entries
       description: shortDescription(e),
       debit: a > 0 ? a / 100 : 0,
       credit: a < 0 ? -a / 100 : 0,
+      storno: isStornoEntry(e),
     });
   }
   const opening = cents(slice.opening);

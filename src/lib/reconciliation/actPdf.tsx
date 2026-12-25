@@ -71,6 +71,8 @@ interface ActLabels {
   rowPaperInvoice: string;
   rowHistoricalInvoice: string;
   rowRefund: string;
+  /** Negative sales invoice (e-Factura reversal). */
+  rowStorno: string;
   paidOnBehalf: string;
   paperFiscalNote: string;
   totalInvoiced: string;
@@ -100,6 +102,7 @@ const LABELS: Record<Locale, ActLabels> = {
     rowPaperInvoice: "FF pe hârtie",
     rowHistoricalInvoice: "FF veche",
     rowRefund: "Restituire",
+    rowStorno: "Stornare / corectare",
     paidOnBehalf: "Achitat de",
     paperFiscalNote: "în afara e-Factura",
     totalInvoiced: "Total facturat",
@@ -127,6 +130,7 @@ const LABELS: Record<Locale, ActLabels> = {
     rowPaperInvoice: "Бумажная FF",
     rowHistoricalInvoice: "Старая ФФ",
     rowRefund: "Возврат",
+    rowStorno: "Сторно / корректировка",
     paidOnBehalf: "Оплатил",
     paperFiscalNote: "вне e-Factura",
     totalInvoiced: "Всего выставлено",
@@ -154,6 +158,7 @@ const LABELS: Record<Locale, ActLabels> = {
     rowPaperInvoice: "Paper FF",
     rowHistoricalInvoice: "Old FF",
     rowRefund: "Refund",
+    rowStorno: "Reversal / correction",
     paidOnBehalf: "Paid by",
     paperFiscalNote: "outside e-Factura",
     totalInvoiced: "Total invoiced",
@@ -365,7 +370,9 @@ export async function renderActPdfBuffer(
                             ? `${L.rowHistoricalInvoice}: ${e.document}`
                             : e.kind === "refund"
                               ? `${L.rowRefund}: ${e.document}`
-                              : e.document}
+                              : e.kind === "invoice" && Number(e.debit) < 0
+                                ? `${L.rowStorno}: ${e.document}`
+                                : e.document}
                     {e.paperFiscal ? ` · ${L.paperFiscalNote}` : ""}
                   </Text>
                   {e.payerName ? (

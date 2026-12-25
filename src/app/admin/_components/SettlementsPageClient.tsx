@@ -36,7 +36,7 @@ import { DebtSortToggle, useDebtSort } from "./SettlementsWho";
 import { useRouter } from "next/navigation";
 import { BOOKKEEPING_ROUTES } from "@/lib/bookkeeping/nav";
 import { useAccountantQuestions } from "./accountantQuestions/questionsApi";
-import { compareByAmount } from "@/lib/settlements/simple";
+import { compareByAmount, ledgerKindText } from "@/lib/settlements/simple";
 import { getSimpleLabels } from "@/lib/settlements/simpleLabels";
 import { canManageAccountantQuestions, isAccountant, isSuperAdmin } from "@/lib/roles";
 import SettlementsCutoverHeader from "./SettlementsCutover";
@@ -74,6 +74,9 @@ export function matchesFilter(
       return searching || row.state !== "service";
     case "check":
       return checkIdnos ? checkIdnos.has(row.idno) : row.flags.length > 0;
+    case "they_overpaid":
+      // «Мы должны клиентам»: like «Клиенты», also money from a firm without a category.
+      return row.state === "they_overpaid" || (row.state === "unclassified" && row.balance < -0.005);
     default:
       return row.state === filter;
   }
@@ -884,7 +887,7 @@ function RowDetails({
               <li key={i} className="px-3 py-2 text-xs">
                 <div className="flex justify-between gap-2">
                   <span className="text-gray-500">
-                    {formatShortDate(e.date)} · {L.ledgerKinds[e.kind]}
+                    {formatShortDate(e.date)} · {ledgerKindText(e, L)}
                   </span>
                   <span className={cn("tabular-nums", balanceClass(e.amount))}>{money(e.amount)}</span>
                 </div>
@@ -928,7 +931,7 @@ function RowDetails({
                   <tr key={i}>
                     <td className="whitespace-nowrap px-3 py-1.5 text-gray-500">{formatShortDate(e.date)}</td>
                     <td className="whitespace-nowrap px-3 py-1.5">
-                      <span className="text-gray-500">{L.ledgerKinds[e.kind]}</span>{" "}
+                      <span className="text-gray-500">{ledgerKindText(e, L)}</span>{" "}
                       <span className="font-medium text-gray-900">{e.document}</span>
                     </td>
                     <td className="max-w-[28rem] truncate px-3 py-1.5 text-gray-500" title={e.description ?? undefined}>

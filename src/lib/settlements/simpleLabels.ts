@@ -61,6 +61,9 @@ export interface SimpleLabels {
     colBalanceHint: string;
     invoiceOurs: string;
     invoiceTheirs: string;
+    /** Storno / correction (negative invoice): «наше сторно» / «их сторно». */
+    stornoOurs: string;
+    stornoTheirs: string;
     paymentTheirs: string;
     paymentOurs: string;
     turnoverInvoices: (ours: string, theirs: string) => string;
@@ -176,7 +179,7 @@ const RU: SimpleLabels = {
     chips: {
       duplicate_sale: "Возможный дубль фактуры",
       payment_without_invoice: "Деньги клиента без фактуры",
-      supplier_overpaid: "Переплатили поставщику",
+      supplier_overpaid: "Заплатили вперёд поставщику",
       duplicate_payment: "Заплатили дважды",
       supplier_unpaid: "Мы не оплатили поставщику",
       payment_unmatched: "Наш платёж без фактуры",
@@ -213,6 +216,8 @@ const RU: SimpleLabels = {
     colBalanceHint: "+ нам должны, − мы должны",
     invoiceOurs: "мы выставили",
     invoiceTheirs: "нам выставили",
+    stornoOurs: "наше сторно",
+    stornoTheirs: "их сторно",
     paymentTheirs: "от них",
     paymentOurs: "от нас",
     turnoverInvoices: (o, t) => `мы выставили ${o} · нам выставили ${t}`,
@@ -328,7 +333,7 @@ const RO: SimpleLabels = {
     chips: {
       duplicate_sale: "Posibilă factură dublă",
       payment_without_invoice: "Bani de la client fără factură",
-      supplier_overpaid: "Am plătit în plus furnizorului",
+      supplier_overpaid: "Plătit în avans furnizorului",
       duplicate_payment: "Plătit de două ori",
       supplier_unpaid: "Nu am plătit furnizorului",
       payment_unmatched: "Plata noastră fără factură",
@@ -365,6 +370,8 @@ const RO: SimpleLabels = {
     colBalanceHint: "+ ni se datorează, − datorăm",
     invoiceOurs: "am facturat",
     invoiceTheirs: "ne-au facturat",
+    stornoOurs: "stornarea noastră",
+    stornoTheirs: "stornarea lor",
     paymentTheirs: "de la ei",
     paymentOurs: "de la noi",
     turnoverInvoices: (o, t) => `am facturat ${o} · ne-au facturat ${t}`,
@@ -480,7 +487,7 @@ const EN: SimpleLabels = {
     chips: {
       duplicate_sale: "Possible duplicate invoice",
       payment_without_invoice: "Client money without invoice",
-      supplier_overpaid: "Overpaid a supplier",
+      supplier_overpaid: "Paid a supplier ahead",
       duplicate_payment: "Paid twice",
       supplier_unpaid: "We did not pay a supplier",
       payment_unmatched: "Our payment without invoice",
@@ -517,6 +524,8 @@ const EN: SimpleLabels = {
     colBalanceHint: "+ owed to us, − we owe",
     invoiceOurs: "we invoiced",
     invoiceTheirs: "they invoiced",
+    stornoOurs: "our reversal",
+    stornoTheirs: "their reversal",
     paymentTheirs: "from them",
     paymentOurs: "from us",
     turnoverInvoices: (o, t) => `we invoiced ${o} · they invoiced ${t}`,

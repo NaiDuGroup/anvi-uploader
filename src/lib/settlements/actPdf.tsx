@@ -151,7 +151,8 @@ export async function renderSettlementActPdf(input: SettlementActPdfInput): Prom
   ensureFontsRegistered();
   const fontFamily = ensureActFont(input.locale);
   const T = TEXT[input.locale];
-  const kinds = getSettlementLabels(input.locale).ledgerKinds;
+  const settlementLabels = getSettlementLabels(input.locale);
+  const kinds = settlementLabels.ledgerKinds;
   const us = await getOrCreateCompanyProfile();
   const { act } = input;
   const now = input.now ?? new Date();
@@ -244,7 +245,7 @@ export async function renderSettlementActPdf(input: SettlementActPdfInput): Prom
                   <Text style={[styles.td, styles.cDate]}>{r.date ? fmtDate(r.date) : "—"}</Text>
                   <View style={[styles.td, styles.cDoc]}>
                     <Text style={styles.docPrimary}>
-                      {kinds[r.kind]}
+                      {r.storno ? settlementLabels.stornoKind : kinds[r.kind]}
                       {r.document ? `: ${r.document}` : ""}
                     </Text>
                     {r.description ? <Text style={styles.docPurpose}>{r.description}</Text> : null}

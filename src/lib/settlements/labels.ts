@@ -104,6 +104,8 @@ export interface SettlementLabels {
   ledgerTitle: string;
   ledgerEmpty: string;
   ledgerKinds: Record<LedgerEntryKind, string>;
+  /** A negative sales invoice (or a positive supplier one): a reversal that lowers the debt. */
+  stornoKind: string;
   colDate: string;
   colDocument: string;
   colAmount: string;
@@ -270,8 +272,8 @@ const RU: SettlementLabels = {
   search: "Название или IDNO",
   sumTheyOwe: "Нам должны",
   sumWeOwe: "Мы должны",
-  sumWeOverpaid: "Мы переплатили (поставщикам)",
-  sumTheyOverpaid: "Нам переплатили (клиенты)",
+  sumWeOverpaid: "Заплатили вперёд (поставщикам)",
+  sumTheyOverpaid: "Мы должны клиентам",
   sumCheck: "Проверить",
   sumUnclassified: "Не размечено",
   filters: {
@@ -346,6 +348,7 @@ const RU: SettlementLabels = {
     receipt_out: "Оплачено на месте",
     cash_out: "Оплачено наличными",
   },
+  stornoKind: "Сторно / корректировка",
   colDate: "Дата",
   colDocument: "Документ",
   colAmount: "Сумма",
@@ -521,7 +524,7 @@ const RO: SettlementLabels = {
   sumTheyOwe: "Ni se datorează",
   sumWeOwe: "Datorăm",
   sumWeOverpaid: "Am plătit în plus (furnizori)",
-  sumTheyOverpaid: "Ne-au plătit în plus (clienți)",
+  sumTheyOverpaid: "Datorăm clienților",
   sumCheck: "De verificat",
   sumUnclassified: "Neclasificat",
   filters: {
@@ -595,6 +598,7 @@ const RO: SettlementLabels = {
     receipt_out: "Achitat pe loc",
     cash_out: "Achitat în numerar",
   },
+  stornoKind: "Stornare / corectare",
   colDate: "Data",
   colDocument: "Document",
   colAmount: "Suma",
@@ -769,7 +773,7 @@ const EN: SettlementLabels = {
   sumTheyOwe: "Owed to us",
   sumWeOwe: "We owe",
   sumWeOverpaid: "We overpaid (suppliers)",
-  sumTheyOverpaid: "Overpaid to us (clients)",
+  sumTheyOverpaid: "We owe clients",
   sumCheck: "To check",
   sumUnclassified: "Unclassified",
   filters: {
@@ -843,6 +847,7 @@ const EN: SettlementLabels = {
     receipt_out: "Paid on the spot",
     cash_out: "Paid in cash",
   },
+  stornoKind: "Reversal / correction",
   colDate: "Date",
   colDocument: "Document",
   colAmount: "Amount",

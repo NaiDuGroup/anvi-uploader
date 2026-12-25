@@ -9,6 +9,8 @@ import {
   openQuestionIdnos,
   parseDebtSort,
   sortWhoRows,
+  invoiceColumnAmount,
+  isStornoEntry,
   statementCsvRows,
   toCsv,
   whoParts,
@@ -241,6 +243,17 @@ describe("card verdict + statement", () => {
     expect(rows[1]).toEqual(["2022-12-31", "Начальное сальдо", "", "", "", "", "", "100.00"]);
     expect(rows[2]).toEqual(["2023-07-03", "AAA 1", "sale_invoice", "1904.00", "", "", "", "2004.00"]);
     expect(rows[3]).toEqual(["2023-08-01", "п/п; 5", "payment_in", "", "", "162.00", "", "1842.00"]);
+    // Storno: «Сторно / корректировка» with a minus in «Мы выставили» (QA #2).
+    const storno = statementCsvRows(
+      { entries: [e("2026-04-14", "sale_invoice", -582, 25465, "EBH000298659")], opening: 0, openingDate: null },
+      { header: S.card.csvHeader, kinds, storno: "Сторно / корректировка", openingRow: S.card.csvOpening },
+    );
+    expect(storno[1]).toEqual(["2026-04-14", "EBH000298659", "Сторно / корректировка", "-582.00", "", "", "", "25465.00"]);
+    expect(isStornoEntry({ kind: "sale_invoice", amount: -582 })).toBe(true);
+    expect(isStornoEntry({ kind: "sale_invoice", amount: 582 })).toBe(false);
+    expect(isStornoEntry({ kind: "payment_in", amount: -582 })).toBe(false);
+    expect(invoiceColumnAmount({ kind: "sale_invoice", amount: -582 })).toBe(-582);
+    expect(invoiceColumnAmount({ kind: "purchase_invoice", amount: -300 })).toBe(300);
     const csv = toCsv(rows);
     expect(csv.startsWith("﻿Дата;Документ;")).toBe(true);
     expect(csv).toContain('"п/п; 5"');

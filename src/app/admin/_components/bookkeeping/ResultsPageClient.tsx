@@ -578,10 +578,15 @@ function ClientsSection({ data, T, money }: { data: ResultsResponse; T: ResultsL
   const owedCell = (r: (typeof rows)[number]) =>
     r.owedNow === null || Math.abs(r.owedNow) < 0.005 ? (
       <span className="text-gray-300">—</span>
+    ) : r.owedSide === "suppliers" ? (
+      // The firm is in «Поставщики»: its balance is about our purchases, not a client debt.
+      <Link href={BOOKKEEPING_ROUTES.suppliers} className="text-xs text-gray-500 underline decoration-dotted hover:text-gray-800">
+        {r.owedNow < 0 ? C.weOweThem(money(-r.owedNow)) : C.paidAhead(money(r.owedNow))}
+      </Link>
     ) : r.owedNow > 0 ? (
       <span className="font-medium text-amber-700">{money(r.owedNow)}</span>
     ) : (
-      <span className="text-sky-700">{C.overpaid(money(-r.owedNow))}</span>
+      <span className="text-sky-700">{C.advance(money(-r.owedNow))}</span>
     );
 
   const sortTh = (k: ClientSortKey, label: string, left = false) => (
@@ -615,7 +620,7 @@ function ClientsSection({ data, T, money }: { data: ResultsResponse; T: ResultsL
       }
     >
       <p className="mb-2 text-xs text-gray-500">
-        {C.termNote(term)}
+        {C.termNote(term)} {C.owedNowHint}
         {data.clients.withoutIdno.count > 0 ? ` ${C.withoutIdno(data.clients.withoutIdno.count, money(data.clients.withoutIdno.amount))}` : ""}
       </p>
       {rows.length === 0 ? (
@@ -648,7 +653,7 @@ function ClientsSection({ data, T, money }: { data: ResultsResponse; T: ResultsL
                     <span className="min-w-0">
                       <span className="block break-words font-medium text-gray-900">{r.name}</span>
                       <span className="block text-xs text-gray-500">
-                        {r.idno} · {C.invoices}: {r.invoices} · {r.share.toFixed(1)}%
+                        {r.idno} · {C.invoices}: {r.invoices} · {C.pct(r.share)}
                       </span>
                     </span>
                     <span className="shrink-0 text-right text-sm font-semibold tabular-nums text-gray-900">{money(r.invoiced)}</span>
@@ -665,7 +670,7 @@ function ClientsSection({ data, T, money }: { data: ResultsResponse; T: ResultsL
                     <div>
                       <dt className="text-gray-500">{C.avgDays}</dt>
                       <dd className="tabular-nums">
-                        {daysCell(r)}
+                        {daysCell(r)}{" "}
                         {r.slow ? <span className="ml-1 rounded bg-amber-100 px-1 text-[10px] font-semibold text-amber-800">{C.slowChip}</span> : null}
                       </dd>
                     </div>
@@ -709,11 +714,11 @@ function ClientsSection({ data, T, money }: { data: ResultsResponse; T: ResultsL
                     <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums text-gray-700">{money(r.paid)}</td>
                     <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{owedCell(r)}</td>
                     <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">
-                      {daysCell(r)}
+                      {daysCell(r)}{" "}
                       {r.slow ? <span className="ml-1 rounded bg-amber-100 px-1 text-[10px] font-semibold text-amber-800">{C.slowChip}</span> : null}
                     </td>
                     <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums text-gray-700">{r.invoices}</td>
-                    <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums text-gray-700">{r.share.toFixed(1)}%</td>
+                    <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums text-gray-700">{C.pct(r.share)}</td>
                   </tr>
                 ))}
               </tbody>

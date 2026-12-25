@@ -114,6 +114,20 @@ describe("buildSettlementAct", () => {
     expect(zero).toMatchObject({ closing: 0, inFavourOf: "none" });
   });
 
+  it("a negative sales invoice is a storno: credit column, flagged, balance unchanged (QA #2)", () => {
+    const act = buildSettlementAct({
+      opening: 26047,
+      entries: withRunningBalance([e("sale_invoice", "2026-04-14T10:00:00Z", -582, "EBH000298659")]),
+    });
+    expect(act.rows[0]).toMatchObject({ document: "EBH000298659", debit: 0, credit: 582, storno: true });
+    expect(act.closing).toBe(25465);
+    const normal = buildSettlementAct({ opening: 0, entries: withRunningBalance([e("sale_invoice", "2026-04-14T10:00:00Z", 100)]) });
+    expect(normal.rows[0]!.storno).toBe(false);
+    // A supplier invoice with a plus lowers our debt to them: also a storno.
+    const sup = buildSettlementAct({ opening: 0, entries: withRunningBalance([e("purchase_invoice", "2026-04-14T10:00:00Z", 50)]) });
+    expect(sup.rows[0]!.storno).toBe(true);
+  });
+
   it("sums in cents (no float drift)", () => {
     const entries = withRunningBalance(Array.from({ length: 10 }, (_, i) => e("sale_invoice", `2026-01-${10 + i}T10:00:00Z`, 0.1)));
     const act = buildSettlementAct({ opening: 0.2, entries });

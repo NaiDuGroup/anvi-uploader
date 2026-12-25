@@ -673,14 +673,13 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
           });
         }
       }
-      const owedToThem = acc.purchases + carryPurchases;
-      if (
-        acc.paid > owedToThem &&
-        (acc.purchaseInvoiceCount > 0 || resolved.category === "supplier")
-      ) {
+      // «Заплатили вперёд»: the same rule as «Поставщики» (the firm's whole balance is
+      // on our side as a supplier advance). A firm that is net a debtor client (BIROTIC:
+      // we paid for its goods, but it owes us more for ours) is not «supplier-overpaid».
+      if (state === "we_overpaid") {
         flags.push({
           kind: "supplier_overpaid",
-          amount: mdl(acc.paid - owedToThem),
+          amount: mdl(openSales - openPurchases),
           dates: [],
           documents: [],
         });
@@ -703,6 +702,12 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
       summary.theyOverpaidCount += 1;
     } else if (state === "unclassified") {
       summary.unclassifiedCount += 1;
+      // Same rule as «Клиенты» (debtBook.sideOf): their money with us and no category
+      // yet is still a client advance — «Мы должны клиентам» counts it too.
+      if (balance < 0) {
+        sumCents.theyOverpaid -= balance;
+        summary.theyOverpaidCount += 1;
+      }
     } else if (state === "service") {
       summary.serviceCount += 1;
     }

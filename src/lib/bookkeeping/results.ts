@@ -120,6 +120,8 @@ export interface ResultsBalance {
   name: string;
   /** Settlements balance, + they owe us. */
   balance: number;
+  /** Which debt list the firm is in (`debtBook.sideOf`): a supplier-side minus is OUR debt, not a client advance. */
+  side?: "clients" | "suppliers" | null;
 }
 
 export interface ResultsInput {
@@ -168,8 +170,16 @@ export interface ClientResultRow {
   invoiced: number;
   /** Paid on those invoices (bank allocations at any time + B/f receipts). */
   paid: number;
-  /** Settlements balance now (+ they owe); null when the firm has no row. */
+  /**
+   * Settlements balance now (+ they owe); null when the firm has no row. The firm's
+   * WHOLE balance: sales and purchases both ways plus the opening balance.
+   */
   owedNow: number | null;
+  /**
+   * Which list the firm is in («Клиенты» / «Поставщики», like /debts): on the supplier
+   * side a minus means «мы должны им», never a client overpayment.
+   */
+  owedSide: "clients" | "suppliers" | null;
   /** Amount-weighted days from issue to payment; null without payments. */
   avgDays: number | null;
   invoices: number;
@@ -453,6 +463,7 @@ export function topClients(
       invoiced: m(a.invoiced),
       paid: m(a.paid),
       owedNow: bal ? bal.balance : null,
+      owedSide: bal?.side ?? null,
       avgDays,
       invoices: a.invoices,
       share: total > 0 ? Math.round((a.invoiced / total) * 1000) / 10 : 0,

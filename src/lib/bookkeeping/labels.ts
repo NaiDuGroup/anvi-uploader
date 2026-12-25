@@ -127,7 +127,7 @@ export interface BookkeepingLabels {
 const CHECKS_RU: Record<CheckType, string> = {
   duplicate_sale: "Похоже на двойную фактуру",
   payment_without_invoice: "Оплата без фактуры",
-  supplier_overpaid: "Переплатили поставщику",
+  supplier_overpaid: "Заплатили вперёд поставщику",
   duplicate_payment: "Похоже на двойную оплату",
   supplier_unpaid: "Не оплачено поставщику",
   payment_unmatched: "Оплата поставщику без фактуры",
@@ -142,7 +142,7 @@ const CHECKS_RU: Record<CheckType, string> = {
 const CHECKS_RO: Record<CheckType, string> = {
   duplicate_sale: "Pare o factură dublă",
   payment_without_invoice: "Plată fără factură",
-  supplier_overpaid: "Plătit în plus furnizorului",
+  supplier_overpaid: "Plătit în avans furnizorului",
   duplicate_payment: "Pare o plată dublă",
   supplier_unpaid: "Neachitat furnizorului",
   payment_unmatched: "Plată către furnizor fără factură",
@@ -157,7 +157,7 @@ const CHECKS_RO: Record<CheckType, string> = {
 const CHECKS_EN: Record<CheckType, string> = {
   duplicate_sale: "Looks like a double invoice",
   payment_without_invoice: "Payment without an invoice",
-  supplier_overpaid: "Supplier paid too much",
+  supplier_overpaid: "Paid a supplier ahead",
   duplicate_payment: "Looks like a double payment",
   supplier_unpaid: "Supplier not paid",
   payment_unmatched: "Supplier payment without an invoice",

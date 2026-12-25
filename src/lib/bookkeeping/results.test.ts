@@ -185,6 +185,24 @@ describe("top clients", () => {
     expect(gama).toMatchObject({ paid: 100, avgDays: 0 });
   });
 
+  it("«Должны сейчас» keeps the firm's side: a supplier-side minus is our debt, not a client overpayment (QA #1)", () => {
+    const r = buildResults(
+      base({
+        sales: [sales[0]!, sales[3]!],
+        balances: new Map([
+          // MEDCLUB-like: we sold to them, but they are in «Поставщики» and we owe them.
+          ["1003600000001", { name: "ALFA S.R.L.", balance: -8150, side: "suppliers" as const }],
+          // Client advance.
+          ["1003600000003", { name: "GAMA", balance: -120, side: "clients" as const }],
+        ]),
+      }),
+    );
+    const alfa = r.clients.rows.find((x) => x.idno === "1003600000001")!;
+    const gama = r.clients.rows.find((x) => x.idno === "1003600000003")!;
+    expect(alfa).toMatchObject({ owedNow: -8150, owedSide: "suppliers" });
+    expect(gama).toMatchObject({ owedNow: -120, owedSide: "clients" });
+  });
+
   it("no payments → no average", () => {
     const r = buildResults(base({ sales: [sales[3]!] }));
     expect(r.clients.rows[0]).toMatchObject({ paid: 0, avgDays: null, slow: false, share: 100 });

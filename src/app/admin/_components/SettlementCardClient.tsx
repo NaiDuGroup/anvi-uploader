@@ -32,7 +32,16 @@ import { SERVICE_CATEGORIES } from "@/lib/settlements/categories";
 import { balanceClass, CategorySelect, ledgerNote, ledgerOpening, type CategoryTarget } from "./SettlementsPageClient";
 import CounterpartyQuestionsPanel from "./accountantQuestions/CounterpartyQuestionsPanel";
 import { chisinauDaysSince } from "@/lib/settlements/debtAge";
-import { entryColumn, ledgerState, ledgerVerdict, statementCsvRows, toCsv } from "@/lib/settlements/simple";
+import {
+  entryColumn,
+  invoiceColumnAmount,
+  isStornoEntry,
+  ledgerKindText,
+  ledgerState,
+  ledgerVerdict,
+  statementCsvRows,
+  toCsv,
+} from "@/lib/settlements/simple";
 import { getSimpleLabels, type SimpleLabels } from "@/lib/settlements/simpleLabels";
 
 const PRESETS: PeriodPreset[] = ["all", "this_year", "last_year", "custom"];
@@ -179,6 +188,7 @@ export default function SettlementCardClient({ idno, role }: { idno: string; rol
       {
         header: S.card.csvHeader,
         kinds: L.ledgerKinds,
+        storno: L.stornoKind,
         openingRow: hasPeriod ? C.openingRow : data.cutover ? opening.label : S.card.csvOpening,
       },
     );
@@ -447,6 +457,16 @@ export default function SettlementCardClient({ idno, role }: { idno: string; rol
   );
 }
 
+/** «мы выставили / нам выставили / от них / от нас», storno named as such. */
+function entryWho(e: { kind: SettlementLedgerResponse["entries"][number]["kind"]; amount: number }, S: SimpleLabels): string {
+  const c = entryColumn(e);
+  if (c.column === "invoice") {
+    if (isStornoEntry(e)) return c.side === "ours" ? S.card.stornoOurs : S.card.stornoTheirs;
+    return c.side === "ours" ? S.card.invoiceOurs : S.card.invoiceTheirs;
+  }
+  return c.side === "theirs" ? S.card.paymentTheirs : S.card.paymentOurs;
+}
+
 function Tile({ label, value, sub }: { label: string; value: string; sub?: Array<string | null> }) {
   return (
     <div className="rounded-xl border border-gray-200 bg-white px-3 py-2.5 shadow-sm">
@@ -485,17 +505,12 @@ function LedgerTable({
   const plain = (e: SettlementLedgerResponse["entries"][number], column: "invoice" | "payment") => {
     const c = entryColumn(e);
     if (c.column !== column) return null;
-    const who =
-      column === "invoice"
-        ? c.side === "ours"
-          ? S.card.invoiceOurs
-          : S.card.invoiceTheirs
-        : c.side === "theirs"
-          ? S.card.paymentTheirs
-          : S.card.paymentOurs;
+    const who = entryWho(e, S);
     return (
       <>
-        <span className={cn("tabular-nums", e.amount > 0 ? "text-amber-700" : "text-rose-700")}>{money(Math.abs(e.amount))}</span>
+        <span className={cn("tabular-nums", e.amount > 0 ? "text-amber-700" : "text-rose-700")}>
+          {money(column === "invoice" ? invoiceColumnAmount(e) : Math.abs(e.amount))}
+        </span>
         <span className="block text-[10px] text-gray-400">{who}</span>
       </>
     );
@@ -519,22 +534,15 @@ function LedgerTable({
           data.entries.map((e, i) => {
             const note = ledgerNote(e, L);
             const c = entryColumn(e);
-            const who =
-              c.column === "invoice"
-                ? c.side === "ours"
-                  ? S.card.invoiceOurs
-                  : S.card.invoiceTheirs
-                : c.side === "theirs"
-                  ? S.card.paymentTheirs
-                  : S.card.paymentOurs;
+            const who = entryWho(e, S);
             return (
               <li key={i} className="px-3 py-2 text-xs">
                 <div className="flex justify-between gap-2">
                   <span className="text-gray-500">
-                    {formatShortDate(e.date)} · {L.ledgerKinds[e.kind]}
+                    {formatShortDate(e.date)} · {ledgerKindText(e, L)}
                   </span>
                   <span className={cn("shrink-0 tabular-nums", balanceClass(e.amount))}>
-                    {money(Math.abs(e.amount))} <span className="text-gray-400">{who}</span>
+                    {money(c.column === "invoice" ? invoiceColumnAmount(e) : Math.abs(e.amount))} <span className="text-gray-400">{who}</span>
                   </span>
                 </div>
                 <div className="flex justify-between gap-2">
@@ -606,7 +614,7 @@ function LedgerTable({
                     <td className="max-w-[14rem] truncate whitespace-nowrap px-3 py-1.5 font-medium text-gray-900" title={e.document}>
                       {e.document}
                     </td>
-                    <td className="whitespace-nowrap px-3 py-1.5 text-gray-500">{L.ledgerKinds[e.kind]}</td>
+                    <td className="whitespace-nowrap px-3 py-1.5 text-gray-500">{ledgerKindText(e, L)}</td>
                     <td className="max-w-[24rem] truncate px-3 py-1.5 text-xs text-gray-500" title={note ?? undefined}>
                       {note}
                     </td>
@@ -910,20 +918,13 @@ function ArchiveSection({
           <ul className="divide-y divide-gray-200/70 text-xs">
             {c.archive.map((e, i) => {
               const col = entryColumn(e);
-              const who =
-                col.column === "invoice"
-                  ? col.side === "ours"
-                    ? S.card.invoiceOurs
-                    : S.card.invoiceTheirs
-                  : col.side === "theirs"
-                    ? S.card.paymentTheirs
-                    : S.card.paymentOurs;
+              const who = entryWho(e, S);
               const note = ledgerNote({ ...e, balance: 0 }, L);
               return (
                 <li key={i} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 py-1.5">
                   <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
                     <span className="whitespace-nowrap">{formatShortDate(e.date)}</span>
-                    <span>· {L.ledgerKinds[e.kind]}</span>
+                    <span>· {ledgerKindText(e, L)}</span>
                     <span className="break-words text-gray-600">{e.document}</span>
                     {e.carried ? (
                       <span
@@ -935,7 +936,7 @@ function ArchiveSection({
                     ) : null}
                   </span>
                   <span className="shrink-0 whitespace-nowrap tabular-nums">
-                    {money(Math.abs(e.amount))} <span className="text-gray-400">{who}</span>
+                    {money(col.column === "invoice" ? invoiceColumnAmount(e) : Math.abs(e.amount))} <span className="text-gray-400">{who}</span>
                   </span>
                   {note ? <span className="w-full break-words text-gray-400">{note}</span> : null}
                 </li>

@@ -83,6 +83,16 @@ export interface ResultsLabels {
     slowChip: string;
     days: (n: number) => string;
     overpaid: (amount: string) => string;
+    /** Client advance / overpayment (client side, minus). */
+    advance: (amount: string) => string;
+    /** Supplier side, minus: OUR debt to the firm. */
+    weOweThem: (amount: string) => string;
+    /** Supplier side, plus: we paid them ahead. */
+    paidAhead: (amount: string) => string;
+    /** «Должны сейчас» is the firm's whole balance (both ways + opening balance). */
+    owedNowHint: string;
+    /** «35,0 %» */
+    pct: (n: number) => string;
     empty: string;
     withoutIdno: (n: number, amount: string) => string;
     showMore: (n: number) => string;
@@ -220,6 +230,12 @@ const RU: ResultsLabels = {
     slowChip: "медленно",
     days: (n) => `${n} дн.`,
     overpaid: (amount) => `переплата ${amount}`,
+    advance: (amount) => `аванс клиента ${amount}`,
+    weOweThem: (amount) => `мы должны им ${amount}`,
+    paidAhead: (amount) => `заплатили им вперёд ${amount}`,
+    owedNowHint:
+      "«Должны сейчас» — общее сальдо фирмы: наши фактуры и оплаты, их фактуры нам и наши оплаты им, плюс входящее сальдо. Поэтому оно может отличаться от «Выставлено − Оплачено» за период.",
+    pct: (n) => `${n.toFixed(1).replace(".", ",")}\u00a0%`,
     empty: "Нет фактур за период.",
     withoutIdno: (n, amount) => `Без IDNO покупателя: ${n} ${ruPlural(n, "фактура", "фактуры", "фактур")} на ${amount} — не в списке.`,
     showMore: (n) => `Показать ещё ${n}`,
@@ -348,6 +364,12 @@ const RO: ResultsLabels = {
     slowChip: "lent",
     days: (n) => `${n} zile`,
     overpaid: (amount) => `plătit în plus ${amount}`,
+    advance: (amount) => `avans client ${amount}`,
+    weOweThem: (amount) => `le datorăm ${amount}`,
+    paidAhead: (amount) => `le-am plătit în avans ${amount}`,
+    owedNowHint:
+      "«Datorează acum» — soldul total al firmei: facturile și plățile noastre, facturile lor către noi și plățile noastre către ei, plus soldul inițial. De aceea poate diferi de «Facturat − Achitat» pe perioadă.",
+    pct: (n) => `${n.toFixed(1).replace(".", ",")}\u00a0%`,
     empty: "Nu sunt facturi în perioadă.",
     withoutIdno: (n, amount) => `Fără IDNO cumpărător: ${n} facturi, ${amount} — nu sunt în listă.`,
     showMore: (n) => `Arată încă ${n}`,
@@ -475,6 +497,12 @@ const EN: ResultsLabels = {
     slowChip: "slow",
     days: (n) => `${n} d`,
     overpaid: (amount) => `overpaid ${amount}`,
+    advance: (amount) => `client advance ${amount}`,
+    weOweThem: (amount) => `we owe them ${amount}`,
+    paidAhead: (amount) => `we paid them ahead ${amount}`,
+    owedNowHint:
+      "«Owes now» is the firm's whole balance: our invoices and payments, their invoices to us and our payments to them, plus the opening balance. So it can differ from «Invoiced − Paid» for the period.",
+    pct: (n) => `${n.toFixed(1)}%`,
     empty: "No invoices in the period.",
     withoutIdno: (n, amount) => `Without buyer IDNO: ${n} invoices, ${amount} — not listed.`,
     showMore: (n) => `Show ${n} more`,

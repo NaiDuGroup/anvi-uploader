@@ -24,7 +24,7 @@ import type { CardPurchase } from "@/lib/settlements/cardPurchases";
 import { effectiveExpenseCategory, type ExpenseCategory } from "@/lib/purchasing/expenseCategories";
 import { PurchaseLineStatus } from "@/lib/purchasing/types";
 import { classifyBankRow, type BankKind, type BankKindContext } from "./bankKinds";
-import { summarizeClients, summarizeSuppliers } from "./debtBook";
+import { sideOf, summarizeClients, summarizeSuppliers } from "./debtBook";
 import {
   buildResults,
   type PurchaseCategoryKey,
@@ -193,7 +193,7 @@ export async function loadResults(period: ResultsPeriod): Promise<ResultsRespons
   ]);
 
   const balances = new Map<string, ResultsBalance>();
-  for (const r of report.rows) balances.set(r.idno, { name: r.name, balance: r.balance });
+  for (const r of report.rows) balances.set(r.idno, { name: r.name, balance: r.balance, side: sideOf(r) });
 
   const result = buildResults({
     period,

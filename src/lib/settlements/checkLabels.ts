@@ -357,7 +357,7 @@ const RU: SettlementExtraLabels = {
     types: {
       duplicate_sale: "Дубль нашей фактуры",
       payment_without_invoice: "Оплата без фактуры",
-      supplier_overpaid: "Переплата поставщику",
+      supplier_overpaid: "Заплатили вперёд поставщику",
       duplicate_payment: "Двойной платёж",
       supplier_unpaid: "Не оплачено поставщику в срок",
       payment_unmatched: "Платёж без фактуры",
@@ -377,7 +377,7 @@ const RU: SettlementExtraLabels = {
         case "payment_without_invoice":
           return `Клиент заплатил ${money(s.amount)} (${countRu(n, "платёж", "платежа", "платежей")}), а нашей фактуры рядом (±60 дней) нет.`;
         case "supplier_overpaid":
-          return `Мы заплатили поставщику на ${money(s.amount)} больше, чем он выставил фактур.`;
+          return `Заплатили вперёд: по общему сальдо фирмы мы заплатили на ${money(s.amount)} больше, чем она выставила фактур (аванс или нет их фактуры).`;
         case "duplicate_payment":
           return `Одна и та же сумма ${money(s.amount)} ушла дважды за 7 дней (п/п ${docList}), а фактур на неё меньше двух.`;
         case "supplier_unpaid":
@@ -641,7 +641,7 @@ const RO: SettlementExtraLabels = {
     types: {
       duplicate_sale: "Factură proprie dublată",
       payment_without_invoice: "Plată fără factură",
-      supplier_overpaid: "Plată în plus către furnizor",
+      supplier_overpaid: "Plătit în avans furnizorului",
       duplicate_payment: "Plată dublă",
       supplier_unpaid: "Neachitat furnizorului la termen",
       payment_unmatched: "Plată nelegată de factură",
@@ -925,7 +925,7 @@ const EN: SettlementExtraLabels = {
     types: {
       duplicate_sale: "Duplicate own invoice",
       payment_without_invoice: "Payment without invoice",
-      supplier_overpaid: "Supplier overpaid",
+      supplier_overpaid: "Paid a supplier ahead",
       duplicate_payment: "Double payment",
       supplier_unpaid: "Supplier unpaid past term",
       payment_unmatched: "Payment not linked",

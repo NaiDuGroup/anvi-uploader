@@ -245,6 +245,35 @@ export function ledgerState(
 export const INVOICE_KINDS: ReadonlySet<LedgerEntryKind> = new Set(["sale_invoice", "historical_invoice", "purchase_invoice"]);
 
 /** Which plain column an entry goes to and on whose side. */
+/**
+ * A storno / correction invoice: one that LOWERS the debt on its own side — a
+ * negative sales invoice (e-Factura «stornare», e.g. CRAFTI EBH000298659 −582) or a
+ * positive supplier invoice. The balance already treats it right (signed amount);
+ * screens and the act must name it «Сторно / корректировка» with a minus, never
+ * «Наша фактура 582 — мы выставили».
+ */
+export function isStornoEntry(e: Pick<LedgerEntry, "kind" | "amount">): boolean {
+  if (e.kind === "sale_invoice" || e.kind === "historical_invoice") return e.amount < -ZERO;
+  if (e.kind === "purchase_invoice") return e.amount > ZERO;
+  return false;
+}
+
+/** Ledger kind text with storno named as such. */
+export function ledgerKindText(
+  e: Pick<LedgerEntry, "kind" | "amount">,
+  L: { ledgerKinds: Record<LedgerEntryKind, string>; stornoKind: string },
+): string {
+  return isStornoEntry(e) ? L.stornoKind : L.ledgerKinds[e.kind];
+}
+
+/**
+ * Amount as shown in the «Фактура» column: unsigned for a normal invoice, with a
+ * minus for a storno (it reduces the invoiced total).
+ */
+export function invoiceColumnAmount(e: Pick<LedgerEntry, "kind" | "amount">): number {
+  return isStornoEntry(e) ? -Math.abs(e.amount) : Math.abs(e.amount);
+}
+
 export function entryColumn(e: Pick<LedgerEntry, "kind" | "amount">): {
   column: "invoice" | "payment" | "opening";
   /** invoice: ours / theirs; payment: from them / from us. */
@@ -261,6 +290,8 @@ export function entryColumn(e: Pick<LedgerEntry, "kind" | "amount">): {
 export interface StatementCsvLabels {
   header: [string, string, string, string, string, string, string, string];
   kinds: Record<LedgerEntryKind, string>;
+  /** Kind text for a storno / correction invoice. */
+  storno?: string;
   openingRow: string;
 }
 
@@ -283,9 +314,11 @@ export function statementCsvRows(
     const { column, side } = entryColumn(e);
     const a = Math.abs(e.amount);
     const cells = ["", "", "", ""];
-    if (column === "invoice") cells[side === "ours" ? 0 : 1] = num(a);
+    // A storno stays in its invoice column, with a minus.
+    if (column === "invoice") cells[side === "ours" ? 0 : 1] = num(invoiceColumnAmount(e));
     else if (column === "payment") cells[side === "theirs" ? 2 : 3] = num(a);
-    rows.push([ymd(e.date), e.document, L.kinds[e.kind], ...cells, e.balance.toFixed(2)]);
+    const kind = L.storno && isStornoEntry(e) ? L.storno : L.kinds[e.kind];
+    rows.push([ymd(e.date), e.document, kind, ...cells, e.balance.toFixed(2)]);
   }
   return rows;
 }
