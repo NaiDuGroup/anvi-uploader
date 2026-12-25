@@ -34,6 +34,8 @@ export default function TodayPageClient({ role }: { role: string }) {
   const RL = getReminderLabels(locale);
   const canRemind = canSendDebtReminders(role);
   const [remindFor, setRemindFor] = useState<{ idno: string; name: string } | null>(null);
+  /** «Старые, до …» queue section opened (its list loads only then). */
+  const [oldOpen, setOldOpen] = useState(false);
   const { data, error, mutate } = useSWR<TodayResponse>(TODAY_API, fetcher, {
     revalidateOnFocus: false,
     keepPreviousData: true,
@@ -87,19 +89,25 @@ export default function TodayPageClient({ role }: { role: string }) {
           period={data.settlementsStart ? { since: data.settlementsStart } : undefined}
         />
         {data.settlementsStart && q.old ? (
-          <details className="mt-3 rounded-lg border border-amber-200 bg-amber-50/40">
+          <details
+            className="mt-3 rounded-lg border border-amber-200 bg-amber-50/40"
+            onToggle={(e) => setOldOpen((e.currentTarget as HTMLDetailsElement).open)}
+          >
             <summary className="min-h-10 cursor-pointer px-3 py-2 text-sm font-medium text-amber-900 md:min-h-0">
               {T.queue.oldTitle(startText, q.old)}
             </summary>
             <div className="border-t border-amber-200 px-3 pb-3">
               <p className="my-2 text-xs text-amber-900">{T.queue.oldWarning(startText)}</p>
-              <ReconciliationPageClient
-                mode="queue"
-                role={role}
-                onChanged={refresh}
-                period={{ before: data.settlementsStart }}
-                confirmWarning={{ title: T.queue.oldConfirmTitle, text: T.queue.oldWarning(startText) }}
-              />
+              {/* Loaded only when opened (the queue computes suggestions per row). */}
+              {oldOpen ? (
+                <ReconciliationPageClient
+                  mode="queue"
+                  role={role}
+                  onChanged={refresh}
+                  period={{ before: data.settlementsStart }}
+                  confirmWarning={{ title: T.queue.oldConfirmTitle, text: T.queue.oldWarning(startText) }}
+                />
+              ) : null}
             </div>
           </details>
         ) : null}
