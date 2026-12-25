@@ -99,7 +99,8 @@ export function payableInvoices(
       left: mdl(cents(inv.left)),
       toPay: mdl(part),
       days,
-      due: isSupplierInvoiceDue(days, termDays),
+      // Before «Дата начала учёта»: payable, but not «пора платить» (old debt is not today's work).
+      due: !inv.beforeStart && isSupplierInvoiceDue(days, termDays),
       ...(inv.beforeStart ? { beforeStart: true } : {}),
     });
   }
@@ -162,7 +163,8 @@ export function buildPayableSupplier(input: {
       })
     : listed.invoices;
   const due = invoices.filter((i) => i.due);
-  const days = invoices.map((i) => i.days).filter((d): d is number => d !== null);
+  // Age of the debt since the start (an invoice «до учёта» is part of the opening balance).
+  const days = invoices.filter((i) => !i.beforeStart).map((i) => i.days).filter((d): d is number => d !== null);
   return {
     idno: input.idno,
     name: input.name,

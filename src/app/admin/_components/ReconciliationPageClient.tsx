@@ -1071,7 +1071,7 @@ function QueueTable({
     const actions = readOnly ? null : busy ? (
       <Loader2 className={cn("h-4 w-4 animate-spin", !mobile && "ml-auto")} />
     ) : isResolved ? (
-      <div className={cn("flex gap-1", mobile ? "flex-wrap gap-2" : "justify-end")}>
+      <div className={cn("flex flex-wrap gap-1", mobile ? "gap-2" : "justify-end")}>
         {best?.replan && !isMatched ? (
           <Button size="sm" className={btn} onClick={() => onConfirm(row)}>
             <CheckCircle2 className="mr-1 h-4 w-4" />
@@ -1099,7 +1099,7 @@ function QueueTable({
         </Button>
       </div>
     ) : (
-      <div className={cn("flex gap-1", mobile ? "flex-wrap gap-2" : "justify-end")}>
+      <div className={cn("flex flex-wrap gap-1", mobile ? "gap-2" : "justify-end")}>
         {best ? (
           <Button size="sm" className={btn} onClick={() => onConfirm(row)}>
             <CheckCircle2 className="mr-1 h-4 w-4" />
@@ -1183,7 +1183,7 @@ function QueueTable({
                     {formatMoney(tx.amount, tx.currency, locale)}
                   </td>
                   <td className={TD}>{suggestion}</td>
-                  <td className={cn(TD, "whitespace-nowrap text-right")}>{actions}</td>
+                  <td className={cn(TD, "text-right")}>{actions}</td>
                 </tr>
               );
             })}

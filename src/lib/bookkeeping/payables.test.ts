@@ -58,7 +58,8 @@ describe("invoices behind a supplier debt", () => {
     const withOld = [{ id: "w", document: "EBD000947300", issueDate: day("2025-12-17"), total: 1116, left: 1116, beforeStart: true }, ...open];
     const r = payableInvoices(withOld, 1800 + 1116, NOW, 30);
     expect(r.withoutInvoice).toBe(0);
-    expect(r.invoices[0]).toMatchObject({ id: "w", toPay: 1116, beforeStart: true, due: true });
+    // Payable, but not «пора платить» (old debt stays out of the «Сегодня» counts).
+    expect(r.invoices[0]).toMatchObject({ id: "w", toPay: 1116, beforeStart: true, due: false });
     expect(r.invoices.slice(1).every((i) => !i.beforeStart)).toBe(true);
   });
 
