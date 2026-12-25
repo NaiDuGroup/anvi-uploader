@@ -486,6 +486,10 @@ function ReviewRow({
               <span>
                 {w.code === "owed_less" && w.owed !== undefined && w.selected !== undefined
                   ? R.owedLess(money(w.owed), money(w.selected))
+                  : w.code === "prepaid"
+                    ? (w.advance ?? 0) > 0.005
+                      ? R.prepaidAdvance(money(w.advance ?? 0))
+                      : R.prepaidZero
                   : w.code === "in_order" && w.documents
                     ? R.inOrderDocs(w.documents.join(", "))
                     : R.warnings[w.code]}
@@ -495,7 +499,7 @@ function ReviewRow({
         </ul>
       ) : null}
 
-      {r.warnings.some((w) => w.code === "owed_less") ? (
+      {!r.prepaid && r.warnings.some((w) => w.code === "owed_less") ? (
         <div className="mt-2 grid grid-cols-2 rounded-lg bg-gray-100 p-1 text-xs sm:inline-grid">
           {(["invoices", "balance"] as const).map((m) => (
             <button

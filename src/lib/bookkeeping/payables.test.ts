@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   buildPayableSupplier,
+  buildPrepaidSupplier,
+  isPrepaidSupplier,
   DEFAULT_SUPPLIER_TERM_DAYS,
   groupPendingLinks,
   idsAtConfidence,
@@ -139,5 +141,44 @@ describe("«Оплаты на подтверждение»", () => {
     expect(old.map((x) => x.paymentId)).toEqual(["p1"]);
     // «Подтвердить все ≥ 80 %» never takes the old ones (they move the opening balance).
     expect(idsAtConfidence(g, 80)).toEqual(["y1"]);
+  });
+});
+
+describe("supplier with our advance (block «Неоплаченные фактуры при авансе у поставщика»)", () => {
+  it("lists every open invoice in full, owes 0, nothing «пора платить», advance kept", () => {
+    const s = buildPrepaidSupplier({
+      idno: "1006600037216",
+      name: "MENAJ LUX",
+      advance: 3303,
+      open: [
+        { id: "a", document: "EBP000774444", issueDate: day("2026-12-24"), total: 8378.04, left: 8378.04 },
+        { id: "b", document: "EBP000700000", issueDate: day("2026-10-01"), total: 500, left: 200 },
+        { id: "z", document: "EBP000000000", issueDate: day("2026-10-02"), total: 100, left: 0 },
+      ],
+      now: NOW,
+      termDays: 30,
+      inOrder: new Map([["b", { orderId: "o", status: "sent", documentNumber: "261225001" }]]),
+    });
+    expect(isPrepaidSupplier(s)).toBe(true);
+    expect(s.owed).toBe(0);
+    expect(s.advance).toBe(3303);
+    expect(s.withoutInvoice).toBe(0);
+    expect(s.invoices.map((i) => [i.document, i.toPay, i.due])).toEqual([
+      ["EBP000700000", 200, false],
+      ["EBP000774444", 8378.04, false],
+    ]);
+    expect(s.invoices[0]!.order?.orderId).toBe("o");
+    expect(s.dueCount).toBe(0);
+    expect(s.dueAmount).toBe(0);
+    expect(s.oldestDays).toBeGreaterThan(80);
+    // Not in the page totals.
+    expect(summarizePayables([], { total: 3303, count: 1 })).toMatchObject({ owed: 0, owedCount: 0, due: 0 });
+    // Selection sums its invoices like any other row.
+    expect(selectionTotal([s], new Set(["a"]))).toEqual({ count: 1, total: 8378.04 });
+  });
+
+  it("normal suppliers are not «prepaid»", () => {
+    const s = buildPayableSupplier({ idno: "1", name: "X", owed: 10, open: [], now: NOW, termDays: 30 });
+    expect(isPrepaidSupplier(s)).toBe(false);
   });
 });

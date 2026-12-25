@@ -72,6 +72,9 @@ export default function SupplierPayablesPageClient({ role }: { role: string }) {
   const SP = getSupplierPaymentLabels(locale);
 
   const suppliers = useMemo(() => data?.suppliers ?? [], [data]);
+  // Not in our debt (advance / zero) but with invoices unpaid by links: folded block, not in the totals.
+  const prepaid = useMemo(() => data?.prepaid ?? [], [data]);
+  const selectable = useMemo(() => [...suppliers, ...prepaid], [suppliers, prepaid]);
   const filtered = useMemo(() => {
     const q = debounced.trim().toLowerCase();
     const list = suppliers.filter(
@@ -79,11 +82,18 @@ export default function SupplierPayablesPageClient({ role }: { role: string }) {
     );
     return sortPayables(list, sort);
   }, [suppliers, filter, sort, debounced]);
-  const sel = useMemo(() => selectionTotal(suppliers, selected), [suppliers, selected]);
+  const prepaidFiltered = useMemo(() => {
+    const q = debounced.trim().toLowerCase();
+    return sortPayables(
+      prepaid.filter((s) => !q || s.name.toLowerCase().includes(q) || s.idno.includes(q)),
+      "days",
+    );
+  }, [prepaid, debounced]);
+  const sel = useMemo(() => selectionTotal(selectable, selected), [selectable, selected]);
   // Invoices that went into a payment order meanwhile drop out of the selection.
   const selectedIds = useMemo(
-    () => suppliers.flatMap((s) => s.invoices.filter((i) => selected.has(i.id) && !i.order).map((i) => i.id)),
-    [suppliers, selected],
+    () => selectable.flatMap((s) => s.invoices.filter((i) => selected.has(i.id) && !i.order).map((i) => i.id)),
+    [selectable, selected],
   );
 
   // «#pending» (from «Сегодня»): scroll once loaded.
@@ -244,6 +254,26 @@ export default function SupplierPayablesPageClient({ role }: { role: string }) {
         </div>
       ) : null}
 
+      {prepaidFiltered.length > 0 ? (
+        <details
+          className="rounded-xl border border-violet-200 bg-violet-50/30"
+          data-testid="prepaid-invoices"
+          open={debounced.trim() !== "" && filtered.length === 0 ? true : undefined}
+        >
+          <summary className="min-h-10 cursor-pointer px-3 py-2 text-sm font-medium text-violet-900 md:min-h-0">
+            {P.prepaid.title(prepaidFiltered.length)}
+          </summary>
+          <div className="space-y-3 border-t border-violet-200 px-3 pb-3">
+            <p className="mt-2 text-xs text-violet-900">{P.prepaid.hint}</p>
+            <ul className="space-y-3">
+              {prepaidFiltered.map((sup) => (
+                <SupplierCard key={sup.idno} s={sup} P={P} money={money} selected={selected} onToggle={toggle} onlyDue={false} SP={SP} />
+              ))}
+            </ul>
+          </div>
+        </details>
+      ) : null}
+
       <PendingSection
         pending={data.pending}
         startDate={data.cutoverStart}
@@ -377,7 +407,13 @@ function SupplierCard({
         </label>
         <div className="flex shrink-0 flex-col items-stretch gap-1.5 sm:items-end">
           <span className="text-right">
-            <span className="block whitespace-nowrap text-base font-semibold tabular-nums text-rose-700">{money(s.owed)}</span>
+            {typeof s.advance === "number" ? (
+              <span className="block text-xs font-medium text-violet-800">
+                {s.advance > 0.005 ? P.prepaid.advance(money(s.advance)) : P.prepaid.zero}
+              </span>
+            ) : (
+              <span className="block whitespace-nowrap text-base font-semibold tabular-nums text-rose-700">{money(s.owed)}</span>
+            )}
             {s.dueAmount > 0 ? (
               <span className="block whitespace-nowrap text-xs font-medium text-amber-700">
                 {P.dueBadge}: {money(s.dueAmount)}

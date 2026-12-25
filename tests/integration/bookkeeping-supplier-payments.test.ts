@@ -10,7 +10,9 @@
  *  - state queries: RequiresConfirmation → waiting_signature → Succeeded;
  *    404 on a batch → one by one; 404 alone (after the grace time) → failed;
  *  - the outgoing statement row links the order's invoices (confirmed links);
- *  - routes: accountant / studio admin cannot create; the server (no MAIB keys) answers not_configured.
+ *  - routes: accountant / studio admin cannot create; the server (no MAIB keys) answers not_configured;
+ *  - a supplier with our advance (balance not in our debt) but an invoice unpaid by links is
+ *    listed under «prepaid» and paid by invoice in full, with the «prepaid» warning (MENAJ LUX).
  */
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { randomUUID } from "node:crypto";
@@ -27,6 +29,7 @@ import {
   refreshSupplierPaymentStates,
   SupplierPaymentError,
 } from "@/lib/bookkeeping/supplierPaymentsLoad";
+import { loadPayables } from "@/lib/bookkeeping/payablesLoad";
 import { baseUrl, login, TEST_ADMIN, TEST_SUPERADMIN } from "./helpers";
 
 const shouldRun = Boolean(process.env.TEST_BASE_URL ?? process.env.PLAYWRIGHT_BASE_URL);
@@ -37,6 +40,7 @@ const stamp = Date.now().toString().slice(-10);
 const S1 = `71${stamp}1`;
 const S2 = `71${stamp}2`;
 const S3 = `71${stamp}3`;
+const S4 = `71${stamp}4`;
 const CONFIG = getMaibApiConfig({ MAIB_API_CLIENT_ID: `it-pay-${RUN}`, MAIB_API_CLIENT_SECRET: "it-secret" })!;
 const ORDINARY = "/api/transfers/mdl/ordinary";
 const STATE = "/api/transfers/state-queries";
@@ -52,13 +56,16 @@ function makeIban(code: string, digits: string): string {
 const IBAN1 = makeIban("FT", `9${stamp}01`);
 const IBAN2 = makeIban("VI", `9${stamp}02`);
 const IBAN3 = makeIban("AG", `9${stamp}03`);
+const IBAN4 = makeIban("VI", `9${stamp}04`);
 
 type BankState = Record<string, string>;
 
 /** Fake maib: S2's transfer is refused (400), S3's times out (504); state answers from `states`. */
+/** Instruction ids unique across fake banks of this run (a repeat would clash with a saved one). */
+let instructionSeq = 0;
+
 function fakeBank(states: BankState = {}) {
   const posts: Array<{ path: string; body: string }> = [];
-  let seq = 0;
   const fetchImpl = (async (url: string | URL | Request, init?: RequestInit) => {
     const u = String(url);
     if (!u.startsWith("https://business-api.maib.md") && !u.startsWith("https://business-sso.maib.md")) throw new Error(`unexpected host ${u}`);
@@ -76,8 +83,8 @@ function fakeBank(states: BankState = {}) {
         );
       }
       if (body.includes(`<BENEFICIARY_FISCAL_CODE>${S3}<`)) return new Response("Gateway Timeout", { status: 504 });
-      seq += 1;
-      return new Response(`<root><INSTRUCTION_ID>2026${stamp}${seq}</INSTRUCTION_ID></root>`, { status: 200 });
+      instructionSeq += 1;
+      return new Response(`<root><INSTRUCTION_ID>2026${stamp}${instructionSeq}</INSTRUCTION_ID></root>`, { status: 200 });
     }
     if (path === STATE) {
       const ids = [...body.matchAll(/<INSTRUCTION_ID>([^<]+)<\/INSTRUCTION_ID>/g)].map((m) => m[1]!);
@@ -134,10 +141,13 @@ describe.skipIf(!shouldRun)("integration: maib payment orders to suppliers (mock
     await invoice("B", S1, "IT PLATA UNU SRL", "2026-12-12", 500.5);
     await invoice("C", S2, "IT PLATA DOI SRL", "2026-12-14", 200);
     await invoice("D", S3, "IT PLATA TREI SRL", "2026-12-15", 300);
+    // S4: we paid 1 000 by a document that is not in the system; its e-Factura 800 is unpaid by links.
+    await invoice("E", S4, "IT PLATA PATRU SRL", "2026-12-16", 800);
     for (const [idno, iban, bic] of [
       [S1, IBAN1, "FTMDMD2X437"],
       [S2, IBAN2, null],
       [S3, IBAN3, null],
+      [S4, IBAN4, null],
     ] as const) {
       await prisma.supplierBankAccount.create({ data: { supplierIdno: idno, iban, bankName: "IT bank", bic } });
     }
@@ -151,11 +161,11 @@ describe.skipIf(!shouldRun)("integration: maib payment orders to suppliers (mock
   afterAll(async () => {
     const batches = await prisma.supplierPaymentBatch.findMany({ where: { submitId: { in: submitIds } }, select: { id: true } });
     await prisma.supplierPaymentBatch.deleteMany({ where: { id: { in: batches.map((b) => b.id) } } });
-    await prisma.supplierPaymentOrder.deleteMany({ where: { supplierIdno: { in: [S1, S2, S3] } } });
+    await prisma.supplierPaymentOrder.deleteMany({ where: { supplierIdno: { in: [S1, S2, S3, S4] } } });
     await prisma.bankStatement.deleteMany({ where: { id: { in: statementIds } } });
-    await prisma.purchaseInvoice.deleteMany({ where: { supplierIdno: { in: [S1, S2, S3] } } });
-    await prisma.supplierBankAccount.deleteMany({ where: { supplierIdno: { in: [S1, S2, S3] } } });
-    await prisma.reconciliationAuditLog.deleteMany({ where: { counterpartyIdno: { in: [S1, S2, S3] }, at: { gte: startedAt } } });
+    await prisma.purchaseInvoice.deleteMany({ where: { supplierIdno: { in: [S1, S2, S3, S4] } } });
+    await prisma.supplierBankAccount.deleteMany({ where: { supplierIdno: { in: [S1, S2, S3, S4] } } });
+    await prisma.reconciliationAuditLog.deleteMany({ where: { counterpartyIdno: { in: [S1, S2, S3, S4] }, at: { gte: startedAt } } });
     await prisma.$disconnect();
   });
 
@@ -396,5 +406,61 @@ describe.skipIf(!shouldRun)("integration: maib payment orders to suppliers (mock
     expect((await call("PUT", `/api/admin/bookkeeping/supplier-bank/${S2}`, superCookie, { bic: "vicbmd2x" })).status).toBe(200);
     expect((await prisma.supplierBankAccount.findUniqueOrThrow({ where: { supplierIdno: S2 } })).manualBic).toBe("VICBMD2X");
     expect(await prisma.reconciliationAuditLog.count({ where: { action: "supplier_bic_set", counterpartyIdno: S2 } })).toBe(1);
+  });
+
+  it("supplier with our advance: under «prepaid», paid by invoice in full with the warning; totals untouched", async () => {
+    const st = await prisma.bankStatement.create({ data: { fileName: `it-pay-adv-${RUN}.csv`, rowCount: 1 } });
+    statementIds.push(st.id);
+    await prisma.bankTransaction.create({
+      data: {
+        statementId: st.id,
+        bookingDate: new Date("2026-12-01T00:00:00.000Z"),
+        direction: "DEBIT",
+        amount: new Prisma.Decimal("1000.00"),
+        counterpartyIdno: S4,
+        counterpartyIban: IBAN4,
+        counterpartyName: "IT PLATA PATRU SRL",
+        documentNumber: "77",
+        purpose: "Plata conform facturii pe hirtie",
+        txTypeCode: "1",
+        dedupeKey: `it-pay-adv-${RUN}-${randomUUID()}`,
+      },
+    });
+
+    const payables = await loadPayables();
+    expect(payables.suppliers.some((s) => s.idno === S4)).toBe(false);
+    const pre = payables.prepaid.find((s) => s.idno === S4)!;
+    expect(pre.advance).toBe(200);
+    expect(pre.owed).toBe(0);
+    expect(pre.invoices.map((i) => [i.id, i.toPay, i.due])).toEqual([[inv.E!, 800, false]]);
+    expect(pre.bank?.iban).toBe(IBAN4);
+
+    // «по балансу» from the browser is ignored: the amount is the invoice.
+    const review = await buildPaymentReview([inv.E!], [{ idno: S4, amountMode: "balance" }], { config: CONFIG });
+    const row = review.plan.rows[0]!;
+    expect(row.prepaid).toBe(true);
+    expect(row.amount).toBe(800);
+    expect(row.amountMode).toBe("invoices");
+    expect(row.warnings).toContainEqual({ code: "prepaid", blocking: false, advance: 200 });
+    expect(review.plan.blocked).toBe(false);
+
+    const bank = fakeBank();
+    const created = await createSupplierPayments(
+      { submitId: sid(), invoiceIds: [inv.E!], choices: [{ idno: S4, amount: 1 } as never], actor },
+      { config: CONFIG, fetchImpl: bank.fetchImpl },
+    );
+    expect(created.orders).toHaveLength(1);
+    expect(created.orders[0]).toMatchObject({ idno: S4, amount: 800, status: "sent" });
+    expect(bank.ordinary()).toHaveLength(1);
+    expect(bank.ordinary()[0]!.body).toContain("<TRANSACTION_AMOUNT>800.00</TRANSACTION_AMOUNT>");
+    expect(bank.ordinary()[0]!.body).toContain(`<DESTINATION_ACCOUNT_NUMBER>${IBAN4}</DESTINATION_ACCOUNT_NUMBER>`);
+
+    // In an active order now: not selectable again, a second order is refused before any POST.
+    const after = await loadPayables();
+    expect(after.prepaid.find((s) => s.idno === S4)!.invoices[0]!.order?.orderId).toBe(created.orders[0]!.id);
+    await expect(
+      createSupplierPayments({ submitId: sid(), invoiceIds: [inv.E!], actor }, { config: CONFIG, fetchImpl: bank.fetchImpl }),
+    ).rejects.toMatchObject({ code: "blocked" });
+    expect(bank.ordinary()).toHaveLength(1);
   });
 });

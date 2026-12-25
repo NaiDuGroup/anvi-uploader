@@ -121,7 +121,8 @@ async function freshPlan(invoiceIds: readonly string[], choices: readonly Paymen
     loadVatRates(invoiceIds),
   ]);
   return planPaymentOrders({
-    suppliers: payables.suppliers,
+    // Suppliers we owe + those with an advance whose invoices are still unpaid by links.
+    suppliers: [...payables.suppliers, ...payables.prepaid],
     invoiceIds,
     inOrder,
     activeBySupplier,

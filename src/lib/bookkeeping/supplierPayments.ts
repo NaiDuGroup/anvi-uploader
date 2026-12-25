@@ -15,7 +15,7 @@ import {
   PURPOSE_MAX,
   type TransferTextProblem,
 } from "@/lib/maibApi/transferText";
-import type { PayableSupplier, PayableOrderRef } from "./payables";
+import { isPrepaidSupplier, type PayableSupplier, type PayableOrderRef } from "./payables";
 
 // ── Statuses ────────────────────────────────────────────────────────────────
 
@@ -173,6 +173,8 @@ export type PaymentWarningCode =
   | "amount_zero"
   | "in_order"
   | "owed_less"
+  /** Supplier not in our debt by the balance (advance / zero): paid by invoice only. */
+  | "prepaid"
   | "not_payable"
   | "bad_idno"
   | "name_changed"
@@ -185,6 +187,8 @@ export interface PaymentWarning {
   documents?: string[];
   owed?: number;
   selected?: number;
+  /** «prepaid»: our advance with the supplier by the balance (MDL, ≥ 0). */
+  advance?: number;
 }
 
 export interface PaymentPlanInvoice {
@@ -209,6 +213,11 @@ export interface PaymentPlanRow {
   invoicesAmount: number;
   /** What the balance says we owe, less amounts already in active orders. */
   available: number;
+  /**
+   * Supplier from «Неоплаченные фактуры при авансе у поставщика»: the balance is not
+   * in our debt, the amount is always «по фактурам» (no «по балансу»).
+   */
+  prepaid: boolean;
   /** Amount of the order under the chosen mode (MDL). */
   amount: number;
   amountMode: AmountMode;
@@ -293,21 +302,31 @@ export function planPaymentOrders(input: PlanInput): PaymentPlan {
       amount: i.left,
     }));
     const invoicesCents = invoices.reduce((t, i) => t + cents(i.amount), 0);
-    const availableCents = Math.max(0, cents(s.owed) - cents(input.activeBySupplier.get(s.idno) ?? 0));
-    // «К оплате» of the selected invoices — the very number the page shows and sums
-    // (`toPay`: what the balance still owes on each), capped by the firm balance less
-    // active orders. «по фактурам» pays every selected invoice in full when chosen.
-    const toPayCents = picked.reduce((t, i) => t + cents(i.toPay ?? i.left), 0);
-    const balanceCents = Math.min(toPayCents, availableCents);
-    const mode: AmountMode =
-      choice?.amountMode === "balance" || choice?.amountMode === "invoices"
-        ? choice.amountMode
-        : balanceCents < invoicesCents
-          ? "balance"
-          : "invoices";
-    const amountCents = mode === "balance" ? balanceCents : invoicesCents;
-    if (balanceCents < invoicesCents) {
-      warnings.push({ code: "owed_less", blocking: false, owed: balanceCents / 100, selected: invoicesCents / 100 });
+    const prepaid = isPrepaidSupplier(s);
+    const availableCents = prepaid ? 0 : Math.max(0, cents(s.owed) - cents(input.activeBySupplier.get(s.idno) ?? 0));
+    let mode: AmountMode = "invoices";
+    let amountCents = invoicesCents;
+    if (prepaid) {
+      // Not in our debt by the balance (an advance or zero): «по балансу» would be 0, so
+      // the order always pays the selected invoices in full — with a warning to check
+      // that the advance is closed by another document (e.g. a paper invoice).
+      warnings.push({ code: "prepaid", blocking: false, advance: Math.max(cents(s.advance ?? 0), 0) / 100 });
+    } else {
+      // «К оплате» of the selected invoices — the very number the page shows and sums
+      // (`toPay`: what the balance still owes on each), capped by the firm balance less
+      // active orders. «по фактурам» pays every selected invoice in full when chosen.
+      const toPayCents = picked.reduce((t, i) => t + cents(i.toPay ?? i.left), 0);
+      const balanceCents = Math.min(toPayCents, availableCents);
+      mode =
+        choice?.amountMode === "balance" || choice?.amountMode === "invoices"
+          ? choice.amountMode
+          : balanceCents < invoicesCents
+            ? "balance"
+            : "invoices";
+      amountCents = mode === "balance" ? balanceCents : invoicesCents;
+      if (balanceCents < invoicesCents) {
+        warnings.push({ code: "owed_less", blocking: false, owed: balanceCents / 100, selected: invoicesCents / 100 });
+      }
     }
     if (amountCents <= 0) warnings.push({ code: "amount_zero", blocking: true });
 
@@ -343,6 +362,7 @@ export function planPaymentOrders(input: PlanInput): PaymentPlan {
       invoices,
       invoicesAmount: invoicesCents / 100,
       available: availableCents / 100,
+      prepaid,
       amount: amountCents / 100,
       amountMode: mode,
       purpose,

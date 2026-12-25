@@ -113,6 +113,8 @@ export interface PayablesLabels {
   beforeStartHint: string;
   partOf: (part: string, total: string) => string;
   withoutInvoice: (amount: string) => string;
+  /** Folded block: suppliers not in our debt (advance / zero) with invoices unpaid by links. */
+  prepaid: { title: (n: number) => string; hint: string; advance: (sum: string) => string; zero: string };
   noIban: string;
   copy: string;
   copied: string;
@@ -272,6 +274,12 @@ const ru: { review: SupplierReviewLabels; pay: PayablesLabels } = {
     beforeStartHint: "Фактура до даты начала учёта: её неоплаченная часть вошла во входящее сальдо",
     partOf: (p, t) => `${p} из ${t}`,
     withoutInvoice: (a) => `Ещё ${a} — без фактуры в списке (начальное сальдо или фактуры до начала учёта)`,
+    prepaid: {
+      title: (n) => `Неоплаченные фактуры при авансе у поставщика (${n})`,
+      hint: "По учёту этим поставщикам мы не должны (у них наш аванс или ноль), но эти фактуры не закрыты подтверждёнными оплатами. Платите, только если аванс закрыт другим документом — например, бумажной накладной, которой нет в системе. В итоги выше они не входят.",
+      advance: (a) => `по учёту у них наш аванс ${a}`,
+      zero: "по учёту долга нет",
+    },
     noIban: "IBAN не найден в фактурах",
     copy: "Скопировать реквизиты",
     copied: "Реквизиты скопированы",
@@ -428,6 +436,12 @@ const ro: typeof ru = {
     beforeStartHint: "Factură dinaintea începutului evidenței: partea neachitată a intrat în soldul inițial",
     partOf: (p, t) => `${p} din ${t}`,
     withoutInvoice: (a) => `Încă ${a} — fără factură în listă (sold inițial sau facturi înainte de evidență)`,
+    prepaid: {
+      title: (n) => `Facturi neachitate cu avans la furnizor (${n})`,
+      hint: "După evidență nu le datorăm acestor furnizori (au avansul nostru sau zero), dar facturile nu sunt închise de plăți confirmate. Plătiți doar dacă avansul e închis de alt document — de exemplu, o factură pe hârtie care nu e în sistem. Nu intră în totalurile de mai sus.",
+      advance: (a) => `după evidență au avansul nostru ${a}`,
+      zero: "după evidență nu există datorie",
+    },
     noIban: "IBAN negăsit în facturi",
     copy: "Copiază rechizitele",
     copied: "Rechizitele au fost copiate",
@@ -584,6 +598,12 @@ const en: typeof ru = {
     beforeStartHint: "Invoice before the accounting start: its unpaid part is in the opening balance",
     partOf: (p, t) => `${p} of ${t}`,
     withoutInvoice: (a) => `Another ${a} — without a listed invoice (opening balance or invoices before the start date)`,
+    prepaid: {
+      title: (n) => `Unpaid invoices while the supplier holds our advance (${n})`,
+      hint: "By the books we owe these suppliers nothing (they hold our advance, or zero), but these invoices are not closed by confirmed payments. Pay only if the advance is closed by another document — e.g. a paper invoice missing from the system. Not in the totals above.",
+      advance: (a) => `by the books they hold our advance of ${a}`,
+      zero: "by the books no debt",
+    },
     noIban: "IBAN not found in the invoices",
     copy: "Copy bank details",
     copied: "Bank details copied",

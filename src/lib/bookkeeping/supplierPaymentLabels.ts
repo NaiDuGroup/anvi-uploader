@@ -110,6 +110,9 @@ export interface SupplierPaymentLabels {
     byBalance: (sum: string) => string;
     warnings: Record<PaymentWarningCode, string>;
     owedLess: (owed: string, selected: string) => string;
+    /** «prepaid» warning: our advance with the supplier (> 0) / the balance at zero. */
+    prepaidAdvance: (advance: string) => string;
+    prepaidZero: string;
     inOrderDocs: (docs: string) => string;
     bicEdit: string;
     bicSave: string;
@@ -220,12 +223,15 @@ const RU: SupplierPaymentLabels = {
       amount_zero: "Сумма 0 — платить нечего",
       in_order: "Фактура уже в другой платёжке",
       owed_less: "По балансу мы должны меньше, чем выбрано",
+      prepaid: "По учёту у поставщика наш аванс — платите, только если он закрыт другим документом",
       not_payable: "Фактура уже не к оплате",
       bad_idno: "Необычный IDNO поставщика",
       name_changed: "Имя переписано латиницей для банка",
       past_date: "Дата платежа в прошлом",
     },
     owedLess: (o, s) => `По балансу мы должны ${o}, а по выбранным фактурам — ${s}. Сумма платёжки: по балансу; можно выбрать «по фактурам».`,
+    prepaidAdvance: (a) => `По учёту у поставщика наш аванс ${a}. Платите по фактуре, только если аванс закрыт другим документом (например, бумажной накладной).`,
+    prepaidZero: "По учёту мы поставщику ничего не должны. Платите по фактуре, только если оплаты в учёте закрывают другой документ (например, бумажную накладную).",
     inOrderDocs: (d) => `Уже в платёжке: ${d}`,
     bicEdit: "Ввести BIC",
     bicSave: "Сохранить",
@@ -329,12 +335,15 @@ const RO: SupplierPaymentLabels = {
       amount_zero: "Suma 0 — nimic de plătit",
       in_order: "Factura este deja în alt ordin",
       owed_less: "După sold datorăm mai puțin decât s-a ales",
+      prepaid: "După evidență furnizorul are avansul nostru — plătiți doar dacă e închis de alt document",
       not_payable: "Factura nu mai este de plată",
       bad_idno: "IDNO neobișnuit",
       name_changed: "Numele a fost transcris cu litere latine",
       past_date: "Data plății este în trecut",
     },
     owedLess: (o, s) => `După sold datorăm ${o}, după facturile alese — ${s}. Suma: după sold; se poate alege «după facturi».`,
+    prepaidAdvance: (a) => `După evidență furnizorul are avansul nostru de ${a}. Plătiți factura doar dacă avansul e închis de alt document (de exemplu, o factură pe hârtie).`,
+    prepaidZero: "După evidență nu datorăm nimic furnizorului. Plătiți factura doar dacă plățile din evidență închid alt document (de exemplu, o factură pe hârtie).",
     inOrderDocs: (d) => `Deja în ordin: ${d}`,
     bicEdit: "Introduceți BIC",
     bicSave: "Salvează",
@@ -436,12 +445,15 @@ const EN: SupplierPaymentLabels = {
       amount_zero: "Amount 0 — nothing to pay",
       in_order: "Invoice already in another payment order",
       owed_less: "The balance says we owe less than selected",
+      prepaid: "By the books the supplier holds our advance — pay only if another document closes it",
       not_payable: "Invoice no longer payable",
       bad_idno: "Unusual supplier IDNO",
       name_changed: "Name transliterated to Latin for the bank",
       past_date: "Payment date is in the past",
     },
     owedLess: (o, s) => `The balance says we owe ${o}, the selected invoices ${s}. Amount: by balance; «by invoices» can be chosen.`,
+    prepaidAdvance: (a) => `By the books the supplier holds our advance of ${a}. Pay the invoice only if another document closes the advance (e.g. a paper invoice).`,
+    prepaidZero: "By the books we owe the supplier nothing. Pay the invoice only if the recorded payments close another document (e.g. a paper invoice).",
     inOrderDocs: (d) => `Already in an order: ${d}`,
     bicEdit: "Enter BIC",
     bicSave: "Save",

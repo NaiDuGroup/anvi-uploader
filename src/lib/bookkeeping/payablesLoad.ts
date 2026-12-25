@@ -22,6 +22,7 @@ import { sideOf } from "./debtBook";
 import { loadActiveOrderInvoices, loadWaitingOrdersSummary } from "./supplierPaymentsRepo";
 import {
   buildPayableSupplier,
+  buildPrepaidSupplier,
   groupPendingLinks,
   summarizePayables,
   type PayableInvoiceInput,
@@ -39,6 +40,12 @@ export interface PayablesResponse {
   generatedAt: string;
   termDays: number;
   suppliers: PayableSupplier[];
+  /**
+   * «Неоплаченные фактуры при авансе у поставщика»: suppliers NOT in our debt by the
+   * balance (advance / zero) with invoices not covered by confirmed links. Not in
+   * `summary`; payable by invoice only.
+   */
+  prepaid: PayableSupplier[];
   summary: PayablesSummary;
   /** «Оплаты на подтверждение»: suggested supplier links grouped per payment. */
   pending: PendingPayment[];
@@ -70,7 +77,41 @@ export async function loadSupplierContexts(internals: SettlementsInternals): Pro
   );
 }
 
-/** Pure: suppliers we owe with the invoices behind the debt, overpaid totals, pending links. */
+/**
+ * Invoices of a supplier not covered by confirmed links / credit notes. Unpaid
+ * invoices from the carry-over window (before «Дата начала учёта») form the
+ * opening balance: they are listed too (chip «до учёта»), so the remainder can be
+ * paid by invoice instead of «без фактуры в списке» (LAMODA EBD000947300).
+ * `carryOver: false` (suppliers with our advance): only invoices from the start
+ * date — an old one is already netted in the automatic opening balance.
+ */
+function openInvoicesOf(
+  ctx: SupplierContext | undefined,
+  idno: string,
+  cutover: Cutover | null,
+  carryOver = true,
+): PayableInvoiceInput[] {
+  const card = toSupplierCard(ctx, idno, cutover);
+  const windowStart = carryOver ? cutover?.windowStart ?? null : null;
+  const inWindow = (iso: string | null) => !!windowStart && !!iso && dayKeyOf(new Date(iso)) >= windowStart;
+  return card.invoices
+    .filter((i) => i.status === "unpaid" || i.status === "partial" || (i.status === "before_start" && inWindow(i.issueDate)))
+    .map((i) => ({
+      id: i.id,
+      document: i.document,
+      issueDate: i.issueDate ? new Date(i.issueDate) : null,
+      total: i.total,
+      left: (cents(i.total) - cents(i.paid) - cents(i.creditOffset)) / 100,
+      ...(i.status === "before_start" ? { beforeStart: true } : {}),
+    }))
+    .filter((i) => cents(i.left) > 0);
+}
+
+/**
+ * Pure: suppliers we owe with the invoices behind the debt, overpaid totals,
+ * pending links — and (`prepaid`) suppliers not in our debt that still have
+ * invoices without confirmed payments (paid ahead by another document).
+ */
 export function payablesFromContexts(input: {
   rows: readonly SettlementRow[];
   ctxs: ReadonlyMap<string, SupplierContext>;
@@ -79,41 +120,49 @@ export function payablesFromContexts(input: {
   now: Date;
   /** Stage 4: invoice id → active maib payment order. */
   inOrder?: ReadonlyMap<string, PayableOrderRef>;
-}): { suppliers: PayableSupplier[]; overpaid: { total: number; count: number }; pending: PendingPayment[] } {
+}): {
+  suppliers: PayableSupplier[];
+  prepaid: PayableSupplier[];
+  overpaid: { total: number; count: number };
+  pending: PendingPayment[];
+} {
   const suppliers: PayableSupplier[] = [];
+  const prepaid: PayableSupplier[] = [];
   let overpaid = 0;
   let overpaidCount = 0;
   for (const row of input.rows) {
     if (sideOf(row) !== "suppliers") continue;
-    if (row.balance > ZERO) {
-      overpaid += cents(row.balance);
-      overpaidCount += 1;
+    const ctx = input.ctxs.get(row.idno);
+    const name = row.name !== "—" ? row.name : ctx?.name ?? row.idno;
+    if (row.balance >= -ZERO) {
+      if (row.balance > ZERO) {
+        overpaid += cents(row.balance);
+        overpaidCount += 1;
+      }
+      // Not in our debt, yet invoices without confirmed payments: payable by invoice only.
+      const open = openInvoicesOf(ctx, row.idno, input.cutover, false);
+      if (open.length > 0) {
+        prepaid.push(
+          buildPrepaidSupplier({
+            idno: row.idno,
+            name,
+            advance: Math.max(row.balance, 0),
+            open,
+            now: input.now,
+            termDays: input.termDays,
+            lastPaymentAt: row.lastPaymentOutAt,
+            inOrder: input.inOrder,
+          }),
+        );
+      }
       continue;
     }
-    if (row.balance >= -ZERO) continue;
-    const ctx = input.ctxs.get(row.idno);
-    const card = toSupplierCard(ctx, row.idno, input.cutover);
-    // Unpaid invoices from the carry-over window (before «Дата начала учёта») form the
-    // opening balance: they are listed too (chip «до учёта»), so the remainder can be paid
-    // by invoice instead of «без фактуры в списке» (LAMODA EBD000947300).
-    const windowStart = input.cutover?.windowStart ?? null;
-    const inWindow = (iso: string | null) => !!windowStart && !!iso && dayKeyOf(new Date(iso)) >= windowStart;
-    const open: PayableInvoiceInput[] = card.invoices
-      .filter((i) => i.status === "unpaid" || i.status === "partial" || (i.status === "before_start" && inWindow(i.issueDate)))
-      .map((i) => ({
-        id: i.id,
-        document: i.document,
-        issueDate: i.issueDate ? new Date(i.issueDate) : null,
-        total: i.total,
-        left: (cents(i.total) - cents(i.paid) - cents(i.creditOffset)) / 100,
-        ...(i.status === "before_start" ? { beforeStart: true } : {}),
-      }));
     suppliers.push(
       buildPayableSupplier({
         idno: row.idno,
-        name: row.name !== "—" ? row.name : ctx?.name ?? row.idno,
+        name,
         owed: -row.balance,
-        open,
+        open: openInvoicesOf(ctx, row.idno, input.cutover),
         now: input.now,
         termDays: input.termDays,
         lastPaymentAt: row.lastPaymentOutAt,
@@ -150,7 +199,7 @@ export function payablesFromContexts(input: {
   const pending = groupPendingLinks(links).map((g) =>
     isBeforeStart(input.cutover, g.idno, g.paymentDate) ? { ...g, beforeStart: true } : g,
   );
-  return { suppliers, overpaid: { total: overpaid / 100, count: overpaidCount }, pending };
+  return { suppliers, prepaid, overpaid: { total: overpaid / 100, count: overpaidCount }, pending };
 }
 
 export async function loadPayables(now: Date = new Date()): Promise<PayablesResponse> {
@@ -165,18 +214,20 @@ export async function loadPayables(now: Date = new Date()): Promise<PayablesResp
 
   // Newest invoice per supplier refreshes an account cached from an older one.
   const newest = new Map<string, Date | null>();
-  for (const s of built.suppliers) {
+  for (const s of [...built.suppliers, ...built.prepaid]) {
     const ctx = ctxs.get(s.idno);
     const latest = ctx?.invoices.reduce<Date | null>((m, i) => (i.issueDate && (!m || i.issueDate > m) ? i.issueDate : m), null) ?? null;
     newest.set(s.idno, latest);
   }
-  const banks = await loadSupplierBankAccounts(built.suppliers.map((s) => s.idno), newest);
+  const banks = await loadSupplierBankAccounts([...newest.keys()], newest);
   const suppliers = built.suppliers.map((s) => ({ ...s, bank: banks.get(s.idno) ?? null }));
+  const prepaid = built.prepaid.map((s) => ({ ...s, bank: banks.get(s.idno) ?? null }));
 
   return {
     generatedAt: now.toISOString(),
     termDays,
     suppliers,
+    prepaid,
     summary: summarizePayables(suppliers, built.overpaid),
     pending: built.pending,
     cutoverStart: report.cutover?.startDate ?? null,

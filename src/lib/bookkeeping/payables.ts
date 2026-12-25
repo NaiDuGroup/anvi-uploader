@@ -131,7 +131,16 @@ export interface PayableSupplier {
   dueCount: number;
   lastPaymentAt: string | null;
   bank: SupplierBankDto | null;
+  /**
+   * Only on suppliers NOT in our debt by the balance (block «Неоплаченные фактуры
+   * при авансе у поставщика»): what we paid them ahead by the balance (MDL, ≥ 0;
+   * 0 = settled). Their invoices are listed in full; `owed` is 0.
+   */
+  advance?: number;
 }
+
+/** A supplier from the «аванс у поставщика» block (balance not in our debt). */
+export const isPrepaidSupplier = (s: Pick<PayableSupplier, "advance">): boolean => typeof s.advance === "number";
 
 export interface PayablesSummary {
   owed: number;
@@ -176,6 +185,47 @@ export function buildPayableSupplier(input: {
     dueCount: due.length,
     lastPaymentAt: input.lastPaymentAt ?? null,
     bank: input.bank ?? null,
+  };
+}
+
+/**
+ * Supplier whose balance is NOT in our debt (we paid ahead, or settled) but who
+ * has invoices not covered by confirmed links — e.g. a payment that the balance
+ * counts against a paper invoice missing from the system (MENAJ LUX AAX0546002 vs
+ * EBP000774444). Every open invoice is listed with its full unpaid part; nothing
+ * is «пора платить» (the balance owes nothing) and nothing goes into the totals.
+ */
+export function buildPrepaidSupplier(input: {
+  idno: string;
+  name: string;
+  /** Firm balance in our favour (MDL, ≥ 0). */
+  advance: number;
+  open: readonly PayableInvoiceInput[];
+  now: Date;
+  termDays: number;
+  lastPaymentAt?: string | null;
+  bank?: SupplierBankDto | null;
+  inOrder?: ReadonlyMap<string, PayableOrderRef>;
+}): PayableSupplier {
+  const unpaid = input.open.reduce((t, i) => t + Math.max(cents(i.left), 0), 0);
+  const listed = payableInvoices(input.open, mdl(unpaid), input.now, input.termDays);
+  const invoices = listed.invoices.map((i) => {
+    const order = input.inOrder?.get(i.id);
+    return { ...i, due: false, ...(order ? { order } : {}) };
+  });
+  const days = invoices.filter((i) => !i.beforeStart).map((i) => i.days).filter((d): d is number => d !== null);
+  return {
+    idno: input.idno,
+    name: input.name,
+    owed: 0,
+    invoices,
+    withoutInvoice: 0,
+    oldestDays: days.length > 0 ? Math.max(...days) : null,
+    dueAmount: 0,
+    dueCount: 0,
+    lastPaymentAt: input.lastPaymentAt ?? null,
+    bank: input.bank ?? null,
+    advance: mdl(Math.max(cents(input.advance), 0)),
   };
 }
 
