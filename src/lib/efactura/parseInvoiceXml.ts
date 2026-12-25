@@ -67,7 +67,7 @@ export interface ParsedInvoiceXml {
   redirections: string | null;
 }
 
-function decodeEntities(value: string): string {
+export function decodeEntities(value: string): string {
   return value
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
@@ -82,7 +82,7 @@ function firstTagText(xml: string, tag: string): string | null {
   return m ? decodeEntities(m[1]).trim() || null : null;
 }
 
-function attr(openTag: string, name: string): string | null {
+export function attr(openTag: string, name: string): string | null {
   const m = openTag.match(new RegExp(`\\b${name}="([^"]*)"`));
   return m ? decodeEntities(m[1]).trim() || null : null;
 }

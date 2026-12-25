@@ -5,7 +5,6 @@ import { parseInvoiceXml, type ParsedInvoiceXml } from "@/lib/efactura/parseInvo
 import { PurchaseSyncFailure, type PurchaseSyncResult } from "./dto";
 import { classifySyncFailure } from "./syncFailure";
 import { normalizeLineName } from "./normalizeLineName";
-import { isPriceDriftSuspicious } from "./invoiceStatus";
 import { purchaseCostsIncludeVat } from "./purchaseCostBasis";
 import { PostLineFailure, postPurchaseLine, refreshInvoiceStatus, supplierKey } from "./postPurchaseLine";
 import { findUnlinkedReceipts } from "./receiptLinking";
@@ -19,6 +18,9 @@ import {
   type PurchaseStockUnit,
 } from "./types";
 import { unifiedVariantUnit } from "./unifiedStockTarget";
+import { isConfidentMapping } from "./supplierRules";
+import { applyPoliciesToInvoices } from "./supplierRulesApply";
+import { rememberSupplierBankAccount } from "./supplierBankAccounts";
 
 /** Incoming statuses worth importing: sent to us, and signed by us. */
 export const INCOMING_STATUSES: readonly number[] = [
@@ -131,7 +133,7 @@ async function storeInvoiceDetails(
   }, HEAVY_TX_OPTIONS);
 }
 
-type AutoOutcome = "posted" | "ignored" | "review";
+export type AutoOutcome = "posted" | "ignored" | "review";
 
 type AutoLinkDecision = { safe: boolean; receiptId: string | null };
 
@@ -161,7 +163,7 @@ async function decideAutoLink(
  * at least {@link AUTO_POST_CONFIRMATIONS} times post automatically; anything
  * else (new rule, price jump) is left as a suggestion for the workshop admin.
  */
-async function applyMappings(invoiceId: string, costsIncludeVat: boolean): Promise<AutoOutcome[]> {
+export async function applyMappings(invoiceId: string, costsIncludeVat: boolean): Promise<AutoOutcome[]> {
   const invoice = await prisma.purchaseInvoice.findUniqueOrThrow({
     where: { id: invoiceId },
     include: {
@@ -185,12 +187,16 @@ async function applyMappings(invoiceId: string, costsIncludeVat: boolean): Promi
     const kind: StockTargetKind | null =
       mapping && isStockTargetKind(mapping.targetKind) ? mapping.targetKind : null;
     const trusted: boolean =
-      mapping !== null &&
       kind !== null &&
-      mapping.confirmedCount >= AUTO_POST_CONFIRMATIONS &&
-      !isPriceDriftSuspicious(
-        mapping.lastUnitPriceExVat != null ? Number(mapping.lastUnitPriceExVat) : null,
+      isConfidentMapping(
+        mapping && {
+          targetKind: mapping.targetKind,
+          confirmedCount: mapping.confirmedCount,
+          lastUnitPriceExVat: mapping.lastUnitPriceExVat != null ? Number(mapping.lastUnitPriceExVat) : null,
+        },
         line.unitPriceExVat != null ? Number(line.unitPriceExVat) : null,
+        AUTO_POST_CONFIRMATIONS,
+        isStockTargetKind,
       );
 
     const factor: number = mapping ? Number(mapping.unitsPerInvoiceUnit) : 1;
@@ -312,8 +318,15 @@ export async function syncPurchaseInvoices(
       const full = await client.getInvoiceBySeriaNumber(inv.seria, inv.number);
       const xml: string | null = typeof full?.raw === "string" ? full.raw : null;
       if (!xml) continue;
-      await storeInvoiceDetails(inv.id, parseInvoiceXml(xml), xml);
+      const parsed = parseInvoiceXml(xml);
+      await storeInvoiceDetails(inv.id, parsed, xml);
       result.imported += 1;
+      await rememberSupplierBankAccount({
+        invoiceId: inv.id,
+        supplierIdno: parsed.supplierIdno,
+        issueDate: toDate(parsed.issueDate),
+        xml,
+      });
     } catch (err) {
       if (classifySyncFailure(err) === PurchaseSyncFailure.DatabaseSchemaOutdated) throw err;
       console.error(`purchase sync: invoice ${inv.seria} ${inv.number}:`, err);
@@ -322,16 +335,23 @@ export async function syncPurchaseInvoices(
   }
   result.remainingDetails = Math.max(0, pending.length - MAX_DETAIL_FETCHES);
 
-  const open = await prisma.purchaseInvoice.findMany({
-    where: {
-      detailsFetchedAt: { not: null },
-      historical: false,
-      lines: {
-        some: { status: { in: [PurchaseLineStatus.Unmatched, PurchaseLineStatus.Suggested] } },
-      },
+  const openWhere = {
+    detailsFetchedAt: { not: null },
+    historical: false,
+    lines: {
+      some: { status: { in: [PurchaseLineStatus.Unmatched, PurchaseLineStatus.Suggested] } },
     },
-    select: { id: true },
-  });
+  } satisfies Prisma.PurchaseInvoiceWhereInput;
+  // Supplier rules «Расход» and «до начала учёта склада» first: their lines never wait for review.
+  try {
+    const before = await prisma.purchaseInvoice.findMany({ where: openWhere, select: { id: true } });
+    const policy = await applyPoliciesToInvoices(before.map((i) => i.id));
+    result.autoIgnored += policy.ignoredByRule + policy.ignoredByCutoff;
+  } catch (err) {
+    if (classifySyncFailure(err) === PurchaseSyncFailure.DatabaseSchemaOutdated) throw err;
+    console.error("purchase sync: supplier rules not applied:", err);
+  }
+  const open = await prisma.purchaseInvoice.findMany({ where: openWhere, select: { id: true } });
   const costsIncludeVat: boolean = await purchaseCostsIncludeVat();
   for (const inv of open) {
     for (const outcome of await applyMappings(inv.id, costsIncludeVat)) {

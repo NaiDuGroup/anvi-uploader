@@ -1,4 +1,5 @@
 import type { Locale } from "@/lib/i18n/types";
+import { expenseCategoryLabels } from "@/lib/purchasing/expenseCategories";
 import { countEn, countRo, countRu, pluralRo, pluralRu } from "./plural";
 import type { AuditAction } from "./auditTypes";
 import { formatChisinauShort } from "@/lib/jobs/jobStatus";
@@ -156,6 +157,18 @@ interface DetailsDict {
   reminderPaused: (reason: string | null) => string;
   /** Settings: interval, language, sender. */
   reminderSettings: (interval: unknown, lang: unknown, sender: string | null) => string;
+  /** «Разбор по поставщикам»: rule mode words (expense / stock / mixed / removed). */
+  ruleModes: Record<string, string>;
+  /** Expense category names (`src/lib/purchasing/expenseCategories.ts`). */
+  expenseCategories: Record<string, string>;
+  /** Rule applied: lines ignored / re-opened / posted. */
+  ruleApplied: (ignored: unknown, reopened: unknown, posted: unknown) => string;
+  /** «До начала учёта склада»: new day (null = cleared) + lines moved. */
+  stockCutoff: (day: string | null, ignored: unknown, reopened: unknown) => string;
+  /** Bulk confirm: threshold + done / skipped. */
+  bulkConfirm: (min: unknown, done: unknown, skipped: unknown) => string;
+  /** «Срок оплаты поставщикам». */
+  supplierTerm: (days: unknown) => string;
 }
 
 function makeDetails(w: DetailsDict): SettlementExtraLabels["journal"]["details"] {
@@ -237,6 +250,17 @@ function makeDetails(w: DetailsDict): SettlementExtraLabels["journal"]["details"
       if (d.paused === true) parts.push(w.reminderPaused(str(d.pauseReason)));
     }
     if (action === "reminder_settings_set") parts.push(w.reminderSettings(d.intervalDays, d.defaultLang, str(d.senderName)));
+    if (action === "supplier_rule_set") {
+      const name = str(d.supplierName);
+      if (name) parts.push(name);
+      const mode = str(d.mode) ?? "none";
+      const cat = str(d.category);
+      parts.push(`${w.ruleModes[mode] ?? mode}${cat ? `: ${w.expenseCategories[cat] ?? cat}` : ""}`);
+      parts.push(w.ruleApplied(d.ignored ?? 0, d.reopened ?? 0, d.posted ?? 0));
+    }
+    if (action === "purchases_cutoff_set") parts.push(w.stockCutoff(str(d.day), d.ignored ?? 0, d.reopened ?? 0));
+    if (action === "supplier_alloc_bulk_confirm") parts.push(w.bulkConfirm(d.minConfidence, d.done ?? 0, d.skipped ?? 0));
+    if (action === "supplier_term_set") parts.push(w.supplierTerm(d.days));
     if (action === "cash_paid_marked" || action === "cash_paid_unmarked") {
       const src = str(d.source);
       if (src) parts.push(w.cashSources[src] ?? src);
@@ -296,7 +320,7 @@ const RU: SettlementExtraLabels = {
       payment_without_invoice: "Оплата без фактуры",
       supplier_overpaid: "Переплата поставщику",
       duplicate_payment: "Двойной платёж",
-      supplier_unpaid: "Не оплачено > 30 дней",
+      supplier_unpaid: "Не оплачено поставщику в срок",
       payment_unmatched: "Платёж без фактуры",
       card_unattributed: "Карта не разобрана",
       low_confidence_sales: "Слабое автосопоставление",
@@ -468,6 +492,10 @@ const RU: SettlementExtraLabels = {
       debt_reminder_failed: "Письмо-напоминание не ушло",
       debt_contact_set: "Контакты для напоминаний",
       reminder_settings_set: "Настройки напоминаний",
+      supplier_rule_set: "Правило поставщика",
+      purchases_cutoff_set: "Дата начала учёта склада",
+      supplier_alloc_bulk_confirm: "Подтвердил оплаты поставщикам пачкой",
+      supplier_term_set: "Срок оплаты поставщикам",
     },
     colAt: "Когда",
     colUser: "Кто",
@@ -518,6 +546,16 @@ const RU: SettlementExtraLabels = {
       reminderOverdue: (a) => `просрочено ${a}`,
       reminderPaused: (r) => `на паузе${r ? `: ${r}` : ""}`,
       reminderSettings: (i, l, sname) => `раз в ${i} дн. · ${String(l ?? "ru").toUpperCase()}${sname ? ` · ${sname}` : ""}`,
+      ruleModes: { expense: "Расход", stock: "Склад", mixed: "Смешанный", none: "правило снято" },
+      expenseCategories: expenseCategoryLabels("ru"),
+      ruleApplied: (ig, re, po) =>
+        [Number(ig) > 0 ? `не складских строк: ${ig}` : "", Number(re) > 0 ? `снова на разбор: ${re}` : "", Number(po) > 0 ? `проведено на склад: ${po}` : ""]
+          .filter(Boolean)
+          .join(" · ") || "строки не менялись",
+      stockCutoff: (day, ig, re) =>
+        `${day ? `до ${day}` : "дата снята"}${Number(ig) > 0 ? ` · отложено строк: ${ig}` : ""}${Number(re) > 0 ? ` · вернул на разбор: ${re}` : ""}`,
+      bulkConfirm: (min, done, sk) => `уверенность ≥ ${min}% · подтверждено: ${done}${Number(sk) > 0 ? ` · пропущено: ${sk}` : ""}`,
+      supplierTerm: (n) => `${n} дн.`,
     }),
     openFull: "Весь журнал",
   },
@@ -555,7 +593,7 @@ const RO: SettlementExtraLabels = {
       payment_without_invoice: "Plată fără factură",
       supplier_overpaid: "Plată în plus către furnizor",
       duplicate_payment: "Plată dublă",
-      supplier_unpaid: "Neachitat > 30 de zile",
+      supplier_unpaid: "Neachitat furnizorului la termen",
       payment_unmatched: "Plată nelegată de factură",
       card_unattributed: "Card nerepartizat",
       low_confidence_sales: "Asociere automată slabă",
@@ -727,6 +765,10 @@ const RO: SettlementExtraLabels = {
       debt_reminder_failed: "E-mailul de reamintire nu a plecat",
       debt_contact_set: "Contacte pentru mementouri",
       reminder_settings_set: "Setări mementouri",
+      supplier_rule_set: "Regula furnizorului",
+      purchases_cutoff_set: "Data începerii evidenței stocului",
+      supplier_alloc_bulk_confirm: "A confirmat plăți către furnizori în bloc",
+      supplier_term_set: "Termen de plată furnizori",
     },
     colAt: "Când",
     colUser: "Cine",
@@ -777,6 +819,16 @@ const RO: SettlementExtraLabels = {
       reminderOverdue: (a) => `restant ${a}`,
       reminderPaused: (r) => `în pauză${r ? `: ${r}` : ""}`,
       reminderSettings: (i, l, sname) => `o dată la ${i} zile · ${String(l ?? "ru").toUpperCase()}${sname ? ` · ${sname}` : ""}`,
+      ruleModes: { expense: "Cheltuială", stock: "Stoc", mixed: "Mixt", none: "regulă scoasă" },
+      expenseCategories: expenseCategoryLabels("ro"),
+      ruleApplied: (ig, re, po) =>
+        [Number(ig) > 0 ? `rânduri fără stoc: ${ig}` : "", Number(re) > 0 ? `din nou de analizat: ${re}` : "", Number(po) > 0 ? `înregistrate pe stoc: ${po}` : ""]
+          .filter(Boolean)
+          .join(" · ") || "rândurile nu s-au schimbat",
+      stockCutoff: (day, ig, re) =>
+        `${day ? `până la ${day}` : "data scoasă"}${Number(ig) > 0 ? ` · rânduri amânate: ${ig}` : ""}${Number(re) > 0 ? ` · întoarse la analiză: ${re}` : ""}`,
+      bulkConfirm: (min, done, sk) => `încredere ≥ ${min}% · confirmate: ${done}${Number(sk) > 0 ? ` · sărite: ${sk}` : ""}`,
+      supplierTerm: (n) => `${n} zile`,
     }),
     openFull: "Tot jurnalul",
   },
@@ -814,7 +866,7 @@ const EN: SettlementExtraLabels = {
       payment_without_invoice: "Payment without invoice",
       supplier_overpaid: "Supplier overpaid",
       duplicate_payment: "Double payment",
-      supplier_unpaid: "Unpaid > 30 days",
+      supplier_unpaid: "Supplier unpaid past term",
       payment_unmatched: "Payment not linked",
       card_unattributed: "Card not sorted",
       low_confidence_sales: "Weak auto-match",
@@ -986,6 +1038,10 @@ const EN: SettlementExtraLabels = {
       debt_reminder_failed: "Reminder e-mail not sent",
       debt_contact_set: "Reminder contacts",
       reminder_settings_set: "Reminder settings",
+      supplier_rule_set: "Supplier rule",
+      purchases_cutoff_set: "Stock accounting start date",
+      supplier_alloc_bulk_confirm: "Confirmed supplier payments in bulk",
+      supplier_term_set: "Supplier payment term",
     },
     colAt: "When",
     colUser: "Who",
@@ -1036,6 +1092,16 @@ const EN: SettlementExtraLabels = {
       reminderOverdue: (a) => `overdue ${a}`,
       reminderPaused: (r) => `paused${r ? `: ${r}` : ""}`,
       reminderSettings: (i, l, sname) => `every ${i} days · ${String(l ?? "ru").toUpperCase()}${sname ? ` · ${sname}` : ""}`,
+      ruleModes: { expense: "Expense", stock: "Stock", mixed: "Mixed", none: "rule removed" },
+      expenseCategories: expenseCategoryLabels("en"),
+      ruleApplied: (ig, re, po) =>
+        [Number(ig) > 0 ? `non-stock lines: ${ig}` : "", Number(re) > 0 ? `back to review: ${re}` : "", Number(po) > 0 ? `posted to stock: ${po}` : ""]
+          .filter(Boolean)
+          .join(" · ") || "no lines changed",
+      stockCutoff: (day, ig, re) =>
+        `${day ? `before ${day}` : "date cleared"}${Number(ig) > 0 ? ` · lines set aside: ${ig}` : ""}${Number(re) > 0 ? ` · back to review: ${re}` : ""}`,
+      bulkConfirm: (min, done, sk) => `confidence ≥ ${min}% · confirmed: ${done}${Number(sk) > 0 ? ` · skipped: ${sk}` : ""}`,
+      supplierTerm: (n) => `${n} days`,
     }),
     openFull: "Full log",
   },

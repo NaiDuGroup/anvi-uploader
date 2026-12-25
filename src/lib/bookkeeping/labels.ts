@@ -22,6 +22,7 @@ export interface BookkeepingLabels {
     clientsChecks: string;
     suppliersDebts: string;
     suppliersInvoices: string;
+    suppliersReview: string;
     suppliersPayments: string;
     docsSales: string;
     docsBank: string;
@@ -48,8 +49,17 @@ export interface BookkeepingLabels {
     money: { title: string; hint: string; empty: string };
     overdue: { title: string; hint: (term: number) => string; empty: string; line: (days: number | null) => string };
     checks: { title: string; hint: string; empty: string; notBuilt: string };
-    suppliers: { title: string; hint: string; empty: string; line: (days: number | null, invoices: number) => string };
-    purchases: { title: string; hint: string; empty: string; count: (n: number) => string };
+    suppliers: { title: string; hint: (term: number) => string; empty: string; line: (days: number | null, invoices: number) => string };
+    purchases: {
+      title: string;
+      hint: string;
+      empty: string;
+      count: (n: number) => string;
+      /** «N фактур у M поставщиков · без правила: K». */
+      bySuppliers: (invoices: number, suppliers: number, withoutRule: number) => string;
+    };
+    /** «Оплаты поставщикам на подтверждение». */
+    supplierPayments: { title: string; hint: string; empty: string };
     questions: { title: string; hint: string; empty: string; counts: (open: number, answered: number) => string };
     seeAll: string;
   };
@@ -165,6 +175,7 @@ const RU: BookkeepingLabels = {
     clientsChecks: "Проверить ошибки",
     suppliersDebts: "Кому мы должны",
     suppliersInvoices: "Фактуры поставщиков",
+    suppliersReview: "Разбор закупок",
     suppliersPayments: "Платежи поставщикам",
     docsSales: "Продажи",
     docsBank: "Операции банка",
@@ -212,7 +223,7 @@ const RU: BookkeepingLabels = {
     },
     suppliers: {
       title: "Поставщикам к оплате",
-      hint: "Фактуры поставщиков, не оплаченные больше 30 дней.",
+      hint: (t) => `Фактуры поставщиков, не оплаченные дольше срока (${t} ${ruPlural(t, "день", "дня", "дней")}).`,
       empty: "Нет старых неоплаченных фактур поставщиков",
       line: (d, n) => [d === null ? "" : `${d} ${ruPlural(d, "день", "дня", "дней")}`, `${n} ${ruPlural(n, "фактура", "фактуры", "фактур")}`].filter(Boolean).join(" · "),
     },
@@ -221,6 +232,13 @@ const RU: BookkeepingLabels = {
       hint: "Фактуры поставщиков, где товар ещё не разнесён по складу.",
       empty: "Все закупки разобраны",
       count: (n) => `${n} ${ruPlural(n, "фактура ждёт", "фактуры ждут", "фактур ждут")} разбора`,
+      bySuppliers: (i, s, k) =>
+        `${i} ${ruPlural(i, "фактура", "фактуры", "фактур")} у ${s} ${ruPlural(s, "поставщика", "поставщиков", "поставщиков")} · без правила: ${k}`,
+    },
+    supplierPayments: {
+      title: "Оплаты поставщикам на подтверждение",
+      hint: "Программа нашла, какую фактуру закрывает наш платёж. Подтвердите или отклоните.",
+      empty: "Нет оплат поставщикам на подтверждение",
     },
     questions: {
       title: "Вопросы бухгалтеру",
@@ -309,6 +327,7 @@ const RO: BookkeepingLabels = {
     clientsChecks: "De verificat",
     suppliersDebts: "Cui datorăm",
     suppliersInvoices: "Facturi furnizori",
+    suppliersReview: "Analiza achizițiilor",
     suppliersPayments: "Plăți către furnizori",
     docsSales: "Vânzări",
     docsBank: "Operațiuni bancare",
@@ -356,7 +375,7 @@ const RO: BookkeepingLabels = {
     },
     suppliers: {
       title: "De plătit furnizorilor",
-      hint: "Facturi de la furnizori neachitate mai mult de 30 de zile.",
+      hint: (t) => `Facturi de la furnizori neachitate peste termen (${t} zile).`,
       empty: "Nu sunt facturi vechi neachitate",
       line: (d, n) => [d === null ? "" : `${d} zile`, `${n} ${n === 1 ? "factură" : "facturi"}`].filter(Boolean).join(" · "),
     },
@@ -365,6 +384,12 @@ const RO: BookkeepingLabels = {
       hint: "Facturi de la furnizori cu marfa încă nerepartizată pe stoc.",
       empty: "Toate achizițiile sunt analizate",
       count: (n) => `${n} ${n === 1 ? "factură așteaptă" : "facturi așteaptă"}`,
+      bySuppliers: (i, s, k) => `${i} ${i === 1 ? "factură" : "facturi"} de la ${s} ${s === 1 ? "furnizor" : "furnizori"} · fără regulă: ${k}`,
+    },
+    supplierPayments: {
+      title: "Plăți către furnizori de confirmat",
+      hint: "Programul a găsit ce factură închide plata noastră. Confirmați sau respingeți.",
+      empty: "Nu sunt plăți către furnizori de confirmat",
     },
     questions: {
       title: "Întrebări contabilului",
@@ -453,6 +478,7 @@ const EN: BookkeepingLabels = {
     clientsChecks: "To check",
     suppliersDebts: "Who we owe",
     suppliersInvoices: "Supplier invoices",
+    suppliersReview: "Purchase review",
     suppliersPayments: "Supplier payments",
     docsSales: "Sales",
     docsBank: "Bank operations",
@@ -500,7 +526,7 @@ const EN: BookkeepingLabels = {
     },
     suppliers: {
       title: "Suppliers to pay",
-      hint: "Supplier invoices unpaid for more than 30 days.",
+      hint: (t) => `Supplier invoices unpaid past the term (${t} days).`,
       empty: "No old unpaid supplier invoices",
       line: (d, n) => [d === null ? "" : `${d} days`, `${n} ${n === 1 ? "invoice" : "invoices"}`].filter(Boolean).join(" · "),
     },
@@ -509,6 +535,12 @@ const EN: BookkeepingLabels = {
       hint: "Supplier invoices whose goods are not yet put into stock.",
       empty: "All purchases reviewed",
       count: (n) => `${n} ${n === 1 ? "invoice waits" : "invoices wait"}`,
+      bySuppliers: (i, s, k) => `${i} ${i === 1 ? "invoice" : "invoices"} from ${s} ${s === 1 ? "supplier" : "suppliers"} · no rule: ${k}`,
+    },
+    supplierPayments: {
+      title: "Supplier payments to confirm",
+      hint: "The program found which invoice our payment closes. Confirm or reject.",
+      empty: "No supplier payments to confirm",
     },
     questions: {
       title: "Questions for accountant",

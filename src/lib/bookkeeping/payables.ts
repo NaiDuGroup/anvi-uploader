@@ -1,0 +1,272 @@
+/**
+ * «Поставщики → К оплате» (bookkeeping stage 3): whom to pay and how much today.
+ *
+ * Per supplier we owe (settlements balance < 0): the amount owed comes from the
+ * balance (invoices − every payment, B/f, cash, opening), so it never disagrees
+ * with «Кому мы должны». The invoices behind it are the ones not covered by
+ * confirmed payment links, newest first up to the amount owed (an unlinked
+ * payment pays the oldest invoices first — the same FIFO as the debt age).
+ * What is left over is debt without a listed invoice (opening balance, invoices
+ * before «Дата начала учёта»).
+ *
+ * «Пора платить»: an invoice older than «Срок оплаты поставщикам»
+ * (`AccountingSettings.supplierPaymentTermDays`, default 30) — the one number
+ * for this page, «Сегодня» and the «Не оплачено поставщику» check. Pure.
+ */
+import { chisinauDaysSince } from "@/lib/settlements/debtAge";
+
+export const DEFAULT_SUPPLIER_TERM_DAYS = 30;
+export const MAX_SUPPLIER_TERM_DAYS = 365;
+
+/** Validated term (bad / missing values fall back to 30). */
+export function normalizeSupplierTermDays(raw: unknown): number {
+  const n = typeof raw === "string" && raw.trim() !== "" ? Number(raw) : raw;
+  return typeof n === "number" && Number.isInteger(n) && n >= 0 && n <= MAX_SUPPLIER_TERM_DAYS
+    ? n
+    : DEFAULT_SUPPLIER_TERM_DAYS;
+}
+
+/** «Пора платить»: more than `termDays` days since the invoice date. */
+export function isSupplierInvoiceDue(days: number | null | undefined, termDays: number): boolean {
+  return typeof days === "number" && days > termDays;
+}
+
+const cents = (n: number): number => Math.round(n * 100);
+const mdl = (c: number): number => c / 100;
+
+export interface PayableInvoiceInput {
+  id: string;
+  document: string;
+  issueDate: Date | null;
+  total: number;
+  /** Not covered by confirmed links / credit notes (MDL, > 0). */
+  left: number;
+}
+
+export interface PayableInvoice {
+  id: string;
+  document: string;
+  issueDate: string | null;
+  total: number;
+  /** Part of it to pay now (≤ left). */
+  toPay: number;
+  /** Chișinău days since the invoice date; null when undated. */
+  days: number | null;
+  due: boolean;
+}
+
+/**
+ * Invoices behind `owed` (MDL): newest first until it is covered, returned
+ * oldest first. `withoutInvoice` = owed − what the invoices cover.
+ */
+export function payableInvoices(
+  open: readonly PayableInvoiceInput[],
+  owed: number,
+  now: Date,
+  termDays: number,
+): { invoices: PayableInvoice[]; withoutInvoice: number } {
+  let left = Math.max(cents(owed), 0);
+  const newestFirst = [...open]
+    .filter((i) => cents(i.left) > 0)
+    .sort((a, b) => (b.issueDate?.getTime() ?? 0) - (a.issueDate?.getTime() ?? 0) || a.document.localeCompare(b.document));
+  const picked: PayableInvoice[] = [];
+  for (const inv of newestFirst) {
+    if (left <= 0) break;
+    const part = Math.min(cents(inv.left), left);
+    left -= part;
+    const days = inv.issueDate ? chisinauDaysSince(inv.issueDate, now) : null;
+    picked.push({
+      id: inv.id,
+      document: inv.document,
+      issueDate: inv.issueDate ? inv.issueDate.toISOString() : null,
+      total: inv.total,
+      toPay: mdl(part),
+      days,
+      due: isSupplierInvoiceDue(days, termDays),
+    });
+  }
+  picked.reverse();
+  return { invoices: picked, withoutInvoice: mdl(left) };
+}
+
+export interface SupplierBankDto {
+  iban: string;
+  bankName: string | null;
+  bic: string | null;
+}
+
+export interface PayableSupplier {
+  idno: string;
+  name: string;
+  /** What we owe by the balance (MDL, > 0). */
+  owed: number;
+  invoices: PayableInvoice[];
+  /** Owed but not on a listed invoice (opening balance, before the start date). */
+  withoutInvoice: number;
+  /** Oldest listed invoice, days; null when none. */
+  oldestDays: number | null;
+  /** «Пора платить» part. */
+  dueAmount: number;
+  dueCount: number;
+  lastPaymentAt: string | null;
+  bank: SupplierBankDto | null;
+}
+
+export interface PayablesSummary {
+  owed: number;
+  owedCount: number;
+  due: number;
+  dueCount: number;
+  overpaid: number;
+  overpaidCount: number;
+}
+
+export function buildPayableSupplier(input: {
+  idno: string;
+  name: string;
+  owed: number;
+  open: readonly PayableInvoiceInput[];
+  now: Date;
+  termDays: number;
+  lastPaymentAt?: string | null;
+  bank?: SupplierBankDto | null;
+}): PayableSupplier {
+  const { invoices, withoutInvoice } = payableInvoices(input.open, input.owed, input.now, input.termDays);
+  const due = invoices.filter((i) => i.due);
+  const days = invoices.map((i) => i.days).filter((d): d is number => d !== null);
+  return {
+    idno: input.idno,
+    name: input.name,
+    owed: input.owed,
+    invoices,
+    withoutInvoice,
+    oldestDays: days.length > 0 ? Math.max(...days) : null,
+    dueAmount: mdl(due.reduce((t, i) => t + cents(i.toPay), 0)),
+    dueCount: due.length,
+    lastPaymentAt: input.lastPaymentAt ?? null,
+    bank: input.bank ?? null,
+  };
+}
+
+export function summarizePayables(suppliers: readonly PayableSupplier[], overpaid: { total: number; count: number }): PayablesSummary {
+  let owed = 0;
+  let due = 0;
+  let dueCount = 0;
+  for (const s of suppliers) {
+    owed += cents(s.owed);
+    if (s.dueCount > 0) {
+      due += cents(s.dueAmount);
+      dueCount += 1;
+    }
+  }
+  return { owed: mdl(owed), owedCount: suppliers.length, due: mdl(due), dueCount, overpaid: overpaid.total, overpaidCount: overpaid.count };
+}
+
+export type PayablesSort = "days" | "amount";
+
+export function sortPayables(list: readonly PayableSupplier[], sort: PayablesSort): PayableSupplier[] {
+  return [...list].sort((a, b) => {
+    if (sort === "days") {
+      const d = (b.oldestDays ?? -1) - (a.oldestDays ?? -1);
+      if (d !== 0) return d;
+    }
+    const m = cents(b.owed) - cents(a.owed);
+    return m !== 0 ? m : a.name.localeCompare(b.name);
+  });
+}
+
+/** Sum of selected invoices (`toPay`), by id. */
+export function selectionTotal(suppliers: readonly PayableSupplier[], selected: ReadonlySet<string>): { count: number; total: number } {
+  let count = 0;
+  let total = 0;
+  for (const s of suppliers) {
+    for (const i of s.invoices) {
+      if (!selected.has(i.id)) continue;
+      count += 1;
+      total += cents(i.toPay);
+    }
+  }
+  return { count, total: mdl(total) };
+}
+
+// ─── «Оплаты на подтверждение» ───────────────────────────────────────────────
+
+export interface PendingLinkInput {
+  allocationId: string;
+  paymentId: string;
+  idno: string;
+  name: string;
+  amount: number;
+  confidence: number;
+  reason: string | null;
+  paymentDate: string | null;
+  paymentAmount: number | null;
+  paymentKind: "bank" | "card" | null;
+  paymentDocument: string | null;
+  invoiceId: string;
+  invoiceDocument: string | null;
+  invoiceDate: string | null;
+  invoiceTotal: number | null;
+}
+
+/** One payment of one supplier with its suggested invoice links. */
+export interface PendingPayment {
+  key: string;
+  paymentId: string;
+  idno: string;
+  name: string;
+  paymentDate: string | null;
+  paymentAmount: number | null;
+  paymentKind: "bank" | "card" | null;
+  paymentDocument: string | null;
+  /** Lowest confidence of its links (the bulk threshold compares this). */
+  confidence: number;
+  reason: string | null;
+  /** Sum of the suggested link amounts. */
+  amount: number;
+  allocationIds: string[];
+  invoices: Array<{ id: string; document: string | null; date: string | null; total: number | null; amount: number }>;
+}
+
+/** Links (deduplicated by id) grouped per payment and supplier, newest payment first. */
+export function groupPendingLinks(links: readonly PendingLinkInput[]): PendingPayment[] {
+  const seen = new Set<string>();
+  const by = new Map<string, PendingPayment>();
+  for (const l of links) {
+    if (seen.has(l.allocationId)) continue;
+    seen.add(l.allocationId);
+    const key = `${l.paymentId}:${l.idno}`;
+    let g = by.get(key);
+    if (!g) {
+      g = {
+        key,
+        paymentId: l.paymentId,
+        idno: l.idno,
+        name: l.name,
+        paymentDate: l.paymentDate,
+        paymentAmount: l.paymentAmount,
+        paymentKind: l.paymentKind,
+        paymentDocument: l.paymentDocument,
+        confidence: l.confidence,
+        reason: l.reason,
+        amount: 0,
+        allocationIds: [],
+        invoices: [],
+      };
+      by.set(key, g);
+    }
+    g.confidence = Math.min(g.confidence, l.confidence);
+    if (!g.reason && l.reason) g.reason = l.reason;
+    g.amount = mdl(cents(g.amount) + cents(l.amount));
+    g.allocationIds.push(l.allocationId);
+    g.invoices.push({ id: l.invoiceId, document: l.invoiceDocument, date: l.invoiceDate, total: l.invoiceTotal, amount: l.amount });
+  }
+  return [...by.values()].sort(
+    (a, b) => (b.paymentDate ?? "").localeCompare(a.paymentDate ?? "") || b.confidence - a.confidence || a.key.localeCompare(b.key),
+  );
+}
+
+/** Allocation ids of payments whose (lowest) confidence is at least `min`. */
+export function idsAtConfidence(groups: readonly PendingPayment[], min: number): string[] {
+  return groups.filter((g) => g.confidence >= min).flatMap((g) => g.allocationIds);
+}

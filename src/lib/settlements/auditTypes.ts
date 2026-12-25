@@ -45,6 +45,14 @@ export const AUDIT_ACTIONS = [
   "debt_contact_set",
   /** «Напоминания» settings (interval, language, sender name) changed. */
   "reminder_settings_set",
+  /** «Разбор по поставщикам»: a supplier rule set / changed / removed and applied to its invoices. */
+  "supplier_rule_set",
+  /** «До начала учёта склада» date set / moved / cleared (open purchase lines set aside or restored). */
+  "purchases_cutoff_set",
+  /** «Оплаты на подтверждение»: «Подтвердить все с уверенностью ≥ N» (one summary entry). */
+  "supplier_alloc_bulk_confirm",
+  /** «Срок оплаты поставщикам» changed. */
+  "supplier_term_set",
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
