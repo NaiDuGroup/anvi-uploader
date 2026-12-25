@@ -185,7 +185,8 @@ export async function loadReminderFacts(idno: string, now: Date = new Date()): P
     now,
     termDays: internals.paymentTermDays,
   });
-  return { facts, owes: sideOf(row) === "clients" && row.balance > 0.005 };
+  // A debt made only of invoices that look like duplicates is not asked for.
+  return { facts, owes: sideOf(row) === "clients" && row.balance > 0.005 && facts.balance > 0.005 };
 }
 
 // ─── Company / studio data for the text ────────────────────────────────────

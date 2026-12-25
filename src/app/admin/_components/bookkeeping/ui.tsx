@@ -16,6 +16,7 @@ export function StatTile({
   label,
   value,
   sub,
+  extra,
   tone = "text-gray-900",
   active,
   onClick,
@@ -23,10 +24,13 @@ export function StatTile({
   label: string;
   value: string;
   sub?: string | null;
+  /** Small lines under the number (e.g. «+ прошлые годы: …»). */
+  extra?: ReadonlyArray<string | null | false> | null;
   tone?: string;
   active?: boolean;
   onClick?: () => void;
 }) {
+  const lines = (extra ?? []).filter((l): l is string => typeof l === "string" && l.length > 0);
   const inner = (
     <>
       {/* Phone: one compact line (label left, number right); from sm: stacked. */}
@@ -37,6 +41,11 @@ export function StatTile({
         </div>
       </div>
       {sub ? <div className="text-xs text-gray-500 min-[420px]:mt-0.5">{sub}</div> : null}
+      {lines.map((l) => (
+        <div key={l} className="text-xs tabular-nums text-gray-500">
+          {l}
+        </div>
+      ))}
     </>
   );
   const cls = cn(
@@ -172,4 +181,29 @@ export function LoadingBlock() {
 
 export function ErrorLine({ text }: { text: string }) {
   return <p className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{text}</p>;
+}
+
+/** «не подписана клиентом» / «похоже на дубль — аннулировать в e-Factura» next to an invoice. */
+export function InvoiceSignChip({
+  mark,
+  labels,
+  className,
+}: {
+  mark: { unsigned?: boolean; duplicate?: boolean } | null | undefined;
+  labels: { unsignedChip: string; duplicateChip: string };
+  className?: string;
+}) {
+  if (!mark?.unsigned && !mark?.duplicate) return null;
+  const dup = mark.duplicate === true;
+  return (
+    <span
+      className={cn(
+        "inline-block rounded-full px-1.5 py-0.5 text-[10px] font-medium leading-4 ring-1",
+        dup ? "bg-orange-50 text-orange-800 ring-orange-200" : "bg-gray-50 text-gray-600 ring-gray-200",
+        className,
+      )}
+    >
+      {dup ? labels.duplicateChip : labels.unsignedChip}
+    </span>
+  );
 }

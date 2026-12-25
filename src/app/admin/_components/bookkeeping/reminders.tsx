@@ -28,7 +28,8 @@ import {
 import { getReminderLabels, reminderStateText, type ReminderLabels } from "@/lib/bookkeeping/reminderLabels";
 import { cn } from "@/lib/utils";
 import { AdminConfirmDialog } from "../AdminConfirmDialog";
-import { useMoney } from "./ui";
+import { getBookkeepingLabels } from "@/lib/bookkeeping/labels";
+import { InvoiceSignChip, useMoney } from "./ui";
 
 export const reminderApi = (idno: string) => `/api/admin/bookkeeping/reminders/${encodeURIComponent(idno)}`;
 const contactApi = (idno: string) => `/api/admin/bookkeeping/contacts/${encodeURIComponent(idno)}`;
@@ -563,6 +564,7 @@ export function ReminderDialog({
                         <span className="min-w-0">
                           <span className="block font-medium text-gray-900">{i.opening ? D.opening : i.document ?? "—"}</span>
                           <span className="block text-xs text-gray-500">{day(i.date)}</span>
+                          <InvoiceSignChip mark={i} labels={getBookkeepingLabels(locale).debtSplit} className="mt-0.5" />
                         </span>
                         <span className="shrink-0 text-right">
                           <span className="block whitespace-nowrap font-semibold tabular-nums text-gray-900">

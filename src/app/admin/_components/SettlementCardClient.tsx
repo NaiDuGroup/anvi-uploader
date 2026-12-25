@@ -45,6 +45,7 @@ import {
 } from "@/lib/settlements/simple";
 import { getSimpleLabels, type SimpleLabels } from "@/lib/settlements/simpleLabels";
 import { readOnlyTitle, useBookkeepingReadOnly } from "./bookkeeping/readOnly";
+import { InvoiceSignChip } from "./bookkeeping/ui";
 
 const PRESETS: PeriodPreset[] = ["all", "this_year", "last_year", "custom"];
 
@@ -508,6 +509,7 @@ function LedgerTable({
   hasPeriod: boolean;
 }) {
   const C = L.cardPage;
+  const signLabels = getBookkeepingLabels(useLanguageStore((s) => s.locale)).debtSplit;
   const showOpening = hasPeriod || data.opening !== 0 || !!data.cutover;
   const opening = ledgerOpening(data, L);
   const openingLabel = hasPeriod ? C.openingRow : opening.label;
@@ -560,7 +562,10 @@ function LedgerTable({
                   </span>
                 </div>
                 <div className="flex justify-between gap-2">
-                  <span className="min-w-0 break-words text-gray-800">{e.document}</span>
+                  <span className="min-w-0 break-words text-gray-800">
+                    {e.document}
+                    <InvoiceSignChip mark={e.signMark} labels={signLabels} className="ml-1" />
+                  </span>
                   <span className="shrink-0 tabular-nums text-gray-500">{money(e.balance)}</span>
                 </div>
                 {note ? <div className="break-words text-gray-400">{note}</div> : null}
@@ -633,6 +638,7 @@ function LedgerTable({
                       {e.paper ? <PaperChips pending={e.paperPending} className="ml-1.5 align-middle" /> : null}
                     </td>
                     <td className="max-w-[24rem] truncate px-3 py-1.5 text-xs text-gray-500" title={note ?? undefined}>
+                      <InvoiceSignChip mark={e.signMark} labels={signLabels} className="mr-1" />
                       {note}
                     </td>
                     <td className="whitespace-nowrap px-3 py-1.5 text-right">{plain(e, "invoice")}</td>

@@ -18,7 +18,9 @@ import { BOOKKEEPING_ROUTES, firmCardHref } from "@/lib/bookkeeping/nav";
 import {
   CLIENT_FILTERS,
   SUPPLIER_FILTERS,
+  debtExtras,
   invoiceCountOf,
+  mainAmount,
   lastPaymentOf,
   matchesClientFilter,
   matchesQuery,
@@ -141,17 +143,48 @@ export default function DebtBookPageClient({ side, role }: { side: DebtSide; rol
   const phoneVisible = filtered.slice(0, phoneLimit);
   const href = (r: DebtBookRow) => firmCardHref(r.idno, side);
 
+  const D = B.debtSplit;
+  const startDay = data.cutover?.startDate ?? null;
+  /** Client owing us: the current debt is the main number, prior years / unsigned apart. */
+  const owing = (r: DebtBookRow) => clients && r.balance > 0.005;
   /** Table cell: the bare amount on the usual side, words only for the other side. */
   const cellText = (r: DebtBookRow) => {
     if (Math.abs(r.balance) < 0.005) return K.settled;
+    if (owing(r)) return money(mainAmount(r));
     const usual = clients ? r.balance > 0 : r.balance < 0;
     return usual ? money(Math.abs(r.balance)) : amountText(r);
   };
   const amountText = (r: DebtBookRow) =>
-    Math.abs(r.balance) < 0.005 ? K.settled : r.balance > 0 ? K.oweUs(money(r.balance)) : K.weOweThem(money(-r.balance));
+    Math.abs(r.balance) < 0.005
+      ? K.settled
+      : owing(r)
+        ? K.oweUs(money(mainAmount(r)))
+        : r.balance > 0
+          ? K.oweUs(money(r.balance))
+          : K.weOweThem(money(-r.balance));
+  /** «+ прошлые годы» / «+ не подписаны» lines and the duplicate chip under a client's amount. */
+  const extrasOf = (r: DebtBookRow, align: "left" | "right") => {
+    if (!owing(r)) return null;
+    const x = debtExtras(r);
+    if (x.prior < 0.005 && x.unsigned < 0.005) return null;
+    return (
+      <span className={cn("block text-[11px] font-normal leading-4 text-gray-500", align === "right" ? "text-right" : "")}>
+        {x.prior >= 0.005 ? <span className="block whitespace-nowrap">{D.prior(money(x.prior))}</span> : null}
+        {x.unsigned >= 0.005 ? <span className="block whitespace-nowrap">{D.unsigned(money(x.unsigned))}</span> : null}
+        {x.duplicate >= 0.005 ? (
+          <span
+            className="mt-0.5 inline-block rounded-full bg-orange-50 px-1.5 py-0.5 text-[10px] font-medium text-orange-800 ring-1 ring-orange-200"
+            title={D.duplicateChip}
+          >
+            {D.duplicates(money(x.duplicate))}
+          </span>
+        ) : null}
+      </span>
+    );
+  };
   // Clients: + they owe us (amber), − we hold their money (sky). Suppliers: what we owe (rose), paid ahead (violet).
   const amountTone = (r: DebtBookRow) =>
-    Math.abs(r.balance) < 0.005
+    Math.abs(r.balance) < 0.005 || (owing(r) && mainAmount(r) < 0.005)
       ? "text-gray-400"
       : clients
         ? r.balance > 0
@@ -162,7 +195,9 @@ export default function DebtBookPageClient({ side, role }: { side: DebtSide; rol
           : "text-violet-700";
   const canSettle = (r: DebtBookRow) => clients && !readOnly && isSuperAdmin(role) && r.balance > 0.005;
   const openSettle = (r: DebtBookRow) => setSettle({ buyerIdno: r.idno, clientName: r.name, amount: r.balance.toFixed(2) });
-  const canRemind = (r: DebtBookRow) => clients && canSendDebtReminders(role) && r.balance > 0.005;
+  // A debt made only of invoices that look like duplicates is not asked for.
+  const canRemind = (r: DebtBookRow) =>
+    clients && canSendDebtReminders(role) && r.balance - debtExtras(r).duplicate > 0.005;
   const lastOf = (r: DebtBookRow) => (clients ? data.reminders[r.idno] ?? null : null);
   const isPaused = (r: DebtBookRow) => reminderCtx.paused.has(r.idno);
 
@@ -187,8 +222,13 @@ export default function DebtBookPageClient({ side, role }: { side: DebtSide; rol
         <div className="grid grid-cols-1 gap-2 min-[420px]:grid-cols-3">
           <StatTile
             label={K.clientTiles.oweUs}
-            value={money(cs.oweUs)}
-            sub={B.common.companies(cs.oweUsCount)}
+            value={money(cs.oweUsCurrent)}
+            sub={[startDay ? D.since(startDay) : null, B.common.companies(cs.oweUsCurrentCount)].filter(Boolean).join(" · ")}
+            extra={[
+              cs.oweUsPrior > 0.005 && D.prior(money(cs.oweUsPrior)),
+              cs.oweUsUnsigned > 0.005 && D.unsigned(money(cs.oweUsUnsigned)),
+              cs.oweUsDuplicate > 0.005 && D.duplicates(money(cs.oweUsDuplicate)),
+            ]}
             tone="text-amber-700"
             active={clientFilter === "owe_us"}
             onClick={() => {
@@ -304,6 +344,7 @@ export default function DebtBookPageClient({ side, role }: { side: DebtSide; rol
 
       <p className="text-xs text-gray-500">
         {K.rowsCount(filtered.length)} · {clients ? K.termNote(term) : K.supplierNote}
+        {clients ? <span className="mt-0.5 block">{D.hint}</span> : null}
       </p>
 
       {filtered.length === 0 ? (
@@ -334,6 +375,7 @@ export default function DebtBookPageClient({ side, role }: { side: DebtSide; rol
                       <span className={cn("block whitespace-nowrap text-sm font-semibold tabular-nums", amountTone(r))}>
                         {amountText(r)}
                       </span>
+                      {extrasOf(r, "right")}
                       {r.overdue > 0.005 ? (
                         <span className="block whitespace-nowrap text-xs font-medium text-rose-700">
                           {K.overdueOf(money(r.overdue))}
@@ -404,6 +446,7 @@ export default function DebtBookPageClient({ side, role }: { side: DebtSide; rol
                       </td>
                       <td className={cn(TD, "whitespace-nowrap text-right font-semibold tabular-nums", amountTone(r))}>
                         {cellText(r)}
+                        {extrasOf(r, "right")}
                       </td>
                       {clients ? (
                         <td className={cn(TD, "whitespace-nowrap text-right tabular-nums")}>

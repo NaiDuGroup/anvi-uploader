@@ -106,10 +106,26 @@ export function matchesQuery(row: Pick<SettlementRow, "name" | "idno">, query: s
 
 export type DebtBookSort = "amount" | "age";
 
-/** Largest |balance| first, then name. */
+/**
+ * The number a row is shown and sorted by: a client that owes us — the current
+ * debt (from «Дата начала учёта», signed by the buyer); everyone else — |balance|.
+ */
+export function mainAmount(row: SettlementRow): number {
+  return row.state === "they_owe" && row.balance > ZERO ? (row.debtCurrent ?? row.balance) : Math.abs(row.balance);
+}
+
+/** The parts of a client debt shown apart from the current one (0 when none). */
+export function debtExtras(row: SettlementRow): { prior: number; unsigned: number; duplicate: number } {
+  if (row.state !== "they_owe" || row.balance <= ZERO) return { prior: 0, unsigned: 0, duplicate: 0 };
+  return { prior: row.debtPrior ?? 0, unsigned: row.debtUnsigned ?? 0, duplicate: row.debtDuplicate ?? 0 };
+}
+
+/** Largest main amount first, then the whole |balance|, then name. */
 export function byAmount(a: SettlementRow, b: SettlementRow): number {
-  const d = Math.abs(b.balance) - Math.abs(a.balance);
-  return Math.abs(d) >= ZERO ? d : a.name.localeCompare(b.name);
+  const d = mainAmount(b) - mainAmount(a);
+  if (Math.abs(d) >= ZERO) return d;
+  const w = Math.abs(b.balance) - Math.abs(a.balance);
+  return Math.abs(w) >= ZERO ? w : a.name.localeCompare(b.name);
 }
 
 /** Oldest unpaid invoice first; rows without one go last (by amount). */
@@ -140,7 +156,14 @@ export interface ClientSummary {
   /** «Нам должны»: sum of positive client balances. */
   oweUs: number;
   oweUsCount: number;
-  /** «Просрочено»: part of it past the payment term. */
+  /** Of it: current debt (from the start, signed), prior years, not signed by the buyer. */
+  oweUsCurrent: number;
+  oweUsCurrentCount: number;
+  oweUsPrior: number;
+  oweUsUnsigned: number;
+  /** Part of oweUsUnsigned on invoices that look like duplicates. */
+  oweUsDuplicate: number;
+  /** «Просрочено»: current part past the payment term. */
   overdue: number;
   overdueCount: number;
   /** «Мы должны клиентам»: advances / overpayments / payments without an invoice. */
@@ -159,11 +182,19 @@ export interface SupplierSummary {
 
 export function summarizeClients(rows: readonly SettlementRow[]): ClientSummary {
   const c = { oweUs: 0, oweUsCount: 0, overdue: 0, overdueCount: 0, weOwe: 0, weOweCount: 0 };
+  const split = { current: 0, currentCount: 0, prior: 0, unsigned: 0, duplicate: 0 };
   for (const r of rows) {
     if (sideOf(r) !== "clients") continue;
     if (r.balance > ZERO) {
       c.oweUs += cents(r.balance);
       c.oweUsCount += 1;
+      const current = mainAmount(r);
+      const x = debtExtras(r);
+      split.current += cents(current);
+      if (current > ZERO) split.currentCount += 1;
+      split.prior += cents(x.prior);
+      split.unsigned += cents(x.unsigned);
+      split.duplicate += cents(x.duplicate);
     } else if (r.balance < -ZERO) {
       c.weOwe -= cents(r.balance);
       c.weOweCount += 1;
@@ -173,7 +204,17 @@ export function summarizeClients(rows: readonly SettlementRow[]): ClientSummary 
       c.overdueCount += 1;
     }
   }
-  return { ...c, oweUs: mdl(c.oweUs), overdue: mdl(c.overdue), weOwe: mdl(c.weOwe) };
+  return {
+    ...c,
+    oweUs: mdl(c.oweUs),
+    oweUsCurrent: mdl(split.current),
+    oweUsCurrentCount: split.currentCount,
+    oweUsPrior: mdl(split.prior),
+    oweUsUnsigned: mdl(split.unsigned),
+    oweUsDuplicate: mdl(split.duplicate),
+    overdue: mdl(c.overdue),
+    weOwe: mdl(c.weOwe),
+  };
 }
 
 export function summarizeSuppliers(rows: readonly SettlementRow[]): SupplierSummary {
@@ -354,8 +395,16 @@ export interface TodayResponse {
   generatedAt: string;
   paymentTermDays: number;
   header: {
-    /** «Нам должны». */
+    /** «Нам должны»: the whole sum (current + prior + unsigned). */
     theyOwe: number;
+    /** Current debt from «Дата начала учёта», signed by the buyer (the big number). */
+    theyOweCurrent: number;
+    /** «+ прошлые годы». */
+    theyOwePrior: number;
+    /** «+ не подписаны клиентом». */
+    theyOweUnsigned: number;
+    /** Part of theyOweUnsigned that looks like duplicates. */
+    theyOweDuplicate: number;
     /** «Мы должны поставщикам». */
     weOweSuppliers: number;
     /** «Деньги без фактуры» (undecided). */
@@ -421,7 +470,8 @@ export function buildToday(input: {
   now: Date;
   paymentTermDays: number;
   rows: readonly SettlementRow[];
-  summary: Pick<SettlementSummary, "theyOwe" | "weOwe">;
+  summary: Pick<SettlementSummary, "theyOwe" | "weOwe"> &
+    Partial<Pick<SettlementSummary, "theyOweCurrent" | "theyOwePrior" | "theyOweUnsigned" | "theyOweDuplicate">>;
   /** null: checks not built. */
   signals: readonly CheckSignal[] | null;
   money: readonly MoneyItem[];
@@ -470,6 +520,10 @@ export function buildToday(input: {
     paymentTermDays: input.paymentTermDays,
     header: {
       theyOwe: input.summary.theyOwe,
+      theyOweCurrent: input.summary.theyOweCurrent ?? input.summary.theyOwe,
+      theyOwePrior: input.summary.theyOwePrior ?? 0,
+      theyOweUnsigned: input.summary.theyOweUnsigned ?? 0,
+      theyOweDuplicate: input.summary.theyOweDuplicate ?? 0,
       weOweSuppliers: input.summary.weOwe,
       moneyWithoutInvoice: moneyTotal,
     },

@@ -32,6 +32,13 @@ import {
 import { loadCutoverSettings } from "./cutoverLoad";
 import { loadPaymentTermDays } from "./paymentTermLoad";
 import {
+  duplicateUnsignedIds,
+  DUPLICATE_TWIN_STATUSES,
+  isUnsignedStatus,
+  UNSIGNED_EFACTURA_STATUS,
+  type InvoiceSignMark,
+} from "./unsigned";
+import {
   attributeCardPurchases,
   receiptsNotCoveredByCard,
   type CardPurchase,
@@ -448,6 +455,8 @@ export interface SettlementsInternals {
   paymentTermDays: number;
   /** Open sales documents of parties that owe us (payment reminders). */
   openSales: SettlementResult["openSales"];
+  /** Status-7 sales invoices by id: not signed by the buyer / looks like a duplicate. */
+  signMarks: Map<string, InvoiceSignMark>;
   /**
    * Supplier matching contexts, set by the «Проверить» build (`checksLoad.ts`)
    * so «Сегодня» reuses them; undefined when the checks did not run.
@@ -509,6 +518,7 @@ export async function computeSettlementsReportFull(): Promise<{
           issueDate: true,
           receiptRef: true,
           receiptSettledAt: true,
+          eFacturaStatus: true,
         },
       }),
       prisma.bankTransaction.findMany({
@@ -553,6 +563,7 @@ export async function computeSettlementsReportFull(): Promise<{
       loadPaymentTermDays(),
     ]);
   const cutover = buildCutover(cutoverSettings, openingBalances.dates);
+  const signMarks = await loadInvoiceSignMarks(salesInvoices);
 
   const names = new Map(salesData.nameByIdno);
   for (const d of debits) {
@@ -577,6 +588,8 @@ export async function computeSettlementsReportFull(): Promise<{
       issueDate: i.issueDate,
       receiptSettledAt: i.receiptSettledAt,
       document: `${i.seria}${i.number}`,
+      ...(signMarks.get(i.id)?.unsigned ? { unsigned: true } : {}),
+      ...(signMarks.get(i.id)?.duplicate ? { duplicate: true } : {}),
     })),
     credits: credits.map((c) => ({
       id: c.id,
@@ -690,8 +703,56 @@ export async function computeSettlementsReportFull(): Promise<{
       })),
       paymentTermDays,
       openSales,
+      signMarks,
     },
   };
+}
+
+/** Sign marks of the given sales invoice ids (only status-7 ones get a mark). */
+async function loadSignMarksByIds(ids: readonly string[]): Promise<Map<string, InvoiceSignMark>> {
+  if (ids.length === 0) return new Map();
+  const rows = await prisma.fiscalInvoice.findMany({
+    where: { id: { in: [...new Set(ids)] }, eFacturaStatus: UNSIGNED_EFACTURA_STATUS },
+    select: { id: true, buyerIdno: true, totalAmount: true, issueDate: true, eFacturaStatus: true },
+  });
+  return loadInvoiceSignMarks(rows);
+}
+
+/**
+ * «Не подписана клиентом» / «похоже на дубль» marks of the status-7 sales
+ * invoices among `invoices` (by id). One extra query for the possible twins
+ * (signed or cancelled invoices of the same buyers).
+ */
+export async function loadInvoiceSignMarks(
+  invoices: ReadonlyArray<{
+    id: string;
+    buyerIdno: string | null;
+    totalAmount: Prisma.Decimal | null;
+    issueDate: Date | null;
+    eFacturaStatus: number | null;
+  }>,
+): Promise<Map<string, InvoiceSignMark>> {
+  const unsigned = invoices.filter((i) => isUnsignedStatus(i.eFacturaStatus) && i.buyerIdno);
+  const marks = new Map<string, InvoiceSignMark>();
+  if (unsigned.length === 0) return marks;
+  const twins = await prisma.fiscalInvoice.findMany({
+    where: {
+      buyerIdno: { in: [...new Set(unsigned.map((i) => i.buyerIdno!))] },
+      eFacturaStatus: { in: [...DUPLICATE_TWIN_STATUSES] },
+      totalAmount: { not: null },
+    },
+    select: { id: true, buyerIdno: true, totalAmount: true, issueDate: true, eFacturaStatus: true },
+  });
+  const lite = (i: { id: string; buyerIdno: string | null; totalAmount: Prisma.Decimal | null; issueDate: Date | null; eFacturaStatus: number | null }) => ({
+    id: i.id,
+    buyerIdno: i.buyerIdno,
+    totalAmount: i.totalAmount == null ? null : Number(i.totalAmount),
+    issueDate: i.issueDate,
+    status: i.eFacturaStatus,
+  });
+  const dupes = duplicateUnsignedIds([...unsigned.map(lite), ...twins.map(lite)]);
+  for (const i of unsigned) marks.set(i.id, { unsigned: true, duplicate: dupes.has(i.id) });
+  return marks;
 }
 
 const STATEMENT_KIND: Record<string, LedgerEntryKind | null> = {
@@ -919,13 +980,24 @@ export async function loadSettlementLedger(
 
   counted.sort((a, b) => a.sort - b.sort);
 
+  // «не подписана клиентом» / «похоже на дубль» on our sales invoices.
+  const signMarks = await loadSignMarksByIds(
+    raw.flatMap((r) => (r.kind === "sale_invoice" && r.invoiceKey ? [r.invoiceKey] : [])),
+  ).catch((error) => {
+    console.error("settlements ledger: invoice sign marks not loaded:", error);
+    return new Map<string, InvoiceSignMark>();
+  });
+  const markOf = (key: string | null | undefined) => {
+    const m = key ? signMarks.get(key) : undefined;
+    return m ? { signMark: m } : {};
+  };
+
   const all: LedgerEntry[] = withRunningBalance(
     counted.map(({ sort, side, invoiceKey, links, ...r }) => {
       void sort;
       void side;
-      void invoiceKey;
       void links;
-      return r;
+      return { ...r, ...markOf(invoiceKey) };
     }),
   );
   const balance = all.length > 0 ? all[all.length - 1]!.balance : 0;
@@ -935,9 +1007,8 @@ export async function loadSettlementLedger(
     .map(({ sort, side, invoiceKey, links, ...r }) => {
       void sort;
       void side;
-      void invoiceKey;
       void links;
-      return r;
+      return { ...r, ...markOf(invoiceKey) };
     });
 
   const name =

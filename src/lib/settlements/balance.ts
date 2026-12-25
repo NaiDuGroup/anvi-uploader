@@ -26,7 +26,7 @@ import type { SalesBalance } from "@/lib/reconciliation/report";
 import { isPurchaseOnlyCategory, resolveCategory } from "./categories";
 import { receiptsNotCoveredByCard } from "./cardPurchases";
 import { summarizeCash, type CashSource } from "./cashPaid";
-import { agingBucketOf, chisinauDaysSince, emptyAging, fifoDebtAge, type DebtItem } from "./debtAge";
+import { agingBucketOf, chisinauDaysSince, emptyAging, fifoDebtAge, splitOwed, type DebtItem } from "./debtAge";
 import { DEFAULT_PAYMENT_TERM_DAYS, overdueCents } from "./paymentTerm";
 import {
   computeOpening,
@@ -155,6 +155,14 @@ export interface OpenSalesItem {
   opening: boolean;
   /** Invoice number when known. */
   document?: string;
+  /** Before «Дата начала учёта» («прошлые годы»): not in the current debt. */
+  prior?: boolean;
+  /** e-Factura status 7: not signed by the buyer, not in the current debt. */
+  unsigned?: boolean;
+  /** Unsigned and looks like a duplicate: never asked for in a reminder. */
+  duplicate?: boolean;
+  /** Fiscal invoice id. */
+  key?: string;
 }
 
 export interface SettlementResult {
@@ -375,9 +383,20 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
       acc.allSalesInvoiced += s.allInvoiced;
       for (const d of s.invoiceDates) {
         touch(acc, d.date);
-        acc.salesItems.push({ date: d.date, amount: d.amount, ...(d.document ? { document: d.document } : {}) });
+        const linked = d.key ? (s.linkedByKey.get(d.key) ?? 0) : 0;
+        acc.salesItems.push({
+          date: d.date,
+          amount: d.amount,
+          ...(d.document ? { document: d.document } : {}),
+          ...(d.key ? { key: d.key } : {}),
+          ...(linked > 0 ? { linked } : {}),
+          ...(d.unsigned ? { unsigned: true } : {}),
+          ...(d.duplicate ? { duplicate: true } : {}),
+        });
       }
-      for (const d of s.historicalDates) acc.salesItems.push({ date: d.date, amount: d.amount });
+      for (const d of s.historicalDates) {
+        acc.salesItems.push({ date: d.date, amount: d.amount, ...(d.linked ? { linked: d.linked } : {}) });
+      }
     }
   }
   for (const s of input.salesSides ? [] : input.sales.values()) {
@@ -543,7 +562,28 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
       acc.opening += b.opening;
       // Each side's carried net is a document dated on the start day (a negative one = an advance).
       const date = dayToDate(cut.start);
-      if (b.sales.opening !== 0) acc.salesItems.push({ date, amount: b.sales.opening, opening: true });
+      if (b.salesDocs) {
+        // Sales: the carried pre-start invoices one by one («прошлые годы»), each with the
+        // part payments ≥ S are linked to; the carried advance is the credit (Σ = sales.opening).
+        for (const d of b.salesDocs) {
+          acc.salesItems.push({
+            date: d.date ? new Date(d.date) : date,
+            amount: d.carried,
+            prior: true,
+            ...(d.document ? { document: d.document } : {}),
+            ...(d.key ? { key: d.key } : {}),
+            ...(d.linked > 0 ? { linked: d.linked } : {}),
+          });
+        }
+        if (b.sales.advance !== 0) acc.salesItems.push({ date, amount: b.sales.advance, opening: true });
+        // A carried prepayment linked to an invoice from the start pays that invoice.
+        for (const l of b.salesAdvanceLinks ?? []) {
+          const item = acc.salesItems.find((i) => i.key === l.key && !i.prior);
+          if (item) item.linked = (item.linked ?? 0) + l.amount;
+        }
+      } else if (b.sales.opening !== 0) {
+        acc.salesItems.push({ date, amount: b.sales.opening, opening: true });
+      }
       if (b.purchases.opening !== 0) acc.purchaseItems.push({ date, amount: -b.purchases.opening, opening: true });
     }
   }
@@ -606,10 +646,15 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
     cashPaid: summarizeCash(cashItems),
     theyOweOverdue: 0,
     theyOweOverdueCount: 0,
+    theyOweCurrent: 0,
+    theyOwePrior: 0,
+    theyOweUnsigned: 0,
+    theyOweDuplicate: 0,
   };
   const now = input.now ?? new Date();
   const termDays = input.paymentTermDays ?? DEFAULT_PAYMENT_TERM_DAYS;
   let overdueSum = 0;
+  const splitSum = { current: 0, prior: 0, unsigned: 0, duplicate: 0 };
   const agingCents = { theyOwe: [0, 0, 0, 0, 0], weOwe: [0, 0, 0, 0, 0] };
   const sumCents = { theyOwe: 0, weOwe: 0, weOverpaid: 0, theyOverpaid: 0 };
 
@@ -729,9 +774,23 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
         : state === "we_owe"
           ? fifoDebtAge(acc.purchaseItems, -balance)
           : null;
-    const debtDays = age ? chisinauDaysSince(age.since, now) : null;
-    // «Просрочено»: client debts only (the part on invoices older than the payment term).
-    const overdue = state === "they_owe" && age ? Math.min(overdueCents(age.open, now, termDays), balance) : 0;
+    // Client debts: the oldest open current (signed) invoice sets the age when there is one.
+    const since = age ? (state === "they_owe" ? (age.currentSince ?? age.since) : age.since) : null;
+    const debtDays = since ? chisinauDaysSince(since, now) : null;
+    // «Просрочено»: client debts only — the current, buyer-signed part on invoices older
+    // than the payment term (prior years and unsigned invoices are shown apart).
+    const overdue =
+      state === "they_owe" && age
+        ? Math.min(overdueCents(age.open.filter((o) => !o.prior && !o.unsigned), now, termDays), balance)
+        : 0;
+    const split = state === "they_owe" ? splitOwed(age, balance) : { current: 0, prior: 0, unsigned: 0 };
+    const duplicate = state === "they_owe" && age ? age.open.reduce((t, o) => t + (o.duplicate && !o.prior ? o.remainder : 0), 0) : 0;
+    if (state === "they_owe") {
+      splitSum.current += split.current;
+      splitSum.prior += split.prior;
+      splitSum.unsigned += split.unsigned;
+      splitSum.duplicate += duplicate;
+    }
     if (state === "they_owe" && age) {
       openSalesBy.set(
         acc.idno,
@@ -741,6 +800,10 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
           amount: o.amount,
           opening: o.opening,
           ...(o.document ? { document: o.document } : {}),
+          ...(o.prior ? { prior: true } : {}),
+          ...(o.unsigned ? { unsigned: true } : {}),
+          ...(o.duplicate ? { duplicate: true } : {}),
+          ...(o.key ? { key: o.key } : {}),
         })),
       );
     }
@@ -780,10 +843,14 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
       salesInvoiceCount: acc.salesInvoiceCount,
       purchaseInvoiceCount: acc.purchaseInvoiceCount,
       lastActivity: acc.last > 0 ? new Date(acc.last).toISOString() : null,
-      debtSince: age ? age.since.toISOString() : null,
+      debtSince: since ? since.toISOString() : null,
       debtDays,
       openInvoiceCount: age?.openCount ?? 0,
       overdue: mdl(overdue),
+      debtCurrent: mdl(split.current),
+      debtPrior: mdl(split.prior),
+      debtUnsigned: mdl(split.unsigned),
+      debtDuplicate: mdl(duplicate),
       lastPaymentInAt: acc.lastIn > 0 ? new Date(acc.lastIn).toISOString() : null,
       lastPaymentOutAt: lastOf(acc.paidOut),
       mutual: acc.salesInvoiceCount > 0 && acc.purchaseInvoiceCount > 0,
@@ -795,6 +862,10 @@ export function computeSettlements(input: SettlementInput): SettlementResult {
   summary.weOverpaid = mdl(sumCents.weOverpaid);
   summary.theyOverpaid = mdl(sumCents.theyOverpaid);
   summary.theyOweOverdue = mdl(overdueSum);
+  summary.theyOweCurrent = mdl(splitSum.current);
+  summary.theyOwePrior = mdl(splitSum.prior);
+  summary.theyOweUnsigned = mdl(splitSum.unsigned);
+  summary.theyOweDuplicate = mdl(splitSum.duplicate);
   summary.theyOweAging.forEach((b, i) => (b.sum = mdl(agingCents.theyOwe[i]!)));
   summary.weOweAging.forEach((b, i) => (b.sum = mdl(agingCents.weOwe[i]!)));
 

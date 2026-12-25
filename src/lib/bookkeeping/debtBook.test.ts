@@ -20,6 +20,15 @@ import {
 const day = (s: string) => new Date(`${s}T10:00:00.000Z`);
 
 function row(idno: string, extra: Partial<SettlementRow> = {}): SettlementRow {
+  const r = baseRow(idno, extra);
+  // A client that owes us: all of it is current unless the test says otherwise.
+  if (extra.debtCurrent === undefined && r.state === "they_owe" && r.balance > 0) {
+    r.debtCurrent = r.balance - r.debtPrior - r.debtUnsigned;
+  }
+  return r;
+}
+
+function baseRow(idno: string, extra: Partial<SettlementRow>): SettlementRow {
   return {
     idno,
     name: `Firm ${idno}`,
@@ -47,6 +56,10 @@ function row(idno: string, extra: Partial<SettlementRow> = {}): SettlementRow {
     debtDays: null,
     openInvoiceCount: 0,
     overdue: 0,
+    debtCurrent: 0,
+    debtPrior: 0,
+    debtUnsigned: 0,
+    debtDuplicate: 0,
     lastPaymentInAt: null,
     lastPaymentOutAt: null,
     mutual: false,
@@ -109,6 +122,11 @@ describe("debt book sides", () => {
     expect(summarizeClients(ROWS)).toEqual({
       oweUs: 1800,
       oweUsCount: 2,
+      oweUsCurrent: 1800,
+      oweUsCurrentCount: 2,
+      oweUsPrior: 0,
+      oweUsUnsigned: 0,
+      oweUsDuplicate: 0,
       overdue: 1000,
       overdueCount: 1,
       weOwe: 250,
@@ -128,6 +146,50 @@ describe("debt book sides", () => {
     expect(suppliers.filter((r) => matchesSupplierFilter(r, "overpaid")).map((r) => r.idno)).toEqual(["F"]);
     expect(sortDebtRows(clients, "amount").map((r) => r.idno)).toEqual(["A", "B", "C", "D", "H"]);
     expect(sortDebtRows(clients, "age").map((r) => r.idno)).toEqual(["A", "B", "C", "D", "H"]);
+  });
+});
+
+describe("current period first", () => {
+  const SPLIT: SettlementRow[] = [
+    // 1000 current + 2000 from prior years + 600 unsigned (500 of it a likely duplicate).
+    row("P", { state: "they_owe", balance: 3600, debtPrior: 2000, debtUnsigned: 600, debtDuplicate: 500, overdue: 1000 }),
+    row("Q", { state: "they_owe", balance: 1500, overdue: 0 }),
+    // Only prior years: owes, but nothing current.
+    row("R", { state: "they_owe", balance: 498, debtPrior: 498 }),
+  ];
+
+  it("summary: the current figure first, prior years and unsigned apart", () => {
+    expect(summarizeClients(SPLIT)).toMatchObject({
+      oweUs: 5598,
+      oweUsCount: 3,
+      oweUsCurrent: 2500,
+      oweUsCurrentCount: 2,
+      oweUsPrior: 2498,
+      oweUsUnsigned: 600,
+      oweUsDuplicate: 500,
+      overdue: 1000,
+    });
+  });
+
+  it("sorts clients by the current debt, a prior-only debt goes last", () => {
+    expect(sortDebtRows(SPLIT, "amount").map((r) => r.idno)).toEqual(["Q", "P", "R"]);
+  });
+
+  it("«Сегодня» header carries the split", () => {
+    const t = buildToday({
+      now: new Date("2026-12-26T10:00:00Z"),
+      paymentTermDays: 14,
+      rows: SPLIT,
+      summary: { theyOwe: 5598, weOwe: 0, theyOweCurrent: 2500, theyOwePrior: 2498, theyOweUnsigned: 600, theyOweDuplicate: 500 },
+      signals: null,
+      money: [],
+      queue: { suggested: 0, unmatched: 0 },
+      purchasesToReview: 0,
+      questions: { open: 0, answered: 0 },
+    });
+    expect(t.header).toMatchObject({ theyOwe: 5598, theyOweCurrent: 2500, theyOwePrior: 2498, theyOweUnsigned: 600 });
+    // «Просроченные долги»: only the current overdue part.
+    expect(t.overdue.total).toBe(1000);
   });
 });
 
@@ -217,7 +279,15 @@ describe("«Сегодня» aggregation", () => {
     ];
     const t = buildToday({ ...base, signals, money });
 
-    expect(t.header).toEqual({ theyOwe: 1800, weOweSuppliers: 700, moneyWithoutInvoice: 200 });
+    expect(t.header).toEqual({
+      theyOwe: 1800,
+      theyOweCurrent: 1800,
+      theyOwePrior: 0,
+      theyOweUnsigned: 0,
+      theyOweDuplicate: 0,
+      weOweSuppliers: 700,
+      moneyWithoutInvoice: 200,
+    });
     expect(t.queue).toEqual({ count: 7, suggested: 3, unmatched: 4 });
     // Old payments (before the start) are counted apart, not in «count» (QA #10).
     const withOld = buildToday({ ...base, signals, money, queue: { suggested: 3, unmatched: 4, old: 2 }, settlementsStart: "2026-01-01" });

@@ -401,10 +401,11 @@ describe("opening at the start: history minus written-off old invoices", () => {
     const row = byIdno(CLIENT)!;
     expect(row.state).toBe("they_owe");
     expect(row.balance).toBe(1300);
-    expect(row.debtSince!.slice(0, 10)).toBe("2026-01-01");
-    expect(row.debtDays).toBe(60);
-    // The opening is not an invoice.
-    expect(row.openInvoiceCount).toBe(1);
+    // The carried October invoice is «прошлые годы»; the age follows the current one.
+    expect(row.debtSince!.slice(0, 10)).toBe("2026-02-10");
+    expect(row.debtDays).toBe(20);
+    expect(row.openInvoiceCount).toBe(2);
+    expect(row).toMatchObject({ debtCurrent: 300, debtPrior: 1000, debtUnsigned: 0 });
   });
 
   it("cash summary counts every mark and flags the pre-start ones", () => {

@@ -138,6 +138,31 @@ export interface BookkeepingLabels {
   card: { remind: string; backClients: string; backSuppliers: string; actTitle: string };
   term: { label: string; hint: string; inline: (n: number) => string };
   checkTypes: Record<CheckType, string>;
+  /** «Нам должны» split: current period first, prior years and unsigned invoices apart. */
+  debtSplit: {
+    /** «с 1 января 2026» (the start day, YYYY-MM-DD). */
+    since: (day: string) => string;
+    prior: (amount: string) => string;
+    unsigned: (amount: string) => string;
+    /** Part of the unsigned that looks like duplicates. */
+    duplicates: (amount: string) => string;
+    unsignedChip: string;
+    duplicateChip: string;
+    priorChip: string;
+    /** Hint under the split (what the parts mean). */
+    hint: string;
+  };
+}
+
+const MONTHS_RU = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
+const MONTHS_RO = ["ianuarie", "februarie", "martie", "aprilie", "mai", "iunie", "iulie", "august", "septembrie", "octombrie", "noiembrie", "decembrie"];
+const MONTHS_EN = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+/** `2026-01-01` → `1 января 2026` (by the month names given); other input as is. */
+function longDay(day: string, months: readonly string[]): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(day);
+  if (!m) return day;
+  return `${Number(m[3])} ${months[Number(m[2]) - 1] ?? m[2]} ${m[1]}`;
 }
 
 const CHECKS_RU: Record<CheckType, string> = {
@@ -350,6 +375,16 @@ const RU: BookkeepingLabels = {
     inline: (n) => `срок оплаты ${n} ${ruPlural(n, "день", "дня", "дней")}`,
   },
   checkTypes: CHECKS_RU,
+  debtSplit: {
+    since: (d) => `с ${longDay(d, MONTHS_RU)}`,
+    prior: (a) => `+ прошлые годы: ${a}`,
+    unsigned: (a) => `+ не подписаны клиентом: ${a}`,
+    duplicates: (a) => `из них похоже на дубли: ${a}`,
+    unsignedChip: "не подписана клиентом",
+    duplicateChip: "похоже на дубль — аннулировать в e-Factura",
+    priorChip: "прошлые годы",
+    hint: "Главная цифра — долг по фактурам с даты начала учёта, подписанным клиентом. Прошлые годы и неподписанные фактуры показаны отдельно и в просрочку не входят.",
+  },
 };
 
 const RO: BookkeepingLabels = {
@@ -507,6 +542,16 @@ const RO: BookkeepingLabels = {
     inline: (n) => `termen de plată ${n} zile`,
   },
   checkTypes: CHECKS_RO,
+  debtSplit: {
+    since: (d) => `din ${longDay(d, MONTHS_RO)}`,
+    prior: (a) => `+ anii trecuți: ${a}`,
+    unsigned: (a) => `+ nesemnate de client: ${a}`,
+    duplicates: (a) => `din care par dubluri: ${a}`,
+    unsignedChip: "nesemnată de client",
+    duplicateChip: "pare dublură — anulați în e-Factura",
+    priorChip: "anii trecuți",
+    hint: "Cifra principală — datoria pe facturile de la data începerii evidenței, semnate de client. Anii trecuți și facturile nesemnate sunt arătate separat și nu intră în restanțe.",
+  },
 };
 
 const EN: BookkeepingLabels = {
@@ -664,6 +709,16 @@ const EN: BookkeepingLabels = {
     inline: (n) => `payment term ${n} days`,
   },
   checkTypes: CHECKS_EN,
+  debtSplit: {
+    since: (d) => `since ${longDay(d, MONTHS_EN)}`,
+    prior: (a) => `+ prior years: ${a}`,
+    unsigned: (a) => `+ not signed by the client: ${a}`,
+    duplicates: (a) => `of which look like duplicates: ${a}`,
+    unsignedChip: "not signed by the client",
+    duplicateChip: "looks like a duplicate — cancel in e-Factura",
+    priorChip: "prior years",
+    hint: "The main figure is the debt on invoices from the start date signed by the client. Prior years and unsigned invoices are shown apart and are not counted as overdue.",
+  },
 };
 
 export function getBookkeepingLabels(locale: Locale): BookkeepingLabels {

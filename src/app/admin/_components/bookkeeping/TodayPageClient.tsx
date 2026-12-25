@@ -58,7 +58,16 @@ export default function TodayPageClient({ role }: { role: string }) {
     <div className="space-y-4">
       <div className="grid grid-cols-1 gap-2 min-[420px]:grid-cols-3">
         <Link href={R.clients} className="block">
-          <StatTile label={T.header.theyOwe} value={money(data.header.theyOwe)} tone="text-amber-700" />
+          <StatTile
+            label={T.header.theyOwe}
+            value={money(data.header.theyOweCurrent)}
+            sub={data.settlementsStart ? B.debtSplit.since(data.settlementsStart) : null}
+            extra={[
+              data.header.theyOwePrior > 0.005 && B.debtSplit.prior(money(data.header.theyOwePrior)),
+              data.header.theyOweUnsigned > 0.005 && B.debtSplit.unsigned(money(data.header.theyOweUnsigned)),
+            ]}
+            tone="text-amber-700"
+          />
         </Link>
         <Link href={R.suppliers} className="block">
           <StatTile label={T.header.weOweSuppliers} value={money(data.header.weOweSuppliers)} tone="text-rose-700" />

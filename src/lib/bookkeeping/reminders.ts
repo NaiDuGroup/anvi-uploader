@@ -233,6 +233,12 @@ export interface OpenSalesDoc {
   amount: number;
   opening: boolean;
   document?: string;
+  /** Before «Дата начала учёта». */
+  prior?: boolean;
+  /** e-Factura status 7: not signed by the buyer. */
+  unsigned?: boolean;
+  /** Looks like a duplicate invoice: never listed in a reminder. */
+  duplicate?: boolean;
 }
 
 export interface ReminderInvoice {
@@ -245,6 +251,8 @@ export interface ReminderInvoice {
   /** Unpaid part, MDL. */
   remainder: number;
   opening: boolean;
+  /** Not signed by the buyer in e-Factura (shown with a chip in the dialog). */
+  unsigned?: boolean;
   /** Days past the payment term; null when not yet due. */
   daysOverdue: number | null;
   /** Due day `YYYY-MM-DD`. */
@@ -254,9 +262,9 @@ export interface ReminderInvoice {
 export interface ReminderFacts {
   idno: string;
   name: string;
-  /** Whole balance (they owe us), MDL. */
+  /** Balance (they owe us) without invoices that look like duplicates, MDL. */
   balance: number;
-  /** Part past the payment term, MDL (= the debt book's «Просрочено»). */
+  /** Sum of the overdue documents listed below, MDL. */
   overdue: number;
   termDays: number;
   /** Overdue documents, oldest first. */
@@ -269,7 +277,9 @@ const cents = (n: number): number => Math.round(n * 100);
 
 /**
  * The debtor's open documents split by the payment term. `row` is the debt
- * book row (balance, overdue); `open` the FIFO remainders behind it.
+ * book row (balance); `open` the remainders behind it. Invoices that look like
+ * duplicates («аннулировать в e-Factura») are never asked for: they are left
+ * out of the list and of the balance in the text.
  */
 export function reminderFacts(input: {
   row: { idno: string; name: string; balance: number; overdue: number };
@@ -280,9 +290,15 @@ export function reminderFacts(input: {
   const invoices: ReminderInvoice[] = [];
   let notDueCount = 0;
   let notDueCents = 0;
+  let overdueCents = 0;
+  let duplicateCents = 0;
   const sorted = [...input.open].sort((a, b) => a.date.getTime() - b.date.getTime());
   for (const o of sorted) {
     if (o.remainder <= 0) continue;
+    if (o.duplicate) {
+      duplicateCents += o.remainder;
+      continue;
+    }
     const days = chisinauDaysSince(o.date, input.now);
     const past = daysPastTerm(days, input.termDays);
     if (past === null) {
@@ -296,15 +312,17 @@ export function reminderFacts(input: {
       amount: o.amount / 100,
       remainder: o.remainder / 100,
       opening: o.opening,
+      ...(o.unsigned ? { unsigned: true } : {}),
       daysOverdue: past,
       dueDate: dayKeyOf(dueDateOf(o.date, input.termDays)),
     });
+    overdueCents += o.remainder;
   }
   return {
     idno: input.row.idno,
     name: input.row.name,
-    balance: input.row.balance,
-    overdue: input.row.overdue,
+    balance: (cents(input.row.balance) - duplicateCents) / 100,
+    overdue: overdueCents / 100,
     termDays: input.termDays,
     invoices,
     notDue: { count: notDueCount, total: notDueCents / 100 },

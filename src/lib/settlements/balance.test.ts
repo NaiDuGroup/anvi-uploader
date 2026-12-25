@@ -739,12 +739,16 @@ describe("computeSettlements: debt age", () => {
       invoices: [{ buyer: CLIENT, total: 1000, date: "2026-11-01", doc: "EAA1" }],
       credits: [{ id: "c1", payer: CLIENT, amount: 1500, date: "2026-11-10" }],
     });
-    // 3000 owed in all, 1500 paid: the opening still has 500 open.
+    // 3000 owed in all, 1500 paid: the opening still has 500 open — shown apart as
+    // prior; the age follows the current invoice.
     expect(row(CLIENT)).toMatchObject({
       balance: 1500,
-      debtSince: day("2026-01-01").toISOString(),
-      debtDays: 336,
+      debtSince: day("2026-11-01").toISOString(),
+      debtDays: 32,
       openInvoiceCount: 1,
+      debtCurrent: 1000,
+      debtPrior: 500,
+      debtUnsigned: 0,
     });
   });
 

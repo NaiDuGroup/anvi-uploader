@@ -121,6 +121,17 @@ export interface SettlementRow {
    * term («Срок оплаты», accounting settings), MDL; 0 otherwise.
    */
   overdue: number;
+  /**
+   * they_owe only (0 otherwise), MDL; current + prior + unsigned = balance.
+   * Current: open invoices from «Дата начала учёта», signed by the buyer.
+   */
+  debtCurrent: number;
+  /** Opening / invoices before the start («прошлые годы»), plus a rest no dated document carries. */
+  debtPrior: number;
+  /** Open invoices from the start the buyer has not signed in e-Factura (status 7). */
+  debtUnsigned: number;
+  /** Part of debtUnsigned on invoices that look like duplicates («аннулировать в e-Factura»). */
+  debtDuplicate: number;
   /** Latest incoming payment from them (ISO), null when none. */
   lastPaymentInAt: string | null;
   /** Latest payment to them: bank, card, B/f (ISO), null when none. */
@@ -158,8 +169,14 @@ export interface SettlementSummary {
   weOweAging: AgingBucket[];
   /** Supplier invoices marked «Оплачено наличными» (live, not B/f), all parties. */
   cashPaid: CashPaidSummary;
-  /** Part of «Нам должны» past the payment term, MDL. */
+  /** Part of the current «Нам должны» past the payment term (prior years and unsigned left out), MDL. */
   theyOweOverdue: number;
+  /** «Нам должны» split: current period (signed), prior years, not signed by the buyer; MDL. */
+  theyOweCurrent: number;
+  theyOwePrior: number;
+  theyOweUnsigned: number;
+  /** Part of theyOweUnsigned that looks like duplicate invoices. */
+  theyOweDuplicate: number;
   /** Clients with an overdue part. */
   theyOweOverdueCount: number;
 }
@@ -309,6 +326,8 @@ export interface LedgerEntry {
   paper?: boolean;
   /** purchase_invoice (paper): not checked yet («на проверке»). */
   paperPending?: boolean;
+  /** sale_invoice: not signed by the buyer in e-Factura (status 7) / looks like a duplicate. */
+  signMark?: { unsigned: boolean; duplicate: boolean };
 }
 
 export interface OpeningBalanceDto {

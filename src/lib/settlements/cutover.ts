@@ -152,6 +152,8 @@ export interface PreStartItem {
   amount: number;
   /** Invoice id / key: lets a confirmed link from a payment ≥ S protect it. */
   invoiceKey?: string | null;
+  /** Invoice number (open invoices / reminders). */
+  document?: string | null;
   /** Payments: invoices they are confirmed against (key + cents), applied before FIFO. */
   links?: ReadonlyArray<{ key: string; amount: number }> | null;
 }
@@ -173,6 +175,27 @@ export interface OpeningBreakdown {
   opening: number;
   sales: OpeningSideBreakdown;
   purchases: OpeningSideBreakdown;
+  /**
+   * Sales side by document (cents, + they owe us): what each pre-start
+   * invoice carries into the opening and the part of it paid by payments ≥ S
+   * through confirmed links. Σ carried − advance pool = sales.opening.
+   */
+  salesDocs?: OpeningSalesDoc[];
+  /**
+   * Part of the carried sales advance that pre-start payments are confirmed
+   * against invoices from the start (a prepayment linked to a later invoice), cents by key.
+   */
+  salesAdvanceLinks?: Array<{ key: string; amount: number }>;
+}
+
+export interface OpeningSalesDoc {
+  date: Date | string | null;
+  key: string | null;
+  document: string | null;
+  /** Cents carried into the opening. */
+  carried: number;
+  /** Cents of it paid by payments ≥ S linked to this invoice. */
+  linked: number;
 }
 
 const emptySide = (): OpeningSideBreakdown => ({ opening: 0, advance: 0, unpaidWindow: 0, linkedOld: 0, writtenOff: 0 });
@@ -191,11 +214,11 @@ export function computeOpening(
     // Debt-positive orientation: sales + they owe us; purchases + we owe them.
     const o = side === "sales" ? 1 : -1;
     const list = items.filter((i) => i.side === side);
-    const debts: Array<{ date: Date | string | null; amount: number; key: string | null }> = [];
+    const debts: Array<{ date: Date | string | null; amount: number; key: string | null; document: string | null }> = [];
     const credits: Array<{ amount: number; links: ReadonlyArray<{ key: string; amount: number }> }> = [];
     for (const i of list) {
       const a = i.amount * o;
-      if (a > 0) debts.push({ date: i.date, amount: a, key: i.invoiceKey ?? null });
+      if (a > 0) debts.push({ date: i.date, amount: a, key: i.invoiceKey ?? null, document: i.document ?? null });
       else if (a < 0) credits.push({ amount: -a, links: i.links ?? [] });
     }
     debts.sort((x, y) => {
@@ -217,8 +240,21 @@ export function computeOpening(
         }
       }
     }
+    // Links to invoices that are not before the start (a prepayment linked to a later invoice).
+    const laterLinks: Array<{ key: string; amount: number }> = [];
+    for (const cr of credits) {
+      let left = cr.amount;
+      for (const l of cr.links) {
+        if (byKey.has(l.key) || left <= 0) continue;
+        const take = Math.min(l.amount, left);
+        if (take <= 0) continue;
+        left -= take;
+        laterLinks.push({ key: l.key, amount: take });
+      }
+    }
     // 2. FIFO: the unallocated rest covers the oldest still-open invoices.
     let pool = credits.reduce((t, cr) => t + cr.amount, 0);
+    const docs: OpeningSalesDoc[] = [];
     const used = new Map<string, number>();
     let unpaidWindow = 0;
     let linkedOld = 0;
@@ -234,8 +270,10 @@ export function computeOpening(
       if (isOld(c, d.date)) {
         writtenOff += rest;
         linkedOld += prot;
+        if (prot > 0) docs.push({ date: d.date, key: d.key, document: d.document, carried: prot, linked: prot });
       } else {
         unpaidWindow += rest + prot;
+        if (rest + prot > 0) docs.push({ date: d.date, key: d.key, document: d.document, carried: rest + prot, linked: prot });
       }
     }
     const z = (n: number) => (n === 0 ? 0 : n); // no −0
@@ -246,8 +284,21 @@ export function computeOpening(
       linkedOld: z(linkedOld * o),
       writtenOff: z(writtenOff * o),
     };
-    if (side === "sales") out.sales = b;
-    else out.purchases = b;
+    if (side === "sales") {
+      out.sales = b;
+      out.salesDocs = docs;
+      // The carried advance can pay later invoices only up to what is left of it.
+      let advance = pool;
+      out.salesAdvanceLinks = [];
+      for (const l of laterLinks) {
+        const take = Math.min(l.amount, advance);
+        if (take <= 0) break;
+        advance -= take;
+        out.salesAdvanceLinks.push({ key: l.key, amount: take });
+      }
+    } else {
+      out.purchases = b;
+    }
   }
   out.opening = out.sales.opening + out.purchases.opening;
   return out;
@@ -266,6 +317,10 @@ export interface CutoverSalesInvoice {
   receiptSettledAt: Date | null;
   /** Invoice number (seria + number): names the open invoices in a payment reminder. */
   document?: string;
+  /** e-Factura status 7: not signed by the buyer. */
+  unsigned?: boolean;
+  /** Unsigned and looks like a duplicate (see unsigned.ts). */
+  duplicate?: boolean;
 }
 
 export interface CutoverSalesCredit {
@@ -300,9 +355,21 @@ export interface CutoverSalesSide {
   /** Live payments (net of refunds) + live B/f receipts. */
   paid: number;
   invoiceCount: number;
-  invoiceDates: Array<{ date: Date; amount: number; document?: string }>;
-  /** Historical synthetic debits counted live (dated, for the debt age). */
-  historicalDates: Array<{ date: Date; amount: number }>;
+  invoiceDates: Array<{
+    date: Date;
+    amount: number;
+    document?: string;
+    key?: string;
+    unsigned?: boolean;
+    duplicate?: boolean;
+  }>;
+  /**
+   * Historical synthetic debits counted live (dated, for the debt age).
+   * `linked`: the part of it the same payment settles (the pair cancels out).
+   */
+  historicalDates: Array<{ date: Date; amount: number; linked?: number }>;
+  /** Cents of live money confirmed against each live invoice (allocations + fees, B/f receipts). */
+  linkedByKey: Map<string, number>;
   /** Documents before the start (for the opening). */
   pre: PreStartItem[];
   /** Pre-start invoices paid by live payments through confirmed links (cents by invoice key). */
@@ -341,6 +408,7 @@ export function salesCutover(input: {
         invoiceCount: 0,
         invoiceDates: [],
         historicalDates: [],
+        linkedByKey: new Map(),
         pre: [],
         protectedByKey: new Map(),
         allInvoiceCount: 0,
@@ -361,6 +429,8 @@ export function salesCutover(input: {
     return a;
   };
   const receipts = new Map<string, Array<{ key: string | null; total: number; settledAt: Date; issueDate: Date | null }>>();
+  /** Ids of invoices dated from the buyer's start. */
+  const liveKeys = new Set<string>();
   const protect = (idno: string, key: string | null | undefined, amount: number) => {
     if (!key || amount <= 0) return;
     const p = side(idno).protectedByKey;
@@ -380,15 +450,29 @@ export function salesCutover(input: {
       receipts.set(inv.buyerIdno, list);
     }
     if (!isLive(c, inv.buyerIdno, inv.issueDate)) {
-      s.pre.push({ side: "sales", date: inv.issueDate, amount: total, invoiceKey: inv.id ?? null });
+      s.pre.push({ side: "sales", date: inv.issueDate, amount: total, invoiceKey: inv.id ?? null, document: inv.document ?? null });
       continue;
     }
     s.debits += total;
     s.invoiceCount += 1;
+    if (inv.id) liveKeys.add(inv.id);
     if (inv.issueDate) {
-      s.invoiceDates.push({ date: inv.issueDate, amount: total, ...(inv.document ? { document: inv.document } : {}) });
+      s.invoiceDates.push({
+        date: inv.issueDate,
+        amount: total,
+        ...(inv.document ? { document: inv.document } : {}),
+        ...(inv.id ? { key: inv.id } : {}),
+        ...(inv.unsigned ? { unsigned: true } : {}),
+        ...(inv.duplicate ? { duplicate: true } : {}),
+      });
     }
   }
+  /** Live money confirmed against a live invoice. */
+  const linkLive = (idno: string, key: string | null | undefined, amount: number) => {
+    if (!key || amount <= 0 || !liveKeys.has(key)) return;
+    const m = side(idno).linkedByKey;
+    m.set(key, (m.get(key) ?? 0) + amount);
+  };
 
   const book = (
     idno: string,
@@ -428,6 +512,8 @@ export function salesCutover(input: {
       // A payment ≥ S linked to an invoice before the start pays that invoice.
       if (isLive(c, a.buyerIdno, cr.bookingDate) && !isLive(c, a.buyerIdno, a.invoiceDate ?? null)) {
         protect(a.buyerIdno, a.invoiceId, amt);
+      } else if (isLive(c, a.buyerIdno, cr.bookingDate)) {
+        linkLive(a.buyerIdno, a.invoiceId, amt);
       }
     }
     const rest = amount - allocated;
@@ -442,6 +528,9 @@ export function salesCutover(input: {
       if (owner === cr.counterpartyIdno && historicalRest > 0) {
         at(owner).debits += historicalRest;
         book(owner, cr.bookingDate, historicalRest, true);
+        // The synthetic debit and the payment's rest are one pair: it is settled by it.
+        const h = isLive(c, owner, cr.bookingDate) ? side(owner).historicalDates.at(-1) : undefined;
+        if (h) h.linked = historicalRest;
       }
     }
   }
@@ -463,6 +552,7 @@ export function salesCutover(input: {
       allowance -= credit;
       book(idno, r.settledAt, -credit, false, r.key ? [{ key: r.key, amount: credit }] : []);
       if (isLive(c, idno, r.settledAt) && !isLive(c, idno, r.issueDate)) protect(idno, r.key, credit);
+      else if (isLive(c, idno, r.settledAt)) linkLive(idno, r.key, credit);
     }
   }
 
