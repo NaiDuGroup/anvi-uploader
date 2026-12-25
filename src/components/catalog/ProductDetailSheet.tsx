@@ -246,7 +246,7 @@ function SheetBody({
 }
 
 /** Full-screen photo: fits the screen; tap toggles 2.5× and the finger pans it. */
-function ZoomView({ src }: { src: string }) {
+export function ZoomView({ src }: { src: string }) {
   const [big, setBig] = useState<boolean>(false);
   const boxRef = useRef<HTMLDivElement>(null);
 

@@ -123,6 +123,18 @@ export interface UvDictionary {
       sortName: string;
       /** Badge on an item first received in the last 30 days. */
       newBadge: string;
+      /** «Посмотреть товар»: button on a card's photo and the view it opens. */
+      viewItem: string;
+      /** «5 фото» next to that button. */
+      photoCount: (count: number) => string;
+      otherColours: string;
+      choose: string;
+      backToList: string;
+      description: string;
+      zoomHint: string;
+      noPhoto: string;
+      prevPhoto: string;
+      nextPhoto: string;
     };
     breakdown: {
       directCostStickers: string;

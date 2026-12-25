@@ -29,6 +29,8 @@ export interface UvStockItemJson {
   colorHex: string | null;
   /** Public URL of the stock item's photo; null when it has none. */
   imageUrl: string | null;
+  /** Photos of the item (variant + item + gallery) when more than one; the picker's «5 фото». */
+  photoCount?: number;
   stockQuantity: number;
   /** `avgCost` ?? `purchaseCost` per piece; null when neither is set. */
   unitCostMdl: number | null;

@@ -33,6 +33,8 @@ export interface DtfGarmentJson {
   /** `<stockItemId>:<colorKey>`, see `dtfGarmentId`. */
   id: string;
   stockItemId: string;
+  /** `StockItem.sku` (the picker groups colours of one model by it); absent in older fixtures. */
+  itemSku?: string;
   categoryCode: string;
   categoryNames: DtfLocalizedNames;
   itemNames: DtfLocalizedNames;
@@ -43,6 +45,8 @@ export interface DtfGarmentJson {
   colorHex: string | null;
   /** Public URL of the stock item's photo (optional: older callers and fixtures omit it). */
   imageUrl?: string | null;
+  /** Photos of this colour (variant + item + gallery) when more than one; the picker's «5 фото». */
+  photoCount?: number;
   /** Print size included in the item price (A4 on T-shirts, a logo on caps / socks); null/absent = without print. */
   includedPrint?: DtfIncludedPrint | null;
   /** Largest print the item takes (caps 5×9, socks 10×10); null/absent = no limit. */

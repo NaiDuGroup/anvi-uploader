@@ -1,3 +1,4 @@
+import { stockItemPhotoKeys } from "@/lib/stock/stockItemPhotoKeys";
 import type { GarmentKind } from "@/lib/dtf/dtfConstants";
 import type { DtfGarmentJson, DtfGarmentSizeJson, DtfLocalizedNames } from "@/lib/dtf/dtfDto";
 import type { DtfIncludedPrint } from "@/lib/dtf/dtfLineCalc";
@@ -42,6 +43,10 @@ export interface DtfStockVariantRow {
 
 export interface DtfStockItemRow {
   id: string;
+  /** `StockItem.sku`; optional for older callers. */
+  sku?: string;
+  /** Extra photos (storage keys); only counted here, the product view loads them. */
+  galleryImages?: readonly string[] | null;
   /** Item's own print methods; empty = the category's. */
   printMethods?: readonly string[] | null;
   nameRo: string;
@@ -243,6 +248,7 @@ export function dtfGarmentsFromStockItem(item: DtfStockItemRow): DtfGarmentJson[
       garment = {
         id: dtfGarmentId(item.id, key),
         stockItemId: item.id,
+        ...(item.sku ? { itemSku: item.sku } : {}),
         categoryCode: item.category.code,
         categoryNames: namesOf(item.category),
         itemNames,
@@ -255,6 +261,8 @@ export function dtfGarmentsFromStockItem(item: DtfStockItemRow): DtfGarmentJson[
         maxPrint: dtfMaxPrintFor(kind),
         variants: [],
       };
+      const itemPhotos: number = stockItemPhotoKeys({ itemImage: item.imageUrl, gallery: item.galleryImages }).length;
+      if (itemPhotos > 1) garment.photoCount = itemPhotos;
       byColor.set(key, garment);
     }
     garment.colorHex ??= optionString(v.options, "colorHex") || null;
@@ -262,6 +270,13 @@ export function dtfGarmentsFromStockItem(item: DtfStockItemRow): DtfGarmentJson[
     if (variantPhoto && !ownPhoto.has(key)) {
       garment.imageUrl = variantPhoto;
       ownPhoto.add(key);
+      const count: number = stockItemPhotoKeys({
+        variantImage: v.imageUrl,
+        itemImage: item.imageUrl,
+        gallery: item.galleryImages,
+      }).length;
+      if (count > 1) garment.photoCount = count;
+      else delete garment.photoCount;
     }
     const size: DtfGarmentSizeJson = toSize(v);
     // Two variants with the same size in one colour cannot be told apart in the editor.

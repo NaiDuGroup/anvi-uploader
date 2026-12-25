@@ -4267,6 +4267,8 @@ export interface TranslationDictionary {
       colourTitle: (colour: string, pieces: number | null) => string;
       add: string;
       photoAlt: (name: string) => string;
+      /** Button on a set card's photo: the set photo and its items' photos, big. */
+      viewSet: string;
       blockTitle: (name: string) => string;
       setsLabel: string;
       setsTitle: string;

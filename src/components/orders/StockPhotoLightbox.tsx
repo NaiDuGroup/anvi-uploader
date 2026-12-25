@@ -80,28 +80,37 @@ export function StockPhotoLightbox({
   name,
   sku,
   gallerySku,
+  photos,
+  layerClassName = "z-[120]",
   onClose,
 }: {
   imageUrl: string;
   name: string;
   sku: string | null;
   gallerySku: string | null;
+  /** Ready list shown after the main photo (a gift set: its items' photos); no request then. */
+  photos?: readonly string[];
+  /** Stacking layer: above a picker dialog (z-[140]) when opened from one. */
+  layerClassName?: string;
   onClose: () => void;
 }) {
   useBodyScrollLock(true);
   const t = useLanguageStore((s) => s.t.productWindow);
   const [gallery, setGallery] = useState<string[]>([]);
   const [index, setIndex] = useState<number>(0);
-  const images = productImageList(imageUrl, gallery);
+  const images = productImageList(imageUrl, photos ? [...photos] : gallery);
   const count = images.length;
 
   useEffect(() => {
     if (!gallerySku) return;
     const ctrl = new AbortController();
     fetch(`/api/stock-item-photos?sku=${encodeURIComponent(gallerySku)}`, { signal: ctrl.signal })
-      .then((r) => (r.ok ? (r.json() as Promise<{ images?: unknown }>) : null))
+      .then((r) => (r.ok ? (r.json() as Promise<{ images?: unknown; urls?: unknown }>) : null))
       .then((data) => {
-        const list = Array.isArray(data?.images)
+        // Server-resolved URLs match the snapshot photo (the catalog CDN setting is server-only).
+        const list = Array.isArray(data?.urls)
+          ? data.urls.filter((u): u is string => typeof u === "string" && u !== "")
+          : Array.isArray(data?.images)
           ? data.images
               .map((k) => (typeof k === "string" ? publicAssetUrlFromStorageKey(k) : null))
               .filter((u): u is string => !!u)
@@ -140,7 +149,7 @@ export function StockPhotoLightbox({
     // The portal still bubbles through the React tree: stop clicks here so the
     // card / row behind never sees them.
     <div
-      className="fixed inset-0 z-[120] flex items-center justify-center p-3 sm:p-6"
+      className={cn("fixed inset-0 flex items-center justify-center p-3 sm:p-6", layerClassName)}
       role="dialog"
       aria-modal="true"
       aria-label={name}

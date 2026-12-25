@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Gift, Search, X } from "lucide-react";
+import { Gift, Maximize2, Search, X } from "lucide-react";
+import { StockPhotoLightbox } from "@/components/orders/StockPhotoLightbox";
 import type { TranslationDictionary } from "@/lib/i18n/types";
 import type { UvStockItemJson } from "@/lib/uv/dto";
 import type { GiftSetCustomerType, GiftSetTemplate } from "@/lib/giftSet/giftSet";
@@ -18,6 +19,7 @@ import {
   giftSetCardPhoto,
   giftSetCardPrice,
   giftSetContentsLine,
+  giftSetGalleryPhotos,
   giftSetQuickChoice,
   giftSetUnitStock,
   type GiftSetCardPhoto,
@@ -127,6 +129,8 @@ function PickerDialog({
   const [query, setQuery] = useState<string>("");
   /** Colour pointed at per ready template (photo + price follow it). */
   const [hover, setHover] = useState<Record<string, string | null>>({});
+  /** Set whose photos are open big («Посмотреть набор»). */
+  const [viewing, setViewing] = useState<{ name: string; photos: string[] } | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -172,6 +176,7 @@ function PickerDialog({
       : null;
     const readyLeft = x.kind === "ready" && !hideStock ? colours.reduce((s, i) => s + Math.max(0, available(i)), 0) : null;
     const pointedItem = pointed ? colours.find((i) => i.id === pointed) : undefined;
+    const gallery = giftSetGalleryPhotos(x, { templateImageUrl: templateImages[x.id] ?? null, catalogs });
     return (
       <div
         key={x.id}
@@ -225,6 +230,30 @@ function PickerDialog({
             ) : null}
           </span>
         </button>
+        {gallery.length > 0 ? (
+          // Sibling of the add button: opens the photos, never adds the set.
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setViewing({ name: x.name, photos: gallery });
+            }}
+            aria-label={c.viewSet}
+            title={c.viewSet}
+            data-testid={`gift-set-card-view-${x.id}`}
+            className={cn(
+              "absolute right-2 top-2 flex h-7 items-center gap-1 rounded-full bg-white/95 text-gray-700 shadow ring-1 ring-black/5 transition-opacity hover:bg-white hover:text-gray-900",
+              "focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-500",
+              "[@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100",
+              gallery.length > 1 ? "px-2" : "w-7 justify-center",
+            )}
+          >
+            <Maximize2 className="h-3.5 w-3.5 shrink-0" aria-hidden />
+            {gallery.length > 1 && (
+              <span className="text-[11px] font-medium tabular-nums">{t.uv.editor.picker.photoCount(gallery.length)}</span>
+            )}
+          </button>
+        ) : null}
         {colours.length > 0 ? (
           <span className="flex flex-wrap gap-1.5 px-3 pt-2" role="group" aria-label={t.giftSet.colour}>
             {colours.map((i) => {
@@ -328,6 +357,17 @@ function PickerDialog({
           )}
         </div>
       </div>
+      {viewing ? (
+        <StockPhotoLightbox
+          imageUrl={viewing.photos[0]!}
+          photos={viewing.photos.slice(1)}
+          name={viewing.name}
+          sku={null}
+          gallerySku={null}
+          layerClassName="z-[150]"
+          onClose={() => setViewing(null)}
+        />
+      ) : null}
     </div>
   );
 }

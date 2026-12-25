@@ -1,3 +1,4 @@
+import { stockItemPhotoKeys } from "@/lib/stock/stockItemPhotoKeys";
 import { dtfVariantPriceTiers, localizedDtfName } from "@/lib/dtf/stockGarments";
 import { DEFAULT_LOCALE } from "@/lib/i18n/types";
 import { publicAssetUrlFromStorageKey } from "@/lib/mug/publicAssetUrl";
@@ -52,6 +53,8 @@ export interface UvStockItemRow {
   imageUrl?: string | null;
   /** Item's own print methods; empty = the category's. */
   printMethods?: readonly string[] | null;
+  /** Extra photos (storage keys); only counted here, the product view loads them. */
+  galleryImages?: readonly string[] | null;
   /** Category details; pens / notebooks keep their print area here (`printWidthCm`, `printHeightCm`). */
   attributes?: unknown;
   category: {
@@ -162,6 +165,11 @@ export function printableStockItemsFromStockItem(item: UvStockItemRow, method: s
       const dealer: number | null = toNumber(v.dealerPrice);
       const second: number | null = toNumber(v.secondSidePrice);
       const secondDealer: number | null = toNumber(v.secondSideDealerPrice);
+      const photoCount: number = stockItemPhotoKeys({
+        variantImage: v.imageUrl,
+        itemImage: item.imageUrl,
+        gallery: item.galleryImages,
+      }).length;
       return {
         id: v.id,
         itemId: item.id,
@@ -184,6 +192,7 @@ export function printableStockItemsFromStockItem(item: UvStockItemRow, method: s
         ...(second != null && second >= 0 ? { secondSidePriceMdl: second } : {}),
         ...(secondDealer != null && secondDealer >= 0 ? { secondSideDealerPriceMdl: secondDealer } : {}),
         ...(paperKind ? { paperKind } : {}),
+        ...(photoCount > 1 ? { photoCount } : {}),
       };
     });
 }

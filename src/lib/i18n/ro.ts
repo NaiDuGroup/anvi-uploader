@@ -3921,6 +3921,7 @@ export const ro: TranslationDictionary = {
       colourTitle: (colour, pieces) => (pieces == null ? colour : `${colour} · ${pieces > 0 ? `${pieces} buc.` : "lipsă în stoc"}`),
       add: "Adaugă",
       photoAlt: (name) => `Set: ${name}`,
+      viewSet: "Vezi setul",
       blockTitle: (name) => `Set: ${name}`,
       setsLabel: "seturi",
       setsTitle: "Câte seturi",

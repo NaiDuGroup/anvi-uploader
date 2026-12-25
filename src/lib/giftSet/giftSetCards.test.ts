@@ -5,6 +5,7 @@ import {
   giftSetCardPhoto,
   giftSetCardPrice,
   giftSetContentsLine,
+  giftSetGalleryPhotos,
   giftSetQuickChoice,
   giftSetSameFileSources,
   giftSetUnitStock,
@@ -72,6 +73,21 @@ describe("gift set cards", () => {
       url: "https://cdn/red.jpg",
     });
     expect(giftSetCardPhoto(C, { catalogs: { uv: [], sublimation: [] } })).toEqual({ kind: "icon" });
+  });
+
+  it("big view lists the set photo, then every default item / every colour, each once", () => {
+    expect(giftSetGalleryPhotos(A, { templateImageUrl: "https://cdn/set-a.jpg", catalogs })).toEqual([
+      "https://cdn/set-a.jpg",
+      "https://cdn/mug.jpg",
+      "https://cdn/nb.jpg",
+      "https://cdn/pen.jpg",
+    ]);
+    expect(giftSetGalleryPhotos(C, { catalogs })).toEqual(["https://cdn/black.jpg", "https://cdn/red.jpg"]);
+    expect(giftSetGalleryPhotos(C, { catalogs, templateImageUrl: "https://cdn/black.jpg" })).toEqual([
+      "https://cdn/black.jpg",
+      "https://cdn/red.jpg",
+    ]);
+    expect(giftSetGalleryPhotos(B, { catalogs: { uv: [], sublimation: [] } })).toEqual([]);
   });
 
   it("card price follows the price type (ready: the colour's stock card)", () => {

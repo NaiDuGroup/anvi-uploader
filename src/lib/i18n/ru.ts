@@ -4134,6 +4134,7 @@ export const ru: TranslationDictionary = {
       colourTitle: (colour, pieces) => (pieces == null ? colour : `${colour} · ${pieces > 0 ? `${pieces} шт.` : "нет на складе"}`),
       add: "Добавить",
       photoAlt: (name) => `Набор: ${name}`,
+      viewSet: "Посмотреть набор",
       blockTitle: (name) => `Набор: ${name}`,
       setsLabel: "наборов",
       setsTitle: "Сколько наборов",

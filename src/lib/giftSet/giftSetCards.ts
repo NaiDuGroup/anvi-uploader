@@ -91,6 +91,26 @@ export function giftSetCardPhoto(
   return { kind: "icon" };
 }
 
+/**
+ * Photos of a set for its big view («Посмотреть набор»): the template's own
+ * photo, then the stock photo of each colour (ready set) or of each default
+ * item (assembled set) — each once.
+ */
+export function giftSetGalleryPhotos(
+  template: GiftSetTemplate,
+  opts: { templateImageUrl?: string | null; catalogs: GiftSetCatalogs },
+): string[] {
+  const all: readonly UvStockItemJson[] = [...opts.catalogs.uv, ...opts.catalogs.sublimation];
+  const items: (string | null | undefined)[] =
+    template.kind === "ready"
+      ? readyGiftSetVariants(template, opts.catalogs.uv).map((i) => i.imageUrl)
+      : template.components.map((c) => {
+          const id = defaultGiftSetChoice(template, opts.catalogs).variants[c.role];
+          return id ? all.find((i) => i.id === id)?.imageUrl : null;
+        });
+  return [...new Set([opts.templateImageUrl, ...items].filter((u): u is string => Boolean(u)))];
+}
+
 /** Price of one set on its card for the order's price type (a ready set: its colour's stock card, as on save). */
 export function giftSetCardPrice(
   template: GiftSetTemplate,

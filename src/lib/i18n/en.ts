@@ -3890,6 +3890,7 @@ export const en: TranslationDictionary = {
       colourTitle: (colour, pieces) => (pieces == null ? colour : `${colour} · ${pieces > 0 ? `${pieces} pcs` : "out of stock"}`),
       add: "Add",
       photoAlt: (name) => `Set: ${name}`,
+      viewSet: "View set",
       blockTitle: (name) => `Set: ${name}`,
       setsLabel: "sets",
       setsTitle: "How many sets",

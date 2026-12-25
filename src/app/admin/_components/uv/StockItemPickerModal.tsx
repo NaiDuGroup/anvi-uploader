@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Check, Hand, Package, Search, X } from "lucide-react";
+import { Check, Hand, Maximize2, Package, Search, X } from "lucide-react";
 import { localizedDtfName } from "@/lib/dtf/stockGarments";
 import type { TranslationDictionary } from "@/lib/i18n/types";
 import type { UvStockItemJson } from "@/lib/uv/dto";
@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 import { lockBodyScroll } from "@/hooks/useBodyScrollLock";
 import type { NotebookPaperKind } from "@/lib/notebook/notebookPaperKind";
 import { NOTEBOOKS_CATEGORY_CODE } from "@/lib/notebook/notebookVariant";
+import { StockItemViewDialog } from "./StockItemViewDialog";
 import { filterByPaperKind, pickerPaperChips, type PickerPaperChip } from "./stockPickerPaperFilter";
 import {
   isNewArrival,
@@ -71,6 +72,12 @@ export type StockPickerItem = Pick<
   methodLabel?: string;
   /** Replaces the print-size line (e.g. the sizes of a garment). */
   note?: string;
+  /** `StockItem.id`: the product view loads its photos and groups its colours by it. */
+  itemId?: string;
+  /** `StockItem.sku` when `sku` is not one (garments show their sizes there). */
+  itemSku?: string;
+  /** Photos of the item when more than one (card: «5 фото»). */
+  photoCount?: number;
 };
 
 export type StockPickerCustomerType = "retail" | "dealer";
@@ -230,6 +237,8 @@ function PickerDialog({
   const [now] = useState<Date>(() => new Date());
   const searchRef = useRef<HTMLInputElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  /** «Посмотреть товар» open on this item; the list underneath stays as it is. */
+  const [viewing, setViewing] = useState<StockPickerItem | null>(null);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
@@ -339,79 +348,122 @@ function PickerDialog({
     const area = item.printArea;
     const out: boolean = item.stockQuantity <= 0;
     const fresh: boolean = isNewArrival(item, now);
+    const photos: number = item.photoCount ?? 0;
     return (
-      <button
+      <div
         key={item.id}
-        type="button"
-        data-selected={selected}
-        onClick={() => pick(item.id)}
-        className={cn(
-          "group relative flex flex-col overflow-hidden rounded-xl border bg-white text-left transition",
-          selected
-            ? "border-gold ring-2 ring-gold/40"
-            : "border-gray-200 hover:-translate-y-0.5 hover:border-gray-300 hover:shadow-md",
-        )}
+        className={cn("group relative grid transition", !selected && "hover:-translate-y-0.5")}
       >
-        <span className="relative block aspect-[4/3] w-full bg-gray-50">
-          <StockItemThumb item={item} className="h-full w-full bg-gray-50 p-2" />
-          <span className="absolute left-2 right-10 top-2 flex flex-wrap items-start gap-1">
+        <button
+          type="button"
+          data-selected={selected}
+          onClick={() => pick(item.id)}
+          className={cn(
+            "relative flex flex-col overflow-hidden rounded-xl border bg-white text-left transition",
+            selected
+              ? "border-gold ring-2 ring-gold/40"
+              : "border-gray-200 group-hover:border-gray-300 group-hover:shadow-md",
+          )}
+        >
+          <span className="relative block aspect-[4/3] w-full bg-gray-50">
+            <StockItemThumb item={item} className="h-full w-full bg-gray-50 p-2" />
+            {/* Leaves room for the view button (and the check) at the top right. */}
             <span
               className={cn(
-                "rounded-md px-1.5 py-0.5 text-[11px] font-medium tabular-nums shadow-sm",
-                out ? "bg-red-50 text-red-700" : "bg-white/90 text-gray-700",
+                "absolute left-2 top-2 flex flex-wrap items-start gap-1",
+                selected
+                  ? photos > 1
+                    ? "right-[4.5rem] sm:right-[6.5rem]"
+                    : "right-[4.5rem]"
+                  : photos > 1
+                    ? "right-[4.5rem]"
+                    : "right-10",
               )}
             >
-              {out ? p.outOfStock : t.uv.editor.pieces(item.stockQuantity)}
+              <span
+                className={cn(
+                  "rounded-md px-1.5 py-0.5 text-[11px] font-medium tabular-nums shadow-sm",
+                  out ? "bg-red-50 text-red-700" : "bg-white/90 text-gray-700",
+                )}
+              >
+                {out ? p.outOfStock : t.uv.editor.pieces(item.stockQuantity)}
+              </span>
+              {fresh && (
+                <span className="rounded-md bg-gold-light px-1.5 py-0.5 text-[11px] font-medium text-gold-text shadow-sm">
+                  {p.newBadge}
+                </span>
+              )}
             </span>
-            {fresh && (
-              <span className="rounded-md bg-gold-light px-1.5 py-0.5 text-[11px] font-medium text-gold-text shadow-sm">
-                {p.newBadge}
+            {item.methodLabel && (
+              <span className="absolute bottom-2 left-2 rounded-md bg-gray-900/80 px-1.5 py-0.5 text-[10px] font-medium text-white">
+                {item.methodLabel}
+              </span>
+            )}
+            {selected && (
+              <span className="absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded-full bg-gold text-white shadow">
+                <Check className="h-4 w-4" aria-hidden />
               </span>
             )}
           </span>
-          {item.methodLabel && (
-            <span className="absolute bottom-2 left-2 rounded-md bg-gray-900/80 px-1.5 py-0.5 text-[10px] font-medium text-white">
-              {item.methodLabel}
+          <span className="flex flex-1 flex-col gap-0.5 px-3 pb-3 pt-2">
+            <span className="line-clamp-2 text-sm font-medium leading-snug text-gray-900">
+              {localizedDtfName(item.itemNames, locale)}
+              {item.variantLabel && <span className="font-normal text-gray-500"> · {item.variantLabel}</span>}
             </span>
-          )}
-          {selected && (
-            <span className="absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-full bg-gold text-white shadow">
-              <Check className="h-4 w-4" aria-hidden />
+            <span className="truncate font-mono text-[11px] tracking-wide text-gray-500">{item.sku}</span>
+            <span className="truncate text-[11px] text-gray-500">
+              {item.note ??
+                (area
+                  ? p.printArea(`${formatNumber(area.widthCm, locale)}×${formatNumber(area.heightCm, locale)}`)
+                  : p.noPrintArea)}
             </span>
-          )}
-        </span>
-        <span className="flex flex-1 flex-col gap-0.5 px-3 pb-3 pt-2">
-          <span className="line-clamp-2 text-sm font-medium leading-snug text-gray-900">
-            {localizedDtfName(item.itemNames, locale)}
-            {item.variantLabel && <span className="font-normal text-gray-500"> · {item.variantLabel}</span>}
+            <span className="mt-auto pt-1 text-[15px] font-semibold tabular-nums text-gold-text">
+              {price != null ? formatStockPickerPrice(price, locale, cur) : "—"}
+            </span>
+            {item.includedPrint && (
+              <span className="text-[11px] text-gray-500">
+                {p.includedPrint(
+                  `${formatNumber(item.includedPrint.widthCm, locale)}×${formatNumber(item.includedPrint.heightCm, locale)}`,
+                )}
+              </span>
+            )}
+            {price?.bulk && (
+              <span className="text-[11px] tabular-nums text-gray-500">
+                {p.bulkPrice(
+                  price.bulk.minQty,
+                  `${formatNumber(price.bulk.priceMdl, locale)} ${cur}`,
+                )}
+              </span>
+            )}
           </span>
-          <span className="truncate font-mono text-[11px] tracking-wide text-gray-500">{item.sku}</span>
-          <span className="truncate text-[11px] text-gray-500">
-            {item.note ??
-              (area
-                ? p.printArea(`${formatNumber(area.widthCm, locale)}×${formatNumber(area.heightCm, locale)}`)
-                : p.noPrintArea)}
-          </span>
-          <span className="mt-auto pt-1 text-[15px] font-semibold tabular-nums text-gold-text">
-            {price != null ? formatStockPickerPrice(price, locale, cur) : "—"}
-          </span>
-          {item.includedPrint && (
-            <span className="text-[11px] text-gray-500">
-              {p.includedPrint(
-                `${formatNumber(item.includedPrint.widthCm, locale)}×${formatNumber(item.includedPrint.heightCm, locale)}`,
-              )}
+        </button>
+        {/* Sibling of the card button (a button cannot hold another): opens the view, never picks. */}
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            setViewing(item);
+          }}
+          aria-label={p.viewItem}
+          title={p.viewItem}
+          data-testid="stock-item-view-open"
+          className={cn(
+            "absolute top-2 flex h-7 items-center gap-1 rounded-full bg-white/95 text-gray-700 shadow ring-1 ring-black/5 transition-opacity hover:bg-white hover:text-gray-900",
+            "focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-500",
+            "[@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100",
+            photos > 1 ? "px-2" : "w-7 justify-center",
+            selected ? "right-10" : "right-2",
+          )}
+        >
+          <Maximize2 className="h-3.5 w-3.5 shrink-0" aria-hidden />
+          {photos > 1 && (
+            // Next to the check on a phone card there is room for the icon only.
+            <span className={cn("text-[11px] font-medium tabular-nums", selected && "max-sm:hidden")}>
+              {p.photoCount(photos)}
             </span>
           )}
-          {price?.bulk && (
-            <span className="text-[11px] tabular-nums text-gray-500">
-              {p.bulkPrice(
-                price.bulk.minQty,
-                `${formatNumber(price.bulk.priceMdl, locale)} ${cur}`,
-              )}
-            </span>
-          )}
-        </span>
-      </button>
+        </button>
+      </div>
     );
   };
 
@@ -584,6 +636,21 @@ function PickerDialog({
           )}
         </div>
       </div>
+      {viewing && (
+        <StockItemViewDialog
+          item={viewing}
+          items={items}
+          value={value}
+          customerType={customerType}
+          onChoose={(id) => {
+            setViewing(null);
+            pick(id);
+          }}
+          onClose={() => setViewing(null)}
+          t={t}
+          locale={locale}
+        />
+      )}
     </div>
   );
 }
