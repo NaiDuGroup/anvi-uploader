@@ -233,6 +233,19 @@ export interface PlanInput {
   choices?: readonly PaymentRowChoice[];
   /** Chișinău today, YYYY-MM-DD. */
   today: string;
+  /** invoice id → VAT rate in % (vat / ex-VAT), null when unknown — for the «TVA 20» tail. */
+  vatRates?: ReadonlyMap<string, number | null>;
+}
+
+/** «TVA 20» / «TVA 8» / «fara TVA» when every invoice has the same rate; else null. */
+export function vatTail(rates: ReadonlyArray<number | null | undefined>): string | null {
+  if (rates.length === 0) return null;
+  const known = rates.map((r) => (typeof r === "number" && Number.isFinite(r) ? Math.round(r) : null));
+  if (known.some((r) => r === null)) return null;
+  const first = known[0]!;
+  if (!known.every((r) => r === first)) return null;
+  if (first === 0) return "fara TVA";
+  return first === 20 || first === 8 || first === 12 ? `TVA ${first}` : null;
 }
 
 export interface PaymentPlan {
@@ -300,7 +313,7 @@ export function planPaymentOrders(input: PlanInput): PaymentPlan {
     if (!name) warnings.push({ code: "name_changed", blocking: true });
     else if (name !== s.name.replace(/\s+/g, " ").trim()) warnings.push({ code: "name_changed", blocking: false });
 
-    const defaultPurpose = invoicePurpose(invoices);
+    const defaultPurpose = invoicePurpose(invoices, vatTail(invoices.map((i) => input.vatRates?.get(i.id) ?? null)));
     const purpose = typeof choice?.purpose === "string" && choice.purpose.trim() ? choice.purpose.replace(/\s+/g, " ").trim() : defaultPurpose;
     const purposeProblems = checkTransferText(purpose, PURPOSE_MAX);
     const paymentType: PaymentTypeChoice = choice?.paymentType === "URGENT" ? "URGENT" : "NORMAL";

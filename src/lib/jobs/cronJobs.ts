@@ -11,6 +11,7 @@ import { syncPurchaseInvoices } from "@/lib/purchasing/syncPurchaseInvoices";
 import { isMaibApiConfigured, isMaibAutoImportEnabled } from "@/lib/maibApi/config";
 import { MaibApiError, maibErrorTextRu } from "@/lib/maibApi/errors";
 import { importFromMaibApi, recentImportWindow } from "@/lib/maibApi/importStatements";
+import { refreshSupplierPaymentStates } from "@/lib/bookkeeping/supplierPaymentsLoad";
 import { runJobsWatchdog, trackJob, type JobSlot } from "./jobRun";
 
 /** Vercel Cron sends `Authorization: Bearer <CRON_SECRET>`; without the env var the check is off (local dev). */
@@ -126,9 +127,18 @@ export async function handleMaibStatementsCron(request: NextRequest): Promise<Ne
       const { from, to } = recentImportWindow();
       // importFromMaibApi also writes its own `bank_api_import` entry («Последняя загрузка»).
       const result = await importFromMaibApi({ from, to, dryRun: false, triggeredBy: null });
+      // Stage 4: states of open payment orders (≤ 35 days old) + match them to the new outgoing rows.
+      let payments: Awaited<ReturnType<typeof refreshSupplierPaymentStates>> | { error: string } | null = null;
+      try {
+        payments = await refreshSupplierPaymentStates({ actor: null });
+      } catch (error) {
+        console.error("maib cron: payment order states not refreshed:", error);
+        payments = { error: error instanceof Error ? error.message : String(error) };
+      }
       return {
         value: {
           ok: true,
+          payments,
           from,
           to,
           fetched: result.fetchedTotal,

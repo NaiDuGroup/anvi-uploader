@@ -102,17 +102,22 @@ function dmy(iso: string | null): string | null {
  * «Plata pentru facturile X din …, Y din …». When the list does not fit in
  * 420 characters the tail becomes «si inca N facturi».
  */
-export function invoicePurpose(invoices: ReadonlyArray<{ document: string; issueDate: string | null }>): string {
+export function invoicePurpose(
+  invoices: ReadonlyArray<{ document: string; issueDate: string | null }>,
+  /** Tail like «TVA 20» (the owner's habit), kept whole when the list is cut. */
+  tail?: string | null,
+): string {
+  const end = tail ? ` ${toTransferText(tail)}` : "";
   const items = invoices.map((i) => {
     const d = dmy(i.issueDate);
     return toTransferText(d ? `${i.document} din ${d}` : i.document);
   });
-  if (items.length === 0) return "Plata pentru marfa";
+  if (items.length === 0) return `Plata pentru marfa${end}`;
   const head = items.length === 1 ? "Plata pentru factura " : "Plata pentru facturile ";
-  const full = head + items.join(", ");
+  const full = head + items.join(", ") + end;
   if (Array.from(full).length <= PURPOSE_MAX) return full;
   for (let n = items.length - 1; n >= 1; n--) {
-    const text = `${head}${items.slice(0, n).join(", ")} si inca ${items.length - n} facturi`;
+    const text = `${head}${items.slice(0, n).join(", ")} si inca ${items.length - n} facturi${end}`;
     if (Array.from(text).length <= PURPOSE_MAX) return text;
   }
   return cutText(full, PURPOSE_MAX);
