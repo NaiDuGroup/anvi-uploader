@@ -47,6 +47,7 @@ import { isAccountant } from "@/lib/roles";
 import { DateRangeFilter } from "./DateRangeFilter";
 import { MaibApiPanel } from "./MaibApiPanel";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
+import { fuzzyReasonText } from "@/lib/reconciliation/fuzzyMatch";
 
 type Loc = ReturnType<typeof useLanguageStore.getState>["locale"];
 type Labels = ReturnType<typeof getReconLabels>;
@@ -1508,7 +1509,7 @@ function SuggestionReason({
   const combo = suggestion.combo;
   return (
     <div className="max-w-md space-y-0.5 text-xs">
-      <div className="text-amber-800">{suggestion.reason.label}</div>
+      <div className="text-amber-800">{fuzzyReasonText(suggestion.reason, locale)}</div>
       {combo && combo.transactions.length > 1 ? (
         <div className="text-gray-500">
           {L.comboPayments}:{" "}

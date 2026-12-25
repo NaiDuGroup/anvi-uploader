@@ -355,10 +355,18 @@ export type FuzzyReasonCode =
   | "replan_cited"
   | "replan_idno_exact";
 
+export interface FuzzyReasonParams {
+  shortfallCents?: number;
+  payments?: number;
+  released?: number;
+}
+
 export interface FuzzyReason {
   code: FuzzyReasonCode;
   /** Russian text for the review queue. */
   label: string;
+  /** What the text was built from (ro / en texts: `fuzzyReasonText`). */
+  params?: FuzzyReasonParams;
 }
 
 /** «57,45», «19 137,55». */
@@ -414,7 +422,54 @@ export function fuzzyReason(
       break;
     }
   }
-  return { code, label };
+  return { code, label, params: { ...opts } };
+}
+
+/** The reason in the interface language (ru = `label`). Old rows without params fall back to ru. */
+export function fuzzyReasonText(reason: FuzzyReason, locale: "ru" | "ro" | "en"): string {
+  if (locale === "ru" || !reason.params) return reason.label;
+  const fee = reason.params.shortfallCents ?? 0;
+  const n = reason.params.payments ?? 1;
+  const k = reason.params.released ?? 0;
+  if (locale === "ro") {
+    const feeText = `suma e mai mică cu ${formatLei(fee)} (comision bancar)`;
+    const pays = `${n} plăți împreună dau suma facturii`;
+    switch (reason.code) {
+      case "foreign_name_exact":
+        return "Plătitor străin: coincid numele și suma";
+      case "foreign_name_fee":
+        return `Plătitor străin: coincide numele, ${feeText}`;
+      case "foreign_name_combo":
+        return `Plătitor străin: coincide numele. ${pays}`;
+      case "foreign_name_combo_fee":
+        return `Plătitor străin: coincide numele. ${pays}, ${feeText}`;
+      case "idno_combo":
+        return pays;
+      case "replan_cited":
+        return `Factura e indicată în destinație și suma coincide, dar a fost deja închisă automat cu alte plăți (${k}) — acestea vor fi scoase de pe factură`;
+      case "replan_idno_exact":
+        return `Același IDNO și suma egală cu singura astfel de factură a clientului, dar a fost deja închisă automat cu alte plăți (${k}) — acestea vor fi scoase de pe factură`;
+    }
+  }
+  const feeText = `${formatLei(fee)} less (bank fee)`;
+  const pays = `${n} payments together make the invoice total`;
+  switch (reason.code) {
+    case "foreign_name_exact":
+      return "Foreign payer: name and amount match";
+    case "foreign_name_fee":
+      return `Foreign payer: name matches, ${feeText}`;
+    case "foreign_name_combo":
+      return `Foreign payer: name matches. ${pays}`;
+    case "foreign_name_combo_fee":
+      return `Foreign payer: name matches. ${pays}, ${feeText}`;
+    case "idno_combo":
+      return pays;
+    case "replan_cited":
+      return `The invoice is cited in the purpose and the amount matches, but it was already closed automatically by other payments (${k}) — they will be taken off this invoice`;
+    case "replan_idno_exact":
+      return `Same IDNO and the amount equals the client's only such invoice, but it was already closed automatically by other payments (${k}) — they will be taken off this invoice`;
+  }
+  return reason.label;
 }
 
 /* ------------------------------------------------------------------ */

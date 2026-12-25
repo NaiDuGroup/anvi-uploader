@@ -463,9 +463,9 @@ const RO: ReconLabels = {
   pullTimedOut: "e-Factura răspunde lent — facturile noi din SFS nu au fost preluate acum; potrivirea s-a făcut pe cele existente.",
   syncOk: (s) =>
     `Sync OK: API ${s.accepted} · search ${s.searched} · arhivă +${s.archiveCreated} (din ${s.archiveListed}) · statusuri ${s.statusUpdated}${s.markedDead ? ` (${s.markedDead} respinse/anulate)` : ""} · detalii ${s.enrichProcessed}.`,
-  importPortal: "Backfill portal",
+  importPortal: "Completează din portal",
   importPortalHint:
-    "Backfill rar: CSV/HTML din «Finalizate» / «Trimise» dacă Sync a omis ceva. În mod normal ajunge Sync + cron (zilnic).",
+    "Completare rară: CSV/HTML din «Finalizate» / «Trimise» dacă Sync a omis ceva. În mod normal ajunge Sync + cron (zilnic).",
   importAction: "Importă",
   importFile: "Încarcă CSV (Registrul FF)",
   importOr: "sau lipiți HTML mai jos",
@@ -712,9 +712,9 @@ const RU: ReconLabels = {
   pullTimedOut: "e-Factura отвечает медленно — новые фактуры из SFS сейчас не подтянуты; сопоставлено по уже загруженным.",
   syncOk: (s) =>
     `Sync OK: API ${s.accepted} · search ${s.searched} · архив +${s.archiveCreated} (из ${s.archiveListed}) · статусы ${s.statusUpdated}${s.markedDead ? ` (${s.markedDead} откл./аннул.)` : ""} · детали ${s.enrichProcessed}.`,
-  importPortal: "Backfill портала",
+  importPortal: "Догрузить из портала",
   importPortalHint:
-    "Редкий backfill: CSV/HTML из «Завершённые» / «Отправлено», если Sync что-то пропустил. Обычно хватает Sync + ежедневного cron.",
+    "Редко нужно: загрузить CSV/HTML из «Завершённые» / «Отправлено», если синхронизация что-то пропустила. Обычно хватает синхронизации и ежедневной автозагрузки.",
   importAction: "Импортировать",
   importFile: "Загрузить CSV (Registrul FF)",
   importOr: "или вставьте HTML ниже",

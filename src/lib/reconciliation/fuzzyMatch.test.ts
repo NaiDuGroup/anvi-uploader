@@ -13,6 +13,7 @@ import {
   windowPayments,
   type ComboInvoice,
   type ComboPayment,
+  fuzzyReasonText,
 } from "./fuzzyMatch";
 
 const day = (s: string) => new Date(`${s}T00:00:00.000Z`);
@@ -155,6 +156,9 @@ describe("findPaymentCombinations — WP Logistik", () => {
     const b = foreignComboVerdict(single);
     expect(b.reason.code).toBe("foreign_name_fee");
     expect(b.reason.label).toBe("Иностранный плательщик: совпало название, сумма меньше на 48,40 (комиссия банка)");
+    // RO / EN texts for the same reason (QA #15).
+    expect(fuzzyReasonText(b.reason, "ro")).toBe("Plătitor străin: coincide numele, suma e mai mică cu 48,40 (comision bancar)");
+    expect(fuzzyReasonText(b.reason, "ru")).toBe(b.reason.label);
     expect(b.confidence).toBeLessThan(60);
   });
 });

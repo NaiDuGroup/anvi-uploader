@@ -162,11 +162,11 @@ describe("journal text for a deleted statement", () => {
       reopened: ["AAQ1", "AAQ2"],
     };
     expect(SETTLEMENT_EXTRA_LABELS.ru.journal.details("statement_deleted", details)).toBe(
-      "maib-nov.csv · 2026-11-01 – 2026-12-03 · платежей: 156 · снята оплата: AAQ1, AAQ2",
+      "maib-nov.csv · 01.11.2026 – 03.12.2026 · платежей: 156 · снята оплата: AAQ1, AAQ2",
     );
     expect(SETTLEMENT_EXTRA_LABELS.ru.journal.actions.statement_deleted).toBe("Удалил выписку банка");
     expect(
       SETTLEMENT_EXTRA_LABELS.en.journal.details("statement_deleted", { ...details, reopened: [] }),
-    ).toBe("maib-nov.csv · 2026-11-01 – 2026-12-03 · payments: 156");
+    ).toBe("maib-nov.csv · 01.11.2026 – 03.12.2026 · payments: 156");
   });
 });
