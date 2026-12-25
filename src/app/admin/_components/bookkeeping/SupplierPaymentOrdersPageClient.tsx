@@ -165,7 +165,7 @@ export default function SupplierPaymentOrdersPageClient({ role }: { role: string
                       <StatusChip status={o.status} text={statusText(o.status)} />
                       {o.linked ? <span className="mt-0.5 block text-xs text-emerald-700">{T.linked}</span> : null}
                       {o.status === "send_unknown" ? <span className="mt-0.5 block text-xs text-orange-800">{T.unknownHint}</span> : null}
-                      {o.lastError && o.status !== "send_unknown" ? <span className="mt-0.5 block max-w-[16rem] text-xs text-rose-700">{o.lastError}</span> : null}
+                      {o.lastError && o.status !== "send_unknown" && o.status !== "canceled" ? <span className="mt-0.5 block max-w-[16rem] text-xs text-rose-700">{o.lastError}</span> : null}
                       {o.lastStateAt ? <span className="mt-0.5 block text-[11px] text-gray-400">{T.lastCheck(formatChisinauShort(o.lastStateAt))}</span> : null}
                       {!readOnly && (o.canRefresh || o.canCancel) ? (
                         <span className="mt-1.5 block">
@@ -193,7 +193,7 @@ export default function SupplierPaymentOrdersPageClient({ role }: { role: string
                   {o.linked ? <span className="ml-1.5 text-xs text-emerald-700">{T.linked}</span> : null}
                 </div>
                 {o.status === "send_unknown" ? <p className="mt-1 text-xs text-orange-800">{T.unknownHint}</p> : null}
-                {o.lastError && o.status !== "send_unknown" ? <p className="mt-1 text-xs text-rose-700">{o.lastError}</p> : null}
+                {o.lastError && o.status !== "send_unknown" && o.status !== "canceled" ? <p className="mt-1 text-xs text-rose-700">{o.lastError}</p> : null}
                 <p className="mt-1 text-xs text-gray-600">{o.invoices.map((i) => i.document).join(", ")}</p>
                 <p className="mt-0.5 text-xs text-gray-400">
                   {formatChisinauShort(o.createdAt)} · {T.doc(o.documentNumber)}

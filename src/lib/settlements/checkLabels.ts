@@ -3,6 +3,7 @@ import { expenseCategoryLabels } from "@/lib/purchasing/expenseCategories";
 import { countEn, countRo, countRu, pluralRo, pluralRu } from "./plural";
 import type { AuditAction } from "./auditTypes";
 import { formatChisinauShort, jobRunState } from "@/lib/jobs/jobStatus";
+import { formatMoney } from "@/lib/reconciliation/labels";
 import type { InvoicePaymentStatus } from "./supplierMatch";
 import { PAYMENT_STATUS_EN, PAYMENT_STATUS_RO, PAYMENT_STATUS_RU } from "@/lib/bookkeeping/supplierPaymentLabels";
 import type { CheckSignal, CheckType, CounterpartyCategoryCode, VatAnomalyReason } from "./types";
@@ -101,6 +102,10 @@ export interface SettlementExtraLabels {
     idnoFilter: string;
     actions: Record<AuditAction, string>;
     unrejectAction: string;
+    /** supplier_payment_failed with status send_unknown: the bank did not answer, the order may exist. */
+    sendUnknownAction: string;
+    /** cutover_set when only the clients' payment term changed. */
+    paymentTermAction: string;
     colAt: string;
     colUser: string;
     colAction: string;
@@ -120,6 +125,12 @@ const str = (v: unknown): string | null => (typeof v === "string" && v.trim() ? 
 
 /** Words used by the journal «Подробности» column, per language. */
 interface DetailsDict {
+  /** «8 700,00 MDL» */
+  money: (n: number) => string;
+  /** Check type names (journal «Проверено» entries carry the raw key). */
+  checkTypes: () => Record<string, string>;
+  /** Technical error texts → words («This operation was aborted» → «прервано (таймаут)»). */
+  aborted: string;
   categories: Record<string, string>;
   categoryReset: string;
   cardReset: string;
@@ -182,9 +193,54 @@ interface DetailsDict {
   paymentLocal: string;
 }
 
+/** «2026-12-07» / ISO → «07.12.2026»; anything else as is. */
+export function journalDay(v: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:$|T)/.exec(v.trim());
+  if (!m) return v;
+  if (v.length > 10) {
+    // A timestamp: the Chișinău day.
+    const d = new Date(v);
+    if (!Number.isNaN(d.getTime())) {
+      const day = d.toLocaleDateString("en-CA", { timeZone: "Europe/Chisinau" });
+      const [y, mo, dd] = day.split("-");
+      return `${dd}.${mo}.${y}`;
+    }
+  }
+  return `${m[3]}.${m[2]}.${m[1]}`;
+}
+
+/** Fetch/undici abort and timeout messages are not for people. */
+export function isAbortText(e: string | null | undefined): boolean {
+  return !!e && /operation was aborted|aborterror|timed? ?out|timeout/i.test(e);
+}
+
+/** Journal title of one entry: the action name, made precise by its details. */
+export function journalTitle(
+  J: Pick<SettlementExtraLabels["journal"], "actions" | "unrejectAction" | "sendUnknownAction" | "paymentTermAction">,
+  e: { action: string; details: Record<string, unknown> | null },
+): string {
+  const d = e.details;
+  if (e.action === "unconfirm" && d?.previousStatus === "rejected") return J.unrejectAction;
+  if (e.action === "supplier_payment_failed" && d?.status === "send_unknown") return J.sendUnknownAction;
+  if (e.action === "cutover_set" && d && cutoverDatesUnchanged(d) && typeof d.paymentTermDays === "number") {
+    return J.paymentTermAction;
+  }
+  return (J.actions as Record<string, string>)[e.action] ?? e.action;
+}
+
+/** «Дата начала учёта» / перенос were saved again but did not change. */
+function cutoverDatesUnchanged(d: Record<string, unknown>): boolean {
+  return (
+    d.previousStartDate !== undefined &&
+    d.previousStartDate === d.startDate &&
+    d.previousCarryMonths === d.carryMonths
+  );
+}
+
 function makeDetails(w: DetailsDict): SettlementExtraLabels["journal"]["details"] {
   return (action, d) => {
     if (!d) return "";
+    const day = (v: string) => journalDay(v);
     const parts: string[] = [];
     const doc = str(d.document);
     if (doc) parts.push(doc);
@@ -198,22 +254,24 @@ function makeDetails(w: DetailsDict): SettlementExtraLabels["journal"]["details"
       parts.push(str(d.merchantKey) ?? "");
       parts.push(d.reset ? w.cardReset : d.idno ? `→ IDNO ${d.idno}` : w.notSupplier);
     }
-    if (action === "opening_balance_set" && str(d.asOfDate)) parts.push(w.asOf(String(d.asOfDate)));
-    if (action === "cutover_set" && str(d.startDate)) parts.push(w.cutover(String(d.startDate), d.carryMonths));
+    if (action === "opening_balance_set" && str(d.asOfDate)) parts.push(w.asOf(day(String(d.asOfDate))));
+    if (action === "cutover_set" && str(d.startDate) && !cutoverDatesUnchanged(d)) {
+      parts.push(w.cutover(day(String(d.startDate)), d.carryMonths));
+    }
     if (action === "cutover_set" && typeof d.paymentTermDays === "number") parts.push(w.paymentTerm(d.paymentTermDays));
     if (action === "statement_deleted") {
       const file = str(d.fileName);
       if (file) parts.push(file);
       const from = str(d.periodFrom);
       const to = str(d.periodTo);
-      if (from || to) parts.push(`${from ?? "…"} – ${to ?? "…"}`);
+      if (from || to) parts.push(`${from ? day(from) : "…"} – ${to ? day(to) : "…"}`);
       const reopened = Array.isArray(d.reopened) ? d.reopened.filter((x): x is string => typeof x === "string") : [];
       parts.push(w.statementDeleted(d.transactions ?? 0, reopened));
     }
     if (action === "bank_api_import") {
       const from = str(d.from);
       const to = str(d.to);
-      if (from || to) parts.push(`${from ?? "…"} – ${to ?? "…"}`);
+      if (from || to) parts.push(`${from ? day(from) : "…"} – ${to ? day(to) : "…"}`);
       if (d.history === true) parts.push(w.bankApiHistory);
       parts.push(w.bankApiImport(d.ok === true, d.inserted ?? 0, str(d.errorKind)));
     }
@@ -232,7 +290,8 @@ function makeDetails(w: DetailsDict): SettlementExtraLabels["journal"]["details"
       } else if (state === "aborted") {
         parts.push(w.jobAborted);
       } else {
-        parts.push(w.jobFailed(str(d.error) ?? "—"));
+        const err = str(d.error);
+        parts.push(w.jobFailed(isAbortText(err) ? w.aborted : (err ?? "—")));
       }
     }
     if (action === "job_stale_alert") parts.push(w.jobStale(str(d.lastOkAt)));
@@ -240,7 +299,7 @@ function makeDetails(w: DetailsDict): SettlementExtraLabels["journal"]["details"
       const payer = str(d.payer);
       if (payer) parts.push(payer);
       const date = str(d.date);
-      if (date) parts.push(date);
+      if (date) parts.push(day(date));
       parts.push(w.moneyDecision(str(d.decision)));
     }
     if (action === "debt_reminder" || action === "debt_reminder_failed") {
@@ -248,7 +307,7 @@ function makeDetails(w: DetailsDict): SettlementExtraLabels["journal"]["details"
       if (ch) parts.push(w.reminderChannels[ch] ?? ch);
       const to = Array.isArray(d.recipients) ? d.recipients.filter((x) => typeof x === "string").join(", ") : str(d.recipient);
       if (to) parts.push(to);
-      if (typeof d.overdue === "number" && d.overdue > 0) parts.push(w.reminderOverdue(d.overdue.toFixed(2)));
+      if (typeof d.overdue === "number" && d.overdue > 0) parts.push(w.reminderOverdue(w.money(d.overdue)));
       if (Array.isArray(d.invoices)) {
         const inv = d.invoices.filter((x) => typeof x === "string");
         if (inv.length) parts.push(inv.length > 4 ? `${inv.slice(0, 4).join(", ")} +${inv.length - 4}` : inv.join(", "));
@@ -256,7 +315,7 @@ function makeDetails(w: DetailsDict): SettlementExtraLabels["journal"]["details"
       const lang = str(d.lang);
       if (lang) parts.push(lang.toUpperCase());
       const err = str(d.error);
-      if (action === "debt_reminder_failed" && err) parts.push(err);
+      if (action === "debt_reminder_failed" && err) parts.push(isAbortText(err) ? w.aborted : err);
     }
     if (action === "debt_contact_set") {
       const emails = Array.isArray(d.emails) ? d.emails.filter((x) => typeof x === "string").join(", ") : null;
@@ -274,7 +333,10 @@ function makeDetails(w: DetailsDict): SettlementExtraLabels["journal"]["details"
       parts.push(`${w.ruleModes[mode] ?? mode}${cat ? `: ${w.expenseCategories[cat] ?? cat}` : ""}`);
       parts.push(w.ruleApplied(d.ignored ?? 0, d.reopened ?? 0, d.posted ?? 0));
     }
-    if (action === "purchases_cutoff_set") parts.push(w.stockCutoff(str(d.day), d.ignored ?? 0, d.reopened ?? 0));
+    if (action === "purchases_cutoff_set") {
+      const cutDay = str(d.day);
+      parts.push(w.stockCutoff(cutDay ? day(cutDay) : null, d.ignored ?? 0, d.reopened ?? 0));
+    }
     if (action === "supplier_alloc_bulk_confirm") parts.push(w.bulkConfirm(d.minConfidence, d.done ?? 0, d.skipped ?? 0));
     if (action === "supplier_term_set") parts.push(w.supplierTerm(d.days));
     if (action === "supplier_payment_created" || action === "supplier_payment_failed" || action === "supplier_payment_status") {
@@ -293,7 +355,7 @@ function makeDetails(w: DetailsDict): SettlementExtraLabels["journal"]["details"
       if (d.linked === true) parts.push(w.paymentLinked(d.done ?? 0));
       if (d.local === true) parts.push(w.paymentLocal);
       const err = str(d.error);
-      if (err) parts.push(err);
+      if (err) parts.push(isAbortText(err) ? w.aborted : err);
     }
     if (action === "supplier_bic_set") {
       const name = str(d.supplierName);
@@ -304,7 +366,7 @@ function makeDetails(w: DetailsDict): SettlementExtraLabels["journal"]["details"
       const src = str(d.source);
       if (src) parts.push(w.cashSources[src] ?? src);
       const paidAt = str(d.paidAt);
-      if (paidAt) parts.push(w.cashPaidOn(paidAt.slice(0, 10)));
+      if (paidAt) parts.push(w.cashPaidOn(day(paidAt.slice(0, 10))));
     }
     if (typeof d.confidence === "number") parts.push(`${d.confidence}%`);
     const reason = str(d.reason);
@@ -320,7 +382,10 @@ function makeDetails(w: DetailsDict): SettlementExtraLabels["journal"]["details"
       parts.push(w.paymentsRun(d.scanned, d.applied ?? 0, d.created ?? 0));
     }
     const key = str(d.key);
-    if (key && action.startsWith("check_")) parts.push(key.split(":")[0] ?? "");
+    if (key && action.startsWith("check_")) {
+      const type = key.split(":")[0] ?? "";
+      parts.push(w.checkTypes()[type] ?? type);
+    }
     return parts.filter(Boolean).join(" · ");
   };
 }
@@ -508,6 +573,8 @@ const RU: SettlementExtraLabels = {
     allUsers: "Все пользователи",
     autoUser: "Автоматически",
     unrejectAction: "Вернул отклонённую подсказку",
+    sendUnknownAction: "Банк не ответил — проверьте платёжку в maib",
+    paymentTermAction: "Изменил срок оплаты клиентов",
     idnoFilter: "IDNO",
     actions: {
       match: "Сопоставил оплату",
@@ -559,6 +626,9 @@ const RU: SettlementExtraLabels = {
     next: "Дальше",
     page: (p, n, t) => `стр. ${p} из ${n} · ${countRu(t, "запись", "записи", "записей")}`,
     details: makeDetails({
+      money: (n) => formatMoney(n.toFixed(2), "MDL", "ru"),
+      checkTypes: () => RU.checks.types,
+      aborted: "прервано (таймаут)",
       categories: CATEGORY_RU,
       categoryReset: "сброшена (авто)",
       cardReset: "сброс (авто)",
@@ -800,6 +870,8 @@ const RO: SettlementExtraLabels = {
     allUsers: "Toți utilizatorii",
     autoUser: "Automat",
     unrejectAction: "A restabilit o sugestie respinsă",
+    sendUnknownAction: "Banca nu a răspuns — verificați ordinul de plată în maib",
+    paymentTermAction: "A schimbat termenul de plată al clienților",
     idnoFilter: "IDNO",
     actions: {
       match: "A asociat o plată",
@@ -851,6 +923,9 @@ const RO: SettlementExtraLabels = {
     next: "Înainte",
     page: (p, n, t) => `pag. ${p} din ${n} · ${countRo(t, "înregistrare", "înregistrări")}`,
     details: makeDetails({
+      money: (n) => formatMoney(n.toFixed(2), "MDL", "ro"),
+      checkTypes: () => RO.checks.types,
+      aborted: "întrerupt (timp expirat)",
       categories: CATEGORY_RO,
       categoryReset: "resetată (auto)",
       cardReset: "resetare (auto)",
@@ -1092,6 +1167,8 @@ const EN: SettlementExtraLabels = {
     allUsers: "All users",
     autoUser: "Automatic",
     unrejectAction: "Restored a rejected suggestion",
+    sendUnknownAction: "The bank did not answer — check the payment order in maib",
+    paymentTermAction: "Changed the clients' payment term",
     idnoFilter: "IDNO",
     actions: {
       match: "Matched a payment",
@@ -1143,6 +1220,9 @@ const EN: SettlementExtraLabels = {
     next: "Next",
     page: (p, n, t) => `page ${p} of ${n} · ${countEn(t, "entry", "entries")}`,
     details: makeDetails({
+      money: (n) => formatMoney(n.toFixed(2), "MDL", "en"),
+      checkTypes: () => EN.checks.types,
+      aborted: "aborted (timeout)",
       categories: CATEGORY_EN,
       categoryReset: "reset (auto)",
       cardReset: "reset (auto)",

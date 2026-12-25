@@ -10,7 +10,7 @@ import { MenuSelect } from "@/components/ui/MenuSelect";
 import { fetcher } from "@/lib/swr/fetcher";
 import { useDebounce } from "@/hooks/useDebounce";
 import { AUDIT_ACTIONS, type AuditLogResponse } from "@/lib/settlements/auditTypes";
-import type { SettlementExtraLabels } from "@/lib/settlements/checkLabels";
+import { journalTitle, type SettlementExtraLabels } from "@/lib/settlements/checkLabels";
 import { cn } from "@/lib/utils";
 
 function formatAt(iso: string): string {
@@ -44,10 +44,7 @@ export default function SettlementsJournal({
   names?: ReadonlyMap<string, string>;
 }) {
   const J = X.journal;
-  const actionLabel = (e: { action: string; details: Record<string, unknown> | null }) =>
-    e.action === "unconfirm" && e.details?.previousStatus === "rejected"
-      ? J.unrejectAction
-      : ((J.actions as Record<string, string>)[e.action] ?? e.action);
+  const actionLabel = (e: { action: string; details: Record<string, unknown> | null }) => journalTitle(J, e);
   const compact = Boolean(fixedIdno);
   const [page, setPage] = useState(1);
   const [action, setAction] = useState("");

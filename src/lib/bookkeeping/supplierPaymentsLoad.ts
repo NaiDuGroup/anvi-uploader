@@ -648,7 +648,8 @@ export async function cancelSupplierPaymentLocally(id: string, actor: AuditActor
   if (!canCancelLocally(o, now)) throw new SupplierPaymentError("not_cancelable");
   const r = await prisma.supplierPaymentOrder.updateMany({
     where: { id, status: o.status },
-    data: { status: "canceled", canceledByName: actor?.name ?? null, completedAt: now },
+    // The old «Банк не ответил ясно…» note no longer applies.
+    data: { status: "canceled", canceledByName: actor?.name ?? null, completedAt: now, lastError: null },
   });
   if (r.count !== 1) throw new SupplierPaymentError("not_cancelable");
   await writeAudit(actor, {

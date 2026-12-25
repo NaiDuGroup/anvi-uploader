@@ -12,6 +12,7 @@ const LABELS = {
     never: "ещё не загружалось",
     lastFailed: (at: string, err: string) => `Последняя попытка ${at} не прошла: ${err}`,
     aborted: "оборвана — не закончила за 5 минут",
+    timeout: "прервано (таймаут)",
     staleHint: "Больше 26 часов без успешной загрузки",
     skipped: {
       efactura_mock: "тестовый режим",
@@ -27,6 +28,7 @@ const LABELS = {
     never: "încă nu s-a încărcat",
     lastFailed: (at: string, err: string) => `Ultima încercare ${at} a eșuat: ${err}`,
     aborted: "întreruptă — nu s-a terminat în 5 minute",
+    timeout: "întrerupt (timp expirat)",
     staleHint: "Peste 26 de ore fără o încărcare reușită",
     skipped: {
       efactura_mock: "mod de test",
@@ -42,6 +44,7 @@ const LABELS = {
     never: "never loaded yet",
     lastFailed: (at: string, err: string) => `Last attempt ${at} failed: ${err}`,
     aborted: "cut off — did not finish within 5 minutes",
+    timeout: "aborted (timeout)",
     staleHint: "More than 26 hours without a successful load",
     skipped: {
       efactura_mock: "test mode",
@@ -64,7 +67,9 @@ export type FreshnessTone = "ok" | "stale" | "off";
 export function describeJob(s: JobStatusDto, L: FreshnessLabels, now: Date = new Date()): { text: string; tone: FreshnessTone; title: string | undefined } {
   const name = L.jobs[s.job];
   // A run killed at the 5-minute limit leaves only its «started» row: shown as failed.
-  const error = s.lastRunState === "aborted" ? L.aborted : s.lastError;
+  // Fetch timeouts come as «This operation was aborted»: words instead.
+  const raw = s.lastRunState === "aborted" ? L.aborted : s.lastError;
+  const error = raw && /operation was aborted|aborterror|timed? ?out|timeout/i.test(raw) ? L.timeout : raw;
   const failed = s.lastRunOk === false && s.lastRunAt && error ? L.lastFailed(formatChisinauShort(s.lastRunAt), error) : undefined;
   if (s.lastOkSkipped && !failed) {
     return { text: `${name} · ${L.skipped[s.lastOkSkipped] ?? L.skippedOther}`, tone: "off", title: undefined };
