@@ -144,14 +144,19 @@ export default function SupplierPaymentOrdersPageClient({ role }: { role: string
                       <span className="block text-xs text-gray-400">{T.doc(o.documentNumber)}</span>
                       {o.createdByName ? <span className="block text-xs text-gray-400">{T.by(o.createdByName)}</span> : null}
                     </td>
-                    <td className="max-w-[18rem] px-3 py-2.5">
+                    <td className="min-w-[14rem] max-w-[20rem] px-3 py-2.5">
                       <Link href={firmCardHref(o.idno, "suppliers", "supplier-match")} className="break-words font-medium text-gray-900 hover:underline">
                         {o.name}
                       </Link>
-                      <span className="block break-all text-xs text-gray-500">{o.iban}</span>
+                      <span className="block whitespace-nowrap text-xs tabular-nums text-gray-500">{o.iban}</span>
                     </td>
-                    <td className="max-w-[16rem] px-3 py-2.5 text-xs text-gray-600">
-                      {o.invoices.map((i) => `${i.document} ${docDate(i.issueDate)}`).join(", ")}
+                    <td className="px-3 py-2.5 text-xs text-gray-600">
+                      {o.invoices.slice(0, 4).map((i) => (
+                        <span key={i.id} className="block whitespace-nowrap">
+                          <span className="font-medium text-gray-800">{i.document}</span> · {docDate(i.issueDate)}
+                        </span>
+                      ))}
+                      {o.invoices.length > 4 ? <span className="block text-gray-400">+{o.invoices.length - 4}</span> : null}
                     </td>
                     <td className="whitespace-nowrap px-3 py-2.5 text-right font-semibold tabular-nums text-gray-900">
                       {money(o.amount)}

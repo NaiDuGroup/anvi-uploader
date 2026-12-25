@@ -272,8 +272,15 @@ async function finishBatch(
     orderBy: { documentNumber: "asc" },
     select: { id: true },
   });
-  // Sequential on purpose: one POST at a time, each recorded before the next.
-  for (const d of drafts) await sendDraft(d.id, config, actor, deps);
+  // Sequential on purpose: one POST at a time, each recorded before the next. A failure to
+  // record one order (it stays «sending» → «send_unknown») does not stop the others.
+  for (const d of drafts) {
+    try {
+      await sendDraft(d.id, config, actor, deps);
+    } catch (error) {
+      console.error(`supplier payment ${d.id}: send not recorded:`, error);
+    }
+  }
   const orders = await prisma.supplierPaymentOrder.findMany({
     where: { batchId },
     orderBy: { documentNumber: "asc" },
@@ -376,10 +383,22 @@ async function sendDraft(orderId: string, config: MaibApiConfig, actor: AuditAct
   const outcome = await createOrdinaryTransfer(clientOf(config, deps), transfer);
   const at = nowOf(deps);
   if (outcome.kind === "sent") {
-    await prisma.supplierPaymentOrder.update({
-      where: { id: o.id },
-      data: { status: "sent", instructionId: outcome.instructionId, lastError: null, lastStateAt: at },
-    });
+    try {
+      await prisma.supplierPaymentOrder.update({
+        where: { id: o.id },
+        data: { status: "sent", instructionId: outcome.instructionId, lastError: null, lastStateAt: at },
+      });
+    } catch (error) {
+      // Created at the bank but not saved here (e.g. the id is already taken): keep the id in
+      // the text and leave it for a person — never re-sent.
+      console.error(`supplier payment ${o.id}: instruction ${outcome.instructionId} not saved:`, error);
+      await prisma.supplierPaymentOrder.update({
+        where: { id: o.id },
+        data: { status: "send_unknown", lastError: `Создана в maib (id ${outcome.instructionId}), но не сохранена у нас — проверьте в maib business` },
+      });
+      await audit("supplier_payment_failed", { status: "send_unknown", instructionId: outcome.instructionId, error: "instruction id not saved" });
+      return;
+    }
     await audit("supplier_payment_created", { status: "sent", instructionId: outcome.instructionId });
   } else if (outcome.kind === "rejected") {
     await prisma.supplierPaymentOrder.update({

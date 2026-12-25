@@ -130,6 +130,7 @@ export interface SupplierPaymentLabels {
     back: string;
     create: string;
     creating: string;
+    serverError: string;
   };
   result: {
     title: string;
@@ -246,6 +247,7 @@ const RU: SupplierPaymentLabels = {
     back: "Назад",
     create: "Создать",
     creating: "Создаю — не закрывайте окно…",
+    serverError: "Сервер не ответил до конца. Нажмите «Создать» ещё раз — повторно платёжки не создадутся — или откройте «Платёжки».",
   },
   result: {
     title: "Платёжки в maib",
@@ -353,6 +355,7 @@ const RO: SupplierPaymentLabels = {
     back: "Înapoi",
     create: "Creează",
     creating: "Se creează — nu închideți fereastra…",
+    serverError: "Serverul nu a răspuns complet. Apăsați «Creează» din nou — ordinele nu se dublează — sau deschideți «Ordine de plată».",
   },
   result: {
     title: "Ordine de plată în maib",
@@ -459,6 +462,7 @@ const EN: SupplierPaymentLabels = {
     back: "Back",
     create: "Create",
     creating: "Creating — do not close the window…",
+    serverError: "The server did not answer fully. Press «Create» again — orders are not duplicated — or open «Payment orders».",
   },
   result: {
     title: "Payment orders in maib",

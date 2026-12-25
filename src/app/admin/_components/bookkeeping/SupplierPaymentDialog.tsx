@@ -71,9 +71,9 @@ export function SupplierPaymentDialog({
   );
 
   const load = useCallback(
-    async (list: string[], c: Record<string, Choice>) => {
+    async (list: string[], c: Record<string, Choice>, keepError = false) => {
       setLoading(true);
-      setError(null);
+      if (!keepError) setError(null);
       try {
         const res = await fetch(REVIEW_API, {
           method: "POST",
@@ -169,13 +169,19 @@ export function SupplierPaymentDialog({
         setStep("result");
         return;
       }
-      // Nothing was created: back to the review with fresh numbers and a new submit id.
+      if (res.status >= 500 || !data) {
+        // The server may have created (some) orders: keep the submit id — pressing «Создать»
+        // again replays the same batch and never creates a second one.
+        setError(L.confirm.serverError);
+        return;
+      }
+      // Refused before anything was created: back to the review with fresh numbers and a new submit id.
       submitIdRef.current = null;
-      if (data?.error === "in_order" && data.documents) setError(R.inOrderDocs(data.documents.join(", ")));
-      else if (data?.error === "not_configured") setError(L.notConfigured);
+      if (data.error === "in_order" && data.documents) setError(R.inOrderDocs(data.documents.join(", ")));
+      else if (data.error === "not_configured") setError(L.notConfigured);
       else setError(L.error);
       setStep("review");
-      void load(ids, choices);
+      void load(ids, choices, true);
     } catch {
       // No answer: the same submit id is kept, so pressing «Создать» again cannot create twice.
       setError(L.error);
@@ -317,7 +323,7 @@ export function SupplierPaymentDialog({
           ) : null}
         </div>
 
-        <div className="flex flex-col-reverse gap-2 border-t border-gray-100 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+        <div className="flex flex-col gap-2 border-t border-gray-100 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-6">
           {step === "review" ? (
             <>
               <span className="text-sm text-gray-600">

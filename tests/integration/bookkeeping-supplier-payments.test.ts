@@ -350,6 +350,23 @@ describe.skipIf(!shouldRun)("integration: maib payment orders to suppliers (mock
     expect(matchLog.some((l) => (l.details as Record<string, unknown>).linked === true)).toBe(true);
   });
 
+  it("an answer that cannot be saved (id clash) → send_unknown with the id kept; the next order is still posted once", async () => {
+    const posts: string[] = [];
+    const fetchImpl = (async (url: string | URL | Request) => {
+      const u = String(url);
+      if (u.endsWith("/connect/token")) return new Response(JSON.stringify({ access_token: "t", expires_in: 3600 }), { status: 200 });
+      posts.push(u);
+      return new Response(`<root><INSTRUCTION_ID>${s1Instruction}</INSTRUCTION_ID></root>`, { status: 200 });
+    }) as typeof fetch;
+    const r = await createSupplierPayments({ submitId: sid(), invoiceIds: [inv.C!, inv.D!], actor }, { config: CONFIG, fetchImpl });
+    expect(r.orders).toHaveLength(2);
+    expect(posts.filter((p) => p.endsWith(ORDINARY))).toHaveLength(2);
+    for (const o of r.orders) {
+      expect(o.status).toBe("send_unknown");
+      expect(o.error).toContain(s1Instruction);
+    }
+  });
+
   it("routes: accountant and studio admin cannot create / review / refresh; accountant reads the list", async () => {
     const body = { submitId: sid(), invoiceIds: [inv.C!] };
     for (const cookie of [accountantCookie, adminCookie]) {
