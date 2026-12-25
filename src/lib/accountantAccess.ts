@@ -39,6 +39,8 @@ const READ_PATTERNS: readonly RegExp[] = [
   // Stage 3: «Разбор по поставщикам» + «К оплате» (read-only; rules, cutoff, confirms, term stay super admin)
   /^\/api\/admin\/bookkeeping\/purchase-review$/,
   /^\/api\/admin\/bookkeeping\/payables$/,
+  // Stage 4: «Платёжки» list (creating, review, refresh, cancel, BIC stay super admin: POST / PUT → refused)
+  /^\/api\/admin\/bookkeeping\/supplier-payments$/,
   // Сверка
   /^\/api\/admin\/bank-statements$/,
   new RegExp(`^/api/admin/bank-statements/${SEG}$`),

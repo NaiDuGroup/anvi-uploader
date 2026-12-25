@@ -10,6 +10,7 @@ import {
   pickStatementAccounts,
   planStatementRequests,
   postMaibXml,
+  postMaibXmlOnce,
   resetMaibTokenCache,
   type MaibApiPath,
 } from "./client";
@@ -58,6 +59,13 @@ describe("config", () => {
     expect(test.ssoBase).toBe("https://test-business-sso.maib.md");
     expect(test.apiBase).toBe("https://test-bb-transfers-gateway.maib.md");
     expect(test.actualDate).toBe("Y");
+    // Local fake bank: loopback only.
+    const mock = getMaibApiConfig({ MAIB_API_CLIENT_ID: "a", MAIB_API_CLIENT_SECRET: "b", MAIB_API_ENV: "mock", MAIB_API_MOCK_URL: "http://127.0.0.1:4010/" })!;
+    expect(mock.apiBase).toBe("http://127.0.0.1:4010");
+    expect(mock.ssoBase).toBe("http://127.0.0.1:4010");
+    for (const url of ["https://business-api.maib.md", "http://10.0.0.5:4010", "", "ftp://127.0.0.1"]) {
+      expect(getMaibApiConfig({ MAIB_API_CLIENT_ID: "a", MAIB_API_CLIENT_SECRET: "b", MAIB_API_ENV: "mock", MAIB_API_MOCK_URL: url })).toBeNull();
+    }
   });
 
   it("auto import needs keys AND MAIB_API_AUTO_IMPORT=1", () => {
@@ -290,13 +298,50 @@ describe("postMaibXml errors", () => {
     await expect(call((_, i) => (i === 0 ? TOKEN_OK() : res(200, "not xml"))).run()).rejects.toMatchObject({ kind: "bad_response" });
   });
 
-  it("refuses any path outside the read-only allow-list (no transfers / payments)", async () => {
+  it("allow-list: statements + ONLY the ordinary MDL transfer and its state query", () => {
+    expect([...MAIB_ALLOWED_API_PATHS].sort()).toEqual(
+      [
+        "/api/account-statement-queries",
+        "/api/customer-accounts-queries",
+        "/api/transfers/mdl/ordinary",
+        "/api/transfers/state-queries",
+      ].sort(),
+    );
+    expect(MAIB_ALLOWED_API_PATHS.filter((p) => /transfer|payment/i.test(p))).toEqual([
+      "/api/transfers/mdl/ordinary",
+      "/api/transfers/state-queries",
+    ]);
+  });
+
+  it("refuses every other transfer / payment path (between accounts, treasury, FX, signing …)", async () => {
+    const refused = [
+      "/api/transfers/create",
+      "/api/transfers/mdl/between-accounts",
+      "/api/transfers/mdl/treasury",
+      "/api/transfers/fx/ordinary",
+      "/api/transfers/details-queries",
+      "/api/transfers/mdl/ordinary/sign",
+      "/api/payments",
+    ];
+    for (const path of refused) {
+      const { fetchImpl, calls } = mockFetch(() => TOKEN_OK());
+      await expect(postMaibXml({ config: CONFIG, fetchImpl }, path as MaibApiPath, "<root />")).rejects.toThrow(/not allowed/);
+      await expect(postMaibXmlOnce({ config: CONFIG, fetchImpl }, path as MaibApiPath, "<root />")).rejects.toThrow(/not allowed/);
+      expect(calls).toHaveLength(0);
+    }
+  });
+
+  it("creating a transfer is refused through the retrying postMaibXml (only postMaibXmlOnce)", async () => {
     const { fetchImpl, calls } = mockFetch(() => TOKEN_OK());
-    await expect(
-      postMaibXml({ config: CONFIG, fetchImpl }, "/api/transfers/create" as MaibApiPath, "<root />"),
-    ).rejects.toThrow(/not allowed/);
+    await expect(postMaibXml({ config: CONFIG, fetchImpl }, "/api/transfers/mdl/ordinary", "<root />")).rejects.toThrow(/postMaibXmlOnce/);
     expect(calls).toHaveLength(0);
-    expect(MAIB_ALLOWED_API_PATHS.some((p) => /transfer|payment/i.test(p))).toBe(false);
+  });
+
+  it("postMaibXmlOnce: a 401 is returned, never retried", async () => {
+    const { fetchImpl, calls } = mockFetch((c) => (c.url.endsWith("/connect/token") ? TOKEN_OK() : res(401, "")));
+    const r = await postMaibXmlOnce({ config: CONFIG, fetchImpl }, "/api/transfers/mdl/ordinary", "<root />");
+    expect(r.status).toBe(401);
+    expect(calls.filter((c) => c.url.endsWith("/api/transfers/mdl/ordinary"))).toHaveLength(1);
   });
 });
 

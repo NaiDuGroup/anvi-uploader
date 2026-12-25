@@ -33,6 +33,8 @@ const EXPECTED_ALLOWED = [
   // Stage 3: «К оплате» + «Разбор по поставщикам» (read-only; rules, cutoff, bulk confirm and term stay super admin).
   "GET /api/admin/bookkeeping/payables",
   "GET /api/admin/bookkeeping/purchase-review",
+  // Stage 4: «Платёжки» list only (create / review / refresh / cancel / BIC stay super admin).
+  "GET /api/admin/bookkeeping/supplier-payments",
   "GET /api/admin/bookkeeping/today",
   "GET /api/admin/file-by-key",
   "GET /api/admin/fiscal-invoices",
