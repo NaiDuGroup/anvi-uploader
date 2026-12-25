@@ -68,7 +68,7 @@ export default function BookkeepingLayoutClient({
           </div>
 
           <nav
-            className="inline-flex w-full overflow-x-auto rounded-xl border border-gray-200 bg-gray-50 p-1 sm:w-auto"
+            className="inline-flex w-full overflow-x-auto rounded-xl border border-gray-200 bg-gray-50 p-1 sm:w-auto lg:shrink-0"
             aria-label={t.admin.navBookkeeping}
           >
             {TABS.map((tab) => {

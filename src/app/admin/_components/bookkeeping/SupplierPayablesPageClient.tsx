@@ -384,12 +384,13 @@ function SupplierCard({
               </span>
             ) : null}
           </span>
-          <span className="flex gap-1.5">
+          {/* Wraps on a narrow phone instead of pushing «Карточка» past the edge. */}
+          <span className="flex flex-wrap gap-1.5">
             <Button size="sm" variant="outline" className="min-h-10 flex-1 sm:h-8 sm:min-h-0" onClick={() => void copy()}>
               <Copy className="mr-1 h-4 w-4" aria-hidden />
               {P.copy}
             </Button>
-            <Button size="sm" variant="ghost" className="min-h-10 sm:h-8 sm:min-h-0" asChild>
+            <Button size="sm" variant="ghost" className="min-h-10 flex-1 sm:h-8 sm:min-h-0 sm:flex-none" asChild>
               <Link href={firmCardHref(s.idno, "suppliers", "supplier-match")} aria-label={`${P.card}: ${s.name}`}>
                 {P.card}
                 <ChevronRight className="ml-0.5 h-4 w-4" aria-hidden />
