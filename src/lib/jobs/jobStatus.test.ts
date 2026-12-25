@@ -166,7 +166,7 @@ describe("«Данные обновлены» items", () => {
       now,
     );
     expect(d.tone).toBe("ok");
-    expect(d.title).toBe("Последняя попытка 25.12 10:00 не прошла: timeout");
+    expect(d.title).toBe("Последняя попытка 25.12 10:00 не прошла: прервано (таймаут)");
   });
   it("killed run: amber dot via lastRunOk=false, localized «оборвана» in the tooltip", () => {
     const s = {
