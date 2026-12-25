@@ -450,7 +450,7 @@ function TermLine({ days, canEdit, P, onSaved }: { days: number; canEdit: boolea
   const [busy, setBusy] = useState(false);
   async function save() {
     const n = Number(text);
-    if (!Number.isInteger(n) || n < 0 || n > 365) {
+    if (!Number.isInteger(n) || n < 1 || n > 365) {
       toast.error(P.term.invalid);
       return;
     }
@@ -477,7 +477,7 @@ function TermLine({ days, canEdit, P, onSaved }: { days: number; canEdit: boolea
         <>
           <Input
             type="number"
-            min={0}
+            min={1}
             max={365}
             value={text}
             onChange={(e) => setText(e.target.value)}

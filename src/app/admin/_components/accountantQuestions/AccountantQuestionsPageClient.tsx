@@ -9,7 +9,7 @@ import { canManageAccountantQuestions, isAccountant } from "@/lib/roles";
 import { cn } from "@/lib/utils";
 import { QuestionCard } from "./QuestionCard";
 import { QuestionFormDialog } from "./QuestionDialogs";
-import { useAccountantQuestions } from "./questionsApi";
+import { useAccountantQuestionCounts, useAccountantQuestions } from "./questionsApi";
 
 /** «Бухгалтерия → Вопросы бухгалтеру». */
 export default function AccountantQuestionsPageClient({ role }: { role: string }) {
@@ -17,8 +17,21 @@ export default function AccountantQuestionsPageClient({ role }: { role: string }
   const L = getAccountantQuestionLabels(locale);
   const accountant = isAccountant(role);
   const canManage = canManageAccountantQuestions(role);
-  // The accountant starts on what waits for them, the owner on what waits for the owner.
-  const [filter, setFilter] = useState<QuestionFilter>(accountant ? "open" : "answered");
+  // Starts on the open questions; the owner goes to «Отвечены» only when answers wait there
+  // (never onto an empty «Отвечены (0)» while questions are open).
+  const [filter, setFilterState] = useState<QuestionFilter>("open");
+  const [picked, setPicked] = useState(false);
+  const setFilter = (f: QuestionFilter) => {
+    setPicked(true);
+    setFilterState(f);
+  };
+  const { data: summary } = useAccountantQuestionCounts(!accountant);
+  const answeredWaiting = summary?.counts.answered ?? 0;
+  if (!accountant && !picked && answeredWaiting > 0 && filter === "open") {
+    // Adjusted while rendering (no effect): once, before the user picks a tab.
+    setPicked(true);
+    setFilterState("answered");
+  }
   const [creating, setCreating] = useState(false);
   const { data, error, isLoading } = useAccountantQuestions(filter);
   const counts = data?.counts;

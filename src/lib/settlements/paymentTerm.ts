@@ -11,11 +11,13 @@ import { chisinauDaysSince } from "./debtAge";
 
 export const DEFAULT_PAYMENT_TERM_DAYS = 14;
 export const MAX_PAYMENT_TERM_DAYS = 365;
+/** A term of 0 days would make every invoice overdue the day it is issued. */
+export const MIN_PAYMENT_TERM_DAYS = 1;
 
 /** Validated term (bad / missing values fall back to the default). */
 export function normalizePaymentTermDays(raw: unknown): number {
   const n = typeof raw === "string" && raw.trim() !== "" ? Number(raw) : raw;
-  return typeof n === "number" && Number.isInteger(n) && n >= 0 && n <= MAX_PAYMENT_TERM_DAYS
+  return typeof n === "number" && Number.isInteger(n) && n >= MIN_PAYMENT_TERM_DAYS && n <= MAX_PAYMENT_TERM_DAYS
     ? n
     : DEFAULT_PAYMENT_TERM_DAYS;
 }

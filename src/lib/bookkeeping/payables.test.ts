@@ -22,7 +22,9 @@ describe("supplier payment term", () => {
     expect(DEFAULT_SUPPLIER_TERM_DAYS).toBe(30);
     expect(normalizeSupplierTermDays(undefined)).toBe(30);
     expect(normalizeSupplierTermDays("45")).toBe(45);
-    expect(normalizeSupplierTermDays(0)).toBe(0);
+    // A term must be at least 1 day (QA #20).
+    expect(normalizeSupplierTermDays(0)).toBe(30);
+    expect(normalizeSupplierTermDays(1)).toBe(1);
     expect(normalizeSupplierTermDays(-1)).toBe(30);
     expect(normalizeSupplierTermDays(400)).toBe(30);
     expect(normalizeSupplierTermDays(1.5)).toBe(30);

@@ -11,7 +11,7 @@ import type { Locale } from "@/lib/i18n/types";
 import { MAX_CARRY_MONTHS, shiftMonths, type CutoverDto } from "@/lib/settlements/cutover";
 import { formatCutoverWindow, type CutoverLabels } from "@/lib/settlements/labels";
 import { getBookkeepingLabels } from "@/lib/bookkeeping/labels";
-import { DEFAULT_PAYMENT_TERM_DAYS, MAX_PAYMENT_TERM_DAYS } from "@/lib/settlements/paymentTerm";
+import { DEFAULT_PAYMENT_TERM_DAYS, MAX_PAYMENT_TERM_DAYS, MIN_PAYMENT_TERM_DAYS } from "@/lib/settlements/paymentTerm";
 import useSWR from "swr";
 import { fetcher } from "@/lib/swr/fetcher";
 import { getReminderLabels } from "@/lib/bookkeeping/reminderLabels";
@@ -128,7 +128,7 @@ function CutoverDialog({
 
   const n = Number(months);
   const term = Number(termText);
-  const termValid = termText.trim() !== "" && Number.isInteger(term) && term >= 0 && term <= MAX_PAYMENT_TERM_DAYS;
+  const termValid = termText.trim() !== "" && Number.isInteger(term) && term >= MIN_PAYMENT_TERM_DAYS && term <= MAX_PAYMENT_TERM_DAYS;
   const iv = Number(intervalText);
   const intervalValid = !rem || (intervalText.trim() !== "" && Number.isInteger(iv) && iv >= 1 && iv <= MAX_REMINDER_INTERVAL_DAYS);
   const valid =
@@ -208,7 +208,7 @@ function CutoverDialog({
           <Input
             type="number"
             inputMode="numeric"
-            min={0}
+            min={MIN_PAYMENT_TERM_DAYS}
             max={MAX_PAYMENT_TERM_DAYS}
             step={1}
             value={termText}

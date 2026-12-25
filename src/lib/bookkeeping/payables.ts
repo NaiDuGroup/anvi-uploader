@@ -17,11 +17,12 @@ import { chisinauDaysSince } from "@/lib/settlements/debtAge";
 
 export const DEFAULT_SUPPLIER_TERM_DAYS = 30;
 export const MAX_SUPPLIER_TERM_DAYS = 365;
+export const MIN_SUPPLIER_TERM_DAYS = 1;
 
 /** Validated term (bad / missing values fall back to 30). */
 export function normalizeSupplierTermDays(raw: unknown): number {
   const n = typeof raw === "string" && raw.trim() !== "" ? Number(raw) : raw;
-  return typeof n === "number" && Number.isInteger(n) && n >= 0 && n <= MAX_SUPPLIER_TERM_DAYS
+  return typeof n === "number" && Number.isInteger(n) && n >= MIN_SUPPLIER_TERM_DAYS && n <= MAX_SUPPLIER_TERM_DAYS
     ? n
     : DEFAULT_SUPPLIER_TERM_DAYS;
 }

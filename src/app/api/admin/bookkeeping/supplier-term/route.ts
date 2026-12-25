@@ -1,18 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireSuperAdmin } from "@/lib/settlements/guard";
 import { actorOf, writeAudit } from "@/lib/settlements/audit";
-import { MAX_SUPPLIER_TERM_DAYS } from "@/lib/bookkeeping/payables";
+import { MAX_SUPPLIER_TERM_DAYS, MIN_SUPPLIER_TERM_DAYS } from "@/lib/bookkeeping/payables";
 import { loadSupplierTermDays, saveSupplierTermDays } from "@/lib/settlements/paymentTermLoad";
 
 export const runtime = "nodejs";
 
-/** «Срок оплаты поставщикам»: `{ days: 0…365 }`. Super admin only (the value itself is in GET payables / today). */
+/** «Срок оплаты поставщикам»: `{ days: 1…365 }`. Super admin only (the value itself is in GET payables / today). */
 export async function PUT(request: NextRequest) {
   const g = await requireSuperAdmin();
   if ("response" in g) return g.response;
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
   const days = body?.days;
-  if (typeof days !== "number" || !Number.isInteger(days) || days < 0 || days > MAX_SUPPLIER_TERM_DAYS) {
+  if (typeof days !== "number" || !Number.isInteger(days) || days < MIN_SUPPLIER_TERM_DAYS || days > MAX_SUPPLIER_TERM_DAYS) {
     return NextResponse.json({ error: "invalid_term" }, { status: 400 });
   }
   try {

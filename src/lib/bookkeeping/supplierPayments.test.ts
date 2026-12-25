@@ -20,7 +20,7 @@ const sup = (over: Partial<PayableSupplier> = {}): PayableSupplier => ({
   owed: 1600,
   invoices: [
     { id: "i1", document: "EBF000580839", issueDate: "2026-02-19T00:00:00.000Z", total: 1000, left: 1000, toPay: 1000, days: 40, due: true },
-    { id: "i2", document: "EBF000640800", issueDate: "2026-02-23T00:00:00.000Z", total: 500.5, left: 500.5, toPay: 500, days: 36, due: true },
+    { id: "i2", document: "EBF000640800", issueDate: "2026-02-23T00:00:00.000Z", total: 500.5, left: 500.5, toPay: 500.5, days: 36, due: true },
   ],
   withoutInvoice: 0,
   oldestDays: 40,
@@ -138,6 +138,23 @@ describe("plan (server recomputation)", () => {
     // Amounts already in active orders of this supplier lower what the balance allows.
     const withActive = planPaymentOrders(base({ suppliers: [sup()], activeBySupplier: new Map([["1010600007382", 1000]]) }));
     expect(withActive.rows[0]!.available).toBe(600);
+  });
+
+  it("amount = «к оплате» shown for the selected invoices, not the whole firm balance (PRINTERRA, QA #11)", () => {
+    // Owed 4 444,75: the newest invoice takes 1 743,00, the oldest shows «2 701,75 из 5 048,75».
+    const s = sup({
+      owed: 4444.75,
+      invoices: [
+        { id: "old", document: "EBF000980637", issueDate: "2026-03-01T00:00:00.000Z", total: 5048.75, left: 5048.75, toPay: 2701.75, days: 60, due: true },
+        { id: "new", document: "EBG000000001", issueDate: "2026-04-01T00:00:00.000Z", total: 1743, left: 1743, toPay: 1743, days: 30, due: false },
+      ],
+    });
+    const only = planPaymentOrders(base({ suppliers: [s], invoiceIds: ["old"] })).rows[0]!;
+    expect(only.amount).toBe(2701.75);
+    expect(only.amountMode).toBe("balance");
+    expect(only.warnings).toContainEqual({ code: "owed_less", blocking: false, owed: 2701.75, selected: 5048.75 });
+    // Both selected: the whole balance.
+    expect(planPaymentOrders(base({ suppliers: [s], invoiceIds: ["old", "new"] })).rows[0]!.amount).toBe(4444.75);
   });
 
   it("no IBAN / bad IBAN / unknown BIC / zero amount block the row", () => {

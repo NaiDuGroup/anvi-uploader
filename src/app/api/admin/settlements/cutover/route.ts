@@ -4,7 +4,7 @@ import { actorOf, writeAudit } from "@/lib/settlements/audit";
 import { MAX_CARRY_MONTHS, shiftMonths } from "@/lib/settlements/cutover";
 import { loadCutoverSettings, saveCutoverSettings } from "@/lib/settlements/cutoverLoad";
 import { requireBookkeepingReader, requireSuperAdmin } from "@/lib/settlements/guard";
-import { MAX_PAYMENT_TERM_DAYS } from "@/lib/settlements/paymentTerm";
+import { MAX_PAYMENT_TERM_DAYS, MIN_PAYMENT_TERM_DAYS } from "@/lib/settlements/paymentTerm";
 import { loadPaymentTermDays, savePaymentTermDays } from "@/lib/settlements/paymentTermLoad";
 
 export const runtime = "nodejs";
@@ -17,7 +17,7 @@ export async function GET() {
   return NextResponse.json({ ...s, windowStart: shiftMonths(s.startDate, s.carryMonths), paymentTermDays });
 }
 
-/** `{ startDate: "YYYY-MM-DD", carryMonths: 0…24, paymentTermDays?: 0…365 }` — super admin only. */
+/** `{ startDate: "YYYY-MM-DD", carryMonths: 0…24, paymentTermDays?: 1…365 }` — super admin only. */
 export async function PUT(request: Request) {
   const g = await requireSuperAdmin();
   if ("response" in g) return g.response;
@@ -32,7 +32,7 @@ export async function PUT(request: Request) {
   const term = body.paymentTermDays;
   if (
     term !== undefined &&
-    (typeof term !== "number" || !Number.isInteger(term) || term < 0 || term > MAX_PAYMENT_TERM_DAYS)
+    (typeof term !== "number" || !Number.isInteger(term) || term < MIN_PAYMENT_TERM_DAYS || term > MAX_PAYMENT_TERM_DAYS)
   ) {
     return NextResponse.json({ error: "invalid_term" }, { status: 400 });
   }

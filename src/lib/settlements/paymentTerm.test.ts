@@ -19,7 +19,9 @@ describe("payment term", () => {
     expect(normalizePaymentTermDays(3.5)).toBe(14);
     expect(normalizePaymentTermDays(366)).toBe(14);
     expect(normalizePaymentTermDays("abc")).toBe(14);
-    expect(normalizePaymentTermDays(0)).toBe(0);
+    // A term must be at least 1 day (QA #20).
+    expect(normalizePaymentTermDays(0)).toBe(14);
+    expect(normalizePaymentTermDays(1)).toBe(1);
     expect(normalizePaymentTermDays(30)).toBe(30);
     expect(normalizePaymentTermDays("21")).toBe(21);
   });

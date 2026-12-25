@@ -294,17 +294,20 @@ export function planPaymentOrders(input: PlanInput): PaymentPlan {
     }));
     const invoicesCents = invoices.reduce((t, i) => t + cents(i.amount), 0);
     const availableCents = Math.max(0, cents(s.owed) - cents(input.activeBySupplier.get(s.idno) ?? 0));
-    // Default: never more than the balance says we owe (the same number «К оплате» shows);
-    // «по фактурам» pays every selected invoice in full when chosen.
+    // «К оплате» of the selected invoices — the very number the page shows and sums
+    // (`toPay`: what the balance still owes on each), capped by the firm balance less
+    // active orders. «по фактурам» pays every selected invoice in full when chosen.
+    const toPayCents = picked.reduce((t, i) => t + cents(i.toPay ?? i.left), 0);
+    const balanceCents = Math.min(toPayCents, availableCents);
     const mode: AmountMode =
       choice?.amountMode === "balance" || choice?.amountMode === "invoices"
         ? choice.amountMode
-        : availableCents < invoicesCents
+        : balanceCents < invoicesCents
           ? "balance"
           : "invoices";
-    const amountCents = mode === "balance" ? Math.min(invoicesCents, availableCents) : invoicesCents;
-    if (availableCents < invoicesCents) {
-      warnings.push({ code: "owed_less", blocking: false, owed: availableCents / 100, selected: invoicesCents / 100 });
+    const amountCents = mode === "balance" ? balanceCents : invoicesCents;
+    if (balanceCents < invoicesCents) {
+      warnings.push({ code: "owed_less", blocking: false, owed: balanceCents / 100, selected: invoicesCents / 100 });
     }
     if (amountCents <= 0) warnings.push({ code: "amount_zero", blocking: true });
 
