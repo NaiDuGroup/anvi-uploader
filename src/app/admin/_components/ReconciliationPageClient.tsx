@@ -49,6 +49,8 @@ import { MaibApiPanel } from "./MaibApiPanel";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 import { fuzzyReasonText } from "@/lib/reconciliation/fuzzyMatch";
 import { AdminConfirmDialog } from "./AdminConfirmDialog";
+import { patchQueuePage } from "@/lib/reconciliation/queuePatch";
+import type { SerializedBankTransaction } from "@/lib/reconciliation/serialize";
 
 type Loc = ReturnType<typeof useLanguageStore.getState>["locale"];
 type Labels = ReturnType<typeof getReconLabels>;
@@ -155,11 +157,24 @@ export default function ReconciliationPageClient({
     [L.filterAllDirections, L.filterCredits, L.filterDebits],
   );
 
-  const refreshAll = () => {
+  /**
+   * After any change. `changed`: the server's answer for one payment — the
+   * queue page shows it at once (a confirmed / ignored row goes away) while the
+   * full refetch, which recomputes every suggestion, runs behind.
+   */
+  const refreshAll = (
+    changed?: SerializedBankTransaction | null,
+    known: { hasOpenReceivables?: boolean } = {},
+  ): Promise<unknown> => {
     void mutateStatements();
-    void mutateQueue();
+    const queue = changed
+      ? mutateQueue((page) => patchQueuePage(page, changed, { everyStatus: Boolean(queuePayer), ...known }), {
+          revalidate: true,
+        })
+      : mutateQueue();
     void mutateLedger();
     onChanged?.();
+    return queue;
   };
 
   async function handleUpload(
@@ -230,7 +245,10 @@ export default function ReconciliationPageClient({
     }
   }
 
-  async function allocateRemainder(txId: string): Promise<boolean> {
+  /** `transaction`: the payment afterwards; `allocated` false = no open invoice of the payer took it. */
+  async function allocateRemainder(
+    txId: string,
+  ): Promise<{ transaction: SerializedBankTransaction | null; allocated: boolean }> {
     const res = await fetch(
       `/api/admin/bank-transactions/${txId}/allocate-remainder`,
       { method: "POST" },
@@ -249,7 +267,10 @@ export default function ReconciliationPageClient({
         ),
       );
     }
-    return !!data.remainder?.allocated;
+    return {
+      transaction: (data.transaction as SerializedBankTransaction | undefined) ?? null,
+      allocated: !!data.remainder?.allocated,
+    };
   }
 
   /** Old-payment row waiting for the «изменит входящее сальдо» confirm. */
@@ -283,20 +304,23 @@ export default function ReconciliationPageClient({
       );
       const data = await res.json();
       if (!res.ok) throw new Error(data?.error ?? L.actionFail);
-      const tx = data.transaction;
+      let tx = (data.transaction as SerializedBankTransaction | undefined) ?? null;
       const leftover =
         tx &&
         Number(tx.unallocatedAmount) > 0.005 &&
         tx.matchStatus === "SUGGESTED";
+      let hasOpenReceivables: boolean | undefined;
       // Prefer queue flag; if missing, still try — API no-ops when nothing open.
       if (leftover && row.hasOpenReceivables !== false) {
         try {
-          await allocateRemainder(row.transaction.id);
+          const rest = await allocateRemainder(row.transaction.id);
+          tx = rest.transaction ?? tx;
+          if (!rest.allocated) hasOpenReceivables = false;
         } catch {
           // Confirm already succeeded; leftover can still be allocated manually.
         }
       }
-      refreshAll();
+      refreshAll(tx, { hasOpenReceivables });
     } catch (err) {
       toast.error(err instanceof Error ? err.message : L.actionFail);
     } finally {
@@ -307,8 +331,8 @@ export default function ReconciliationPageClient({
   async function handleAllocateRemainder(txId: string) {
     setBusyTxId(txId);
     try {
-      await allocateRemainder(txId);
-      refreshAll();
+      const rest = await allocateRemainder(txId);
+      refreshAll(rest.transaction, rest.allocated ? {} : { hasOpenReceivables: false });
     } catch (err) {
       toast.error(err instanceof Error ? err.message : L.actionFail);
     } finally {
@@ -325,7 +349,8 @@ export default function ReconciliationPageClient({
         body: JSON.stringify({ ignore }),
       });
       if (!res.ok) throw new Error(L.actionFail);
-      refreshAll();
+      const data = await res.json().catch(() => null);
+      refreshAll((data?.transaction as SerializedBankTransaction | undefined) ?? null);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : L.actionFail);
     } finally {
@@ -345,7 +370,9 @@ export default function ReconciliationPageClient({
         method: "DELETE",
       });
       if (!res.ok) throw new Error(L.actionFail);
-      refreshAll();
+      // The row stays in the queue with new suggestions: keep the spinner until
+      // they are loaded instead of showing the old «Отменить» row again.
+      await refreshAll();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : L.actionFail);
     } finally {
