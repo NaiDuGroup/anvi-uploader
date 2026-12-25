@@ -24,6 +24,8 @@ export interface BookkeepingLabels {
     suppliersInvoices: string;
     suppliersReview: string;
     suppliersPayments: string;
+    /** Stage 4: maib payment orders created from «К оплате». */
+    suppliersOrders: string;
     docsSales: string;
     docsBank: string;
     docsStatements: string;
@@ -177,6 +179,7 @@ const RU: BookkeepingLabels = {
     suppliersInvoices: "Фактуры поставщиков",
     suppliersReview: "Разбор закупок",
     suppliersPayments: "Платежи поставщикам",
+    suppliersOrders: "Платёжки",
     docsSales: "Продажи",
     docsBank: "Операции банка",
     docsStatements: "Выписки",
@@ -329,6 +332,7 @@ const RO: BookkeepingLabels = {
     suppliersInvoices: "Facturi furnizori",
     suppliersReview: "Analiza achizițiilor",
     suppliersPayments: "Plăți către furnizori",
+    suppliersOrders: "Ordine de plată",
     docsSales: "Vânzări",
     docsBank: "Operațiuni bancare",
     docsStatements: "Extrase",
@@ -480,6 +484,7 @@ const EN: BookkeepingLabels = {
     suppliersInvoices: "Supplier invoices",
     suppliersReview: "Purchase review",
     suppliersPayments: "Supplier payments",
+    suppliersOrders: "Payment orders",
     docsSales: "Sales",
     docsBank: "Bank operations",
     docsStatements: "Statements",

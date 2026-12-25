@@ -120,6 +120,7 @@ export async function loadToday(now: Date = new Date()): Promise<TodayResponse> 
     suppliersDue: suppliers?.due ?? null,
     supplierTermDays: suppliers?.termDays,
     supplierPayments: suppliers ? suppliers.pendingCount : null,
+    supplierOrdersWaiting: suppliers ? suppliers.waitingOrders : null,
     now,
     paymentTermDays: internals.paymentTermDays,
     rows: report.rows,

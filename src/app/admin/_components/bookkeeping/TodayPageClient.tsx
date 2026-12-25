@@ -10,6 +10,7 @@ import { getBookkeepingLabels } from "@/lib/bookkeeping/labels";
 import { BOOKKEEPING_ROUTES as R, firmCardHref } from "@/lib/bookkeeping/nav";
 import type { TodayOverdueItem, TodayResponse } from "@/lib/bookkeeping/debtBook";
 import { getReminderLabels } from "@/lib/bookkeeping/reminderLabels";
+import { getSupplierPaymentLabels } from "@/lib/bookkeeping/supplierPaymentLabels";
 import { canSendDebtReminders, isAccountant } from "@/lib/roles";
 import { cn } from "@/lib/utils";
 import ReconciliationPageClient from "../ReconciliationPageClient";
@@ -27,6 +28,7 @@ export default function TodayPageClient({ role }: { role: string }) {
   const locale = useLanguageStore((s) => s.locale);
   const B = getBookkeepingLabels(locale);
   const T = B.today;
+  const SP = getSupplierPaymentLabels(locale);
   const money = useMoney(locale);
   const readOnly = isAccountant(role);
   const RL = getReminderLabels(locale);
@@ -197,7 +199,7 @@ export default function TodayPageClient({ role }: { role: string }) {
           countTone="bg-rose-100 text-rose-800"
           hint={T.suppliers.hint(data.supplierTermDays ?? 30)}
           emptyText={T.suppliers.empty}
-          empty={data.suppliersToPay !== null && data.suppliersToPay.count === 0}
+          empty={data.suppliersToPay !== null && data.suppliersToPay.count === 0 && !data.supplierOrdersWaiting?.count}
           href={`${R.suppliers}?filter=due`}
           hrefLabel={T.seeAll}
           aside={
@@ -206,6 +208,15 @@ export default function TodayPageClient({ role }: { role: string }) {
             ) : null
           }
         >
+          {data.supplierOrdersWaiting && data.supplierOrdersWaiting.count > 0 ? (
+            <Link
+              href={R.suppliersOrders}
+              className="mb-2 flex items-center justify-between gap-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 ring-1 ring-amber-200 hover:bg-amber-100"
+            >
+              <span>{SP.waitingLine(data.supplierOrdersWaiting.count, money(data.supplierOrdersWaiting.total))}</span>
+              <span aria-hidden>→</span>
+            </Link>
+          ) : null}
           {data.suppliersToPay ? (
             <ul className="-mx-2">
               {data.suppliersToPay.items.map((i) => (

@@ -28,6 +28,8 @@ import { bankDetailsText } from "@/lib/efactura/parseBankAccount";
 import { isAccountant, isSuperAdmin } from "@/lib/roles";
 import { cn } from "@/lib/utils";
 import { AdminConfirmDialog } from "../AdminConfirmDialog";
+import { SupplierPaymentDialog } from "./SupplierPaymentDialog";
+import { getSupplierPaymentLabels, type SupplierPaymentLabels } from "@/lib/bookkeeping/supplierPaymentLabels";
 import { ErrorLine, LoadingBlock, StatTile, useMoney } from "./ui";
 import { docDate } from "./PurchaseReviewPageClient";
 
@@ -65,6 +67,8 @@ export default function SupplierPayablesPageClient({ role }: { role: string }) {
   const debounced = useDebounce(query, 200);
   const [limit, setLimit] = useState(PAGE);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [payOpen, setPayOpen] = useState(false);
+  const SP = getSupplierPaymentLabels(locale);
 
   const suppliers = useMemo(() => data?.suppliers ?? [], [data]);
   const filtered = useMemo(() => {
@@ -75,6 +79,11 @@ export default function SupplierPayablesPageClient({ role }: { role: string }) {
     return sortPayables(list, sort);
   }, [suppliers, filter, sort, debounced]);
   const sel = useMemo(() => selectionTotal(suppliers, selected), [suppliers, selected]);
+  // Invoices that went into a payment order meanwhile drop out of the selection.
+  const selectedIds = useMemo(
+    () => suppliers.flatMap((s) => s.invoices.filter((i) => selected.has(i.id) && !i.order).map((i) => i.id)),
+    [suppliers, selected],
+  );
 
   // «#pending» (from «Сегодня»): scroll once loaded.
   const scrolled = useRef(false);
@@ -107,6 +116,15 @@ export default function SupplierPayablesPageClient({ role }: { role: string }) {
         <h1 className="text-xl font-bold tracking-tight text-gray-900 sm:text-2xl">{P.title}</h1>
         <p className="mt-1 text-sm text-gray-600">{P.intro}</p>
       </div>
+      {data.maibPayments.waiting.count > 0 ? (
+        <Link
+          href={BOOKKEEPING_ROUTES.suppliersOrders}
+          className="flex items-center justify-between gap-2 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900 ring-1 ring-amber-200 hover:bg-amber-100"
+        >
+          <span>{SP.waitingLine(data.maibPayments.waiting.count, money(data.maibPayments.waiting.total))}</span>
+          <ChevronRight className="h-4 w-4 shrink-0" aria-hidden />
+        </Link>
+      ) : null}
 
       <div className="grid grid-cols-1 gap-2 min-[420px]:grid-cols-2 lg:grid-cols-4">
         <StatTile
@@ -212,6 +230,7 @@ export default function SupplierPayablesPageClient({ role }: { role: string }) {
               selected={selected}
               onToggle={toggle}
               onlyDue={filter === "due"}
+              SP={SP}
             />
           ))}
         </ul>
@@ -241,19 +260,41 @@ export default function SupplierPayablesPageClient({ role }: { role: string }) {
                 <XIcon className="mr-1 h-4 w-4" aria-hidden />
                 {P.clear}
               </Button>
-              <span title={P.stage4} className="min-w-0">
-                <Button size="sm" className="h-auto min-h-10 w-full whitespace-normal py-1.5 leading-tight md:min-h-0" disabled aria-describedby="stage4-hint">
+              <span title={!data.maibPayments.configured ? SP.notConfigured : readOnly ? SP.list.readOnly : undefined} className="min-w-0">
+                <Button
+                  size="sm"
+                  className="h-auto min-h-10 w-full whitespace-normal py-1.5 leading-tight md:min-h-0"
+                  disabled={readOnly || !data.maibPayments.configured}
+                  aria-describedby={!data.maibPayments.configured ? "maib-hint" : undefined}
+                  onClick={() => setPayOpen(true)}
+                >
                   <Landmark className="mr-1 hidden h-4 w-4 shrink-0 sm:inline" aria-hidden />
-                  {P.createOrders}
+                  {SP.create}
                 </Button>
-                <span id="stage4-hint" className="sr-only">
-                  {P.stage4}
-                </span>
+                {!data.maibPayments.configured ? (
+                  <span id="maib-hint" className="sr-only">
+                    {SP.notConfigured}
+                  </span>
+                ) : null}
               </span>
             </span>
           </div>
         </div>
       ) : null}
+
+      <SupplierPaymentDialog
+        open={payOpen}
+        invoiceIds={selectedIds}
+        L={SP}
+        money={money}
+        onClose={(changed) => {
+          setPayOpen(false);
+          if (changed) {
+            setSelected(new Set());
+            void mutate();
+          }
+        }}
+      />
     </div>
   );
 }
@@ -265,6 +306,7 @@ function SupplierCard({
   selected,
   onToggle,
   onlyDue,
+  SP,
 }: {
   s: PayableSupplier;
   P: PayablesLabels;
@@ -272,9 +314,11 @@ function SupplierCard({
   selected: ReadonlySet<string>;
   onToggle: (ids: string[], on: boolean) => void;
   onlyDue: boolean;
+  SP: SupplierPaymentLabels;
 }) {
   const invoices = onlyDue ? s.invoices.filter((i) => i.due) : s.invoices;
-  const ids = invoices.map((i) => i.id);
+  // Invoices in an active maib payment order cannot be selected again.
+  const ids = invoices.filter((i) => !i.order).map((i) => i.id);
   const picked = ids.filter((id) => selected.has(id));
   const all = ids.length > 0 && picked.length === ids.length;
 
@@ -353,13 +397,19 @@ function SupplierCard({
               <label className="flex cursor-pointer items-center gap-2.5 px-3 py-2 text-sm hover:bg-gray-50/70">
                 <input
                   type="checkbox"
-                  className="h-4 w-4 shrink-0 accent-gray-900"
-                  checked={selected.has(i.id)}
+                  className="h-4 w-4 shrink-0 accent-gray-900 disabled:opacity-40"
+                  checked={selected.has(i.id) && !i.order}
+                  disabled={Boolean(i.order)}
                   onChange={(e) => onToggle([i.id], e.target.checked)}
                   aria-label={i.document}
                 />
                 <span className="min-w-0 flex-1">
                   <span className="font-medium text-gray-900">{i.document}</span>
+                  {i.order ? (
+                    <span className="ml-1.5 inline-block whitespace-nowrap rounded-full bg-amber-50 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 ring-1 ring-amber-200">
+                      {SP.inOrderChip(i.order.status)}
+                    </span>
+                  ) : null}
                   <span className="text-gray-500"> · {docDate(i.issueDate)}</span>
                   {i.days !== null ? (
                     <span className={cn("ml-1.5 whitespace-nowrap text-xs", i.due ? "font-medium text-amber-700" : "text-gray-500")}>

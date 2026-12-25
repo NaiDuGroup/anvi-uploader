@@ -386,6 +386,8 @@ export interface TodayResponse {
   purchasesToReview: { count: number; suppliers?: number; withoutRule?: number };
   /** «Оплаты поставщикам на подтверждение» (payments with suggested invoice links); null = not built. */
   supplierPayments?: { count: number } | null;
+  /** Stage 4: maib payment orders waiting for the owner's signature. */
+  supplierOrdersWaiting?: { count: number; total: number } | null;
   questions: { open: number; answered: number };
 }
 
@@ -426,6 +428,7 @@ export function buildToday(input: {
   suppliersDue?: ReadonlyArray<{ idno: string; name: string; dueAmount: number; oldestDays: number | null; dueCount: number }> | null;
   supplierTermDays?: number;
   supplierPayments?: number | null;
+  supplierOrdersWaiting?: { count: number; total: number } | null;
   /** Reminder state; omitted = nobody reminded, nobody paused, interval 7. */
   reminders?: { last: ReadonlyMap<string, LastReminder>; paused: ReadonlySet<string>; intervalDays: number };
 }): TodayResponse {
@@ -515,6 +518,7 @@ export function buildToday(input: {
     ...(input.supplierPayments !== undefined
       ? { supplierPayments: input.supplierPayments === null ? null : { count: input.supplierPayments } }
       : {}),
+    ...(input.supplierOrdersWaiting !== undefined ? { supplierOrdersWaiting: input.supplierOrdersWaiting } : {}),
     questions: input.questions,
   };
 }

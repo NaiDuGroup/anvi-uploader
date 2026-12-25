@@ -11,6 +11,8 @@ export const BOOKKEEPING_ROUTES = {
   clients: `${BK}/clients`,
   clientsChecks: `${BK}/clients/checks`,
   suppliers: `${BK}/suppliers`,
+  /** Stage 4: «Платёжки» (maib payment orders). */
+  suppliersOrders: `${BK}/suppliers/payment-orders`,
   /** Stage 3: «Разбор закупок по поставщикам» (default of the purchases area). */
   suppliersReview: `${BK}/purchases`,
   /** Per-invoice list («Фактуры поставщиков»); one invoice stays `${BK}/purchases/[id]`. */

@@ -20,7 +20,8 @@ const ITEMS: Record<Section, Item[]> = {
     { href: R.clientsChecks, label: (L) => L.sub.clientsChecks, match: under(R.clientsChecks) },
   ],
   suppliers: [
-    { href: R.suppliers, label: (L) => L.sub.suppliersDebts, match: under(R.suppliers) },
+    { href: R.suppliers, label: (L) => L.sub.suppliersDebts, match: (p) => under(R.suppliers)(p) && !under(R.suppliersOrders)(p) },
+    { href: R.suppliersOrders, label: (L) => L.sub.suppliersOrders, match: under(R.suppliersOrders) },
     { href: R.suppliersReview, label: (L) => L.sub.suppliersReview, match: exact(R.suppliersReview) },
     {
       href: R.suppliersInvoices,
