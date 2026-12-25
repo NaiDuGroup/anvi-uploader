@@ -108,6 +108,9 @@ export interface PayablesLabels {
   oldest: (days: number) => string;
   days: (n: number) => string;
   dueBadge: string;
+  /** Invoice before «Дата начала учёта» (part of the opening balance). */
+  beforeStartChip: string;
+  beforeStartHint: string;
   partOf: (part: string, total: string) => string;
   withoutInvoice: (amount: string) => string;
   noIban: string;
@@ -265,6 +268,8 @@ const ru: { review: SupplierReviewLabels; pay: PayablesLabels } = {
     oldest: (d) => `ждёт ${d} ${ruPlural(d, "день", "дня", "дней")}`,
     days: (n) => `${n} ${ruPlural(n, "день", "дня", "дней")}`,
     dueBadge: "пора платить",
+    beforeStartChip: "до учёта",
+    beforeStartHint: "Фактура до даты начала учёта: её неоплаченная часть вошла во входящее сальдо",
     partOf: (p, t) => `${p} из ${t}`,
     withoutInvoice: (a) => `Ещё ${a} — без фактуры в списке (начальное сальдо или фактуры до начала учёта)`,
     noIban: "IBAN не найден в фактурах",
@@ -419,6 +424,8 @@ const ro: typeof ru = {
     oldest: (d) => `așteaptă ${d} zile`,
     days: (n) => `${n} zile`,
     dueBadge: "de plătit",
+    beforeStartChip: "înainte de evidență",
+    beforeStartHint: "Factură dinaintea începutului evidenței: partea neachitată a intrat în soldul inițial",
     partOf: (p, t) => `${p} din ${t}`,
     withoutInvoice: (a) => `Încă ${a} — fără factură în listă (sold inițial sau facturi înainte de evidență)`,
     noIban: "IBAN negăsit în facturi",
@@ -573,6 +580,8 @@ const en: typeof ru = {
     oldest: (d) => `waiting ${d} days`,
     days: (n) => `${n} ${enPl(n, "day", "days")}`,
     dueBadge: "time to pay",
+    beforeStartChip: "before start",
+    beforeStartHint: "Invoice before the accounting start: its unpaid part is in the opening balance",
     partOf: (p, t) => `${p} of ${t}`,
     withoutInvoice: (a) => `Another ${a} — without a listed invoice (opening balance or invoices before the start date)`,
     noIban: "IBAN not found in the invoices",

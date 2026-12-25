@@ -418,7 +418,15 @@ function SupplierCard({
                       {SP.inOrderChip(i.order.status)}
                     </span>
                   ) : null}
-                  <span className="text-gray-500"> · {docDate(i.issueDate)}</span>
+                  <span className="text-gray-500"> · {docDate(i.issueDate)}</span>{" "}
+                  {i.beforeStart ? (
+                    <span
+                      className="ml-1 inline-block whitespace-nowrap rounded-full bg-gray-100 px-1.5 py-0.5 text-[11px] font-medium text-gray-600"
+                      title={P.beforeStartHint}
+                    >
+                      {P.beforeStartChip}
+                    </span>
+                  ) : null}
                   {i.days !== null ? (
                     <span className={cn("ml-1.5 whitespace-nowrap text-xs", i.due ? "font-medium text-amber-700" : "text-gray-500")}>
                       {P.days(i.days)}

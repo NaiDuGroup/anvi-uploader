@@ -7,6 +7,7 @@ import { getOrCreateCompanyProfile } from "@/lib/invoice/companyProfile";
 import { loadOperationalIdnos } from "@/lib/reconciliation/operational";
 import { loadSupplierBankAccounts } from "@/lib/purchasing/supplierBankAccounts";
 import { isBeforeStart, type Cutover } from "@/lib/settlements/cutover";
+import { dayKeyOf } from "@/lib/shop/report/period";
 import { computeSettlementsReportFull, type SettlementsInternals } from "@/lib/settlements/load";
 import { loadSupplierTermDays } from "@/lib/settlements/paymentTermLoad";
 import {
@@ -92,14 +93,20 @@ export function payablesFromContexts(input: {
     if (row.balance >= -ZERO) continue;
     const ctx = input.ctxs.get(row.idno);
     const card = toSupplierCard(ctx, row.idno, input.cutover);
+    // Unpaid invoices from the carry-over window (before «Дата начала учёта») form the
+    // opening balance: they are listed too (chip «до учёта»), so the remainder can be paid
+    // by invoice instead of «без фактуры в списке» (LAMODA EBD000947300).
+    const windowStart = input.cutover?.windowStart ?? null;
+    const inWindow = (iso: string | null) => !!windowStart && !!iso && dayKeyOf(new Date(iso)) >= windowStart;
     const open: PayableInvoiceInput[] = card.invoices
-      .filter((i) => i.status === "unpaid" || i.status === "partial")
+      .filter((i) => i.status === "unpaid" || i.status === "partial" || (i.status === "before_start" && inWindow(i.issueDate)))
       .map((i) => ({
         id: i.id,
         document: i.document,
         issueDate: i.issueDate ? new Date(i.issueDate) : null,
         total: i.total,
         left: (cents(i.total) - cents(i.paid) - cents(i.creditOffset)) / 100,
+        ...(i.status === "before_start" ? { beforeStart: true } : {}),
       }));
     suppliers.push(
       buildPayableSupplier({

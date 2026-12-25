@@ -42,6 +42,8 @@ export interface PayableInvoiceInput {
   total: number;
   /** Not covered by confirmed links / credit notes (MDL, > 0). */
   left: number;
+  /** From the carry-over window before «Дата начала учёта» (part of the opening balance). */
+  beforeStart?: boolean;
 }
 
 export interface PayableInvoice {
@@ -58,6 +60,8 @@ export interface PayableInvoice {
   due: boolean;
   /** Stage 4: in an active maib payment order (not selectable again; not «пора платить»). */
   order?: PayableOrderRef | null;
+  /** Invoice from before «Дата начала учёта» behind the opening balance (chip «до учёта»). */
+  beforeStart?: boolean;
 }
 
 /** Active payment order an invoice is in. */
@@ -96,6 +100,7 @@ export function payableInvoices(
       toPay: mdl(part),
       days,
       due: isSupplierInvoiceDue(days, termDays),
+      ...(inv.beforeStart ? { beforeStart: true } : {}),
     });
   }
   picked.reverse();

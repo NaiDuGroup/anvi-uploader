@@ -54,6 +54,14 @@ describe("invoices behind a supplier debt", () => {
     expect(r.withoutInvoice).toBe(0);
   });
 
+  it("a carry-over invoice before the start fills the opening remainder and keeps its chip (LAMODA, QA #19)", () => {
+    const withOld = [{ id: "w", document: "EBD000947300", issueDate: day("2025-12-17"), total: 1116, left: 1116, beforeStart: true }, ...open];
+    const r = payableInvoices(withOld, 1800 + 1116, NOW, 30);
+    expect(r.withoutInvoice).toBe(0);
+    expect(r.invoices[0]).toMatchObject({ id: "w", toPay: 1116, beforeStart: true, due: true });
+    expect(r.invoices.slice(1).every((i) => !i.beforeStart)).toBe(true);
+  });
+
   it("an unlinked payment pays the oldest first: newest invoices stay to pay", () => {
     const r = payableInvoices(open, 600, NOW, 30);
     expect(r.invoices.map((i) => [i.id, i.toPay])).toEqual([
