@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseInvoiceXml } from "./parseInvoiceXml";
+import { interpretReceipt, parseInvoiceXml } from "./parseInvoiceXml";
 
 describe("parseInvoiceXml receipt settlement", () => {
   it("reads bon fiscal from <Notes> when AttachedDocuments is empty", () => {
@@ -56,5 +56,25 @@ describe("parseInvoiceXml document VAT", () => {
 
   it("falls back to line VAT when header VAT exceeds the total", () => {
     expect(parseInvoiceXml(doc("12333")).vatAmount).toBe("123.33");
+  });
+});
+
+describe("interpretReceipt: product names are not card payments", () => {
+  it("a goods line «name/HS code» with the word card is not a receipt", () => {
+    expect(interpretReceipt("Inkjet PVC card/39269092")).toEqual({
+      settledByReceipt: false,
+      receiptMethod: null,
+      receiptDate: null,
+    });
+  });
+
+  it("a real card note still counts", () => {
+    expect(interpretReceipt("card (12.05.2026)")).toMatchObject({ settledByReceipt: true, receiptMethod: "card" });
+    expect(interpretReceipt("card 19/03/2026")).toMatchObject({ settledByReceipt: true, receiptMethod: "card" });
+    expect(interpretReceipt("CARD")).toMatchObject({ settledByReceipt: true, receiptMethod: "card" });
+  });
+
+  it("a receipt marker wins even next to a goods code", () => {
+    expect(interpretReceipt("b/f 25.12.2025 card, hartie/48025690")).toMatchObject({ settledByReceipt: true, receiptMethod: "card" });
   });
 });

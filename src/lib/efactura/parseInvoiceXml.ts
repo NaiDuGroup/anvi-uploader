@@ -141,6 +141,9 @@ const RECEIPT_MARKERS: readonly RegExp[] = [
 /** Payment-method words that on their own also mean "collected at the counter". */
 const METHOD_MARKERS: readonly RegExp[] = [/\bnumerar\b/i, /\bcard\b/i];
 
+/** «name/39269092»: a goods line with its customs (HS) code — 6 to 10 digits after a slash. */
+const PRODUCT_LINE_RE = /\/\s*\d{6,10}\b/;
+
 const DATE_RE = /(\d{2})[.\-/](\d{2})[.\-/](\d{2,4})/g;
 
 function firstMarkerIndex(ref: string, patterns: readonly RegExp[]): number {
@@ -190,6 +193,11 @@ export function interpretReceipt(ref: string | null): {
   const receiptAt = firstMarkerIndex(ref, RECEIPT_MARKERS);
   const methodAt = firstMarkerIndex(ref, METHOD_MARKERS);
   if (receiptAt < 0 && methodAt < 0) {
+    return { settledByReceipt: false, receiptMethod: null, receiptDate: null };
+  }
+  // A bare payment word with no receipt marker inside a goods line («Inkjet PVC
+  // card/39269092»: name / customs code) is a product name, not a POS payment.
+  if (receiptAt < 0 && PRODUCT_LINE_RE.test(ref)) {
     return { settledByReceipt: false, receiptMethod: null, receiptDate: null };
   }
   const receiptMethod: "card" | "cash" | null = /\bcard\b/i.test(ref)
