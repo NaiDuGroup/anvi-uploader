@@ -2098,6 +2098,29 @@ model PurchaseInvoice {
   expenseCategory       String?   @map("expense_category")
   /// rule | manual: who set `expenseCategory` (a supplier rule only rewrites its own).
   expenseCategorySource String?   @map("expense_category_source")
+  /// efactura (default: discovered by the e-Factura sync) | paper («Бумажная накладная»: entered by
+  /// hand from photos of a paper invoice, `src/lib/purchasing/paperInvoices.ts`).
+  /// A paper row is stored with `eFacturaStatus = 3` (ACCEPTED_BUYER, see PAPER_EFACTURA_STATUS) so
+  /// every «live invoice» filter (ISSUED_EFACTURA_STATUSES / PURCHASE_BALANCE_STATUSES: balance,
+  /// supplier card, «Кому мы должны», FIFO, payment orders, «Итоги») counts it like a signed
+  /// e-Factura; the UI never shows that code for it (a «Бумажная» chip instead). Paper rows are
+  /// totals only, like `historical` ones: `historical = true`, `detailsFetchedAt` set, no rawXml,
+  /// no lines (never fetched, never in the stock review). The e-Factura sync / backfill never
+  /// update, overwrite or delete them.
+  source                String    @default("efactura")
+  /// Paper: storage keys of the photos / scans (uploads bucket, `paper-invoices/<idno>/…`, never expires).
+  paperPhotoKeys        String[]  @default([]) @map("paper_photo_keys")
+  paperNote             String?   @map("paper_note")
+  /// Paper: how VAT was entered — "20" | "8" | "0" | "none" (без НДС) | "amount" (typed sum).
+  paperVatMode          String?   @map("paper_vat_mode")
+  enteredById           String?   @map("entered_by_id")
+  enteredByName         String?   @map("entered_by_name")
+  enteredAt             DateTime? @map("entered_at")
+  /// Paper: checked by a person. Staff entry in the admin sets it at once; a future Telegram bot
+  /// entry leaves it null («на проверке») until a super admin presses «Верно».
+  reviewedAt            DateTime? @map("reviewed_at")
+  reviewedById          String?   @map("reviewed_by_id")
+  reviewedByName        String?   @map("reviewed_by_name")
   lastSyncedAt          DateTime  @default(now()) @map("last_synced_at")
   createdAt             DateTime  @default(now()) @map("created_at")
   updatedAt             DateTime  @updatedAt @map("updated_at")
@@ -2112,6 +2135,7 @@ model PurchaseInvoice {
   @@index([issueDate])
   @@index([historical, detailsFetchedAt])
   @@index([cashPaidAt])
+  @@index([source])
   @@map("purchase_invoices")
 }
 

@@ -212,6 +212,8 @@ export const CHECK_TYPES = [
   "receipt_early",
   /** One B/f receipt written on two or more of our invoices to the same buyer. */
   "receipt_shared",
+  /** A «Бумажная накладная» and an e-Factura of the same supplier, total (±0.01) and dates (±10 days). */
+  "paper_like_efactura",
 ] as const;
 
 /** «Проверить»: kinds of automatic signals. */
@@ -303,6 +305,10 @@ export interface LedgerEntry {
   openingSource?: "auto" | "manual" | null;
   /** card_payment_out: how it was attributed. */
   cardSource?: "alias" | "name" | "amount" | null;
+  /** purchase_invoice: «Бумажная накладная» (entered from photos, not from e-Factura). */
+  paper?: boolean;
+  /** purchase_invoice (paper): not checked yet («на проверке»). */
+  paperPending?: boolean;
 }
 
 export interface OpeningBalanceDto {

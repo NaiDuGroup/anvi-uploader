@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { PaperInvoiceDto } from "./paperInvoices";
 import {
   PurchaseInvoiceStatus,
   PurchaseLineStatus,
@@ -27,6 +28,10 @@ export type PurchaseInvoiceListItem = {
   lineCounts: PurchaseLineCounts;
   /** «Взаиморасчёты»: confirmed payment links / B/f receipt; absent when unknown. */
   paymentStatus?: "paid" | "partial" | "unpaid" | "receipt" | "cash" | "credit" | null;
+  /** efactura | paper («Бумажная накладная», entered from photos). */
+  source?: "efactura" | "paper";
+  /** Paper: not checked yet («на проверке»). */
+  paperPending?: boolean;
 };
 
 export type PurchaseSyncResult = {
@@ -141,6 +146,8 @@ export type PurchaseInvoiceDetailResponse = {
   referencedTargets: StockTargetOption[];
   /** Receipt cost basis: true = with VAT (legacy), false = ex-VAT. */
   costsIncludeVat: boolean;
+  /** «Бумажная накладная»: photos, note, payment, who entered / checked it (paper rows only). */
+  paper?: PaperInvoiceDto | null;
 };
 
 export const postLineBodySchema = z

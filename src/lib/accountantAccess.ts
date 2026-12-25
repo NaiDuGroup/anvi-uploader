@@ -73,8 +73,10 @@ const READ_PATTERNS: readonly RegExp[] = [
   /^\/api\/admin\/suppliers\/payments$/,
   /^\/api\/admin\/purchase-invoices$/,
   new RegExp(`^/api/admin/purchase-invoices/${SEG}$`),
+  // «Бумажная накладная» (edit / delete / «Верно» are writes → refused)
+  /^\/api\/admin\/purchase-invoices\/paper\/(?!suppliers$|photos$)[^/]+$/,
   /^\/api\/admin\/supplier-mappings$/,
-  // POS receipt photos (route itself limits the accountant to `receipts/` keys)
+  // POS receipt + paper invoice photos (route itself limits the accountant to `receipts/` / `paper-invoices/` keys)
   /^\/api\/admin\/file-by-key$/,
   // Вопросы бухгалтеру
   /^\/api\/admin\/accountant-questions$/,

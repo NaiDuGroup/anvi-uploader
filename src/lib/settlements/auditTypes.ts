@@ -61,6 +61,11 @@ export const AUDIT_ACTIONS = [
   "supplier_payment_status",
   /** Stage 4: a BIC typed by hand for a supplier's bank account. */
   "supplier_bic_set",
+  /** «Бумажная накладная»: a paper supplier invoice entered / edited / deleted / checked («Верно»). */
+  "paper_invoice_create",
+  "paper_invoice_update",
+  "paper_invoice_delete",
+  "paper_invoice_confirm",
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];

@@ -21,6 +21,7 @@ import { unifiedVariantUnit } from "./unifiedStockTarget";
 import { isConfidentMapping } from "./supplierRules";
 import { applyPoliciesToInvoices } from "./supplierRulesApply";
 import { rememberSupplierBankAccount } from "./supplierBankAccounts";
+import { PAPER_SOURCE } from "./paperInvoiceCore";
 
 /** Incoming statuses worth importing: sent to us, and signed by us. */
 export const INCOMING_STATUSES: readonly number[] = [
@@ -93,6 +94,15 @@ export function purchaseReceiptFromXml(
     receiptSettledAt: settledAt,
     receiptCheckedAt: new Date(),
   };
+}
+
+/** `seria|number` of every «Бумажная накладная»: the e-Factura sync / backfill skip these keys. */
+export async function loadPaperKeys(): Promise<Set<string>> {
+  const rows = await prisma.purchaseInvoice.findMany({
+    where: { source: PAPER_SOURCE },
+    select: { seria: true, number: true },
+  });
+  return new Set(rows.map((r) => `${r.seria}|${r.number}`));
 }
 
 async function storeInvoiceDetails(
@@ -313,7 +323,10 @@ export async function syncPurchaseInvoices(
   }, shouldStop);
   result.discovered = identities.length;
 
+  // «Бумажные накладные» are ours: the sync never updates, overwrites or deletes them.
+  const paperKeys = await loadPaperKeys();
   for (const id of identities) {
+    if (paperKeys.has(`${id.seria}|${id.number}`)) continue;
     await prisma.purchaseInvoice.upsert({
       where: { seria_number: { seria: id.seria, number: id.number } },
       create: { seria: id.seria, number: id.number, eFacturaStatus: id.status },
@@ -323,7 +336,7 @@ export async function syncPurchaseInvoices(
 
   // Backfilled history fetches its own totals and never gets lines.
   const pending = await prisma.purchaseInvoice.findMany({
-    where: { detailsFetchedAt: null, historical: false },
+    where: { detailsFetchedAt: null, historical: false, source: { not: PAPER_SOURCE } },
     orderBy: { createdAt: "asc" },
     select: { id: true, seria: true, number: true },
   });
@@ -356,6 +369,7 @@ export async function syncPurchaseInvoices(
   const openWhere = {
     detailsFetchedAt: { not: null },
     historical: false,
+    source: { not: PAPER_SOURCE },
     lines: {
       some: { status: { in: [PurchaseLineStatus.Unmatched, PurchaseLineStatus.Suggested] } },
     },

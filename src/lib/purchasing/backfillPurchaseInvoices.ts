@@ -10,6 +10,7 @@ import {
   type InvoiceIdentity,
 } from "./syncPurchaseInvoices";
 import { PurchaseInvoiceStatus } from "./types";
+import { PAPER_SOURCE } from "./paperInvoiceCore";
 
 const DAY_MS = 86_400_000;
 
@@ -156,7 +157,7 @@ export async function backfillPurchaseInvoices(options: {
 
   if (found.size > 0) {
     const existing = await prisma.purchaseInvoice.findMany({
-      select: { id: true, seria: true, number: true, eFacturaStatus: true },
+      select: { id: true, seria: true, number: true, eFacturaStatus: true, source: true },
     });
     const byKey = new Map(existing.map((e) => [key(e.seria, e.number), e]));
     const fresh: InvoiceIdentity[] = [];
@@ -164,6 +165,9 @@ export async function backfillPurchaseInvoices(options: {
       const row = byKey.get(k);
       if (!row) {
         fresh.push(id);
+      } else if (row.source === PAPER_SOURCE) {
+        // «Бумажная накладная» with the same key: ours, never touched by the backfill.
+        continue;
       } else if (row.eFacturaStatus !== id.status) {
         await prisma.purchaseInvoice.update({
           where: { id: row.id },
@@ -189,7 +193,7 @@ export async function backfillPurchaseInvoices(options: {
 
   // 2. Totals — one XML per invoice; header only, no lines.
   const pending = await prisma.purchaseInvoice.findMany({
-    where: { historical: true, detailsFetchedAt: null },
+    where: { historical: true, detailsFetchedAt: null, source: { not: PAPER_SOURCE } },
     orderBy: { lastSyncedAt: "asc" },
     select: { id: true, seria: true, number: true },
   });

@@ -434,6 +434,7 @@ const RU: SettlementExtraLabels = {
       stale_link: "Устаревшая привязка",
       receipt_early: "Чек раньше фактуры",
       receipt_shared: "Один чек на две фактуры",
+      paper_like_efactura: "Бумажная накладная похожа на e-Factura",
     },
     text: (s, money, date) => {
       const docList = docsOf(s);
@@ -467,6 +468,8 @@ const RU: SettlementExtraLabels = {
           return `Фактура ${s.documents[0] ?? ""} от ${date(s.date)} на ${money(s.amount)} отмечена оплаченной чеком «${s.documents[1] ?? ""}» — чек на ${countRu(s.ageDays ?? 0, "день", "дня", "дней")} раньше фактуры. Если чек от другой продажи, настоящая оплата может висеть в «Деньги без фактуры».`;
         case "receipt_shared":
           return `Один и тот же чек «${s.documents[0] ?? ""}» указан в ${countRu(n, "фактуре", "фактурах", "фактурах")} (${s.documents.slice(1).join(", ")}) на ${money(s.amount)}. Проверьте, оплатил ли он их все.`;
+        case "paper_like_efactura":
+          return `Бумажная накладная ${s.documents[0] ?? ""} от ${date(s.date)} на ${money(s.amount)} похожа на e-Factura ${s.documents[1] ?? ""} того же поставщика (та же сумма, даты рядом). Если это одна поставка, она считается дважды — удалите бумажную накладную.`;
         case "stale_link":
           return `${n} ${pluralRu(n, "подтверждённая связь", "подтверждённые связи", "подтверждённых связей")} на ${money(s.amount)} больше не ${pluralRu(n, "действует", "действуют", "действуют")}: платёж теперь отнесён к другому поставщику или фактура отменена.${docList ? ` Фактуры: ${docList}` : ""} ${n === 1 ? "Она не учитывается — отвяжите её." : "Они не учитываются — отвяжите их."}`;
       }
@@ -486,6 +489,7 @@ const RU: SettlementExtraLabels = {
       stale_link: "Сопоставить оплаты",
       receipt_early: "Открыть карточку",
       receipt_shared: "Открыть карточку",
+      paper_like_efactura: "Открыть карточку",
     },
     open: "Открыть",
     dismiss: "Проверено",
@@ -614,6 +618,10 @@ const RU: SettlementExtraLabels = {
       supplier_payment_failed: "Платёжка не создана",
       supplier_payment_status: "Статус платёжки",
       supplier_bic_set: "BIC поставщика",
+      paper_invoice_create: "Добавил бумажную накладную",
+      paper_invoice_update: "Изменил бумажную накладную",
+      paper_invoice_delete: "Удалил бумажную накладную",
+      paper_invoice_confirm: "Бумажная накладная проверена («Верно»)",
     },
     colAt: "Когда",
     colUser: "Кто",
@@ -731,6 +739,7 @@ const RO: SettlementExtraLabels = {
       stale_link: "Legătură învechită",
       receipt_early: "Bon fiscal înaintea facturii",
       receipt_shared: "Un bon pe două facturi",
+      paper_like_efactura: "Factura pe hârtie seamănă cu o e-Factura",
     },
     text: (s, money, date) => {
       const docList = docsOf(s);
@@ -764,6 +773,8 @@ const RO: SettlementExtraLabels = {
           return `Factura ${s.documents[0] ?? ""} din ${date(s.date)} pe ${money(s.amount)} e marcată achitată cu bonul «${s.documents[1] ?? ""}» — bonul e cu ${s.ageDays ?? 0} zile înaintea facturii. Dacă bonul e de la altă vânzare, plata reală poate fi în «Bani fără factură».`;
         case "receipt_shared":
           return `Același bon «${s.documents[0] ?? ""}» e scris în ${n} facturi (${s.documents.slice(1).join(", ")}) pe ${money(s.amount)}. Verificați dacă le-a achitat pe toate.`;
+        case "paper_like_efactura":
+          return `Factura pe hârtie ${s.documents[0] ?? ""} din ${date(s.date)} pe ${money(s.amount)} seamănă cu e-Factura ${s.documents[1] ?? ""} a aceluiași furnizor (aceeași sumă, date apropiate). Dacă e aceeași livrare, se numără de două ori — ștergeți factura pe hârtie.`;
         case "stale_link":
           return `${countRo(n, "legătură confirmată", "legături confirmate")} în sumă de ${money(s.amount)} nu mai ${pluralRo(n, "este valabilă", "sunt valabile")}: plata este acum atribuită altui furnizor sau factura a fost anulată.${docList ? ` Facturi: ${docList}` : ""} ${n === 1 ? "Nu se ia în calcul — dezlegați-o." : "Nu se iau în calcul — dezlegați-le."}`;
       }
@@ -783,6 +794,7 @@ const RO: SettlementExtraLabels = {
       stale_link: "Asociază plățile",
       receipt_early: "Deschide fișa",
       receipt_shared: "Deschide fișa",
+      paper_like_efactura: "Deschide fișa",
     },
     open: "Deschide",
     dismiss: "Verificat",
@@ -911,6 +923,10 @@ const RO: SettlementExtraLabels = {
       supplier_payment_failed: "Ordinul de plată nu a fost creat",
       supplier_payment_status: "Starea ordinului de plată",
       supplier_bic_set: "BIC furnizor",
+      paper_invoice_create: "A adăugat o factură pe hârtie",
+      paper_invoice_update: "A modificat factura pe hârtie",
+      paper_invoice_delete: "A șters factura pe hârtie",
+      paper_invoice_confirm: "Factura pe hârtie verificată",
     },
     colAt: "Când",
     colUser: "Cine",
@@ -1028,6 +1044,7 @@ const EN: SettlementExtraLabels = {
       stale_link: "Stale link",
       receipt_early: "Receipt before the invoice",
       receipt_shared: "One receipt on two invoices",
+      paper_like_efactura: "Paper invoice looks like an e-Factura",
     },
     text: (s, money, date) => {
       const docList = docsOf(s);
@@ -1061,6 +1078,8 @@ const EN: SettlementExtraLabels = {
           return `Invoice ${s.documents[0] ?? ""} of ${date(s.date)} for ${money(s.amount)} is marked paid by receipt «${s.documents[1] ?? ""}» — ${s.ageDays ?? 0} days before the invoice. If the receipt is from another sale, the real payment may sit in «Money without an invoice».`;
         case "receipt_shared":
           return `The same receipt «${s.documents[0] ?? ""}» is on ${n} invoices (${s.documents.slice(1).join(", ")}) for ${money(s.amount)}. Check that it paid them all.`;
+        case "paper_like_efactura":
+          return `Paper invoice ${s.documents[0] ?? ""} of ${date(s.date)} for ${money(s.amount)} looks like e-Factura ${s.documents[1] ?? ""} of the same supplier (same total, close dates). If it is one delivery, it counts twice — delete the paper invoice.`;
         case "stale_link":
           return `${countEn(n, "confirmed link", "confirmed links")} for ${money(s.amount)} no longer ${n === 1 ? "applies" : "apply"}: the payment now belongs to another supplier or the invoice was cancelled.${docList ? ` Invoices: ${docList}` : ""} ${n === 1 ? "It is ignored — unlink it." : "They are ignored — unlink them."}`;
       }
@@ -1080,6 +1099,7 @@ const EN: SettlementExtraLabels = {
       stale_link: "Match payments",
       receipt_early: "Open card",
       receipt_shared: "Open card",
+      paper_like_efactura: "Open card",
     },
     open: "Open",
     dismiss: "Checked",
@@ -1208,6 +1228,10 @@ const EN: SettlementExtraLabels = {
       supplier_payment_failed: "Payment order not created",
       supplier_payment_status: "Payment order status",
       supplier_bic_set: "Supplier BIC",
+      paper_invoice_create: "Added a paper invoice",
+      paper_invoice_update: "Edited a paper invoice",
+      paper_invoice_delete: "Deleted a paper invoice",
+      paper_invoice_confirm: "Paper invoice checked",
     },
     colAt: "When",
     colUser: "Who",

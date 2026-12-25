@@ -212,7 +212,8 @@ async function fallbackOkAt(job: JobKey): Promise<Date | null> {
     return r._max.lastSyncedAt ?? null;
   }
   if (job === "efactura_purchases") {
-    const r = await prisma.purchaseInvoice.aggregate({ _max: { lastSyncedAt: true } });
+    // Paper invoices are entered by hand, not synced.
+    const r = await prisma.purchaseInvoice.aggregate({ where: { source: { not: "paper" } }, _max: { lastSyncedAt: true } });
     return r._max.lastSyncedAt ?? null;
   }
   return null;

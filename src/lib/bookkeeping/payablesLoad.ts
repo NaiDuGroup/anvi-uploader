@@ -214,11 +214,12 @@ export async function loadPayables(now: Date = new Date()): Promise<PayablesResp
   ]);
   const built = payablesFromContexts({ rows: report.rows, ctxs, cutover: internals.cutover, termDays, now, inOrder });
 
-  // Newest invoice per supplier refreshes an account cached from an older one.
+  // Newest invoice per supplier refreshes an account cached from an older one (paper invoices
+  // have no XML, hence no bank account: they never trigger a refresh).
   const newest = new Map<string, Date | null>();
   for (const s of [...built.suppliers, ...built.prepaid]) {
     const ctx = ctxs.get(s.idno);
-    const latest = ctx?.invoices.reduce<Date | null>((m, i) => (i.issueDate && (!m || i.issueDate > m) ? i.issueDate : m), null) ?? null;
+    const latest = ctx?.invoices.reduce<Date | null>((m, i) => (i.issueDate && i.source !== "paper" && (!m || i.issueDate > m) ? i.issueDate : m), null) ?? null;
     newest.set(s.idno, latest);
   }
   const banks = await loadSupplierBankAccounts([...newest.keys()], newest);

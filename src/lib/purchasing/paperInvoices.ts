@@ -1,0 +1,591 @@
+/**
+ * «Бумажная накладная» — DB side: create / edit / delete / «Верно» for supplier invoices
+ * received on paper. One entry point for the admin form, the API routes and a future
+ * Telegram bot (`createPaperInvoice(input, actor, { reviewed: false })` leaves the row
+ * «на проверке»). Every change goes to «Журнал» (reconciliation_audit_log).
+ *
+ * A paper row is a `PurchaseInvoice` with `source = "paper"`, `eFacturaStatus = 3`,
+ * `historical = true`, `status = ignored`, `detailsFetchedAt` set, no XML, no lines — it
+ * counts in the balances like a signed e-Factura and never enters the e-Factura sync or
+ * the stock review (see the schema comment).
+ */
+import { Prisma } from "@prisma/client";
+import { nanoid } from "nanoid";
+import { prisma } from "@/lib/prisma";
+import { writeAudit, type AuditActor } from "@/lib/settlements/audit";
+import { isLocalObjectStorage, putObjectBuffer } from "@/lib/r2";
+import { saveLocalFile } from "@/lib/local-storage";
+import { PurchaseInvoiceStatus } from "./types";
+import {
+  buildPaperPhotoKey,
+  computePaperVat,
+  findDuplicateWarnings,
+  numberErrorCode,
+  paperDocument,
+  paperPaymentModeOf,
+  parseDay,
+  parsePaperInvoiceNumber,
+  PAPER_CARD_RECEIPT_REF,
+  PAPER_EFACTURA_STATUS,
+  PAPER_ERROR_TEXT,
+  PAPER_MAX_PHOTO_BYTES,
+  PAPER_SOURCE,
+  paperPhotoContentType,
+  type DuplicateWarning,
+  type PaperErrorCode,
+  type PaperInvoiceInput,
+  type PaperInvoicePatch,
+  type PaperPaymentInput,
+  type PaperPaymentMode,
+  type PaperVatMode,
+} from "./paperInvoiceCore";
+
+export class PaperInvoiceError extends Error {
+  constructor(
+    public code: PaperErrorCode,
+    public status: number = 400,
+    public warnings: DuplicateWarning[] = [],
+  ) {
+    super(PAPER_ERROR_TEXT[code]);
+  }
+}
+
+const num = (d: Prisma.Decimal | null | undefined): number | null => (d == null ? null : Number(d));
+const dec = (n: number): Prisma.Decimal => new Prisma.Decimal(n.toFixed(2));
+
+/** Everything the card / edit form shows of a paper row. */
+export interface PaperInvoiceDto {
+  id: string;
+  seria: string;
+  number: string;
+  document: string;
+  supplierIdno: string | null;
+  supplierName: string | null;
+  issueDate: string | null;
+  totalAmount: number | null;
+  vatAmount: number | null;
+  totalExVat: number | null;
+  vatMode: PaperVatMode | null;
+  note: string | null;
+  photoKeys: string[];
+  paymentMode: PaperPaymentMode;
+  cashSource: string | null;
+  paidAt: string | null;
+  enteredByName: string | null;
+  enteredAt: string | null;
+  reviewedAt: string | null;
+  reviewedByName: string | null;
+}
+
+const DTO_SELECT = {
+  id: true,
+  seria: true,
+  number: true,
+  source: true,
+  supplierIdno: true,
+  supplierName: true,
+  issueDate: true,
+  totalAmount: true,
+  vatAmount: true,
+  totalExVat: true,
+  paperVatMode: true,
+  paperNote: true,
+  paperPhotoKeys: true,
+  cashPaidAt: true,
+  cashSource: true,
+  receiptSettledAt: true,
+  receiptMethod: true,
+  enteredByName: true,
+  enteredAt: true,
+  reviewedAt: true,
+  reviewedByName: true,
+} satisfies Prisma.PurchaseInvoiceSelect;
+
+type DtoRow = Prisma.PurchaseInvoiceGetPayload<{ select: typeof DTO_SELECT }>;
+
+function asVatMode(v: string | null): PaperVatMode | null {
+  return v === "20" || v === "8" || v === "0" || v === "none" || v === "amount" ? v : null;
+}
+
+export function toPaperInvoiceDto(r: DtoRow): PaperInvoiceDto {
+  const paymentMode = paperPaymentModeOf(r);
+  const paidAt = paymentMode === "cash" ? r.cashPaidAt : paymentMode === "card" ? r.receiptSettledAt : null;
+  return {
+    id: r.id,
+    seria: r.seria,
+    number: r.number,
+    document: paperDocument(r.seria, r.number),
+    supplierIdno: r.supplierIdno,
+    supplierName: r.supplierName,
+    issueDate: r.issueDate?.toISOString() ?? null,
+    totalAmount: num(r.totalAmount),
+    vatAmount: num(r.vatAmount),
+    totalExVat: num(r.totalExVat),
+    vatMode: asVatMode(r.paperVatMode),
+    note: r.paperNote,
+    photoKeys: r.paperPhotoKeys,
+    paymentMode,
+    cashSource: paymentMode === "cash" ? r.cashSource : null,
+    paidAt: paidAt?.toISOString() ?? null,
+    enteredByName: r.enteredByName,
+    enteredAt: r.enteredAt?.toISOString() ?? null,
+    reviewedAt: r.reviewedAt?.toISOString() ?? null,
+    reviewedByName: r.reviewedByName,
+  };
+}
+
+export async function getPaperInvoice(id: string): Promise<PaperInvoiceDto | null> {
+  const row = await prisma.purchaseInvoice.findUnique({ where: { id }, select: DTO_SELECT });
+  return row && row.source === PAPER_SOURCE ? toPaperInvoiceDto(row) : null;
+}
+
+/** Paper rows by id (supplier card / purchases list decorate their rows with these). */
+export async function loadPaperInvoices(ids: readonly string[]): Promise<Map<string, PaperInvoiceDto>> {
+  if (ids.length === 0) return new Map();
+  const rows = await prisma.purchaseInvoice.findMany({
+    where: { id: { in: [...new Set(ids)] }, source: PAPER_SOURCE },
+    select: DTO_SELECT,
+  });
+  return new Map(rows.map((r) => [r.id, toPaperInvoiceDto(r)]));
+}
+
+// ── Helpers ─────────────────────────────────────────────────────────────────
+
+/** Payment fields of the row for a payment choice (cash / card reuse the existing marks). */
+type PaymentFields = Pick<
+  Prisma.PurchaseInvoiceUncheckedCreateInput,
+  | "cashPaidAt"
+  | "cashSource"
+  | "cashNote"
+  | "cashMarkedById"
+  | "cashMarkedByName"
+  | "cashMarkedAt"
+  | "receiptRef"
+  | "receiptMethod"
+  | "receiptSettledAt"
+>;
+
+function paymentData(
+  payment: PaperPaymentInput,
+  issueDate: Date,
+  actor: AuditActor | null,
+  now: Date,
+): PaymentFields {
+  const clearCash = {
+    cashPaidAt: null,
+    cashSource: null,
+    cashNote: null,
+    cashMarkedById: null,
+    cashMarkedByName: null,
+    cashMarkedAt: null,
+  };
+  const clearReceipt = { receiptRef: null, receiptMethod: null, receiptSettledAt: null };
+  if (payment.mode === "cash") {
+    return {
+      ...clearReceipt,
+      cashPaidAt: (payment.paidAt ? parseDay(payment.paidAt) : null) ?? issueDate,
+      cashSource: payment.source,
+      cashNote: "Бумажная накладная",
+      cashMarkedById: actor?.id ?? null,
+      cashMarkedByName: actor?.name ?? null,
+      cashMarkedAt: now,
+    };
+  }
+  if (payment.mode === "card") {
+    return {
+      ...clearCash,
+      receiptRef: PAPER_CARD_RECEIPT_REF,
+      receiptMethod: "card",
+      receiptSettledAt: (payment.paidAt ? parseDay(payment.paidAt) : null) ?? issueDate,
+    };
+  }
+  return { ...clearCash, ...clearReceipt };
+}
+
+function numberOrThrow(raw: string): { seria: string; number: string; kind: "standard" | "free" } {
+  const parsed = parsePaperInvoiceNumber(raw);
+  if (!parsed.ok) throw new PaperInvoiceError(numberErrorCode(parsed.error));
+  return parsed;
+}
+
+function vatOrThrow(total: number, mode: PaperVatMode, typed: number | null | undefined) {
+  const v = computePaperVat(total, mode, typed);
+  if (!v) throw new PaperInvoiceError("vat_invalid");
+  return v;
+}
+
+/** Free-text numbers may repeat between suppliers: the second one gets «-<last 4 of IDNO>». */
+async function uniqueNumber(
+  seria: string,
+  number: string,
+  kind: "standard" | "free",
+  idno: string,
+  excludeId: string | null,
+): Promise<string> {
+  const taken = await prisma.purchaseInvoice.findUnique({
+    where: { seria_number: { seria, number } },
+    select: { id: true, supplierIdno: true },
+  });
+  if (!taken || taken.id === excludeId) return number;
+  if (taken.supplierIdno === idno) return number; // same supplier: the duplicate guard reports it
+  if (kind === "standard") throw new PaperInvoiceError("number_taken", 409);
+  const alt = `${number}-${idno.slice(-4)}`;
+  const again = await prisma.purchaseInvoice.findUnique({ where: { seria_number: { seria, number: alt } }, select: { id: true } });
+  if (again && again.id !== excludeId) throw new PaperInvoiceError("number_taken", 409);
+  return alt;
+}
+
+/** Same supplier's invoices that look like this one (any source). */
+export async function findPaperDuplicates(entry: {
+  supplierIdno: string;
+  seria: string;
+  number: string;
+  totalAmount: number;
+  issueDate: Date;
+  excludeId?: string | null;
+}): Promise<DuplicateWarning[]> {
+  const rows = await prisma.purchaseInvoice.findMany({
+    where: { supplierIdno: entry.supplierIdno },
+    select: { id: true, seria: true, number: true, totalAmount: true, issueDate: true, source: true },
+  });
+  return findDuplicateWarnings(
+    entry,
+    rows.map((r) => ({ ...r, totalAmount: num(r.totalAmount) })),
+  );
+}
+
+function auditDetails(r: DtoRow | PaperInvoiceDto, extra: Record<string, unknown> = {}): Record<string, unknown> {
+  const dto = "document" in r ? r : toPaperInvoiceDto(r);
+  return {
+    document: dto.document,
+    supplierName: dto.supplierName,
+    issueDate: dto.issueDate,
+    total: dto.totalAmount,
+    vat: dto.vatAmount,
+    vatMode: dto.vatMode,
+    payment: dto.paymentMode,
+    cashSource: dto.cashSource,
+    photos: dto.photoKeys.length,
+    note: dto.note,
+    ...extra,
+  };
+}
+
+// ── Create ──────────────────────────────────────────────────────────────────
+
+export interface PaperCreateOptions {
+  /** Staff entry in the admin: checked at once. A bot entry: false → «на проверке». */
+  reviewed: boolean;
+  /** Where it came from (audit only): admin | api | telegram. */
+  channel?: string;
+}
+
+export async function createPaperInvoice(
+  input: PaperInvoiceInput,
+  actor: AuditActor | null,
+  options: PaperCreateOptions,
+): Promise<{ invoice: PaperInvoiceDto; warnings: DuplicateWarning[] }> {
+  const parsed = numberOrThrow(input.number);
+  const issueDate = parseDay(input.issueDate)!;
+  const vat = vatOrThrow(input.totalAmount, input.vatMode, input.vatAmount);
+  const idno = input.supplierIdno.trim();
+
+  const warnings = await findPaperDuplicates({
+    supplierIdno: idno,
+    seria: parsed.seria,
+    number: parsed.number,
+    totalAmount: input.totalAmount,
+    issueDate,
+  });
+  if (warnings.length > 0 && !input.force) throw new PaperInvoiceError("duplicate", 409, warnings);
+  if (warnings.some((w) => w.kind === "same_number" && w.document === paperDocument(parsed.seria, parsed.number))) {
+    // Exactly the same document of this supplier exists: the unique key forbids a second row.
+    throw new PaperInvoiceError("duplicate", 409, warnings);
+  }
+  const number = await uniqueNumber(parsed.seria, parsed.number, parsed.kind, idno, null);
+
+  const now = new Date();
+  let row: DtoRow;
+  try {
+    row = await prisma.purchaseInvoice.create({
+      data: {
+        seria: parsed.seria,
+        number,
+        source: PAPER_SOURCE,
+        eFacturaStatus: PAPER_EFACTURA_STATUS,
+        historical: true,
+        status: PurchaseInvoiceStatus.Ignored,
+        detailsFetchedAt: now,
+        receiptCheckedAt: now,
+        supplierIdno: idno,
+        supplierName: input.supplierName.trim(),
+        issueDate,
+        deliveryDate: issueDate,
+        totalAmount: dec(input.totalAmount),
+        vatAmount: dec(vat.vatAmount),
+        totalExVat: dec(vat.totalExVat),
+        paperVatMode: input.vatMode,
+        paperNote: input.note?.trim() || null,
+        paperPhotoKeys: input.photoKeys,
+        enteredById: actor?.id ?? null,
+        enteredByName: actor?.name ?? null,
+        enteredAt: now,
+        reviewedAt: options.reviewed ? now : null,
+        reviewedById: options.reviewed ? actor?.id ?? null : null,
+        reviewedByName: options.reviewed ? actor?.name ?? null : null,
+        ...paymentData(input.payment, issueDate, actor, now),
+      },
+      select: DTO_SELECT,
+    });
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      throw new PaperInvoiceError("number_taken", 409);
+    }
+    throw error;
+  }
+  await writeAudit(actor, {
+    action: "paper_invoice_create",
+    entityType: "purchase_invoice",
+    entityId: row.id,
+    counterpartyIdno: idno,
+    amount: input.totalAmount,
+    details: auditDetails(row, {
+      channel: options.channel ?? "admin",
+      reviewed: options.reviewed,
+      warnings: warnings.map((w) => `${w.kind}:${w.document}`),
+    }),
+  });
+  return { invoice: toPaperInvoiceDto(row), warnings };
+}
+
+// ── Edit ────────────────────────────────────────────────────────────────────
+
+async function loadPaperRow(id: string) {
+  const row = await prisma.purchaseInvoice.findUnique({
+    where: { id },
+    select: {
+      ...DTO_SELECT,
+      paymentAllocations: { select: { id: true, status: true, staleReason: true } },
+    },
+  });
+  if (!row) throw new PaperInvoiceError("not_found", 404);
+  if (row.source !== PAPER_SOURCE) throw new PaperInvoiceError("not_paper", 409);
+  return row;
+}
+
+export async function updatePaperInvoice(
+  id: string,
+  patch: PaperInvoicePatch,
+  actor: AuditActor | null,
+): Promise<{ invoice: PaperInvoiceDto; warnings: DuplicateWarning[] }> {
+  const before = await loadPaperRow(id);
+  const idno = patch.supplierIdno?.trim() || before.supplierIdno || "";
+  const total = patch.totalAmount ?? num(before.totalAmount) ?? 0;
+  const issueDate = patch.issueDate ? parseDay(patch.issueDate)! : before.issueDate ?? new Date();
+  const vatMode: PaperVatMode = patch.vatMode ?? asVatMode(before.paperVatMode) ?? "amount";
+  const typedVat = patch.vatAmount !== undefined ? patch.vatAmount : num(before.vatAmount);
+  const vat = vatOrThrow(total, vatMode, typedVat);
+
+  let seria = before.seria;
+  let number = before.number;
+  if (patch.number !== undefined) {
+    const parsed = numberOrThrow(patch.number);
+    if (paperDocument(parsed.seria, parsed.number) !== paperDocument(before.seria, before.number) || idno !== before.supplierIdno) {
+      seria = parsed.seria;
+      number = await uniqueNumber(parsed.seria, parsed.number, parsed.kind, idno, id);
+    }
+  }
+
+  const warnings = await findPaperDuplicates({ supplierIdno: idno, seria, number, totalAmount: total, issueDate, excludeId: id });
+  const changedKey =
+    idno !== before.supplierIdno ||
+    seria !== before.seria ||
+    number !== before.number ||
+    Math.round(total * 100) !== Math.round((num(before.totalAmount) ?? 0) * 100) ||
+    issueDate.getTime() !== before.issueDate?.getTime();
+  if (changedKey && warnings.length > 0 && !patch.force) throw new PaperInvoiceError("duplicate", 409, warnings);
+
+  const live = before.paymentAllocations.filter((a) => a.status === "confirmed" && !a.staleReason);
+  const now = new Date();
+  const data: Prisma.PurchaseInvoiceUncheckedUpdateInput = {
+    seria,
+    number,
+    supplierIdno: idno,
+    supplierName: patch.supplierName?.trim() || before.supplierName,
+    issueDate,
+    deliveryDate: issueDate,
+    totalAmount: dec(total),
+    vatAmount: dec(vat.vatAmount),
+    totalExVat: dec(vat.totalExVat),
+    paperVatMode: vatMode,
+    paperNote: patch.note !== undefined ? patch.note?.trim() || null : before.paperNote,
+    paperPhotoKeys: patch.photoKeys ?? before.paperPhotoKeys,
+  };
+  if (patch.payment) {
+    const was = paperPaymentModeOf(before);
+    if (patch.payment.mode !== "unpaid" && live.length > 0) throw new PaperInvoiceError("linked_payment_mode", 409);
+    const samePayment =
+      was === patch.payment.mode &&
+      (patch.payment.mode !== "cash" || patch.payment.source === before.cashSource) &&
+      !("paidAt" in patch.payment && patch.payment.paidAt);
+    if (!samePayment) Object.assign(data, paymentData(patch.payment, issueDate, actor, now));
+  }
+
+  let after: DtoRow;
+  try {
+    after = await prisma.$transaction(async (db) => {
+      const updated = await db.purchaseInvoice.update({ where: { id }, data, select: DTO_SELECT });
+      if (patch.payment && patch.payment.mode !== "unpaid") {
+        // Paid on the spot: open suggestions to bank payments make no sense any more.
+        await db.supplierPaymentAllocation.deleteMany({ where: { purchaseInvoiceId: id, status: "suggested" } });
+      }
+      return updated;
+    });
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      throw new PaperInvoiceError("number_taken", 409);
+    }
+    throw error;
+  }
+  const b = toPaperInvoiceDto(before);
+  const a = toPaperInvoiceDto(after);
+  const changed: Record<string, { from: unknown; to: unknown }> = {};
+  for (const k of ["document", "supplierIdno", "supplierName", "issueDate", "totalAmount", "vatAmount", "vatMode", "note", "paymentMode", "cashSource", "paidAt"] as const) {
+    if (JSON.stringify(b[k]) !== JSON.stringify(a[k])) changed[k] = { from: b[k], to: a[k] };
+  }
+  if (JSON.stringify(b.photoKeys) !== JSON.stringify(a.photoKeys)) changed.photos = { from: b.photoKeys.length, to: a.photoKeys.length };
+  await writeAudit(actor, {
+    action: "paper_invoice_update",
+    entityType: "purchase_invoice",
+    entityId: id,
+    counterpartyIdno: a.supplierIdno,
+    amount: a.totalAmount,
+    details: { document: a.document, changed },
+  });
+  return { invoice: a, warnings };
+}
+
+// ── Delete / confirm ────────────────────────────────────────────────────────
+
+export async function deletePaperInvoice(id: string, actor: AuditActor | null): Promise<void> {
+  const row = await loadPaperRow(id);
+  if (row.paymentAllocations.some((a) => a.status === "confirmed")) throw new PaperInvoiceError("has_payments", 409);
+  const inOrder = await prisma.supplierPaymentOrderInvoice.count({ where: { purchaseInvoiceId: id } });
+  if (inOrder > 0) throw new PaperInvoiceError("in_payment_order", 409);
+  await prisma.$transaction(async (db) => {
+    // Suggested / rejected links go with it (cascade); a confirmed one appearing meanwhile blocks.
+    const res = await db.purchaseInvoice.deleteMany({
+      where: { id, source: PAPER_SOURCE, paymentAllocations: { none: { status: "confirmed" } } },
+    });
+    if (res.count === 0) throw new PaperInvoiceError("has_payments", 409);
+  });
+  await writeAudit(actor, {
+    action: "paper_invoice_delete",
+    entityType: "purchase_invoice",
+    entityId: id,
+    counterpartyIdno: row.supplierIdno,
+    amount: num(row.totalAmount),
+    details: auditDetails(row, { photoKeys: row.paperPhotoKeys }),
+  });
+}
+
+/** «Верно»: a super admin checked a bot-entered invoice. */
+export async function confirmPaperInvoice(id: string, actor: AuditActor | null): Promise<PaperInvoiceDto> {
+  const row = await loadPaperRow(id);
+  if (row.reviewedAt) return toPaperInvoiceDto(row);
+  const now = new Date();
+  const after = await prisma.purchaseInvoice.update({
+    where: { id },
+    data: { reviewedAt: now, reviewedById: actor?.id ?? null, reviewedByName: actor?.name ?? null },
+    select: DTO_SELECT,
+  });
+  await writeAudit(actor, {
+    action: "paper_invoice_confirm",
+    entityType: "purchase_invoice",
+    entityId: id,
+    counterpartyIdno: row.supplierIdno,
+    amount: num(row.totalAmount),
+    details: auditDetails(after, { enteredByName: row.enteredByName }),
+  });
+  return toPaperInvoiceDto(after);
+}
+
+// ── Photos ──────────────────────────────────────────────────────────────────
+
+/**
+ * Stores one photo / scan on the server side (multipart API, future bot) and returns its
+ * key under `paper-invoices/<idno>/`. The admin form uploads straight to storage instead
+ * (presigned PUT, no body size limit) and passes the keys.
+ */
+export async function storePaperInvoicePhoto(input: {
+  idno: string;
+  fileName: string;
+  contentType: string | null;
+  data: Buffer;
+}): Promise<string> {
+  const type = paperPhotoContentType(input.fileName, input.contentType);
+  if (!type) throw new PaperInvoiceError("photo_type", 415);
+  if (input.data.byteLength === 0 || input.data.byteLength > PAPER_MAX_PHOTO_BYTES) throw new PaperInvoiceError("photo_size", 413);
+  const key = buildPaperPhotoKey(input.idno, input.fileName, type, Date.now(), nanoid(8));
+  if (isLocalObjectStorage()) await saveLocalFile(key, input.data);
+  else await putObjectBuffer(key, input.data, type);
+  return key;
+}
+
+// ── Supplier picker ─────────────────────────────────────────────────────────
+
+export interface KnownSupplier {
+  idno: string;
+  name: string;
+}
+
+/** Known suppliers (invoices + our bank transfers) by IDNO / name fragment, for the global form. */
+export async function searchKnownSuppliers(q: string, limit = 20): Promise<KnownSupplier[]> {
+  const term = q.trim();
+  if (term.length < 2) return [];
+  const byIdno = /^\d+$/.test(term);
+  const [invoices, debits] = await Promise.all([
+    prisma.purchaseInvoice.findMany({
+      where: {
+        supplierIdno: byIdno ? { startsWith: term } : { not: null },
+        ...(byIdno ? {} : { supplierName: { contains: term, mode: "insensitive" as const } }),
+      },
+      distinct: ["supplierIdno"],
+      orderBy: [{ supplierIdno: "asc" }, { issueDate: "desc" }],
+      select: { supplierIdno: true, supplierName: true },
+      take: limit,
+    }),
+    prisma.bankTransaction.findMany({
+      where: {
+        direction: "DEBIT",
+        counterpartyIdno: byIdno ? { startsWith: term } : { not: null },
+        ...(byIdno ? {} : { counterpartyName: { contains: term, mode: "insensitive" as const } }),
+      },
+      distinct: ["counterpartyIdno"],
+      select: { counterpartyIdno: true, counterpartyName: true },
+      take: limit,
+    }),
+  ]);
+  const out = new Map<string, string>();
+  for (const r of invoices) if (r.supplierIdno && r.supplierName) out.set(r.supplierIdno, r.supplierName.trim());
+  for (const r of debits) {
+    if (r.counterpartyIdno && r.counterpartyName && !out.has(r.counterpartyIdno)) out.set(r.counterpartyIdno, r.counterpartyName.trim());
+  }
+  return [...out].map(([idno, name]) => ({ idno, name })).slice(0, limit);
+}
+
+/** Supplier name for an IDNO (newest invoice, else bank transfer), for the card button. */
+export async function knownSupplierName(idno: string): Promise<string | null> {
+  const inv = await prisma.purchaseInvoice.findFirst({
+    where: { supplierIdno: idno, supplierName: { not: null } },
+    orderBy: { issueDate: "desc" },
+    select: { supplierName: true },
+  });
+  if (inv?.supplierName) return inv.supplierName.trim();
+  const tx = await prisma.bankTransaction.findFirst({
+    where: { counterpartyIdno: idno, counterpartyName: { not: null } },
+    orderBy: { bookingDate: "desc" },
+    select: { counterpartyName: true },
+  });
+  return tx?.counterpartyName?.trim() ?? null;
+}

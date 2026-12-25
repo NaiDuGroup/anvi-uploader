@@ -44,6 +44,7 @@ const EXPECTED_ALLOWED = [
   "GET /api/admin/fiscal-invoices/enrich-details",
   "GET /api/admin/purchase-invoices",
   "GET /api/admin/purchase-invoices/[id]",
+  "GET /api/admin/purchase-invoices/paper/[id]",
   "GET /api/admin/reconciliation",
   "GET /api/admin/reconciliation/act/[idno]",
   "GET /api/admin/reconciliation/act/[idno]/pdf",

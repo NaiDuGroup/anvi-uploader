@@ -17,6 +17,8 @@ import { isPriceDriftSuspicious } from "./invoiceStatus";
 import { creditNoteOffsets, invoicePaymentStatus } from "@/lib/settlements/supplierMatch";
 import { ISSUED_EFACTURA_STATUSES } from "@/lib/efactura/types";
 import { purchaseCostsIncludeVat } from "./purchaseCostBasis";
+import { isPaperSource, PAPER_SOURCE } from "./paperInvoiceCore";
+import { getPaperInvoice } from "./paperInvoices";
 import { supplierKey } from "./postPurchaseLine";
 import { findUnlinkedReceipts } from "./receiptLinking";
 import { listStockTargetOptions } from "./stockTargets";
@@ -112,6 +114,8 @@ function toListItem(inv: InvoiceWithLineStatuses): PurchaseInvoiceListItem {
     totalAmount: num(inv.totalAmount),
     status: asInvoiceStatus(inv.status),
     lineCounts,
+    source: isPaperSource(inv.source) ? "paper" : "efactura",
+    paperPending: isPaperSource(inv.source) && !inv.reviewedAt,
   };
 }
 
@@ -147,7 +151,8 @@ export async function listPurchaseInvoices(
     prisma.purchaseInvoiceLine.count({
       where: { status: { in: OPEN_LINE_STATUSES }, ...(supplierIdno ? { invoice: { supplierIdno } } : {}) },
     }),
-    prisma.purchaseInvoice.aggregate({ _max: { lastSyncedAt: true } }),
+    // «Бумажные накладные» are not synced: their timestamps must not look like a sync.
+    prisma.purchaseInvoice.aggregate({ where: { source: { not: PAPER_SOURCE } }, _max: { lastSyncedAt: true } }),
   ]);
 
   // Payment pill: confirmed supplier links (not stale) + B/f receipts + cash marks + credit
@@ -389,6 +394,7 @@ export async function getPurchaseInvoiceDetail(
     targets,
     referencedTargets,
     costsIncludeVat,
+    paper: isPaperSource(invoice.source) ? await getPaperInvoice(invoice.id) : null,
   };
 }
 

@@ -49,6 +49,8 @@ import { writeAudit, type AuditActor, type AuditEntry } from "./audit";
 import type { CounterpartyCategoryCode } from "./types";
 import { isBeforeStart, type Cutover } from "./cutover";
 import { loadCutover } from "./cutoverLoad";
+import { isPaperSource } from "@/lib/purchasing/paperInvoiceCore";
+import { loadPaperInvoices, type PaperInvoiceDto } from "@/lib/purchasing/paperInvoices";
 
 const num = (d: Prisma.Decimal | number | null | undefined): number => (d == null ? 0 : Number(d));
 const cents = (n: number): number => Math.round(n * 100);
@@ -73,6 +75,10 @@ export interface SupplierInvoiceRow extends SmInvoice {
   cashPaidAt?: Date | null;
   cashSource?: string | null;
   cashNote?: string | null;
+  /** efactura | paper («Бумажная накладная»). */
+  source?: string | null;
+  /** Paper: checked by a person (null = «на проверке»). */
+  reviewedAt?: Date | null;
 }
 
 export interface SupplierAllocationRow {
@@ -382,6 +388,8 @@ export function buildSupplierContexts(
       cashPaidAt: paidInCash ? p.cashPaidAt : null,
       cashSource: paidInCash ? p.cashSource : null,
       cashNote: paidInCash ? p.cashNote : null,
+      source: p.source ?? null,
+      reviewedAt: p.reviewedAt ?? null,
     });
   }
 
@@ -716,6 +724,10 @@ export interface SupplierInvoiceDto {
   cashSource: string | null;
   cashNote: string | null;
   links: SupplierLinkDto[];
+  /** efactura | paper. */
+  source: "efactura" | "paper";
+  /** «Бумажная накладная»: photos, note, who entered / checked it (paper rows only). */
+  paper?: PaperInvoiceDto | null;
 }
 
 export interface SupplierPaymentDto {
@@ -815,6 +827,7 @@ export function toSupplierCard(
         cashSource: i.cashSource ?? null,
         cashNote: i.cashNote ?? null,
         links,
+        source: isPaperSource(i.source) ? "paper" : "efactura",
       };
     });
   const payments: SupplierPaymentDto[] = [...ctx.payments]
@@ -860,7 +873,10 @@ export async function loadSupplierCard(idno: string): Promise<SupplierMatchCardR
   ]);
   const { allocations } = await syncStaleSupplierAllocations(sources, loaded);
   const ctxs = buildSupplierContexts(sources, allocations, new Set([idno]));
-  return toSupplierCard(ctxs.get(idno), idno, cutover);
+  const card = toSupplierCard(ctxs.get(idno), idno, cutover);
+  const paper = await loadPaperInvoices(card.invoices.filter((i) => i.source === "paper").map((i) => i.id));
+  for (const inv of card.invoices) if (inv.source === "paper") inv.paper = paper.get(inv.id) ?? null;
+  return card;
 }
 
 /* ------------------------------------------------------------------ */

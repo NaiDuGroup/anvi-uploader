@@ -28,6 +28,8 @@ const iso = (d: Date | null | undefined): string | null => (d ? d.toISOString() 
 
 /** Days after which an unpaid invoice / unmatched payment is flagged. */
 export const STALE_DAYS = 30;
+/** A paper invoice and an e-Factura of the same supplier and total closer than this look like one delivery. */
+export const PAPER_LIKE_EFACTURA_DAYS = 10;
 /** Same-amount supplier payments closer than this look like a duplicate. */
 export const DUPLICATE_PAYMENT_DAYS = 7;
 /** Sales auto-matches below this confidence are worth a look. */
@@ -65,6 +67,8 @@ export interface CheckInvoice {
   /** «Оплачено наличными» (no B/f): not a receipt for signal 10. */
   paidInCash?: boolean;
   receiptDate?: Date | null;
+  /** efactura | paper («Бумажная накладная»). */
+  source?: string | null;
 }
 
 export interface CheckAllocation {
@@ -434,6 +438,29 @@ export function computeChecks(raw: ChecksInput): CheckSignal[] {
       });
     }
 
+    // 13. «Бумажная накладная похожа на e-Factura»: the same delivery entered by hand and
+    // later received as an e-Factura counts twice.
+    const efacturas = s.invoices.filter((i) => i.source !== "paper" && i.issueDate);
+    for (const paper of s.invoices) {
+      if (paper.source !== "paper" || !paper.issueDate) continue;
+      const twin = efacturas.find(
+        (e) =>
+          Math.abs(cents(e.total) - cents(paper.total)) <= 1 &&
+          Math.abs(e.issueDate!.getTime() - paper.issueDate!.getTime()) <= PAPER_LIKE_EFACTURA_DAYS * DAY_MS + DAY_MS / 2,
+      );
+      if (!twin) continue;
+      out.push({
+        key: `paper_like_efactura:${s.idno}:${paper.id}`,
+        type: "paper_like_efactura",
+        idno: s.idno,
+        name,
+        amount: paper.total,
+        date: iso(paper.issueDate),
+        documents: [paper.document, twin.document],
+        side: "purchase",
+      });
+    }
+
     // 12. Stale confirmed links on this supplier's invoices.
     const invIds = new Set(s.invoices.map((i) => i.id));
     const stale = s.allocations.filter(
@@ -608,6 +635,7 @@ export function computeChecks(raw: ChecksInput): CheckSignal[] {
   const order = new Map<string, number>(
     [
       "duplicate_payment",
+      "paper_like_efactura",
       "receipt_and_bank",
       "over_allocated",
       "stale_link",

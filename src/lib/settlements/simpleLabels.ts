@@ -149,6 +149,7 @@ const RU: SimpleLabels = {
       stale_link: "Старая привязка платежа больше не действует: платёж или фактура изменились.",
       receipt_early: "В нашей фактуре написано, что её оплатили чеком (B/f), но чек выбит намного раньше фактуры — возможно, вписан чек от другой продажи.",
       receipt_shared: "Один и тот же чек (B/f) вписан в несколько наших фактур — одной оплатой закрыто несколько фактур.",
+      paper_like_efactura: "Бумажная накладная и e-Factura того же поставщика на ту же сумму с датами рядом — похоже, одна поставка введена дважды.",
     },
     todo: {
       duplicate_sale: "Откройте обе фактуры. Если это дубль — сторнируйте одну в e-Factura. Если работ было две — «Проверено».",
@@ -165,6 +166,7 @@ const RU: SimpleLabels = {
       stale_link: "Отвяжите старую связь и, если нужно, привяжите платёж заново.",
       receipt_early: "Сверьте чек с фактурой. Если чек от другой продажи — попросите бухгалтера исправить фактуру в e-Factura, тогда оплату можно будет привязать. Если всё верно — «Проверено».",
       receipt_shared: "Если чек действительно оплатил все эти фактуры (суммы сходятся) — «Проверено». Если нет — попросите бухгалтера исправить фактуру; настоящую оплату ищите в «Деньги без фактуры».",
+      paper_like_efactura: "Сравните фото бумажной накладной с e-Factura. Если это одна поставка — удалите бумажную накладную в карточке поставщика; если разные — «Проверено».",
     },
     primary: {
       duplicate_sale: "Открыть обе фактуры",
@@ -181,6 +183,7 @@ const RU: SimpleLabels = {
       stale_link: "Исправить привязку",
       receipt_early: "Открыть акт сверки",
       receipt_shared: "Открыть акт сверки",
+      paper_like_efactura: "Открыть карточку",
     },
     chips: {
       duplicate_sale: "Возможный дубль фактуры",
@@ -197,6 +200,7 @@ const RU: SimpleLabels = {
       stale_link: "Старая привязка",
       receipt_early: "Чек раньше фактуры",
       receipt_shared: "Один чек на две фактуры",
+      paper_like_efactura: "Бумажная похожа на e-Factura",
     },
     ask: "Спросить бухгалтера",
     withAccountant: (n) => `Уже у бухгалтера (${n})`,
@@ -311,6 +315,7 @@ const RO: SimpleLabels = {
       stale_link: "O legătură veche a plății nu mai e valabilă: plata sau factura s-au schimbat.",
       receipt_early: "Factura noastră spune că a fost achitată cu bon fiscal (B/f), dar bonul e cu mult înaintea facturii — poate e bonul altei vânzări.",
       receipt_shared: "Același bon fiscal (B/f) e scris în mai multe facturi ale noastre — o plată închide mai multe facturi.",
+      paper_like_efactura: "O factură pe hârtie și o e-Factura ale aceluiași furnizor, aceeași sumă, date apropiate — pare aceeași livrare introdusă de două ori.",
     },
     todo: {
       duplicate_sale: "Deschideți ambele facturi. Dacă e dublură — stornați una în e-Factura. Dacă au fost două lucrări — «Verificat».",
@@ -327,6 +332,7 @@ const RO: SimpleLabels = {
       stale_link: "Dezlegați legătura veche și, dacă e nevoie, legați plata din nou.",
       receipt_early: "Comparați bonul cu factura. Dacă bonul e de la altă vânzare — rugați contabilul să corecteze factura în e-Factura. Dacă totul e corect — «Verificat».",
       receipt_shared: "Dacă bonul a achitat într-adevăr toate facturile (sumele se potrivesc) — «Verificat». Dacă nu — rugați contabilul să corecteze factura; plata reală căutați-o în «Bani fără factură».",
+      paper_like_efactura: "Comparați poza facturii pe hârtie cu e-Factura. Dacă e aceeași livrare — ștergeți factura pe hârtie din fișa furnizorului; dacă nu — «Verificat».",
     },
     primary: {
       duplicate_sale: "Deschide ambele facturi",
@@ -343,6 +349,7 @@ const RO: SimpleLabels = {
       stale_link: "Corectează legătura",
       receipt_early: "Deschide actul de verificare",
       receipt_shared: "Deschide actul de verificare",
+      paper_like_efactura: "Deschide fișa",
     },
     chips: {
       duplicate_sale: "Posibilă factură dublă",
@@ -359,6 +366,7 @@ const RO: SimpleLabels = {
       stale_link: "Legătură veche",
       receipt_early: "Bon fiscal înaintea facturii",
       receipt_shared: "Un bon pe două facturi",
+      paper_like_efactura: "Hârtie ca e-Factura",
     },
     ask: "Întreabă contabilul",
     withAccountant: (n) => `Deja la contabil (${n})`,
@@ -473,6 +481,7 @@ const EN: SimpleLabels = {
       stale_link: "An old payment link no longer applies: the payment or the invoice changed.",
       receipt_early: "Our invoice says it was paid by a fiscal receipt (B/f), but the receipt is much older than the invoice — maybe it belongs to another sale.",
       receipt_shared: "The same fiscal receipt (B/f) is written on several of our invoices — one payment closes several invoices.",
+      paper_like_efactura: "A paper invoice and an e-Factura of the same supplier, same total, close dates — looks like one delivery entered twice.",
     },
     todo: {
       duplicate_sale: "Open both invoices. If it is a duplicate — cancel one in e-Factura. If there were two jobs — «Checked».",
@@ -489,6 +498,7 @@ const EN: SimpleLabels = {
       stale_link: "Remove the old link and relink the payment if needed.",
       receipt_early: "Compare the receipt with the invoice. If it belongs to another sale, ask the accountant to fix the invoice in e-Factura. If all is right — «Checked».",
       receipt_shared: "If the receipt really paid all these invoices (the amounts add up) — «Checked». If not, ask the accountant to fix the invoice; look for the real payment in «Money without an invoice».",
+      paper_like_efactura: "Compare the paper invoice photo with the e-Factura. If it is one delivery, delete the paper invoice on the supplier card; if not — «Checked».",
     },
     primary: {
       duplicate_sale: "Open both invoices",
@@ -505,6 +515,7 @@ const EN: SimpleLabels = {
       stale_link: "Fix the link",
       receipt_early: "Open the statement",
       receipt_shared: "Open the statement",
+      paper_like_efactura: "Open card",
     },
     chips: {
       duplicate_sale: "Possible duplicate invoice",
@@ -521,6 +532,7 @@ const EN: SimpleLabels = {
       stale_link: "Old link",
       receipt_early: "Receipt before the invoice",
       receipt_shared: "One receipt on two invoices",
+      paper_like_efactura: "Paper like e-Factura",
     },
     ask: "Ask the accountant",
     withAccountant: (n) => `Already with the accountant (${n})`,

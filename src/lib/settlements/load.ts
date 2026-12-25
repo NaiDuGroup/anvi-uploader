@@ -5,6 +5,7 @@ import { loadRefunds } from "@/lib/reconciliation/credits";
 import { excludeNonDeliveryWhere } from "@/lib/reconciliation/fiscalFlags";
 import { computeClientStatement, loadSalesBalanceData } from "@/lib/reconciliation/report";
 import { ISSUED_EFACTURA_STATUSES } from "@/lib/efactura/types";
+import { isPaperSource } from "@/lib/purchasing/paperInvoiceCore";
 import { getOrCreateCompanyProfile } from "@/lib/invoice/companyProfile";
 import { loadOperationalIdnos } from "@/lib/reconciliation/operational";
 import {
@@ -119,6 +120,8 @@ const PURCHASE_SELECT = {
   cashNote: true,
   totalExVat: true,
   vatAmount: true,
+  source: true,
+  reviewedAt: true,
 } satisfies Prisma.PurchaseInvoiceSelect;
 
 export type PurchaseRow = Prisma.PurchaseInvoiceGetPayload<{ select: typeof PURCHASE_SELECT }>;
@@ -804,6 +807,7 @@ export async function loadSettlementLedger(
       side: "purchase",
       invoiceKey: p.id,
       sort: sortOf(date),
+      ...(isPaperSource(p.source) ? { paper: true, paperPending: !p.reviewedAt } : {}),
     });
   }
 

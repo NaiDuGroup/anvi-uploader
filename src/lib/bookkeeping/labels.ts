@@ -155,6 +155,7 @@ const CHECKS_RU: Record<CheckType, string> = {
   stale_link: "Привязка устарела",
   receipt_early: "Чек раньше фактуры",
   receipt_shared: "Один чек на две фактуры",
+  paper_like_efactura: "Бумажная накладная похожа на e-Factura",
 };
 
 const CHECKS_RO: Record<CheckType, string> = {
@@ -172,6 +173,7 @@ const CHECKS_RO: Record<CheckType, string> = {
   stale_link: "Legătură învechită",
   receipt_early: "Bon fiscal înaintea facturii",
   receipt_shared: "Un bon pe două facturi",
+  paper_like_efactura: "Factura pe hârtie seamănă cu o e-Factura",
 };
 
 const CHECKS_EN: Record<CheckType, string> = {
@@ -189,6 +191,7 @@ const CHECKS_EN: Record<CheckType, string> = {
   stale_link: "Outdated link",
   receipt_early: "Receipt before the invoice",
   receipt_shared: "One receipt on two invoices",
+  paper_like_efactura: "Paper invoice looks like an e-Factura",
 };
 
 const RU: BookkeepingLabels = {

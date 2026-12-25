@@ -5,6 +5,7 @@ import { readLocalFile } from "@/lib/local-storage";
 import { getPresignedDownloadUrl } from "@/lib/r2";
 import { applySafeFileHeaders } from "@/lib/files/safeFileHeaders";
 import { hasDotSegment } from "@/lib/uploads/keyPath";
+import { PAPER_PHOTO_PREFIX } from "@/lib/purchasing/paperInvoiceCore";
 
 const isLocalDev = process.env.R2_ACCOUNT_ID === "local-dev";
 
@@ -23,8 +24,9 @@ export async function GET(request: NextRequest) {
   if (!key || hasDotSegment(key)) {
     return NextResponse.json({ error: "Invalid key" }, { status: 400 });
   }
-  // The accountant sees bookkeeping files only: POS receipt photos (`receipts/<idno>/…`).
-  if (isAccountant(user.role) && !key.startsWith("receipts/")) {
+  // The accountant sees bookkeeping files only: POS receipt photos (`receipts/<idno>/…`)
+  // and paper supplier invoice photos (`paper-invoices/<idno>/…`).
+  if (isAccountant(user.role) && !key.startsWith("receipts/") && !key.startsWith(PAPER_PHOTO_PREFIX)) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
