@@ -294,7 +294,14 @@ export function planPaymentOrders(input: PlanInput): PaymentPlan {
     }));
     const invoicesCents = invoices.reduce((t, i) => t + cents(i.amount), 0);
     const availableCents = Math.max(0, cents(s.owed) - cents(input.activeBySupplier.get(s.idno) ?? 0));
-    const mode: AmountMode = choice?.amountMode === "balance" ? "balance" : "invoices";
+    // Default: never more than the balance says we owe (the same number «К оплате» shows);
+    // «по фактурам» pays every selected invoice in full when chosen.
+    const mode: AmountMode =
+      choice?.amountMode === "balance" || choice?.amountMode === "invoices"
+        ? choice.amountMode
+        : availableCents < invoicesCents
+          ? "balance"
+          : "invoices";
     const amountCents = mode === "balance" ? Math.min(invoicesCents, availableCents) : invoicesCents;
     if (availableCents < invoicesCents) {
       warnings.push({ code: "owed_less", blocking: false, owed: availableCents / 100, selected: invoicesCents / 100 });

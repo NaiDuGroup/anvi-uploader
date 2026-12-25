@@ -28,7 +28,7 @@ export function parseChoices(v: unknown): PaymentRowChoice[] {
       purpose: str(r.purpose, 2000),
       paymentType: r.paymentType === "URGENT" ? "URGENT" : "NORMAL",
       paymentDate: str(r.paymentDate, 10),
-      amountMode: r.amountMode === "balance" ? "balance" : "invoices",
+      amountMode: r.amountMode === "balance" ? "balance" : r.amountMode === "invoices" ? "invoices" : null,
     });
   }
   return out;

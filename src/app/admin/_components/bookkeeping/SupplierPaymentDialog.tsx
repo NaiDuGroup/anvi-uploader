@@ -479,7 +479,7 @@ function ReviewRow({
               <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
               <span>
                 {w.code === "owed_less" && w.owed !== undefined && w.selected !== undefined
-                  ? `${R.warnings.owed_less}: ${R.owedLess(money(w.owed), money(w.selected))}`
+                  ? R.owedLess(money(w.owed), money(w.selected))
                   : w.code === "in_order" && w.documents
                     ? R.inOrderDocs(w.documents.join(", "))
                     : R.warnings[w.code]}
@@ -535,7 +535,7 @@ function ReviewRow({
           <textarea
             value={purpose}
             onChange={(e) => onChange({ purpose: e.target.value })}
-            rows={2}
+            rows={3}
             className={cn(
               "mt-1 w-full resize-y rounded-lg border px-2.5 py-1.5 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-gold/40",
               (local?.problems.length ?? 0) > 0 ? "border-rose-300" : "border-gray-200",

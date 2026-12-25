@@ -17,7 +17,7 @@ import {
 const sup = (over: Partial<PayableSupplier> = {}): PayableSupplier => ({
   idno: "1010600007382",
   name: 'I.M. "TEX-PLAST GRUP" S.R.L.',
-  owed: 1500,
+  owed: 1600,
   invoices: [
     { id: "i1", document: "EBF000580839", issueDate: "2026-02-19T00:00:00.000Z", total: 1000, left: 1000, toPay: 1000, days: 40, due: true },
     { id: "i2", document: "EBF000640800", issueDate: "2026-02-23T00:00:00.000Z", total: 500.5, left: 500.5, toPay: 500, days: 36, due: true },
@@ -130,12 +130,14 @@ describe("plan (server recomputation)", () => {
     const s = sup({ owed: 1200 });
     const plan = planPaymentOrders(base({ suppliers: [s] }));
     expect(plan.rows[0]!.warnings).toContainEqual({ code: "owed_less", blocking: false, owed: 1200, selected: 1500.5 });
-    expect(plan.rows[0]!.amount).toBe(1500.5);
-    const byBalance = planPaymentOrders(base({ suppliers: [s], choices: [{ idno: s.idno, amountMode: "balance" }] }));
-    expect(byBalance.rows[0]!.amount).toBe(1200);
+    // Default: not more than the balance; «по фактурам» when chosen.
+    expect(plan.rows[0]!.amount).toBe(1200);
+    expect(plan.rows[0]!.amountMode).toBe("balance");
+    const byInvoices = planPaymentOrders(base({ suppliers: [s], choices: [{ idno: s.idno, amountMode: "invoices" }] }));
+    expect(byInvoices.rows[0]!.amount).toBe(1500.5);
     // Amounts already in active orders of this supplier lower what the balance allows.
     const withActive = planPaymentOrders(base({ suppliers: [sup()], activeBySupplier: new Map([["1010600007382", 1000]]) }));
-    expect(withActive.rows[0]!.available).toBe(500);
+    expect(withActive.rows[0]!.available).toBe(600);
   });
 
   it("no IBAN / bad IBAN / unknown BIC / zero amount block the row", () => {
