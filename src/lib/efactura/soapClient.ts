@@ -105,6 +105,7 @@ export function createSoapEFacturaClient(
     const ac = new AbortController();
     const timer = setTimeout(() => ac.abort(), timeoutMs);
     let res: Response;
+    let text: string;
     try {
       res = await fetch(endpoint, {
         method: "POST",
@@ -115,11 +116,13 @@ export function createSoapEFacturaClient(
         body: envelope,
         signal: ac.signal,
       });
+      // The timeout covers the body too: SFS sometimes sends headers and then
+      // stalls, which used to hang the nightly cron until Vercel killed it.
+      text = await res.text();
     } finally {
       clearTimeout(timer);
     }
 
-    const text = await res.text();
     if (!res.ok) {
       const fault =
         extractOne(text, "faultstring") ?? extractOne(text, "Text") ?? "";
