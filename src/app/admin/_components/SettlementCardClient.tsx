@@ -26,6 +26,7 @@ import { ReminderContactsBlock, ReminderDialog, ReminderState, RemindButton, rem
 import { cn } from "@/lib/utils";
 import { AdminConfirmDialog } from "./AdminConfirmDialog";
 import SupplierMatchPanel from "./SupplierMatchPanel";
+import { PaperChips } from "./bookkeeping/PaperInvoice";
 import SettlementsJournal from "./SettlementsJournal";
 import { getSettlementExtraLabels } from "@/lib/settlements/checkLabels";
 import { isPurchaseOnlyCategory, SERVICE_CATEGORIES } from "@/lib/settlements/categories";
@@ -446,6 +447,8 @@ export default function SettlementCardClient({ idno, role }: { idno: string; rol
             X={X}
             money={money}
             readOnly={isAccountant(role)}
+            supplierName={data.name}
+            allowAddPaper={canAddPaperInvoice(data.category)}
             onChanged={() => {
               setJournalKey((k) => k + 1);
               // Cash marks change the ledger and the totals too.
@@ -458,6 +461,13 @@ export default function SettlementCardClient({ idno, role }: { idno: string; rol
       ) : null}
     </div>
   );
+}
+
+/** «Добавить бумажную накладную»: not on a client / service party card (supplier, courier, unknown: yes). */
+function canAddPaperInvoice(category: SettlementLedgerResponse["category"]): boolean {
+  if (!category) return true;
+  if (category === "customer") return false;
+  return !SERVICE_CATEGORIES.has(category) || isPurchaseOnlyCategory(category);
 }
 
 /** «мы выставили / нам выставили / от них / от нас», storno named as such. */
@@ -543,6 +553,7 @@ function LedgerTable({
                 <div className="flex justify-between gap-2">
                   <span className="text-gray-500">
                     {formatShortDate(e.date)} · {ledgerKindText(e, L)}
+                    {e.paper ? <PaperChips pending={e.paperPending} className="ml-1 align-middle" /> : null}
                   </span>
                   <span className={cn("shrink-0 tabular-nums", balanceClass(e.amount))}>
                     {money(c.column === "invoice" ? invoiceColumnAmount(e) : Math.abs(e.amount))} <span className="text-gray-400">{who}</span>
@@ -617,7 +628,10 @@ function LedgerTable({
                     <td className="max-w-[14rem] truncate whitespace-nowrap px-3 py-1.5 font-medium text-gray-900" title={e.document}>
                       {e.document}
                     </td>
-                    <td className="whitespace-nowrap px-3 py-1.5 text-gray-500">{ledgerKindText(e, L)}</td>
+                    <td className="whitespace-nowrap px-3 py-1.5 text-gray-500">
+                      {ledgerKindText(e, L)}
+                      {e.paper ? <PaperChips pending={e.paperPending} className="ml-1.5 align-middle" /> : null}
+                    </td>
                     <td className="max-w-[24rem] truncate px-3 py-1.5 text-xs text-gray-500" title={note ?? undefined}>
                       {note}
                     </td>

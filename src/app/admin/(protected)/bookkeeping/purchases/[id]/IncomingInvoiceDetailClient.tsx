@@ -29,6 +29,8 @@ import {
   readApiError,
 } from "@/app/admin/_components/purchasing/purchaseUi";
 import { readOnlyTitle, useBookkeepingReadOnly } from "@/app/admin/_components/bookkeeping/readOnly";
+import { PaperChips, PaperInvoiceActions } from "@/app/admin/_components/bookkeeping/PaperInvoice";
+import { useRouter } from "next/navigation";
 
 type Props = { invoiceId: string };
 
@@ -71,6 +73,7 @@ export default function IncomingInvoiceDetailClient({ invoiceId }: Props) {
   const [busyLineId, setBusyLineId] = useState<string | null>(null);
   const [bulkBusy, setBulkBusy] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+  const router = useRouter();
 
   const load = useCallback(async (): Promise<void> => {
     const res = await fetch(PURCHASE_API.detail(invoiceId), { cache: "no-store" });
@@ -218,9 +221,29 @@ export default function IncomingInvoiceDetailClient({ invoiceId }: Props) {
             {invoice.supplierIdno && <span className="text-gray-500"> · IDNO {invoice.supplierIdno}</span>}
           </p>
           <p className="mt-1 text-sm text-gray-500">
-            {formatDate(invoice.deliveryDate ?? invoice.issueDate, locale)} ·{" "}
-            {p.invoiceStatus[invoice.status]}
+            {formatDate(invoice.deliveryDate ?? invoice.issueDate, locale)}
+            {data.paper ? null : <> · {p.invoiceStatus[invoice.status]}</>}
           </p>
+          {data.paper ? (
+            <div className="mt-2 space-y-2">
+              <PaperChips pending={!data.paper.reviewedAt} />
+              <p className="text-xs text-gray-500">
+                {data.paper.paymentMode === "cash"
+                  ? "Оплачено наличными"
+                  : data.paper.paymentMode === "card"
+                    ? "Оплачено картой фирмы"
+                    : "Оплата — по сопоставлению платежей в «Взаиморасчётах»"}
+              </p>
+              <PaperInvoiceActions
+                invoice={data.paper}
+                canWrite={!readOnly}
+                canConfirm={!readOnly}
+                compact={false}
+                onChanged={() => void load()}
+                onDeleted={() => router.push("/admin/bookkeeping/purchases/invoices")}
+              />
+            </div>
+          ) : null}
         </div>
         <div className="w-full text-sm tabular-nums md:w-auto md:text-right">
           <p className="text-gray-700">
@@ -232,9 +255,11 @@ export default function IncomingInvoiceDetailClient({ invoiceId }: Props) {
           <p className="text-base font-semibold text-gray-900">
             {invoice.totalAmount != null ? formatMdl(invoice.totalAmount, locale) : "—"} MDL
           </p>
-          <p className="mt-1 text-xs text-gray-500">
-            {data.costsIncludeVat ? p.costBasisWithVat : p.costBasisExVat}
-          </p>
+          {data.paper ? null : (
+            <p className="mt-1 text-xs text-gray-500">
+              {data.costsIncludeVat ? p.costBasisWithVat : p.costBasisExVat}
+            </p>
+          )}
         </div>
       </div>
 
@@ -263,6 +288,11 @@ export default function IncomingInvoiceDetailClient({ invoiceId }: Props) {
         </div>
       )}
 
+      {data.paper ? (
+        <p className="rounded-xl border border-gray-200 bg-white px-4 py-6 text-center text-sm text-gray-500">
+          Бумажная накладная вводится только итоговой суммой: строк нет, на склад сама не проводится.
+        </p>
+      ) : null}
       <ul className="space-y-3">
         {data.lines.map((line) => (
           <PurchaseLineRow

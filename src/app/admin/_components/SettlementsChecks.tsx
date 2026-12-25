@@ -32,6 +32,7 @@ const TYPE_TONE: Record<CheckType, string> = {
   stale_link: "bg-amber-50 text-amber-800 ring-amber-200",
   receipt_early: "bg-amber-50 text-amber-800 ring-amber-200",
   receipt_shared: "bg-amber-50 text-amber-800 ring-amber-200",
+  paper_like_efactura: "bg-rose-50 text-rose-800 ring-rose-200",
 };
 
 /** Firm cards per page («Показать ещё»). */
@@ -53,6 +54,7 @@ export function primaryHref(s: CheckSignal): string | null {
     case "receipt_and_bank":
     case "over_allocated":
     case "stale_link":
+    case "paper_like_efactura":
       return `${base}#supplier-match`;
     default:
       return `${base}#ledger`;

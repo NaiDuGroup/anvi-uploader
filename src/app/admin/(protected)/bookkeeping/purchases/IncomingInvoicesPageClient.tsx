@@ -28,6 +28,7 @@ import {
 import { PaymentStatusPill } from "@/app/admin/_components/SupplierMatchPanel";
 import { getSettlementExtraLabels } from "@/lib/settlements/checkLabels";
 import { readOnlyTitle, useBookkeepingReadOnly } from "@/app/admin/_components/bookkeeping/readOnly";
+import { AddPaperInvoiceButton, PaperChips } from "@/app/admin/_components/bookkeeping/PaperInvoice";
 
 enum ListFilter {
   Open = "open",
@@ -140,6 +141,16 @@ export default function IncomingInvoicesPageClient() {
         </div>
         <div className="flex w-full flex-col items-stretch gap-1 md:w-auto md:items-end">
           <div className="grid grid-cols-1 gap-2 md:flex">
+            <AddPaperInvoiceButton
+              size="default"
+              disabled={readOnly}
+              disabledTitle={readOnlyTitle(locale)}
+              onSaved={(inv) => {
+                setFilter(ListFilter.All);
+                setMessage(`Бумажная накладная ${inv.document} сохранена`);
+                void load();
+              }}
+            />
             <Button variant="outline" asChild>
               <Link href="/admin/bookkeeping/purchases/mappings">{p.mappingsLink}</Link>
             </Button>
@@ -249,18 +260,26 @@ export default function IncomingInvoicesPageClient() {
                         <span className="whitespace-nowrap">{inv.supplierIdno}</span>
                       </>
                     ) : null}
-                    {" · "}
-                    <span className="whitespace-nowrap tabular-nums">{p.linesProgress(done, total)}</span>
+                    {inv.source === "paper" ? null : (
+                      <>
+                        {" · "}
+                        <span className="whitespace-nowrap tabular-nums">{p.linesProgress(done, total)}</span>
+                      </>
+                    )}
                   </div>
                   <div className="mt-2 flex flex-wrap gap-1">
-                    <span
-                      className={cn(
-                        "inline-flex rounded-full px-2 py-0.5 text-xs font-medium ring-1",
-                        STATUS_TONE[inv.status],
-                      )}
-                    >
-                      {p.invoiceStatus[inv.status]}
-                    </span>
+                    {inv.source === "paper" ? (
+                      <PaperChips pending={inv.paperPending} />
+                    ) : (
+                      <span
+                        className={cn(
+                          "inline-flex rounded-full px-2 py-0.5 text-xs font-medium ring-1",
+                          STATUS_TONE[inv.status],
+                        )}
+                      >
+                        {p.invoiceStatus[inv.status]}
+                      </span>
+                    )}
                     {inv.paymentStatus ? <PaymentStatusPill status={inv.paymentStatus} labels={payLabels} /> : null}
                   </div>
                 </Link>
@@ -317,17 +336,23 @@ export default function IncomingInvoicesPageClient() {
                   <td className="px-4 py-3 text-right tabular-nums text-gray-900">
                     {inv.totalAmount != null ? `${formatMdl(inv.totalAmount, locale)} MDL` : "—"}
                   </td>
-                  <td className="px-4 py-3 tabular-nums text-gray-700">{p.linesProgress(done, total)}</td>
+                  <td className="px-4 py-3 tabular-nums text-gray-700">
+                    {inv.source === "paper" ? <span className="text-gray-400">—</span> : p.linesProgress(done, total)}
+                  </td>
                   <td className="px-4 py-3">
                     <div className="flex flex-wrap gap-1">
-                      <span
-                        className={cn(
-                          "inline-flex rounded-full px-2 py-0.5 text-xs font-medium ring-1",
-                          STATUS_TONE[inv.status],
-                        )}
-                      >
-                        {p.invoiceStatus[inv.status]}
-                      </span>
+                      {inv.source === "paper" ? (
+                        <PaperChips pending={inv.paperPending} />
+                      ) : (
+                        <span
+                          className={cn(
+                            "inline-flex rounded-full px-2 py-0.5 text-xs font-medium ring-1",
+                            STATUS_TONE[inv.status],
+                          )}
+                        >
+                          {p.invoiceStatus[inv.status]}
+                        </span>
+                      )}
                       {inv.paymentStatus ? <PaymentStatusPill status={inv.paymentStatus} labels={payLabels} /> : null}
                     </div>
                   </td>

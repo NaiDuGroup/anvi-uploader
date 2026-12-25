@@ -23,6 +23,7 @@ import type {
 import { cn } from "@/lib/utils";
 import { AdminConfirmDialog } from "./AdminConfirmDialog";
 import { CASH_BADGE, CashPaidDialog } from "./SettlementsCashPaid";
+import { AddPaperInvoiceButton, PaperChips, PaperInvoiceActions } from "./bookkeeping/PaperInvoice";
 
 const STATUS_PILL: Record<InvoicePaymentStatus, string> = {
   paid: "bg-emerald-50 text-emerald-800 ring-emerald-200",
@@ -85,6 +86,8 @@ export default function SupplierMatchPanel({
   money,
   onChanged,
   readOnly = false,
+  supplierName = null,
+  allowAddPaper = false,
 }: {
   idno: string;
   X: SettlementExtraLabels;
@@ -92,6 +95,10 @@ export default function SupplierMatchPanel({
   onChanged?: () => void;
   /** Accountant: sees the statuses, no actions. */
   readOnly?: boolean;
+  /** For «Добавить бумажную накладную» (the supplier is fixed in the form). */
+  supplierName?: string | null;
+  /** Show «Добавить бумажную накладную» (not on a pure client / service card). */
+  allowAddPaper?: boolean;
 }) {
   const M = X.match;
   const locale = useLanguageStore((s) => s.locale);
@@ -222,7 +229,27 @@ export default function SupplierMatchPanel({
       </div>
     );
   }
-  if (!data || (data.invoices.length === 0 && data.payments.length === 0)) return null;
+  const canAddPaper = allowAddPaper && !readOnly;
+  const paperSaved = () => {
+    void mutate();
+    onChanged?.();
+  };
+  const addPaper = canAddPaper ? (
+    <AddPaperInvoiceButton
+      supplier={{ idno, name: supplierName?.trim() && supplierName !== "—" ? supplierName : idno }}
+      onSaved={paperSaved}
+      className="w-full sm:w-auto"
+    />
+  ) : null;
+  if (!data || (data.invoices.length === 0 && data.payments.length === 0)) {
+    if (!data || !addPaper) return null;
+    return (
+      <div className="flex flex-col gap-2 rounded-xl border border-gray-200 bg-white p-3 shadow-sm sm:flex-row sm:items-center sm:justify-between sm:p-4">
+        <p className="text-xs text-gray-500">Нет фактур и платежей. Если товар пришёл с бумажной накладной — добавьте её.</p>
+        {addPaper}
+      </div>
+    );
+  }
 
   const invoices = showAllInvoices ? data.invoices : data.invoices.slice(0, LIST_LIMIT);
   const payments = showAllPayments ? data.payments : data.payments.slice(0, LIST_LIMIT);
@@ -244,16 +271,19 @@ export default function SupplierMatchPanel({
             </div>
           ) : null}
         </div>
-        <Button
-          size="sm"
-          variant="outline"
-          className="h-10 w-full gap-1.5 self-start sm:w-auto md:h-9"
-          disabled={busy !== null}
-          onClick={() => run("auto", () => post("/api/admin/settlements/supplier-match/auto", { idno }))}
-        >
-          {busy === "auto" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
-          {busy === "auto" ? M.autoRunning : M.autoRun}
-        </Button>
+        <div className="flex w-full flex-col gap-2 self-start sm:w-auto sm:flex-row">
+          {addPaper}
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-10 w-full gap-1.5 sm:w-auto md:h-9"
+            disabled={busy !== null}
+            onClick={() => run("auto", () => post("/api/admin/settlements/supplier-match/auto", { idno }))}
+          >
+            {busy === "auto" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+            {busy === "auto" ? M.autoRunning : M.autoRun}
+          </Button>
+        </div>
       </div>
 
       {/* Suggestions */}
@@ -506,6 +536,7 @@ export default function SupplierMatchPanel({
                         ) : null}
                         <span className="font-medium text-gray-900">{inv.document}</span>
                         <span className="text-gray-500">{formatShortDate(inv.issueDate)}</span>
+                        {inv.source === "paper" ? <PaperChips pending={inv.paper ? !inv.paper.reviewedAt : false} /> : null}
                         {inv.status === "cash" ? (
                           <span
                             className={cn("inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ring-1", CASH_BADGE)}
@@ -535,6 +566,11 @@ export default function SupplierMatchPanel({
                     </div>
                     {inv.status === "receipt" && inv.receiptRef ? (
                       <div className="mt-0.5 text-gray-400">{inv.receiptRef}</div>
+                    ) : null}
+                    {inv.source === "paper" && inv.paper ? (
+                      <div className="mt-1.5">
+                        <PaperInvoiceActions invoice={inv.paper} canWrite={!readOnly} canConfirm={!readOnly} onChanged={paperSaved} />
+                      </div>
                     ) : null}
                     {inv.status === "cash" && inv.cashNote ? (
                       <div className="mt-0.5 break-words text-gray-400">{inv.cashNote}</div>
