@@ -318,7 +318,7 @@ export default function SupplierMappingsPageClient() {
   return (
     <main className="mx-auto w-full max-w-[1600px] px-4 pb-6 sm:px-5">
       <Link
-        href="/admin/bookkeeping/purchases"
+        href="/admin/bookkeeping/purchases/invoices"
         className="mb-4 inline-block py-2 text-sm text-gray-600 hover:text-gray-900 md:py-0"
       >
         {p.backToList}

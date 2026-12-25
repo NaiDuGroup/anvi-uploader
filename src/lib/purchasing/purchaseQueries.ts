@@ -143,8 +143,10 @@ export async function listPurchaseInvoices(
       orderBy: [{ issueDate: { sort: "desc", nulls: "first" } }, { createdAt: "desc" }],
       take: 200,
     }),
-    prisma.purchaseInvoice.count({ where: openWhere }),
-    prisma.purchaseInvoiceLine.count({ where: { status: { in: OPEN_LINE_STATUSES } } }),
+    prisma.purchaseInvoice.count({ where: { ...openWhere, ...supplierWhere } }),
+    prisma.purchaseInvoiceLine.count({
+      where: { status: { in: OPEN_LINE_STATUSES }, ...(supplierIdno ? { invoice: { supplierIdno } } : {}) },
+    }),
     prisma.purchaseInvoice.aggregate({ _max: { lastSyncedAt: true } }),
   ]);
 

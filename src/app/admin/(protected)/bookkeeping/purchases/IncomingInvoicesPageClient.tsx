@@ -2,7 +2,10 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
+import { X as XIcon } from "lucide-react";
+import { getSupplierReviewLabels } from "@/lib/bookkeeping/supplierLabels";
+import { BOOKKEEPING_ROUTES } from "@/lib/bookkeeping/nav";
 import { Loader2, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -62,11 +65,16 @@ export default function IncomingInvoicesPageClient() {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const autoSyncTried = useRef<boolean>(false);
+  // `?supplier=<IDNO>`: «Смешанный — разобрать по строкам» from «Разбор по поставщикам».
+  const supplier: string = useSearchParams()?.get("supplier")?.trim() ?? "";
+  const RL = getSupplierReviewLabels(locale);
 
   const load = useCallback(async (): Promise<PurchaseInvoiceListResponse | null> => {
     setLoading(true);
     try {
-      const res = await fetch(`${PURCHASE_API.list}?filter=${filter}`, { cache: "no-store" });
+      const q = new URLSearchParams({ filter });
+      if (supplier) q.set("supplier", supplier);
+      const res = await fetch(`${PURCHASE_API.list}?${q.toString()}`, { cache: "no-store" });
       if (res.status === 503) {
         setError(p.syncFailedSchema);
         return null;
@@ -81,7 +89,7 @@ export default function IncomingInvoicesPageClient() {
     } finally {
       setLoading(false);
     }
-  }, [filter, p.errorGeneric, p.syncFailedSchema]);
+  }, [filter, supplier, p.errorGeneric, p.syncFailedSchema]);
 
   const sync = useCallback(async (): Promise<void> => {
     setSyncing(true);
@@ -164,6 +172,19 @@ export default function IncomingInvoicesPageClient() {
         </p>
       )}
 
+      <Link href={BOOKKEEPING_ROUTES.suppliersReview} className="mb-3 inline-block py-2 text-sm text-gray-600 hover:text-gray-900 md:py-0">
+        {RL.backToReview}
+      </Link>
+      {supplier ? (
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-1 rounded-full bg-gray-900 px-3 py-1 text-xs font-medium text-white">
+            {RL.supplierFilter(invoices[0]?.supplierName ?? supplier)}
+            <Link href={BOOKKEEPING_ROUTES.suppliersInvoices} aria-label={RL.supplierFilterClear} className="-mr-1 rounded-full p-0.5 hover:bg-white/20">
+              <XIcon className="h-3.5 w-3.5" aria-hidden />
+            </Link>
+          </span>
+        </div>
+      ) : null}
       <div className="mb-4 grid grid-cols-2 rounded-lg bg-gray-100 p-1 md:inline-flex">
         {[ListFilter.Open, ListFilter.All].map((f) => (
           <button

@@ -11,7 +11,10 @@ export const BOOKKEEPING_ROUTES = {
   clients: `${BK}/clients`,
   clientsChecks: `${BK}/clients/checks`,
   suppliers: `${BK}/suppliers`,
-  suppliersInvoices: `${BK}/purchases`,
+  /** Stage 3: «Разбор закупок по поставщикам» (default of the purchases area). */
+  suppliersReview: `${BK}/purchases`,
+  /** Per-invoice list («Фактуры поставщиков»); one invoice stays `${BK}/purchases/[id]`. */
+  suppliersInvoices: `${BK}/purchases/invoices`,
   suppliersPayments: `${BK}/purchases/payments`,
   suppliersMappings: `${BK}/purchases/mappings`,
   documents: `${BK}/documents`,

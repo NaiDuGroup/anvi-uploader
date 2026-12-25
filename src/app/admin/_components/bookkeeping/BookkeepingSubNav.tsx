@@ -21,11 +21,12 @@ const ITEMS: Record<Section, Item[]> = {
   ],
   suppliers: [
     { href: R.suppliers, label: (L) => L.sub.suppliersDebts, match: under(R.suppliers) },
+    { href: R.suppliersReview, label: (L) => L.sub.suppliersReview, match: exact(R.suppliersReview) },
     {
       href: R.suppliersInvoices,
       label: (L) => L.sub.suppliersInvoices,
       // Invoices list, one invoice and the supplier mappings (reached from the list).
-      match: (p) => under(R.suppliersInvoices)(p) && !under(R.suppliersPayments)(p),
+      match: (p) => under(R.suppliersReview)(p) && !exact(R.suppliersReview)(p) && !under(R.suppliersPayments)(p),
     },
     { href: R.suppliersPayments, label: (L) => L.sub.suppliersPayments, match: under(R.suppliersPayments) },
   ],
