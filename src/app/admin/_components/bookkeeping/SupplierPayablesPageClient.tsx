@@ -357,7 +357,10 @@ function SupplierCard({
 }) {
   const invoices = onlyDue ? s.invoices.filter((i) => i.due) : s.invoices;
   // Invoices in an active maib payment order cannot be selected again.
-  const ids = invoices.filter((i) => !i.order).map((i) => i.id);
+  // The supplier checkbox picks only the invoices the balance still owes: a row the
+  // balance closes with our advance («закрыта авансом») is picked by hand, one by one,
+  // so «select the supplier» never turns into an order far above the debt.
+  const ids = invoices.filter((i) => !i.order && !i.coveredByAdvance).map((i) => i.id);
   const picked = ids.filter((id) => selected.has(id));
   const all = ids.length > 0 && picked.length === ids.length;
 
