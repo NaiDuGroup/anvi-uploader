@@ -171,7 +171,13 @@ export default function TodayPageClient({ role }: { role: string }) {
           title={T.checks.title}
           count={data.checks ? data.checks.count : null}
           countTone="bg-orange-100 text-orange-800"
-          hint={data.checks ? T.checks.hint : T.checks.notBuilt}
+          hint={
+            data.checks
+              ? data.checks.supplierUnpaid
+                ? `${T.checks.hint} ${T.checks.withoutUnpaid(data.checks.supplierUnpaid, data.checks.count + data.checks.supplierUnpaid)}`
+                : T.checks.hint
+              : T.checks.notBuilt
+          }
           emptyText={T.checks.empty}
           empty={data.checks !== null && data.checks.count === 0}
           href={R.clientsChecks}

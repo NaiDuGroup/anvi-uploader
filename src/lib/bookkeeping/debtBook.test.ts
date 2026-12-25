@@ -230,6 +230,8 @@ describe("«Сегодня» aggregation", () => {
         { type: "duplicate_sale", count: 2, amount: 150 },
         { type: "payment_without_invoice", count: 1, amount: 30 },
       ],
+      // «Без 6 «Не оплачено поставщику»»: 3 + 6 = what «Проверки» counts (QA #5).
+      supplierUnpaid: 6,
     });
     expect(t.suppliersToPay!.count).toBe(6);
     expect(t.suppliersToPay!.total).toBe(2400);

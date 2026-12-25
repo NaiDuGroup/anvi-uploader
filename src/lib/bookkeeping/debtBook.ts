@@ -378,7 +378,11 @@ export interface TodayResponse {
     intervalDays: number;
   };
   /** null when the checks could not be built. */
-  checks: { count: number; groups: TodayCheckGroup[] } | null;
+  /**
+   * `supplierUnpaid`: open «Не оплачено поставщику» left out (they are «Поставщикам к
+   * оплате»); count + supplierUnpaid = the open problems on «Проверки».
+   */
+  checks: { count: number; groups: TodayCheckGroup[]; supplierUnpaid?: number } | null;
   suppliersToPay: { count: number; total: number; items: TodaySupplierItem[] } | null;
   /** «Срок оплаты поставщикам» behind «Поставщикам к оплате». */
   supplierTermDays?: number;
@@ -480,7 +484,9 @@ export function buildToday(input: {
       pausedCount: split.paused,
       intervalDays: rem.intervalDays,
     },
-    checks: checkSignals ? { count: checkSignals.length, groups: groupChecksByType(checkSignals) } : null,
+    checks: checkSignals
+      ? { count: checkSignals.length, groups: groupChecksByType(checkSignals), supplierUnpaid: unpaid?.length ?? 0 }
+      : null,
     suppliersToPay: input.suppliersDue
       ? {
           count: input.suppliersDue.length,

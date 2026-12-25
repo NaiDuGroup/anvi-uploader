@@ -50,7 +50,14 @@ export interface BookkeepingLabels {
     queue: { title: string; hint: string; empty: string; counts: (suggested: number, unmatched: number) => string };
     money: { title: string; hint: string; empty: string };
     overdue: { title: string; hint: (term: number) => string; empty: string; line: (days: number | null) => string };
-    checks: { title: string; hint: string; empty: string; notBuilt: string };
+    checks: {
+      title: string;
+      hint: string;
+      empty: string;
+      notBuilt: string;
+      /** Why «Проверки» shows more: «Не оплачено поставщику» lives in «Поставщикам к оплате». */
+      withoutUnpaid: (n: number, all: number) => string;
+    };
     suppliers: { title: string; hint: (term: number) => string; empty: string; line: (days: number | null, invoices: number) => string };
     purchases: {
       title: string;
@@ -209,7 +216,7 @@ const RU: BookkeepingLabels = {
     },
     money: {
       title: "Деньги без фактуры",
-      hint: "Клиент заплатил больше, чем мы выставили. Решите: привязать, ждать фактуру или вернуть.",
+      hint: "Платежи, за которые у клиента нет нашей фактуры (аванс или переплата). Решите: привязать, ждать фактуру или вернуть.",
       empty: "Нет денег без фактуры",
     },
     overdue: {
@@ -223,6 +230,8 @@ const RU: BookkeepingLabels = {
       hint: "Программа заметила странное: двойные фактуры, лишние оплаты и т. п.",
       empty: "Ошибок не найдено",
       notBuilt: "Проверки сейчас не посчитались — откройте список позже.",
+      withoutUnpaid: (n, all) =>
+          `Без ${n} «Не оплачено поставщику» — они в блоке «Поставщикам к оплате». На странице «Проверки» всего ${all}.`,
     },
     suppliers: {
       title: "Поставщикам к оплате",
@@ -362,7 +371,7 @@ const RO: BookkeepingLabels = {
     },
     money: {
       title: "Bani fără factură",
-      hint: "Clientul a plătit mai mult decât am facturat. Decideți: legați, așteptați factura sau returnați.",
+      hint: "Plăți pentru care clientul nu are factura noastră (avans sau plată în plus). Decideți: legați, așteptați factura sau returnați.",
       empty: "Nu sunt bani fără factură",
     },
     overdue: {
@@ -376,6 +385,8 @@ const RO: BookkeepingLabels = {
       hint: "Programul a observat ceva ciudat: facturi duble, plăți în plus etc.",
       empty: "Nu s-au găsit erori",
       notBuilt: "Verificările nu s-au calculat acum — deschideți lista mai târziu.",
+      withoutUnpaid: (n, all) =>
+          `Fără ${n} «Neachitat furnizorului» — sunt în blocul «De plătit furnizorilor». Pe pagina «Verificări» în total ${all}.`,
     },
     suppliers: {
       title: "De plătit furnizorilor",
@@ -514,7 +525,7 @@ const EN: BookkeepingLabels = {
     },
     money: {
       title: "Money without an invoice",
-      hint: "A client paid more than we invoiced. Link it, wait for the invoice or refund.",
+      hint: "Payments with no invoice of ours behind them (advance or overpayment). Link it, wait for the invoice or refund.",
       empty: "No money without an invoice",
     },
     overdue: {
@@ -528,6 +539,8 @@ const EN: BookkeepingLabels = {
       hint: "Odd things found: double invoices, extra payments and so on.",
       empty: "No errors found",
       notBuilt: "Checks could not be computed now — open the list later.",
+      withoutUnpaid: (n, all) =>
+          `Without ${n} «Supplier unpaid» — they are in «Suppliers to pay». The checks page shows ${all} in total.`,
     },
     suppliers: {
       title: "Suppliers to pay",
