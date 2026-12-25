@@ -113,6 +113,8 @@ export interface SupplierPaymentLabels {
     /** «prepaid» warning: our advance with the supplier (> 0) / the balance at zero. */
     prepaidAdvance: (advance: string) => string;
     prepaidZero: string;
+    /** «covered» warning: the part the balance closes with our advance / unknown part. */
+    coveredAdvance: (advance: string, docs: string) => string;
     inOrderDocs: (docs: string) => string;
     bicEdit: string;
     bicSave: string;
@@ -224,6 +226,7 @@ const RU: SupplierPaymentLabels = {
       in_order: "Фактура уже в другой платёжке",
       owed_less: "По балансу мы должны меньше, чем выбрано",
       prepaid: "По учёту у поставщика наш аванс — платите, только если он закрыт другим документом",
+      covered: "По учёту часть выбранных фактур закрыта нашими прошлыми оплатами без документа — платите по фактурам, только если те оплаты закрывают другой документ",
       not_payable: "Фактура уже не к оплате",
       bad_idno: "Необычный IDNO поставщика",
       name_changed: "Имя переписано латиницей для банка",
@@ -232,6 +235,8 @@ const RU: SupplierPaymentLabels = {
     owedLess: (o, s) => `По балансу мы должны ${o}, а по выбранным фактурам — ${s}. Сумма платёжки: по балансу; можно выбрать «по фактурам».`,
     prepaidAdvance: (a) => `По учёту у поставщика наш аванс ${a}. Платите по фактуре, только если аванс закрыт другим документом (например, бумажной накладной).`,
     prepaidZero: "По учёту мы поставщику ничего не должны. Платите по фактуре, только если оплаты в учёте закрывают другой документ (например, бумажную накладную).",
+    coveredAdvance: (a, d) =>
+      `По учёту часть выбранных фактур (${d}) закрыта нашим авансом ${a}. Платите по фактурам, только если аванс закрыт другим документом (например, бумажной накладной).`,
     inOrderDocs: (d) => `Уже в платёжке: ${d}`,
     bicEdit: "Ввести BIC",
     bicSave: "Сохранить",
@@ -336,6 +341,7 @@ const RO: SupplierPaymentLabels = {
       in_order: "Factura este deja în alt ordin",
       owed_less: "După sold datorăm mai puțin decât s-a ales",
       prepaid: "După evidență furnizorul are avansul nostru — plătiți doar dacă e închis de alt document",
+      covered: "După evidență o parte din facturile alese e închisă de plățile noastre anterioare fără document — plătiți după facturi doar dacă acele plăți închid alt document",
       not_payable: "Factura nu mai este de plată",
       bad_idno: "IDNO neobișnuit",
       name_changed: "Numele a fost transcris cu litere latine",
@@ -344,6 +350,8 @@ const RO: SupplierPaymentLabels = {
     owedLess: (o, s) => `După sold datorăm ${o}, după facturile alese — ${s}. Suma: după sold; se poate alege «după facturi».`,
     prepaidAdvance: (a) => `După evidență furnizorul are avansul nostru de ${a}. Plătiți factura doar dacă avansul e închis de alt document (de exemplu, o factură pe hârtie).`,
     prepaidZero: "După evidență nu datorăm nimic furnizorului. Plătiți factura doar dacă plățile din evidență închid alt document (de exemplu, o factură pe hârtie).",
+    coveredAdvance: (a, d) =>
+      `După evidență o parte din facturile alese (${d}) e închisă de avansul nostru de ${a}. Plătiți după facturi doar dacă avansul e închis de alt document (de exemplu, o factură pe hârtie).`,
     inOrderDocs: (d) => `Deja în ordin: ${d}`,
     bicEdit: "Introduceți BIC",
     bicSave: "Salvează",
@@ -446,6 +454,7 @@ const EN: SupplierPaymentLabels = {
       in_order: "Invoice already in another payment order",
       owed_less: "The balance says we owe less than selected",
       prepaid: "By the books the supplier holds our advance — pay only if another document closes it",
+      covered: "By the books some selected invoices are closed by our earlier payments without a document — pay by invoices only if those payments close another document",
       not_payable: "Invoice no longer payable",
       bad_idno: "Unusual supplier IDNO",
       name_changed: "Name transliterated to Latin for the bank",
@@ -454,6 +463,8 @@ const EN: SupplierPaymentLabels = {
     owedLess: (o, s) => `The balance says we owe ${o}, the selected invoices ${s}. Amount: by balance; «by invoices» can be chosen.`,
     prepaidAdvance: (a) => `By the books the supplier holds our advance of ${a}. Pay the invoice only if another document closes the advance (e.g. a paper invoice).`,
     prepaidZero: "By the books we owe the supplier nothing. Pay the invoice only if the recorded payments close another document (e.g. a paper invoice).",
+    coveredAdvance: (a, d) =>
+      `By the books some selected invoices (${d}) are closed by our advance of ${a}. Pay by invoices only if another document closes the advance (e.g. a paper invoice).`,
     inOrderDocs: (d) => `Already in an order: ${d}`,
     bicEdit: "Enter BIC",
     bicSave: "Save",

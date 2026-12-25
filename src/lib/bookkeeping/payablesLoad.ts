@@ -103,6 +103,8 @@ function openInvoicesOf(
       total: i.total,
       left: (cents(i.total) - cents(i.paid) - cents(i.creditOffset)) / 100,
       ...(i.status === "before_start" ? { beforeStart: true } : {}),
+      // No confirmed link / credit note at all: may be listed as «закрыта авансом».
+      ...(i.status === "unpaid" ? { noPayments: true } : {}),
     }))
     .filter((i) => cents(i.left) > 0);
 }

@@ -10,6 +10,7 @@ import {
   isSupplierInvoiceDue,
   normalizeSupplierTermDays,
   payableInvoices,
+  selectedInvoicesAmount,
   selectionTotal,
   sortPayables,
   summarizePayables,
@@ -180,5 +181,84 @@ describe("supplier with our advance (block «Неоплаченные факту
   it("normal suppliers are not «prepaid»", () => {
     const s = buildPayableSupplier({ idno: "1", name: "X", owed: 10, open: [], now: NOW, termDays: 30 });
     expect(isPrepaidSupplier(s)).toBe(false);
+  });
+});
+
+describe("invoices closed by our advance (supplier in our debt)", () => {
+  // CASA MOROSAN: EBP000678623 6 715,55 + EBP000713635 14 443,10 without confirmed links; an
+  // unlinked payment of 7 164,65 leaves the balance at 13 994,00.
+  const casaOpen = [
+    { id: "c1", document: "EBP000678623", issueDate: day("2026-12-22"), total: 6715.55, left: 6715.55, noPayments: true },
+    { id: "c2", document: "EBP000713635", issueDate: day("2026-12-23"), total: 14443.1, left: 14443.1, noPayments: true },
+  ];
+  const casa = (over: Partial<Parameters<typeof buildPayableSupplier>[0]> = {}) =>
+    buildPayableSupplier({ idno: "1017600052185", name: "CASA MOROSAN S.R.L.", owed: 13994, open: casaOpen, now: NOW, termDays: 30, ...over });
+
+  it("lists the covered invoice dimmed (toPay 0, not due), the other invoice exactly as before", () => {
+    const s = casa();
+    expect(s.invoices.map((i) => [i.document, i.toPay, i.left, Boolean(i.coveredByAdvance), i.due])).toEqual([
+      ["EBP000678623", 0, 6715.55, true, false],
+      ["EBP000713635", 13994, 14443.1, false, false],
+    ]);
+    expect(s.owed).toBe(13994);
+    expect(s.withoutInvoice).toBe(0);
+    expect(s.dueAmount).toBe(0);
+    expect(s.dueCount).toBe(0);
+    // Age of the debt comes from the invoices behind it, not the covered one.
+    expect(s.oldestDays).toBe(s.invoices[1]!.days);
+    expect(summarizePayables([s], { total: 0, count: 0 })).toMatchObject({ owed: 13994, owedCount: 1, due: 0, dueCount: 0 });
+  });
+
+  it("covered rows are never «пора платить» and add nothing to the totals", () => {
+    const old = [
+      { id: "o1", document: "OLD1", issueDate: day("2026-09-01"), total: 1000, left: 1000, noPayments: true },
+      { id: "o2", document: "NEW1", issueDate: day("2026-10-01"), total: 500, left: 500, noPayments: true },
+    ];
+    const without = buildPayableSupplier({ idno: "1", name: "X", owed: 500, open: old.map(({ noPayments: _n, ...i }) => i), now: NOW, termDays: 30 });
+    const withCovered = buildPayableSupplier({ idno: "1", name: "X", owed: 500, open: old, now: NOW, termDays: 30 });
+    expect(without.invoices.map((i) => i.document)).toEqual(["NEW1"]);
+    expect(withCovered.invoices.map((i) => [i.document, i.due, i.toPay])).toEqual([
+      ["OLD1", false, 0],
+      ["NEW1", true, 500],
+    ]);
+    for (const k of ["owed", "dueAmount", "dueCount", "oldestDays", "withoutInvoice"] as const) {
+      expect(withCovered[k]).toEqual(without[k]);
+    }
+    expect(summarizePayables([withCovered], { total: 0, count: 0 })).toEqual(summarizePayables([without], { total: 0, count: 0 }));
+  });
+
+  it("only invoices without any confirmed payment, from the start date, are listed as covered", () => {
+    const s = buildPayableSupplier({
+      idno: "1",
+      name: "X",
+      owed: 100,
+      open: [
+        { id: "p", document: "PARTIAL", issueDate: day("2026-11-01"), total: 900, left: 400 },
+        { id: "b", document: "BEFORE", issueDate: day("2025-12-20"), total: 300, left: 300, beforeStart: true, noPayments: true },
+        { id: "u", document: "UNPAID", issueDate: day("2026-11-02"), total: 250, left: 250, noPayments: true },
+        { id: "n", document: "NEWEST", issueDate: day("2026-12-01"), total: 100, left: 100, noPayments: true },
+      ],
+      now: NOW,
+      termDays: 30,
+    });
+    expect(s.invoices.map((i) => [i.document, Boolean(i.coveredByAdvance)])).toEqual([
+      ["UNPAID", true],
+      ["NEWEST", false],
+    ]);
+  });
+
+  it("a covered invoice in an active order carries the order", () => {
+    const s = casa({ inOrder: new Map([["c1", { orderId: "o", status: "sent", documentNumber: "261225001" }]]) });
+    expect(s.invoices[0]!.order?.orderId).toBe("o");
+    expect(s.invoices[0]!.coveredByAdvance).toBe(true);
+    expect(selectionTotal([s], new Set(["c1", "c2"]))).toEqual({ count: 1, total: 13994 });
+  });
+
+  it("selection: normal only = «к оплате»; with a covered one = every selected invoice in full", () => {
+    const s = casa();
+    expect(selectionTotal([s], new Set(["c2"]))).toEqual({ count: 1, total: 13994 });
+    expect(selectionTotal([s], new Set(["c1", "c2"]))).toEqual({ count: 2, total: 21158.65 });
+    expect(selectionTotal([s], new Set(["c1"]))).toEqual({ count: 1, total: 6715.55 });
+    expect(selectedInvoicesAmount(s.invoices)).toBe(21158.65);
   });
 });

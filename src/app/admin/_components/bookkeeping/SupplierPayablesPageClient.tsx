@@ -18,6 +18,7 @@ import { getBookkeepingLabels } from "@/lib/bookkeeping/labels";
 import {
   idsAtConfidence,
   splitPendingByStart,
+  selectedInvoicesAmount,
   selectionTotal,
   sortPayables,
   type PayableSupplier,
@@ -362,7 +363,7 @@ function SupplierCard({
 
   async function copy() {
     const chosen = s.invoices.filter((i) => selected.has(i.id));
-    const sum = chosen.reduce((t, i) => t + Math.round(i.toPay * 100), 0) / 100;
+    const sum = selectedInvoicesAmount(chosen);
     const text = bankDetailsText({
       name: s.name,
       idno: s.idno,
@@ -438,8 +439,14 @@ function SupplierCard({
       {invoices.length > 0 ? (
         <ul className="divide-y divide-gray-50">
           {invoices.map((i) => (
-            <li key={i.id}>
-              <label className="flex cursor-pointer items-center gap-2.5 px-3 py-2 text-sm hover:bg-gray-50/70">
+            <li key={i.id} data-covered={i.coveredByAdvance ? "1" : undefined}>
+              <label
+                className={cn(
+                  "flex cursor-pointer items-center gap-2.5 px-3 py-2 text-sm hover:bg-gray-50/70",
+                  i.coveredByAdvance && "bg-gray-50/60 text-gray-500",
+                )}
+                title={i.coveredByAdvance ? P.covered.hint : undefined}
+              >
                 <input
                   type="checkbox"
                   className="h-4 w-4 shrink-0 accent-gray-900 disabled:opacity-40"
@@ -449,7 +456,7 @@ function SupplierCard({
                   aria-label={i.document}
                 />
                 <span className="min-w-0 flex-1">
-                  <span className="font-medium text-gray-900">{i.document}</span>
+                  <span className={cn("font-medium", i.coveredByAdvance ? "text-gray-500" : "text-gray-900")}>{i.document}</span>
                   {i.order ? (
                     <span className="ml-1.5 inline-block whitespace-nowrap rounded-full bg-amber-50 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 ring-1 ring-amber-200">
                       {SP.inOrderChip(i.order.status)}
@@ -470,13 +477,21 @@ function SupplierCard({
                       {i.due ? ` · ${P.dueBadge}` : ""}
                     </span>
                   ) : null}
+                  {i.coveredByAdvance ? <span className="block text-xs text-violet-700">{P.covered.note}</span> : null}
                 </span>
+                {i.coveredByAdvance ? (
+                  <span className="shrink-0 whitespace-nowrap text-right tabular-nums">
+                    <span className="font-semibold text-gray-400">{money(0)}</span>
+                    <span className="block text-[11px] text-gray-400">{P.covered.unpaid(money(i.left))}</span>
+                  </span>
+                ) : (
                 <span className="shrink-0 whitespace-nowrap text-right tabular-nums">
                   <span className="font-semibold text-gray-900">{money(i.toPay)}</span>
                   {Math.abs(i.toPay - i.total) >= 0.005 ? (
                     <span className="block text-[11px] text-gray-400">{P.partOf(money(i.toPay), money(i.total))}</span>
                   ) : null}
                 </span>
+                )}
               </label>
             </li>
           ))}

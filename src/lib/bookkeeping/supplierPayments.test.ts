@@ -290,3 +290,79 @@ describe("plan: supplier with our advance (balance not in our debt)", () => {
     expect(plan.total).toBe(9578.04);
   });
 });
+
+describe("plan: invoice closed by our advance (supplier in our debt)", () => {
+  // CASA MOROSAN: balance 13 994,00; EBP000678623 is covered by the 17.02 payment of 7 164,65
+  // without a document, EBP000713635 shows «13 994,00 из 14 443,10».
+  const casa = (over: Partial<PayableSupplier> = {}): PayableSupplier =>
+    sup({
+      idno: "1017600052185",
+      name: "CASA MOROSAN S.R.L.",
+      owed: 13994,
+      invoices: [
+        { id: "c1", document: "EBP000678623", issueDate: "2026-12-22T00:00:00.000Z", total: 6715.55, left: 6715.55, toPay: 0, days: 3, due: false, coveredByAdvance: true },
+        { id: "c2", document: "EBP000713635", issueDate: "2026-12-23T00:00:00.000Z", total: 14443.1, left: 14443.1, toPay: 13994, days: 2, due: false },
+      ],
+      dueAmount: 0,
+      dueCount: 0,
+      oldestDays: 2,
+      bank: { iban: "MD19AG000000022515924062", bankName: "Moldova Agroindbank", bic: "AGRNMD2X" },
+      ...over,
+    });
+
+  it("one row «по фактурам» for both: 21 158,65, non-blocking «covered» warning with the advance", () => {
+    const plan = planPaymentOrders(
+      base({ suppliers: [casa()], invoiceIds: ["c1", "c2"], vatRates: new Map([["c1", 20], ["c2", 20]]) }),
+    );
+    expect(plan.rows).toHaveLength(1);
+    const r = plan.rows[0]!;
+    expect(r.covered).toBe(true);
+    expect(r.prepaid).toBe(false);
+    expect(r.amount).toBe(21158.65);
+    expect(r.invoicesAmount).toBe(21158.65);
+    expect(r.amountMode).toBe("invoices");
+    expect(r.iban).toBe("MD19AG000000022515924062");
+    expect(r.warnings).toContainEqual({ code: "covered", blocking: false, advance: 7164.65, documents: ["EBP000678623"] });
+    expect(r.warnings.map((w) => w.code)).not.toContain("owed_less");
+    expect(r.blocked).toBe(false);
+    expect(plan.blocked).toBe(false);
+    expect(plan.total).toBe(21158.65);
+    expect(r.purpose).toBe("Plata pentru facturile EBP000678623 din 22.12.2026, EBP000713635 din 23.12.2026 TVA 20");
+  });
+
+  it("«по балансу» from the browser is not accepted for that row", () => {
+    const r = planPaymentOrders(
+      base({ suppliers: [casa()], invoiceIds: ["c1", "c2"], choices: [{ idno: "1017600052185", amountMode: "balance" }] }),
+    ).rows[0]!;
+    expect(r.amountMode).toBe("invoices");
+    expect(r.amount).toBe(21158.65);
+  });
+
+  it("the covered invoice alone pays its unpaid part", () => {
+    const r = planPaymentOrders(base({ suppliers: [casa()], invoiceIds: ["c1"] })).rows[0]!;
+    expect(r.amount).toBe(6715.55);
+    expect(r.warnings).toContainEqual({ code: "covered", blocking: false, advance: 6715.55, documents: ["EBP000678623"] });
+  });
+
+  it("normal invoices only: unchanged (by the balance, «owed_less», no «covered»)", () => {
+    const r = planPaymentOrders(base({ suppliers: [casa()], invoiceIds: ["c2"] })).rows[0]!;
+    expect(r.covered).toBe(false);
+    expect(r.amountMode).toBe("balance");
+    expect(r.amount).toBe(13994);
+    expect(r.warnings).toContainEqual({ code: "owed_less", blocking: false, owed: 13994, selected: 14443.1 });
+    expect(r.warnings.map((w) => w.code)).not.toContain("covered");
+    const byInvoices = planPaymentOrders(
+      base({ suppliers: [casa()], invoiceIds: ["c2"], choices: [{ idno: "1017600052185", amountMode: "invoices" }] }),
+    ).rows[0]!;
+    expect(byInvoices.amount).toBe(14443.1);
+  });
+
+  it("blocking rules unchanged: a covered invoice already in an order blocks the row", () => {
+    const inOrder = new Map([["c1", { orderId: "o1", status: "waiting_signature", documentNumber: "261225001" }]]);
+    const plan = planPaymentOrders(base({ suppliers: [casa()], invoiceIds: ["c1", "c2"], inOrder }));
+    expect(plan.blocked).toBe(true);
+    expect(plan.rows[0]!.warnings).toContainEqual({ code: "in_order", blocking: true, documents: ["EBP000678623"] });
+    const noIban = planPaymentOrders(base({ suppliers: [casa({ bank: null })], invoiceIds: ["c1", "c2"] }));
+    expect(noIban.rows[0]!.warnings.filter((w) => w.blocking).map((w) => w.code)).toEqual(["no_iban"]);
+  });
+});

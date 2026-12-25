@@ -108,3 +108,34 @@ describe("payablesFromContexts", () => {
     expect(built.prepaid.find((s) => s.idno === "MENAJ")!.invoices[0]!.order?.orderId).toBe("o1");
   });
 });
+
+describe("payablesFromContexts: invoices closed by our advance (supplier in our debt)", () => {
+  // CASA MOROSAN: two invoices without links, an unlinked payment 7 164,65 → balance −13 994,00.
+  // CASA also has a partly linked invoice and one in the carry-over window: neither is «covered».
+  const src = {
+    purchases: [
+      purchase("C1", "CASA", 6715.55, "2026-12-22"),
+      purchase("C2", "CASA", 14443.1, "2026-12-23"),
+      purchase("C0", "CASA", 800, "2026-10-01"),
+      purchase("CW", "CASA", 300, "2026-05-01"),
+    ],
+    debits: [debit("P_CASA", "CASA", 7164.65, "2026-02-17"), debit("P_LINK", "CASA", 500, "2026-10-05")],
+    cards: [],
+    refundedByTx: new Map(),
+    categories: new Map(),
+    ownIdno: null,
+  } as unknown as SupplierSources;
+  const ctxs = buildSupplierContexts(src, [alloc("l1", "P_LINK", "C0", 500)]);
+
+  it("lists the covered invoice (toPay 0) next to the one behind the debt; totals unchanged", () => {
+    const built = payablesFromContexts({ rows: [row("CASA", -13994, "we_owe")], ctxs, cutover: CUTOVER, termDays: 30, now: NOW });
+    const casa = built.suppliers[0]!;
+    expect(casa.invoices.map((i) => [i.document, i.toPay, i.left, Boolean(i.coveredByAdvance)])).toEqual([
+      ["EBPC1", 0, 6715.55, true],
+      ["EBPC2", 13994, 14443.1, false],
+    ]);
+    expect(casa.withoutInvoice).toBe(0);
+    expect(built.prepaid).toEqual([]);
+    expect(summarizePayables(built.suppliers, built.overpaid)).toMatchObject({ owed: 13994, owedCount: 1, due: 0, dueCount: 0 });
+  });
+});

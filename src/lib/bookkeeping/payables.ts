@@ -44,6 +44,8 @@ export interface PayableInvoiceInput {
   left: number;
   /** From the carry-over window before «Дата начала учёта» (part of the opening balance). */
   beforeStart?: boolean;
+  /** No confirmed payment link at all (status «не оплачена»): may be listed as «закрыта авансом». */
+  noPayments?: boolean;
 }
 
 export interface PayableInvoice {
@@ -62,6 +64,12 @@ export interface PayableInvoice {
   order?: PayableOrderRef | null;
   /** Invoice from before «Дата начала учёта» behind the opening balance (chip «до учёта»). */
   beforeStart?: boolean;
+  /**
+   * No confirmed payment, but the firm balance treats it as paid by our earlier
+   * unlinked payment (an advance): listed dimmed, `toPay` 0, never «пора платить»,
+   * selectable — an order with it pays the selected invoices in full («по фактурам»).
+   */
+  coveredByAdvance?: boolean;
 }
 
 /** Active payment order an invoice is in. */
@@ -80,14 +88,18 @@ export function payableInvoices(
   owed: number,
   now: Date,
   termDays: number,
-): { invoices: PayableInvoice[]; withoutInvoice: number } {
+): { invoices: PayableInvoice[]; withoutInvoice: number; rest: PayableInvoiceInput[] } {
   let left = Math.max(cents(owed), 0);
   const newestFirst = [...open]
     .filter((i) => cents(i.left) > 0)
     .sort((a, b) => (b.issueDate?.getTime() ?? 0) - (a.issueDate?.getTime() ?? 0) || a.document.localeCompare(b.document));
   const picked: PayableInvoice[] = [];
+  const rest: PayableInvoiceInput[] = [];
   for (const inv of newestFirst) {
-    if (left <= 0) break;
+    if (left <= 0) {
+      rest.push(inv);
+      continue;
+    }
     const part = Math.min(cents(inv.left), left);
     left -= part;
     const days = inv.issueDate ? chisinauDaysSince(inv.issueDate, now) : null;
@@ -105,7 +117,9 @@ export function payableInvoices(
     });
   }
   picked.reverse();
-  return { invoices: picked, withoutInvoice: mdl(left) };
+  // Not reached by the balance (oldest first): covered by unlinked payments / the opening.
+  rest.reverse();
+  return { invoices: picked, withoutInvoice: mdl(left), rest };
 }
 
 export interface SupplierBankDto {
@@ -165,15 +179,32 @@ export function buildPayableSupplier(input: {
 }): PayableSupplier {
   const listed = payableInvoices(input.open, input.owed, input.now, input.termDays);
   const withoutInvoice = listed.withoutInvoice;
-  const invoices = input.inOrder
-    ? listed.invoices.map((i) => {
-        const order = input.inOrder!.get(i.id);
-        return order ? { ...i, order, due: false } : i;
-      })
-    : listed.invoices;
+  // Invoices from the start date without any confirmed payment that the balance counts
+  // as paid by our earlier unlinked payment: shown dimmed, payable by invoice only.
+  const covered: PayableInvoice[] = listed.rest
+    .filter((i) => !i.beforeStart && i.noPayments)
+    .map((i) => ({
+      id: i.id,
+      document: i.document,
+      issueDate: i.issueDate ? i.issueDate.toISOString() : null,
+      total: i.total,
+      left: mdl(cents(i.left)),
+      toPay: 0,
+      days: i.issueDate ? chisinauDaysSince(i.issueDate, input.now) : null,
+      due: false,
+      coveredByAdvance: true,
+    }));
+  const invoices = [...covered, ...listed.invoices].map((i) => {
+    const order = input.inOrder?.get(i.id);
+    return order ? { ...i, order, due: false } : i;
+  });
   const due = invoices.filter((i) => i.due);
-  // Age of the debt since the start (an invoice «до учёта» is part of the opening balance).
-  const days = invoices.filter((i) => !i.beforeStart).map((i) => i.days).filter((d): d is number => d !== null);
+  // Age of the debt since the start (an invoice «до учёта» is part of the opening balance;
+  // one closed by an advance is not debt).
+  const days = invoices
+    .filter((i) => !i.beforeStart && !i.coveredByAdvance)
+    .map((i) => i.days)
+    .filter((d): d is number => d !== null);
   return {
     idno: input.idno,
     name: input.name,
@@ -256,16 +287,25 @@ export function sortPayables(list: readonly PayableSupplier[], sort: PayablesSor
   });
 }
 
-/** Sum of selected invoices (`toPay`), by id. */
+/**
+ * What an order for these invoices of ONE supplier would pay (MDL): «к оплате»
+ * (`toPay`), or — when one of them is closed by an advance — every unpaid part in
+ * full («по фактурам», as the server plans it).
+ */
+export function selectedInvoicesAmount(invoices: ReadonlyArray<Pick<PayableInvoice, "toPay" | "left" | "coveredByAdvance">>): number {
+  const full = invoices.some((i) => i.coveredByAdvance);
+  return mdl(invoices.reduce((t, i) => t + cents(full ? i.left : i.toPay), 0));
+}
+
+/** Sum of selected invoices (`toPay`; in full for a supplier with an advance-covered one), by id. */
 export function selectionTotal(suppliers: readonly PayableSupplier[], selected: ReadonlySet<string>): { count: number; total: number } {
   let count = 0;
   let total = 0;
   for (const s of suppliers) {
-    for (const i of s.invoices) {
-      if (!selected.has(i.id) || i.order) continue;
-      count += 1;
-      total += cents(i.toPay);
-    }
+    const chosen = s.invoices.filter((i) => selected.has(i.id) && !i.order);
+    if (chosen.length === 0) continue;
+    count += chosen.length;
+    total += cents(selectedInvoicesAmount(chosen));
   }
   return { count, total: mdl(total) };
 }

@@ -175,6 +175,8 @@ export type PaymentWarningCode =
   | "owed_less"
   /** Supplier not in our debt by the balance (advance / zero): paid by invoice only. */
   | "prepaid"
+  /** A selected invoice is closed by our earlier unlinked payment by the balance: paid by invoice only. */
+  | "covered"
   | "not_payable"
   | "bad_idno"
   | "name_changed"
@@ -187,7 +189,8 @@ export interface PaymentWarning {
   documents?: string[];
   owed?: number;
   selected?: number;
-  /** «prepaid»: our advance with the supplier by the balance (MDL, ≥ 0). */
+  /** «prepaid»: our advance with the supplier by the balance; «covered»: the part of the
+   * selected invoices the balance counts as paid by our unlinked payments (MDL, ≥ 0). */
   advance?: number;
 }
 
@@ -218,6 +221,11 @@ export interface PaymentPlanRow {
    * in our debt, the amount is always «по фактурам» (no «по балансу»).
    */
   prepaid: boolean;
+  /**
+   * A selected invoice is closed by our advance by the balance (`coveredByAdvance`):
+   * the amount is always «по фактурам» (no «по балансу»).
+   */
+  covered: boolean;
   /** Amount of the order under the chosen mode (MDL). */
   amount: number;
   amountMode: AmountMode;
@@ -303,6 +311,7 @@ export function planPaymentOrders(input: PlanInput): PaymentPlan {
     }));
     const invoicesCents = invoices.reduce((t, i) => t + cents(i.amount), 0);
     const prepaid = isPrepaidSupplier(s);
+    const covered = !prepaid && picked.some((i) => i.coveredByAdvance);
     const availableCents = prepaid ? 0 : Math.max(0, cents(s.owed) - cents(input.activeBySupplier.get(s.idno) ?? 0));
     let mode: AmountMode = "invoices";
     let amountCents = invoicesCents;
@@ -311,6 +320,17 @@ export function planPaymentOrders(input: PlanInput): PaymentPlan {
       // the order always pays the selected invoices in full — with a warning to check
       // that the advance is closed by another document (e.g. a paper invoice).
       warnings.push({ code: "prepaid", blocking: false, advance: Math.max(cents(s.advance ?? 0), 0) / 100 });
+    } else if (covered) {
+      // The balance counts part of the selection as paid by our earlier payment without a
+      // document (an «advance»): «по балансу» would leave those invoices unpaid, so the
+      // order pays every selected invoice in full, with a warning naming that part.
+      const toPayCents = picked.reduce((t, i) => t + cents(i.toPay), 0);
+      warnings.push({
+        code: "covered",
+        blocking: false,
+        advance: Math.max(invoicesCents - toPayCents, 0) / 100,
+        documents: picked.filter((i) => i.coveredByAdvance).map((i) => i.document),
+      });
     } else {
       // «К оплате» of the selected invoices — the very number the page shows and sums
       // (`toPay`: what the balance still owes on each), capped by the firm balance less
@@ -363,6 +383,7 @@ export function planPaymentOrders(input: PlanInput): PaymentPlan {
       invoicesAmount: invoicesCents / 100,
       available: availableCents / 100,
       prepaid,
+      covered,
       amount: amountCents / 100,
       amountMode: mode,
       purpose,

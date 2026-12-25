@@ -112,6 +112,8 @@ export interface PayablesLabels {
   beforeStartChip: string;
   beforeStartHint: string;
   partOf: (part: string, total: string) => string;
+  /** Invoice without confirmed payments that the balance closes with our advance (dimmed row). */
+  covered: { note: string; hint: string; unpaid: (sum: string) => string };
   withoutInvoice: (amount: string) => string;
   /** Folded block: suppliers not in our debt (advance / zero) with invoices unpaid by links. */
   prepaid: { title: (n: number) => string; hint: string; advance: (sum: string) => string; zero: string };
@@ -273,6 +275,11 @@ const ru: { review: SupplierReviewLabels; pay: PayablesLabels } = {
     beforeStartChip: "до учёта",
     beforeStartHint: "Фактура до даты начала учёта: её неоплаченная часть вошла во входящее сальдо",
     partOf: (p, t) => `${p} из ${t}`,
+    covered: {
+      note: "по учёту закрыта авансом — можно оплатить по фактуре",
+      hint: "Подтверждённых оплат по фактуре нет, но баланс считает её оплаченной нашей прошлой оплатой без документа. Если та оплата была за другой документ (например, бумажную накладную), выберите фактуру — платёжка будет по фактурам, на полную сумму. В «к оплате» и итоги она не входит.",
+      unpaid: (s) => `не оплачено ${s}`,
+    },
     withoutInvoice: (a) => `Ещё ${a} — без фактуры в списке (начальное сальдо или фактуры до начала учёта)`,
     prepaid: {
       title: (n) => `Неоплаченные фактуры при авансе у поставщика (${n})`,
@@ -435,6 +442,11 @@ const ro: typeof ru = {
     beforeStartChip: "înainte de evidență",
     beforeStartHint: "Factură dinaintea începutului evidenței: partea neachitată a intrat în soldul inițial",
     partOf: (p, t) => `${p} din ${t}`,
+    covered: {
+      note: "după evidență închisă de avans — se poate plăti după factură",
+      hint: "Factura nu are plăți confirmate, dar soldul o consideră achitată de o plată anterioară fără document. Dacă acea plată a fost pentru alt document (de exemplu, o factură pe hârtie), alegeți factura — ordinul va fi după facturi, pe suma întreagă. Nu intră în «de plată» și în totaluri.",
+      unpaid: (s) => `neachitat ${s}`,
+    },
     withoutInvoice: (a) => `Încă ${a} — fără factură în listă (sold inițial sau facturi înainte de evidență)`,
     prepaid: {
       title: (n) => `Facturi neachitate cu avans la furnizor (${n})`,
@@ -597,6 +609,11 @@ const en: typeof ru = {
     beforeStartChip: "before start",
     beforeStartHint: "Invoice before the accounting start: its unpaid part is in the opening balance",
     partOf: (p, t) => `${p} of ${t}`,
+    covered: {
+      note: "closed by an advance in the books — can be paid by invoice",
+      hint: "No confirmed payments on this invoice, but the balance counts it as paid by an earlier payment of ours without a document. If that payment was for another document (e.g. a paper invoice), select the invoice — the order goes by invoices, in full. Not in «to pay» or the totals.",
+      unpaid: (s) => `unpaid ${s}`,
+    },
     withoutInvoice: (a) => `Another ${a} — without a listed invoice (opening balance or invoices before the start date)`,
     prepaid: {
       title: (n) => `Unpaid invoices while the supplier holds our advance (${n})`,
