@@ -15,6 +15,7 @@ import { useLanguageStore } from "@/stores/useLanguageStore";
 import { fetcher } from "@/lib/swr/fetcher";
 import { BOOKKEEPING_ROUTES as R } from "@/lib/bookkeeping/nav";
 import { getSupplierReviewLabels, type SupplierReviewLabels } from "@/lib/bookkeeping/supplierLabels";
+import { getBookkeepingLabels } from "@/lib/bookkeeping/labels";
 import { EXPENSE_CATEGORIES, expenseCategoryLabels, type ExpenseCategory } from "@/lib/purchasing/expenseCategories";
 import type { SupplierRuleMode } from "@/lib/purchasing/supplierRules";
 import type {
@@ -71,6 +72,7 @@ function RuleChip({ rule, L, cats }: { rule: SupplierRuleDto | null; L: Supplier
 export default function PurchaseReviewPageClient({ role }: { role: string }) {
   const locale = useLanguageStore((s) => s.locale);
   const L = getSupplierReviewLabels(locale);
+  const B = getBookkeepingLabels(locale);
   const cats = expenseCategoryLabels(locale);
   const money = useMoney(locale);
   const router = useRouter();
@@ -171,7 +173,7 @@ export default function PurchaseReviewPageClient({ role }: { role: string }) {
 
   const actions = (row: ReviewSupplierRow, phone = false) =>
     readOnly ? null : (
-      <div className={cn("flex gap-1.5", phone ? "flex-col" : "flex-wrap items-center justify-end")}>
+      <div className={cn("gap-1.5", phone ? "grid grid-cols-2" : "flex flex-wrap items-center justify-end")}>
         <MenuSelect<ExpenseCategory | "">
           value=""
           options={categoryOptions}
@@ -196,7 +198,7 @@ export default function PurchaseReviewPageClient({ role }: { role: string }) {
         <Button
           size="sm"
           variant="ghost"
-          className={cn("text-sky-700", phone ? "min-h-10 w-full" : "h-8")}
+          className={cn("text-sky-700", phone ? "col-span-2 min-h-10 w-full" : "h-8")}
           title={L.mixedHint}
           onClick={() =>
             row.idno
@@ -284,7 +286,7 @@ export default function PurchaseReviewPageClient({ role }: { role: string }) {
               <span className="shrink-0 text-right">
                 <span className="block whitespace-nowrap text-sm font-semibold tabular-nums text-gray-900">{money(r.total)}</span>
                 <span className="block text-xs text-gray-500">
-                  {r.openInvoices} · {L.period(docDate(r.firstDate), docDate(r.lastDate))}
+                  {B.common.invoices(r.openInvoices)} · {L.period(docDate(r.firstDate), docDate(r.lastDate))}
                 </span>
               </span>
             </div>

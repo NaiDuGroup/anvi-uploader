@@ -102,7 +102,7 @@ export default function SupplierPayablesPageClient({ role }: { role: string }) {
     });
 
   return (
-    <div className={cn("space-y-4", sel.count > 0 && "pb-20")}>
+    <div className={cn("space-y-4", sel.count > 0 && "pb-44 sm:pb-20")}>
       <div className="max-w-3xl">
         <h1 className="text-xl font-bold tracking-tight text-gray-900 sm:text-2xl">{P.title}</h1>
         <p className="mt-1 text-sm text-gray-600">{P.intro}</p>
@@ -236,14 +236,14 @@ export default function SupplierPayablesPageClient({ role }: { role: string }) {
         <div className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-40 border-t border-gray-200 bg-white/95 px-4 py-3 shadow-[0_-4px_12px_rgba(0,0,0,0.06)] backdrop-blur sm:bottom-0">
           <div className="mx-auto flex max-w-[1600px] flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <span className="text-sm font-semibold text-gray-900">{P.selected(sel.count, money(sel.total))}</span>
-            <span className="flex gap-2">
-              <Button variant="outline" size="sm" className="min-h-10 flex-1 sm:flex-none md:min-h-0" onClick={() => setSelected(new Set())}>
+            <span className="grid grid-cols-2 gap-2 sm:flex">
+              <Button variant="outline" size="sm" className="min-h-10 md:min-h-0" onClick={() => setSelected(new Set())}>
                 <XIcon className="mr-1 h-4 w-4" aria-hidden />
                 {P.clear}
               </Button>
-              <span title={P.stage4} className="flex-1 sm:flex-none">
-                <Button size="sm" className="min-h-10 w-full md:min-h-0" disabled aria-describedby="stage4-hint">
-                  <Landmark className="mr-1 h-4 w-4" aria-hidden />
+              <span title={P.stage4} className="min-w-0">
+                <Button size="sm" className="h-auto min-h-10 w-full whitespace-normal py-1.5 leading-tight md:min-h-0" disabled aria-describedby="stage4-hint">
+                  <Landmark className="mr-1 hidden h-4 w-4 shrink-0 sm:inline" aria-hidden />
                   {P.createOrders}
                 </Button>
                 <span id="stage4-hint" className="sr-only">
