@@ -42,6 +42,7 @@ import { canManageAccountantQuestions, isAccountant, isSuperAdmin } from "@/lib/
 import SettlementsCutoverHeader from "./SettlementsCutover";
 import { getSettlementExtraLabels, type SettlementExtraLabels, type SettlementsView } from "@/lib/settlements/checkLabels";
 import type { CheckSignal } from "@/lib/settlements/types";
+import { readOnlyTitle, useBookkeepingReadOnly } from "./bookkeeping/readOnly";
 
 const PAGE = 100;
 /** Phone card list grows 50 at a time (each card is tall). */
@@ -782,15 +783,18 @@ export function CategorySelect({
   saving: boolean;
   onChange: (row: CategoryTarget, value: string) => void;
 }) {
+  // Accountant: the category is shown, not changed.
+  const readOnly = useBookkeepingReadOnly();
+  const locale = useLanguageStore((st) => st.locale);
   return (
     <div className="flex items-center gap-1.5">
       <MenuSelect<string>
         className="md:w-auto md:min-w-[9rem]"
         buttonClassName="rounded-md px-2 text-xs text-gray-800 shadow-none md:h-8 md:min-h-8"
         ariaLabel={L.colCategory}
-        title={row.category ? L.categoryHints[row.category] : undefined}
+        title={readOnly ? readOnlyTitle(locale) : row.category ? L.categoryHints[row.category] : undefined}
         value={row.category ?? ""}
-        disabled={saving}
+        disabled={saving || readOnly}
         ignoreReselect
         fitOptions
         onChange={(next) => onChange(row, next)}

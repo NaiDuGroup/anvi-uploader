@@ -12,6 +12,7 @@ import { getBookkeepingLabels } from "@/lib/bookkeeping/labels";
 import { BOOKKEEPING_ROUTES, bookkeepingTabOf, type BookkeepingTab } from "@/lib/bookkeeping/nav";
 import { useAccountantQuestionCounts } from "./accountantQuestions/questionsApi";
 import { DataFreshnessStrip } from "./DataFreshnessStrip";
+import { BookkeepingReadOnlyContext } from "./bookkeeping/readOnly";
 
 const TABS: Array<{ key: BookkeepingTab; href: string; Icon: typeof Users; compact?: boolean }> = [
   { key: "today", href: BOOKKEEPING_ROUTES.today, Icon: CalendarCheck },
@@ -120,7 +121,7 @@ export default function BookkeepingLayoutClient({
           </p>
         </div>
       ) : null}
-      {children}
+      <BookkeepingReadOnlyContext.Provider value={accountant}>{children}</BookkeepingReadOnlyContext.Provider>
     </div>
   );
 }

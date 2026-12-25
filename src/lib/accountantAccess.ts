@@ -20,6 +20,9 @@ export const ACCOUNTANT_SESSION_PREFIX = "acct_";
 /** Where an accountant lands (login, any page they may not open). */
 export const ACCOUNTANT_HOME = "/admin/bookkeeping/questions";
 
+/** 403 text for any write by an accountant session (shown in the toast as is). */
+export const ACCOUNTANT_READ_ONLY_ERROR = "Только просмотр: у бухгалтера нет прав на изменение";
+
 export function isAccountantSessionToken(token: string | undefined | null): boolean {
   return typeof token === "string" && token.startsWith(ACCOUNTANT_SESSION_PREFIX);
 }

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { config, middleware } from "./middleware";
+import { ACCOUNTANT_READ_ONLY_ERROR } from "@/lib/accountantAccess";
 
 function call(url: string, cookies: Record<string, string> = {}) {
   const u = new URL(url);
@@ -172,7 +173,8 @@ describe("middleware — accountant sessions", () => {
     ] as const) {
       const res = callApi(method, `https://print.anvi.md${path}`, acct);
       expect(res.status, `${method} ${path}`).toBe(403);
-      expect(await res.json()).toEqual({ error: "Forbidden: accountant (read-only)" });
+      expect(await res.json()).toEqual({ error: ACCOUNTANT_READ_ONLY_ERROR });
+      expect(ACCOUNTANT_READ_ONLY_ERROR).toBe("Только просмотр: у бухгалтера нет прав на изменение");
     }
   });
 

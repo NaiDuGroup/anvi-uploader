@@ -43,6 +43,7 @@ import {
   toCsv,
 } from "@/lib/settlements/simple";
 import { getSimpleLabels, type SimpleLabels } from "@/lib/settlements/simpleLabels";
+import { readOnlyTitle, useBookkeepingReadOnly } from "./bookkeeping/readOnly";
 
 const PRESETS: PeriodPreset[] = ["all", "this_year", "last_year", "custom"];
 
@@ -676,6 +677,8 @@ function OpeningBalancePanel({
   onSaved: (openingBalance: OpeningBalanceDto | null | undefined) => Promise<void>;
 }) {
   const O = L.cardPage.ob;
+  const readOnly = useBookkeepingReadOnly();
+  const locale = useLanguageStore((st) => st.locale);
   const [editing, setEditing] = useState(false);
   const [date, setDate] = useState("");
   const [amount, setAmount] = useState("");
@@ -762,7 +765,14 @@ function OpeningBalancePanel({
           <p className="mt-0.5 max-w-2xl text-xs text-gray-400">{O.hint}</p>
         </div>
         {!editing ? (
-          <Button variant="outline" size="sm" onClick={startEdit} className="h-10 w-full gap-1.5 sm:w-auto md:h-9">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={startEdit}
+            disabled={readOnly}
+            title={readOnly ? readOnlyTitle(locale) : undefined}
+            className="h-10 w-full gap-1.5 sm:w-auto md:h-9"
+          >
             <Pencil className="h-3.5 w-3.5" />
             {value ? O.edit : O.add}
           </Button>

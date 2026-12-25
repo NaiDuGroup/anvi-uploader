@@ -28,6 +28,7 @@ import {
   PURCHASE_API,
   readApiError,
 } from "@/app/admin/_components/purchasing/purchaseUi";
+import { readOnlyTitle, useBookkeepingReadOnly } from "@/app/admin/_components/bookkeeping/readOnly";
 
 type Props = { invoiceId: string };
 
@@ -64,6 +65,7 @@ function bulkItem(line: PurchaseLineDto, known: readonly StockTargetOption[]): B
 
 export default function IncomingInvoiceDetailClient({ invoiceId }: Props) {
   const { t, locale } = useLanguageStore();
+  const readOnly = useBookkeepingReadOnly();
   const p = t.purchases;
   const [data, setData] = useState<PurchaseInvoiceDetailResponse | null>(null);
   const [busyLineId, setBusyLineId] = useState<string | null>(null);
@@ -242,6 +244,8 @@ export default function IncomingInvoiceDetailClient({ invoiceId }: Props) {
         </p>
       )}
 
+      {/* Accountant: view only — every control below is disabled. */}
+      <fieldset disabled={readOnly} title={readOnly ? readOnlyTitle(locale) : undefined} className="m-0 min-w-0 border-0 p-0">
       {bulkLines.length > 0 && (
         <div className="mb-4 flex justify-end">
           <Button
@@ -273,6 +277,7 @@ export default function IncomingInvoiceDetailClient({ invoiceId }: Props) {
           />
         ))}
       </ul>
+      </fieldset>
     </main>
   );
 }

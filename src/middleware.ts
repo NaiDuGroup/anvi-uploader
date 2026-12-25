@@ -12,6 +12,7 @@ import {
 } from "@/lib/storefront/shopHost";
 import {
   ACCOUNTANT_HOME,
+  ACCOUNTANT_READ_ONLY_ERROR,
   isAccountantApiAllowed,
   isAccountantPageAllowed,
   isAccountantSessionToken,
@@ -105,7 +106,7 @@ function shopHostMiddleware(request: NextRequest): NextResponse {
 function accountantApiGuard(request: NextRequest): NextResponse {
   const token = request.cookies.get("admin_session")?.value;
   if (isAccountantSessionToken(token) && !isAccountantApiAllowed(request.method, request.nextUrl.pathname)) {
-    return NextResponse.json({ error: "Forbidden: accountant (read-only)" }, { status: 403 });
+    return NextResponse.json({ error: ACCOUNTANT_READ_ONLY_ERROR }, { status: 403 });
   }
   return NextResponse.next();
 }

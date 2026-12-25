@@ -9,6 +9,7 @@ import { formatShortDate } from "@/lib/reconciliation/labels";
 import type { SettlementLabels } from "@/lib/settlements/labels";
 import type { CardMerchantGroup, CardPaymentsSummary, SettlementRow } from "@/lib/settlements/types";
 import { cn } from "@/lib/utils";
+import { useBookkeepingReadOnly } from "./bookkeeping/readOnly";
 
 const TH = "px-3 py-2 text-left";
 const TD = "px-3 py-2";
@@ -304,6 +305,8 @@ function MerchantState({
   onReset: () => void;
 }) {
   const C = L.card;
+  // Accountant: view only (the server refuses the write anyway).
+  const readOnly = useBookkeepingReadOnly();
   const manual = m.source === "alias" || m.source === "ignored";
   return (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -318,7 +321,7 @@ function MerchantState({
         <span className="text-gray-700">{C.partly(m.attributedCount, m.count)}</span>
       ) : null}
       {m.source ? <span className="text-[11px] text-gray-400">{C.sources[m.source]}</span> : null}
-      {saving ? (
+      {readOnly ? null : saving ? (
         <Loader2 className="h-3.5 w-3.5 animate-spin text-gray-400" />
       ) : (
         <span className="flex w-full flex-col gap-1.5 md:w-auto md:flex-row md:flex-wrap md:gap-1">

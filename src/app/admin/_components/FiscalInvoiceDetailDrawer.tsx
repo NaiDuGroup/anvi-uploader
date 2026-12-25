@@ -11,6 +11,7 @@ import type { Locale } from "@/lib/i18n/types";
 import { cn } from "@/lib/utils";
 import { isNonDeliveryFiscal } from "@/lib/reconciliation/fiscalFlags";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
+import { useBookkeepingReadOnly } from "./bookkeeping/readOnly";
 
 function net(total: string | null, vat: string | null): string | null {
   if (total == null) return null;
@@ -39,6 +40,7 @@ export default function FiscalInvoiceDetailDrawer({
   overlayClassName?: string;
 }) {
   useBodyScrollLock();
+  const readOnly = useBookkeepingReadOnly();
   const { detail, isLoading, mutate } = useFiscalInvoiceDetail(id);
   const [fetching, setFetching] = useState(false);
 
@@ -196,7 +198,7 @@ export default function FiscalInvoiceDetailDrawer({
                 <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-400">
                   {L.detailLines}
                 </h3>
-                {live && (
+                {live && !readOnly && (
                   <Button
                     variant="outline"
                     size="sm"

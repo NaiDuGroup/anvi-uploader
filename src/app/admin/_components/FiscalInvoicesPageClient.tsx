@@ -36,6 +36,7 @@ import { cn } from "@/lib/utils";
 import { isNonDeliveryFiscal } from "@/lib/reconciliation/fiscalFlags";
 import { DateRangeFilter } from "./DateRangeFilter";
 import FiscalInvoiceDetailDrawer from "./FiscalInvoiceDetailDrawer";
+import { useBookkeepingReadOnly } from "./bookkeeping/readOnly";
 
 type StatusFilterValue = "" | "signed" | "awaiting_signature";
 type PaymentFilterValue = "" | "terminal" | "transfer" | "unpaid";
@@ -46,6 +47,7 @@ export default function FiscalInvoicesPageClient() {
   const { t } = useLanguageStore();
   const locale = useLanguageStore((s) => s.locale);
   const L = getReconLabels(locale);
+  const readOnly = useBookkeepingReadOnly();
   const [query, setQuery] = useState("");
   const debounced = useDebounce(query, 300);
   const [page, setPage] = useState(1);
@@ -261,6 +263,8 @@ export default function FiscalInvoicesPageClient() {
             {live ? L.live : L.mock}
           </span>
         </div>
+        {/* Accountant: view only — no loads from the portal / e-Factura. */}
+        {readOnly ? null : (
         <div className="grid w-full grid-cols-1 gap-2 md:flex md:w-auto md:flex-wrap md:items-center md:justify-end">
         <Button variant="outline" onClick={() => setImportOpen((v) => !v)}>
           <Download className="mr-2 h-4 w-4" />
@@ -295,9 +299,10 @@ export default function FiscalInvoicesPageClient() {
           {syncing ? L.syncing : L.sync}
         </Button>
         </div>
+        )}
       </div>
 
-      {importOpen && (
+      {importOpen && !readOnly && (
         <div className="mb-4 rounded border border-gray-200 bg-gray-50 p-3">
           <p className="mb-2 text-sm text-gray-600">{L.importPortalHint}</p>
           <div className="mb-3 flex items-center gap-2">

@@ -27,6 +27,7 @@ import {
 } from "@/app/admin/_components/purchasing/purchaseUi";
 import { PaymentStatusPill } from "@/app/admin/_components/SupplierMatchPanel";
 import { getSettlementExtraLabels } from "@/lib/settlements/checkLabels";
+import { readOnlyTitle, useBookkeepingReadOnly } from "@/app/admin/_components/bookkeeping/readOnly";
 
 enum ListFilter {
   Open = "open",
@@ -56,6 +57,7 @@ function syncFailureText(
 
 export default function IncomingInvoicesPageClient() {
   const { t, locale } = useLanguageStore();
+  const readOnly = useBookkeepingReadOnly();
   const p = t.purchases;
   const router = useRouter();
   const [filter, setFilter] = useState<ListFilter>(ListFilter.Open);
@@ -141,7 +143,11 @@ export default function IncomingInvoicesPageClient() {
             <Button variant="outline" asChild>
               <Link href="/admin/bookkeeping/purchases/mappings">{p.mappingsLink}</Link>
             </Button>
-            <Button onClick={() => void sync()} disabled={syncing || data?.live === false}>
+            <Button
+              onClick={() => void sync()}
+              disabled={syncing || data?.live === false || readOnly}
+              title={readOnly ? readOnlyTitle(locale) : undefined}
+            >
               {syncing ? (
                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
               ) : (

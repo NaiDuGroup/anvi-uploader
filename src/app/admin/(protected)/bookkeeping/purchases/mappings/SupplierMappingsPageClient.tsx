@@ -34,6 +34,7 @@ import {
   PURCHASE_API,
   targetDisplayName,
 } from "@/app/admin/_components/purchasing/purchaseUi";
+import { readOnlyTitle, useBookkeepingReadOnly } from "@/app/admin/_components/bookkeeping/readOnly";
 
 /** `choice` is the «Склад» select value: a legacy kind or `stock_variant:<categoryId>`. */
 type Draft = { choice: string; targetId: string; factor: string };
@@ -280,6 +281,7 @@ function MappingRow({
 
 export default function SupplierMappingsPageClient() {
   const { t, locale } = useLanguageStore();
+  const readOnly = useBookkeepingReadOnly();
   const p = t.purchases;
   const [data, setData] = useState<MappingsResponse | null>(null);
   const [error, setError] = useState<boolean>(false);
@@ -328,6 +330,8 @@ export default function SupplierMappingsPageClient() {
 
       {error && <p className="mb-4 text-sm text-red-700">{p.errorGeneric}</p>}
       {!data && !error && <Loader2 className="h-5 w-5 animate-spin text-gray-500" aria-hidden />}
+      {/* Accountant: view only — every control below is disabled. */}
+      <fieldset disabled={readOnly} title={readOnly ? readOnlyTitle(locale) : undefined} className="m-0 min-w-0 border-0 p-0">
       {data && data.mappings.length === 0 && <p className="text-sm text-gray-500">{p.mappingsEmpty}</p>}
 
       {data && data.mappings.length > 0 && (
@@ -374,6 +378,7 @@ export default function SupplierMappingsPageClient() {
           </table>
         </div>
       )}
+      </fieldset>
     </main>
   );
 }
