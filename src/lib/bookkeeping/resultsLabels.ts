@@ -113,6 +113,8 @@ export interface ResultsLabels {
     invoicesList: string;
     empty: string;
     wholePeriod: string;
+    /** Split bank row (retail credit partly linked to a client invoice): «часть платежа 770,00». */
+    partOf: (whole: string) => string;
     categoriesOfMonth: string;
   };
 }
@@ -255,6 +257,7 @@ const RU: ResultsLabels = {
     bySupplier: "По поставщикам",
     invoicesList: "Фактуры",
     empty: "Ничего нет.",
+    partOf: (w) => `часть платежа ${w}`,
     wholePeriod: "весь период",
     categoriesOfMonth: "Закупки по категориям",
   },
@@ -389,6 +392,7 @@ const RO: ResultsLabels = {
     bySupplier: "Pe furnizori",
     invoicesList: "Facturi",
     empty: "Nimic.",
+    partOf: (w) => `parte din plata de ${w}`,
     wholePeriod: "toată perioada",
     categoriesOfMonth: "Achiziții pe categorii",
   },
@@ -522,6 +526,7 @@ const EN: ResultsLabels = {
     bySupplier: "By supplier",
     invoicesList: "Invoices",
     empty: "Nothing here.",
+    partOf: (w) => `part of a ${w} payment`,
     wholePeriod: "whole period",
     categoriesOfMonth: "Purchases by category",
   },

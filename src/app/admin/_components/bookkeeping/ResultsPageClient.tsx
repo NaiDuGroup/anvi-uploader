@@ -827,7 +827,12 @@ function DrillDialog({
                   <span className="block break-words font-medium text-gray-900">{r.name ?? "—"}</span>
                   {r.purpose ? <span className="block break-words text-xs text-gray-500">{r.purpose}</span> : null}
                 </span>
-                <span className="shrink-0 whitespace-nowrap font-semibold tabular-nums">{money(r.amount)}</span>
+                <span className="shrink-0 whitespace-nowrap text-right font-semibold tabular-nums">
+                  {money(r.amount)}
+                  {r.fullAmount !== undefined ? (
+                    <span className="block text-[11px] font-normal text-gray-400">{D.partOf(money(r.fullAmount))}</span>
+                  ) : null}
+                </span>
               </li>
             ))}
           </ul>

@@ -225,3 +225,18 @@ export function classifyBankRow(tx: BankRowInput, ctx: BankKindContext = {}): Ba
   if (idno && ctx.supplierIdnos?.has(idno)) return "out_supplier";
   return "out_other";
 }
+
+/**
+ * Retail money (maib card / P2B, EVS cash on delivery) linked to client invoices
+ * for part of its amount: the linked part is a client paying an invoice
+ * (`in_client`), only the unlinked rest stays retail — otherwise the linked part
+ * counts twice, as a sale by e-Factura and as retail (FAN-FAN: 680 of 770).
+ * Fully linked → all `in_client`. Other kinds are returned as they are. Cents.
+ */
+export function splitLinkedRetail(kind: BankKind, amountCents: number, linkedCents: number): Array<{ kind: BankKind; cents: number }> {
+  if (kind !== "in_retail_card" && kind !== "in_cod") return [{ kind, cents: amountCents }];
+  const linked = Math.min(Math.max(linkedCents, 0), Math.max(amountCents, 0));
+  if (linked <= 0) return [{ kind, cents: amountCents }];
+  const rest = amountCents - linked;
+  return rest > 0 ? [{ kind: "in_client", cents: linked }, { kind, cents: rest }] : [{ kind: "in_client", cents: amountCents }];
+}

@@ -24,7 +24,7 @@ import type { CardPurchase } from "@/lib/settlements/cardPurchases";
 import { effectiveExpenseCategory, type ExpenseCategory } from "@/lib/purchasing/expenseCategories";
 import { PurchaseLineStatus } from "@/lib/purchasing/types";
 import { findNamelessTwinIds, statementAccountScope } from "@/lib/bankStatement/namelessTwins";
-import { classifyBankRow, type BankKind, type BankKindContext } from "./bankKinds";
+import { classifyBankRow, splitLinkedRetail, type BankKind, type BankKindContext } from "./bankKinds";
 import { sideOf, summarizeClients, summarizeSuppliers } from "./debtBook";
 import {
   buildResults,
@@ -54,6 +54,8 @@ const BANK_SELECT = {
   matchStatus: true,
   statement: { select: { format: true, fileName: true, accountIban: true } },
   _count: { select: { allocations: true, supplierAllocations: true } },
+  /** Client invoice links: the linked part of a retail credit is a client payment. */
+  allocations: { select: { amount: true } },
 } satisfies Prisma.BankTransactionSelect;
 
 type BankRow = Prisma.BankTransactionGetPayload<{ select: typeof BANK_SELECT }>;
@@ -61,6 +63,10 @@ type BankRow = Prisma.BankTransactionGetPayload<{ select: typeof BANK_SELECT }>;
 export interface ClassifiedBankRow extends BankRow {
   kind: BankKind;
   day: string;
+  /** Part of the bank row in this kind (MDL): the whole amount, unless a retail credit is partly linked. */
+  part: number;
+  /** Set on a split row: the whole bank amount (MDL). */
+  fullAmount?: number;
 }
 
 /** Classifier context: own IDNO / IBANs, suppliers with invoices, manual categories, card → supplier. */
@@ -142,7 +148,15 @@ async function loadClassifiedBank(
       foreign += 1;
       continue;
     }
-    out.push({ ...r, kind: classifyBankRow(r, ctx), day: dayKeyOf(r.bookingDate) });
+    const kind = classifyBankRow(r, ctx);
+    const amountCents = Math.round(num(r.amount) * 100);
+    const linkedCents = r.allocations.reduce((t, a) => t + Math.round(num(a.amount) * 100), 0);
+    // A retail credit linked to client invoices for part of it: linked part = client payment, rest = retail.
+    const parts = splitLinkedRetail(kind, amountCents, linkedCents);
+    const day = dayKeyOf(r.bookingDate);
+    for (const p of parts) {
+      out.push({ ...r, kind: p.kind, day, part: p.cents / 100, ...(parts.length > 1 ? { fullAmount: amountCents / 100 } : {}) });
+    }
   }
   return { rows: out, foreign };
 }
@@ -247,7 +261,7 @@ export async function loadResults(period: ResultsPeriod): Promise<ResultsRespons
       day: dayKeyOf(p.issueDate!),
       category: purchaseCategory(p),
     })),
-    bank: bank.rows.map((r) => ({ day: r.day, amount: num(r.amount), kind: r.kind })),
+    bank: bank.rows.map((r) => ({ day: r.day, amount: r.part, kind: r.kind })),
     balances,
     paymentTermDays: internals.paymentTermDays,
     settlementsStart: cutover.startDate,
@@ -280,6 +294,8 @@ export interface BankDetailRow {
   name: string | null;
   idno: string | null;
   purpose: string | null;
+  /** Part of a bank row split between kinds (retail credit partly linked to a client invoice): the whole amount. */
+  fullAmount?: number;
 }
 
 export interface BankDetailResponse {
@@ -322,11 +338,12 @@ export async function loadBankDetail(period: ResultsPeriod, kind: BankKind): Pro
     kind,
     period,
     count: picked.length,
-    total: sumCents(picked.map((r) => num(r.amount))),
+    total: sumCents(picked.map((r) => r.part)),
     rows: picked.slice(0, DETAIL_LIMIT).map((r) => ({
       id: r.id,
       date: r.day,
-      amount: num(r.amount),
+      amount: r.part,
+      ...(r.fullAmount !== undefined ? { fullAmount: r.fullAmount } : {}),
       name: r.counterpartyName?.trim() || null,
       idno: r.counterpartyIdno?.trim() || null,
       purpose: r.purpose?.trim() || null,
