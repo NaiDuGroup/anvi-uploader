@@ -288,7 +288,7 @@ export default function PurchaseLineRow({
             <p className="mt-2 text-xs text-red-700">{p.priceDrift}</p>
           )}
 
-          <div className="mt-3 grid gap-3 md:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_minmax(0,12rem)]">
+          <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_minmax(0,12rem)]">
             <label className="text-xs text-gray-600">
               {p.kindLabel}
               <MenuSelect<string>
