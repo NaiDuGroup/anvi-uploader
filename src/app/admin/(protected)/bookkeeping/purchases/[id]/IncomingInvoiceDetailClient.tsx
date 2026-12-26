@@ -32,6 +32,7 @@ import { readOnlyTitle, useBookkeepingReadOnly } from "@/app/admin/_components/b
 import { PaperChips, PaperInvoiceActions } from "@/app/admin/_components/bookkeeping/PaperInvoice";
 import { useRouter } from "next/navigation";
 import { purchaseDocumentSpaced } from "@/lib/purchasing/purchaseDocument";
+import { getPaperInvoiceLabels } from "@/lib/purchasing/paperInvoiceLabels";
 
 type Props = { invoiceId: string };
 
@@ -291,7 +292,7 @@ export default function IncomingInvoiceDetailClient({ invoiceId }: Props) {
 
       {data.paper ? (
         <p className="rounded-xl border border-gray-200 bg-white px-4 py-6 text-center text-sm text-gray-500">
-          Бумажная накладная вводится только итоговой суммой: строк нет, на склад сама не проводится.
+          {getPaperInvoiceLabels(locale).detailNote}
         </p>
       ) : null}
       <ul className="space-y-3">

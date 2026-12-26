@@ -51,6 +51,7 @@ import { fuzzyReasonText } from "@/lib/reconciliation/fuzzyMatch";
 import { AdminConfirmDialog } from "./AdminConfirmDialog";
 import { patchQueuePage } from "@/lib/reconciliation/queuePatch";
 import type { SerializedBankTransaction } from "@/lib/reconciliation/serialize";
+import { statementNameText } from "@/lib/maibApi/statementName";
 
 type Loc = ReturnType<typeof useLanguageStore.getState>["locale"];
 type Labels = ReturnType<typeof getReconLabels>;
@@ -829,7 +830,7 @@ function BankLedgerTable({
               </div>
               {tx.statementFileName ? (
                 <div className="mt-1 break-all text-[11px] text-gray-400">
-                  {tx.statementFileName}
+                  {statementNameText(tx.statementFileName, locale)}
                 </div>
               ) : null}
               {busy ? (
@@ -911,9 +912,9 @@ function BankLedgerTable({
                       TD,
                       "hidden max-w-[10rem] truncate text-xs text-gray-500 xl:table-cell",
                     )}
-                    title={tx.statementFileName ?? undefined}
+                    title={tx.statementFileName ? statementNameText(tx.statementFileName, locale) : undefined}
                   >
-                    {tx.statementFileName ?? "—"}
+                    {tx.statementFileName ? statementNameText(tx.statementFileName, locale) : "—"}
                   </td>
                   <td className={cn(TD, "whitespace-nowrap text-right")}>
                     {busy ? (
@@ -1311,7 +1312,7 @@ function StatementsView({ L, locale }: { L: Labels; locale: Loc }) {
           <div key={s.id} className={CARD}>
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0 break-all font-medium text-gray-900">
-                {s.fileName}
+                {statementNameText(s.fileName, locale)}
               </div>
               <div className="whitespace-nowrap text-right text-sm font-medium tabular-nums">
                 {s.transactionCount} {L.rows}
@@ -1361,7 +1362,7 @@ function StatementsView({ L, locale }: { L: Labels; locale: Loc }) {
                 onClick={() => setOpenId(s.id)}
               >
                 <td className={cn(TD, "font-medium text-gray-900")}>
-                  {s.fileName}
+                  {statementNameText(s.fileName, locale)}
                 </td>
                 <td className={cn(TD, "whitespace-nowrap text-gray-500")}>
                   {formatShortDate(s.periodFrom)}–{formatShortDate(s.periodTo)}
@@ -1425,7 +1426,7 @@ function StatementDrawer({
         <div className="sticky top-0 z-10 flex items-start justify-between border-b border-gray-100 bg-white px-5 py-4">
           <div className="min-w-0">
             <h2 className="break-all text-lg font-bold text-gray-900 md:break-normal">
-              {statement?.fileName ?? "…"}
+              {statement ? statementNameText(statement.fileName, locale) : "…"}
             </h2>
             {statement ? (
               <p className="mt-0.5 text-sm text-gray-500">

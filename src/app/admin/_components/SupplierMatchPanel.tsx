@@ -24,6 +24,8 @@ import { cn } from "@/lib/utils";
 import { AdminConfirmDialog } from "./AdminConfirmDialog";
 import { CASH_BADGE, CashPaidDialog } from "./SettlementsCashPaid";
 import { AddPaperInvoiceButton, PaperChips, PaperInvoiceActions } from "./bookkeeping/PaperInvoice";
+import { getPaperInvoiceLabels } from "@/lib/purchasing/paperInvoiceLabels";
+import { supplierReasonText } from "@/lib/settlements/supplierReasonText";
 
 const STATUS_PILL: Record<InvoicePaymentStatus, string> = {
   paid: "bg-emerald-50 text-emerald-800 ring-emerald-200",
@@ -245,7 +247,7 @@ export default function SupplierMatchPanel({
     if (!data || !addPaper) return null;
     return (
       <div className="flex flex-col gap-2 rounded-xl border border-gray-200 bg-white p-3 shadow-sm sm:flex-row sm:items-center sm:justify-between sm:p-4">
-        <p className="text-xs text-gray-500">Нет фактур и платежей. Если товар пришёл с бумажной накладной — добавьте её.</p>
+        <p className="text-xs text-gray-500">{getPaperInvoiceLabels(locale).emptyCard}</p>
         {addPaper}
       </div>
     );
@@ -328,7 +330,7 @@ export default function SupplierMatchPanel({
                       {formatShortDate(s.invoiceDate)} · {s.invoiceTotal != null ? money(s.invoiceTotal) : ""}
                     </span>
                   </div>
-                  {s.reason ? <div className="text-gray-500">{s.reason}</div> : null}
+                  {s.reason ? <div className="text-gray-500">{supplierReasonText(s.reason, locale)}</div> : null}
                 </div>
                 <div className="flex shrink-0 gap-1.5 [&>button]:flex-1 sm:[&>button]:flex-none">
                   <Button
@@ -394,7 +396,7 @@ export default function SupplierMatchPanel({
                             {formatShortDate(s.invoiceDate)} · {s.invoiceTotal != null ? money(s.invoiceTotal) : ""}
                           </span>
                         </div>
-                        {s.reason ? <div>{s.reason}</div> : null}
+                        {s.reason ? <div>{supplierReasonText(s.reason, locale)}</div> : null}
                         {s.rejectedAt ? <div className="text-gray-400">{M.rejectedAt(formatShortDate(s.rejectedAt))}</div> : null}
                       </div>
                       <Button

@@ -36,6 +36,7 @@ import { SupplierPaymentDialog } from "./SupplierPaymentDialog";
 import { getSupplierPaymentLabels, type SupplierPaymentLabels } from "@/lib/bookkeeping/supplierPaymentLabels";
 import { ErrorLine, LoadingBlock, StatTile, useMoney } from "./ui";
 import { docDate } from "./PurchaseReviewPageClient";
+import { supplierReasonText } from "@/lib/settlements/supplierReasonText";
 
 export const PAYABLES_API = "/api/admin/bookkeeping/payables";
 const PAGE = 40;
@@ -665,6 +666,7 @@ function SeemsPaidLine({
   again: boolean;
 }) {
   const T = P.seemsPaid;
+  const locale = useLanguageStore((st) => st.locale);
   const doc = sp.paymentKind === "bank" && sp.paymentDocument && sp.paymentDocument !== "—" ? sp.paymentDocument : null;
   const busy = seems.busyId !== null;
   return (
@@ -675,7 +677,7 @@ function SeemsPaidLine({
           <span className="font-medium">
             {T.note(docDate(sp.paymentDate), sp.paymentAmount != null ? money(sp.paymentAmount) : "—", doc, sp.more)}
           </span>
-          {sp.reason ? <span className="block text-amber-800/80">{sp.reason}</span> : null}
+          {sp.reason ? <span className="block text-amber-800/80">{supplierReasonText(sp.reason, locale)}</span> : null}
         </span>
       </p>
       {!seems.readOnly ? (
@@ -802,6 +804,7 @@ function PendingSection({
   onChanged: () => void;
 }) {
   const T = P.pending;
+  const locale = useLanguageStore((st) => st.locale);
   const [min, setMin] = useState<number>(80);
   const [busy, setBusy] = useState<string | null>(null);
   const [bulkOpen, setBulkOpen] = useState(false);
@@ -845,7 +848,7 @@ function PendingSection({
                 </span>
               ))}
             </div>
-            {g.reason ? <div className="mt-0.5 text-xs text-gray-400">{g.reason}</div> : null}
+            {g.reason ? <div className="mt-0.5 text-xs text-gray-400">{supplierReasonText(g.reason, locale)}</div> : null}
           </div>
           {!readOnly ? (
             <div className="flex shrink-0 gap-2">

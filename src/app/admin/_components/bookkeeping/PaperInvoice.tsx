@@ -3,7 +3,7 @@
 /**
  * «Бумажная накладная»: chips, photo strip + viewer, the add / edit form and the row actions
  * (edit, delete, «Верно»). Used on the supplier card («Взаиморасчёты»), the supplier invoice
- * list and the invoice page («Поставщики → Фактуры»). All texts are Russian.
+ * list and the invoice page («Поставщики → Фактуры»). Texts: ru / ro / en (`paperInvoiceLabels`).
  * Modals close by their buttons only (never on a backdrop click), like the rest of the admin.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -26,12 +26,17 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 import { formatMoney, formatShortDate } from "@/lib/reconciliation/labels";
+import type { Locale } from "@/lib/i18n/types";
+import { useLanguageStore } from "@/stores/useLanguageStore";
+import { getPaperInvoiceLabels, paperErrorText, type PaperInvoiceLabels } from "@/lib/purchasing/paperInvoiceLabels";
 import { dayKeyOf } from "@/lib/shop/report/period";
 import { parseAmountValue } from "@/lib/settlements/http";
 import { CASH_SOURCES, type CashSource } from "@/lib/settlements/cashPaid";
 import {
+  chisinauToday,
   computePaperVat,
-  FREE_PAPER_SERIA,
+  isFutureDay,
+  PAPER_IDNO_PATTERN,
   PAPER_MAX_PHOTOS,
   PAPER_MAX_PHOTO_BYTES,
   PAPER_PHOTO_ACCEPT,
@@ -52,28 +57,35 @@ const API = "/api/admin/purchase-invoices/paper";
 export const PAPER_CHIP = "bg-amber-50 text-amber-900 ring-amber-200";
 const PENDING_CHIP = "bg-orange-50 text-orange-800 ring-orange-200";
 
-const money = (n: number | null | undefined) => (n == null ? "—" : formatMoney(n.toFixed(2), "MDL", "ru"));
+const moneyIn = (locale: Locale) => (n: number | null | undefined) => (n == null ? "—" : formatMoney(n.toFixed(2), "MDL", locale));
+
+/** Labels + money of the interface language. */
+function usePaperLabels(): { L: PaperInvoiceLabels; money: (n: number | null | undefined) => string; locale: Locale } {
+  const locale = useLanguageStore((s) => s.locale);
+  return { L: getPaperInvoiceLabels(locale), money: moneyIn(locale), locale };
+}
 
 export const fileUrl = (key: string) => `/api/admin/file-by-key?key=${encodeURIComponent(key)}`;
 
 // ── Chips ───────────────────────────────────────────────────────────────────
 
 export function PaperChips({ pending, className }: { pending?: boolean; className?: string }) {
+  const { L } = usePaperLabels();
   return (
     <span className={cn("inline-flex flex-wrap items-center gap-1", className)}>
       <span
         className={cn("inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ring-1", PAPER_CHIP)}
-        title="Бумажная накладная: введена по фото, не из e-Factura"
+        title={L.chipTitle}
       >
         <ScrollText className="h-3 w-3" aria-hidden />
-        Бумажная
+        {L.chip}
       </span>
       {pending ? (
         <span
           className={cn("inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ring-1", PENDING_CHIP)}
-          title="Введена не в админке (бот / помощник) — проверьте по фото и нажмите «Верно»"
+          title={L.pendingTitle}
         >
-          на проверке
+          {L.pending}
         </span>
       ) : null}
     </span>
@@ -83,6 +95,7 @@ export function PaperChips({ pending, className }: { pending?: boolean; classNam
 // ── Photos ──────────────────────────────────────────────────────────────────
 
 function PhotoTile({ k, size, onOpen }: { k: string; size: "sm" | "md"; onOpen: () => void }) {
+  const { L } = usePaperLabels();
   const kind = paperPhotoKind(k);
   const box = size === "sm" ? "h-12 w-12" : "h-20 w-20";
   return (
@@ -93,8 +106,8 @@ function PhotoTile({ k, size, onOpen }: { k: string; size: "sm" | "md"; onOpen: 
         "relative flex shrink-0 items-center justify-center overflow-hidden rounded-md border border-gray-200 bg-gray-50 hover:border-gray-400",
         box,
       )}
-      title="Открыть"
-      aria-label="Открыть фото накладной"
+      title={L.photo.open}
+      aria-label={L.photo.openAria}
     >
       {kind === "image" ? (
         // eslint-disable-next-line @next/next/no-img-element
@@ -142,6 +155,7 @@ function PhotoViewer({
   onClose: () => void;
 }) {
   useBodyScrollLock(true);
+  const { L } = usePaperLabels();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
@@ -154,7 +168,7 @@ function PhotoViewer({
   const k = keys[index]!;
   const kind = paperPhotoKind(k);
   return (
-    <div className="fixed inset-0 z-[120] flex flex-col bg-black/85" role="dialog" aria-modal aria-label="Фото накладной">
+    <div className="fixed inset-0 z-[120] flex flex-col bg-black/85" role="dialog" aria-modal aria-label={L.photo.viewerAria}>
       <div className="flex items-center justify-between gap-2 px-3 py-2 text-sm text-white">
         <span className="tabular-nums">
           {index + 1} / {keys.length}
@@ -167,9 +181,9 @@ function PhotoViewer({
             className="inline-flex h-10 items-center gap-1 rounded-md px-3 hover:bg-white/10"
           >
             <ExternalLink className="h-4 w-4" aria-hidden />
-            Открыть отдельно
+            {L.photo.openSeparately}
           </a>
-          <button type="button" onClick={onClose} className="inline-flex h-10 w-10 items-center justify-center rounded-md hover:bg-white/10" aria-label="Закрыть">
+          <button type="button" onClick={onClose} className="inline-flex h-10 w-10 items-center justify-center rounded-md hover:bg-white/10" aria-label={L.photo.close}>
             <XIcon className="h-5 w-5" aria-hidden />
           </button>
         </div>
@@ -177,22 +191,22 @@ function PhotoViewer({
       <div className="flex min-h-0 flex-1 items-center justify-center p-2">
         {kind === "image" ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={fileUrl(k)} alt="Фото накладной" className="max-h-full max-w-full object-contain" />
+          <img src={fileUrl(k)} alt={L.photo.viewerAria} className="max-h-full max-w-full object-contain" />
         ) : kind === "pdf" ? (
-          <iframe src={fileUrl(k)} title="PDF накладной" className="h-full w-full max-w-4xl rounded bg-white" />
+          <iframe src={fileUrl(k)} title={L.photo.pdfTitle} className="h-full w-full max-w-4xl rounded bg-white" />
         ) : (
           <p className="max-w-sm text-center text-sm text-white/80">
-            Фото в формате HEIC (iPhone) браузер может не показать — откройте его отдельно или скачайте.
+            {L.photo.heicNote}
           </p>
         )}
       </div>
       {keys.length > 1 ? (
         <div className="flex justify-center gap-2 pb-3">
           <Button variant="outline" className="h-10" onClick={() => onIndex((index - 1 + keys.length) % keys.length)}>
-            Назад
+            {L.photo.prev}
           </Button>
           <Button variant="outline" className="h-10" onClick={() => onIndex((index + 1) % keys.length)}>
-            Дальше
+            {L.photo.next}
           </Button>
         </div>
       ) : null}
@@ -207,25 +221,15 @@ export interface PaperSupplier {
   name: string;
 }
 
-const VAT_OPTIONS: Array<{ value: PaperVatMode; label: string }> = [
+const vatOptions = (L: PaperInvoiceLabels): Array<{ value: PaperVatMode; label: string }> => [
   { value: "20", label: "20 %" },
   { value: "8", label: "8 %" },
   { value: "0", label: "0 %" },
-  { value: "none", label: "без НДС" },
-  { value: "amount", label: "сумма" },
+  { value: "none", label: L.vatNone },
+  { value: "amount", label: L.vatAmountMode },
 ];
 
-const PAYMENT_OPTIONS: Array<{ value: PaperPaymentMode; label: string; hint: string }> = [
-  { value: "unpaid", label: "Не оплачено", hint: "станет нашим долгом поставщику" },
-  { value: "cash", label: "Оплачено наличными", hint: "из кассы или лично" },
-  { value: "card", label: "Оплачено картой фирмы", hint: "на месте, по терминалу" },
-];
-
-const CASH_SOURCE_LABEL: Record<CashSource, string> = {
-  till: "Из кассы",
-  owner: "Лично владелец",
-  unknown: "Не известно (уточнит бухгалтер)",
-};
+const PAYMENT_MODES: readonly PaperPaymentMode[] = ["unpaid", "cash", "card"];
 
 type Photo = { key: string; name: string };
 
@@ -247,20 +251,22 @@ async function maybeConvertHeic(file: File): Promise<{ blob: Blob; name: string;
   }
 }
 
-async function readError(res: Response): Promise<{ message: string; code: string | null; warnings: DuplicateWarning[] }> {
+async function readError(res: Response, L: PaperInvoiceLabels): Promise<{ message: string; code: string | null; warnings: DuplicateWarning[] }> {
   const body = (await res.json().catch(() => null)) as { error?: string; message?: string; warnings?: DuplicateWarning[] } | null;
   return {
-    message: body?.message || (res.status === 403 ? "Нет прав на это действие" : "Не удалось сохранить накладную"),
+    message: paperErrorText(L, body, res.status),
     code: body?.error ?? null,
     warnings: Array.isArray(body?.warnings) ? body!.warnings : [],
   };
 }
 
 function todayKey(): string {
-  return dayKeyOf(new Date());
+  return chisinauToday();
 }
 
 function SupplierPicker({ value, onChange }: { value: PaperSupplier | null; onChange: (s: PaperSupplier | null) => void }) {
+  const { L } = usePaperLabels();
+  const P = L.picker;
   const [q, setQ] = useState("");
   const [list, setList] = useState<PaperSupplier[]>([]);
   const [manual, setManual] = useState(false);
@@ -271,10 +277,8 @@ function SupplierPicker({ value, onChange }: { value: PaperSupplier | null; onCh
   useEffect(() => {
     if (manual || value) return;
     if (timer.current) clearTimeout(timer.current);
-    if (q.trim().length < 2) {
-      setList([]);
-      return;
-    }
+    // Under 2 letters nothing is searched; the list is hidden below (no state reset here).
+    if (q.trim().length < 2) return;
     timer.current = setTimeout(async () => {
       const res = await fetch(`${API}/suppliers?q=${encodeURIComponent(q.trim())}`, { headers: { "x-no-error-toast": "1" } }).catch(() => null);
       if (!res?.ok) return;
@@ -283,6 +287,7 @@ function SupplierPicker({ value, onChange }: { value: PaperSupplier | null; onCh
     }, 250);
   }, [q, manual, value]);
 
+  const shown = q.trim().length >= 2 ? list : [];
   if (value) {
     return (
       <div className="flex items-center justify-between gap-2 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm">
@@ -291,25 +296,27 @@ function SupplierPicker({ value, onChange }: { value: PaperSupplier | null; onCh
           <span className="block text-xs tabular-nums text-gray-500">IDNO {value.idno}</span>
         </span>
         <button type="button" className="h-10 shrink-0 px-2 text-xs text-gray-500 underline md:h-auto" onClick={() => onChange(null)}>
-          Другой
+          {P.other}
         </button>
       </div>
     );
   }
   if (manual) {
-    const ok = /^[0-9A-Za-z]{4,20}$/.test(idno.trim()) && name.trim().length > 0;
+    const idnoOk = PAPER_IDNO_PATTERN.test(idno.trim());
+    const ok = idnoOk && name.trim().length > 0;
     return (
       <div className="space-y-2 rounded-lg border border-gray-200 p-2.5">
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-[10rem_1fr]">
-          <Input value={idno} onChange={(e) => setIdno(e.target.value.replace(/\s+/g, ""))} placeholder="IDNO (13 цифр)" inputMode="numeric" className="h-11 md:h-9" aria-label="IDNO поставщика" />
-          <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Название, как на накладной" className="h-11 md:h-9" aria-label="Название поставщика" />
+          <Input value={idno} onChange={(e) => setIdno(e.target.value.replace(/\s+/g, ""))} placeholder={P.idnoPlaceholder} inputMode="numeric" className="h-11 md:h-9" aria-label={P.idnoAria} />
+          <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={P.namePlaceholder} className="h-11 md:h-9" aria-label={P.nameAria} />
         </div>
+        {idno.trim() && !idnoOk ? <p className="text-[11px] text-rose-700">{P.idnoHint}</p> : null}
         <div className="flex flex-wrap gap-2">
           <Button type="button" size="sm" className="h-10 md:h-8" disabled={!ok} onClick={() => onChange({ idno: idno.trim(), name: name.trim() })}>
-            Готово
+            {P.done}
           </Button>
           <Button type="button" size="sm" variant="outline" className="h-10 md:h-8" onClick={() => setManual(false)}>
-            Искать среди известных
+            {P.searchKnown}
           </Button>
         </div>
       </div>
@@ -317,10 +324,10 @@ function SupplierPicker({ value, onChange }: { value: PaperSupplier | null; onCh
   }
   return (
     <div className="space-y-1.5">
-      <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Название или IDNO поставщика" className="h-11 md:h-9" aria-label="Поиск поставщика" />
-      {list.length > 0 ? (
+      <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={P.searchPlaceholder} className="h-11 md:h-9" aria-label={P.searchAria} />
+      {shown.length > 0 ? (
         <ul className="max-h-48 overflow-y-auto rounded-lg border border-gray-200">
-          {list.map((s) => (
+          {shown.map((s) => (
             <li key={s.idno}>
               <button
                 type="button"
@@ -334,10 +341,10 @@ function SupplierPicker({ value, onChange }: { value: PaperSupplier | null; onCh
           ))}
         </ul>
       ) : q.trim().length >= 2 ? (
-        <p className="text-xs text-gray-500">Не нашли среди известных поставщиков.</p>
+        <p className="text-xs text-gray-500">{P.notFound}</p>
       ) : null}
       <button type="button" className="min-h-10 text-xs text-gray-600 underline md:min-h-0" onClick={() => setManual(true)}>
-        Новый поставщик — ввести IDNO и название
+        {P.newSupplier}
       </button>
     </div>
   );
@@ -404,12 +411,14 @@ function PaperInvoiceDialogBody({
   onClose: () => void;
   onSaved: (invoice: PaperInvoiceDto) => void;
 }) {
+  const { L, money } = usePaperLabels();
+  const F = L.form;
   const editing = Boolean(invoice);
   const [supplier, setSupplier] = useState<PaperSupplier | null>(
     invoice?.supplierIdno ? { idno: invoice.supplierIdno, name: invoice.supplierName ?? invoice.supplierIdno } : fixedSupplier ?? null,
   );
-  // A free-text number is stored under the seria «BF»: edit the number as it was typed.
-  const [number, setNumber] = useState(invoice ? (invoice.seria === FREE_PAPER_SERIA ? invoice.number : invoice.document) : "");
+  // `document` is the number as typed on paper (never the internal «BF» seria / «#2» tail).
+  const [number, setNumber] = useState(invoice ? invoice.document : "");
   const [issueDate, setIssueDate] = useState(invoice?.issueDate ? dayKeyOf(new Date(invoice.issueDate)) : todayKey());
   const [total, setTotal] = useState(invoice?.totalAmount != null ? invoice.totalAmount.toFixed(2) : "");
   const [vatMode, setVatMode] = useState<PaperVatMode>(invoice?.vatMode ?? "20");
@@ -430,12 +439,11 @@ function PaperInvoiceDialogBody({
   // Being paid (maib order / confirmed payment): amount, VAT and cash / card are fixed (the server refuses too).
   const lock = editing && isPaperLocked(invoice?.lock) ? invoice!.lock! : null;
   const lockText = lock
-    ? `Накладная уже оплачивается (${[
-        lock.orderNumber ? `платёжка maib № ${lock.orderNumber}` : null,
-        lock.allocated > 0.005 ? `подтверждённый платёж ${money(lock.allocated)}` : null,
-      ]
-        .filter(Boolean)
-        .join(", ")}): сумму, НДС и «оплачено наличными / картой» не изменить.`
+    ? F.lock(
+        [lock.orderNumber ? F.lockOrder(lock.orderNumber) : null, lock.allocated > 0.005 ? F.lockPaid(money(lock.allocated)) : null].filter(
+          (x): x is string => Boolean(x),
+        ),
+      )
     : null;
 
   useEffect(() => {
@@ -451,14 +459,17 @@ function PaperInvoiceDialogBody({
   const vat = totalNum != null && totalNum > 0 ? computePaperVat(totalNum, vatMode, vatNum) : null;
   const parsedNumber = number.trim() ? parsePaperInvoiceNumber(number) : null;
   const numberHint = !parsedNumber
-    ? "Обычно 3 буквы и 7 цифр, например AAX0546002"
+    ? F.numberHint
     : !parsedNumber.ok
       ? parsedNumber.error === "efactura_number"
-        ? "Это номер e-Factura — такая фактура придёт сама, вводить её не нужно"
-        : "Проверьте номер"
+        ? F.numberEfactura
+        : F.numberCheck
       : parsedNumber.kind === "standard"
-        ? `Серия ${parsedNumber.seria}, номер ${parsedNumber.number}`
-        : "Номер не по образцу «3 буквы + 7 цифр» — сохраним как написан";
+        ? F.numberStandard(parsedNumber.seria, parsedNumber.number)
+        : F.numberFree;
+  const today = todayKey();
+  const dateInFuture = Boolean(issueDate) && isFutureDay(issueDate);
+  const paidInFuture = payment !== "unpaid" && Boolean(paidAt) && isFutureDay(paidAt);
 
   const canSave =
     !busy &&
@@ -466,20 +477,22 @@ function PaperInvoiceDialogBody({
     supplier != null &&
     parsedNumber?.ok === true &&
     Boolean(issueDate) &&
+    !dateInFuture &&
+    !paidInFuture &&
     vat != null &&
     photos.length > 0;
 
   async function addFiles(list: FileList | null) {
     if (!list || list.length === 0) return;
     const files = [...list].slice(0, Math.max(0, PAPER_MAX_PHOTOS - photos.length));
-    if (list.length > files.length) toast.message(`Не больше ${PAPER_MAX_PHOTOS} фото на накладную`);
+    if (list.length > files.length) toast.message(F.maxPhotos(PAPER_MAX_PHOTOS));
     for (const original of files) {
       if (!paperPhotoContentType(original.name, original.type)) {
-        toast.error(`${original.name}: можно jpg, png, webp, heic или pdf`);
+        toast.error(F.badType(original.name));
         continue;
       }
       if (original.size > PAPER_MAX_PHOTO_BYTES) {
-        toast.error(`${original.name}: файл больше 20 МБ`);
+        toast.error(F.tooBig(original.name));
         continue;
       }
       setUploading((n) => n + 1);
@@ -491,16 +504,16 @@ function PaperInvoiceDialogBody({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ idno: supplier?.idno ?? "unknown", fileName: name, contentType, size: blob.size }),
         });
-        if (!pre.ok) throw new Error((await readError(pre)).message);
+        if (!pre.ok) throw new Error((await readError(pre, L)).message);
         const p = (await pre.json()) as { uploadUrl: string; fileKey: string; contentType: string };
         const put = await fetch(p.uploadUrl, { method: "PUT", body: blob, headers: { "Content-Type": p.contentType } });
-        if (!put.ok) throw new Error("Фото не загрузилось — попробуйте ещё раз");
+        if (!put.ok) throw new Error(F.uploadRetry);
         setPhotos((cur) => [...cur, { key: p.fileKey, name }]);
         if (!converted && paperPhotoKind(p.fileKey) === "heic") {
-          toast.message("Фото HEIC сохранено как есть: в некоторых браузерах его можно только скачать");
+          toast.message(F.heicSaved);
         }
       } catch (e) {
-        toast.error(e instanceof Error && e.message ? e.message : "Фото не загрузилось");
+        toast.error(e instanceof Error && e.message ? e.message : F.uploadFailed);
       } finally {
         setUploading((n) => n - 1);
       }
@@ -540,7 +553,7 @@ function PaperInvoiceDialogBody({
         body: JSON.stringify(body),
       });
       if (!res.ok) {
-        const err = await readError(res);
+        const err = await readError(res, L);
         if (err.code === "duplicate" && err.warnings.length > 0) {
           setWarnings(err.warnings);
           return;
@@ -549,10 +562,10 @@ function PaperInvoiceDialogBody({
         return;
       }
       const r = (await res.json()) as { invoice: PaperInvoiceDto };
-      toast.success(editing ? "Накладная изменена" : "Бумажная накладная сохранена");
+      toast.success(editing ? F.savedEdit : F.savedNew);
       onSaved(r.invoice);
     } catch {
-      setError("Нет связи с сервером — накладная не сохранена");
+      setError(F.offline);
     } finally {
       setBusy(false);
     }
@@ -568,18 +581,15 @@ function PaperInvoiceDialogBody({
           </div>
           <div className="min-w-0">
             <h2 id="paper-invoice-title" className="text-base font-semibold text-gray-900 sm:text-lg">
-              {editing ? `Бумажная накладная ${invoice!.document}` : "Добавить бумажную накладную"}
+              {editing ? F.titleEdit(invoice!.document) : F.titleAdd}
             </h2>
-            <p className="mt-0.5 text-xs leading-relaxed text-gray-500">
-              Для товара, полученного с бумажной накладной вместо e-Factura. Она считается в сальдо, «Кому мы должны» и платёжках
-              так же, как e-Factura.
-            </p>
+            <p className="mt-0.5 text-xs leading-relaxed text-gray-500">{F.intro}</p>
           </div>
         </div>
 
         <div className="mt-4 space-y-4">
           <div>
-            <span className={LABEL}>Поставщик</span>
+            <span className={LABEL}>{F.supplier}</span>
             {fixedSupplier && !editing ? (
               <div className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm">
                 <span className="block truncate font-medium text-gray-900">{fixedSupplier.name}</span>
@@ -592,13 +602,21 @@ function PaperInvoiceDialogBody({
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <label className="block text-sm">
-              <span className={LABEL}>Номер накладной</span>
+              <span className={LABEL}>{F.number}</span>
               <Input value={number} onChange={(e) => setNumber(e.target.value)} placeholder="AAX0546002" className="h-11 uppercase md:h-9" autoComplete="off" />
               <span className={cn("mt-0.5 block text-[11px]", parsedNumber && !parsedNumber.ok ? "text-rose-700" : "text-gray-400")}>{numberHint}</span>
             </label>
             <label className="block text-sm">
-              <span className={LABEL}>Дата накладной</span>
-              <Input type="date" value={issueDate} onChange={(e) => setIssueDate(e.target.value)} className="h-11 md:h-9" />
+              <span className={LABEL}>{F.date}</span>
+              <Input
+                type="date"
+                value={issueDate}
+                max={today}
+                onChange={(e) => setIssueDate(e.target.value)}
+                className="h-11 md:h-9"
+                aria-invalid={dateInFuture || undefined}
+              />
+              {dateInFuture ? <span className="mt-0.5 block text-[11px] text-rose-700">{F.dateFuture}</span> : null}
             </label>
           </div>
 
@@ -610,7 +628,7 @@ function PaperInvoiceDialogBody({
           ) : null}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <label className="block text-sm">
-              <span className={LABEL}>Сумма с НДС, MDL</span>
+              <span className={LABEL}>{F.total}</span>
               <Input
                 value={total}
                 onChange={(e) => setTotal(e.target.value)}
@@ -623,7 +641,7 @@ function PaperInvoiceDialogBody({
             </label>
             {vatMode === "amount" ? (
               <label className="block text-sm">
-                <span className={LABEL}>НДС, MDL</span>
+                <span className={LABEL}>{F.vatAmount}</span>
                 <Input
                   value={vatTyped}
                   onChange={(e) => setVatTyped(e.target.value)}
@@ -636,21 +654,19 @@ function PaperInvoiceDialogBody({
             ) : null}
           </div>
           <div>
-            <span className={LABEL}>НДС</span>
-            <Segmented value={vatMode} options={VAT_OPTIONS} onChange={setVatMode} ariaLabel="НДС" disabled={lock !== null} />
+            <span className={LABEL}>{F.vat}</span>
+            <Segmented value={vatMode} options={vatOptions(L)} onChange={setVatMode} ariaLabel={F.vat} disabled={lock !== null} />
             <p className="mt-1 text-xs tabular-nums text-gray-500">
               {vat
-                ? `НДС ${money(vat.vatAmount)} · без НДС ${money(vat.totalExVat)}`
+                ? F.vatLine(money(vat.vatAmount), money(vat.totalExVat))
                 : totalNum != null && vatMode === "amount" && vatNum != null
-                  ? "НДС не может быть больше суммы"
-                  : "Введите сумму накладной"}
+                  ? F.vatTooBig
+                  : F.enterTotal}
             </p>
           </div>
 
           <div>
-            <span className={LABEL}>
-              Фото накладной ({photos.length}/{PAPER_MAX_PHOTOS})
-            </span>
+            <span className={LABEL}>{F.photos(photos.length, PAPER_MAX_PHOTOS)}</span>
             <div className="flex flex-wrap items-start gap-2">
               {photos.map((p) => (
                 <div key={p.key} className="relative">
@@ -658,8 +674,8 @@ function PaperInvoiceDialogBody({
                   <button
                     type="button"
                     className="absolute -right-2 -top-2 flex h-7 w-7 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-500 shadow-sm hover:text-rose-700"
-                    aria-label="Убрать фото"
-                    title="Убрать фото"
+                    aria-label={F.removePhoto}
+                    title={F.removePhoto}
                     onClick={() => setPhotos((cur) => cur.filter((x) => x.key !== p.key))}
                   >
                     <XIcon className="h-3.5 w-3.5" aria-hidden />
@@ -674,7 +690,7 @@ function PaperInvoiceDialogBody({
                   className="flex h-20 w-20 flex-col items-center justify-center gap-1 rounded-md border border-dashed border-gray-300 text-[11px] text-gray-500 hover:border-gray-400 hover:text-gray-700"
                 >
                   {uploading > 0 ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden /> : <Upload className="h-5 w-5" aria-hidden />}
-                  {uploading > 0 ? "Загрузка…" : "Добавить"}
+                  {uploading > 0 ? F.uploading : F.addPhoto}
                 </button>
               ) : null}
             </div>
@@ -686,13 +702,14 @@ function PaperInvoiceDialogBody({
               className="hidden"
               onChange={(e) => void addFiles(e.target.files)}
             />
-            <p className="mt-1 text-[11px] text-gray-400">jpg, png, webp, heic (iPhone) или pdf, до 20 МБ. Хотя бы одно фото.</p>
+            <p className="mt-1 text-[11px] text-gray-400">{F.photosHint}</p>
           </div>
 
           <fieldset>
-            <legend className={LABEL}>Оплата</legend>
+            <legend className={LABEL}>{F.paymentLegend}</legend>
             <div className="space-y-1.5">
-              {PAYMENT_OPTIONS.map((o) => {
+              {PAYMENT_MODES.map((value) => {
+                const o = { value, ...L.payment[value] };
                 const off = lock !== null && o.value !== "unpaid" && payment !== o.value;
                 return (
                 <label
@@ -723,26 +740,34 @@ function PaperInvoiceDialogBody({
                 {CASH_SOURCES.map((s) => (
                   <label key={s} className="flex min-h-10 cursor-pointer items-center gap-2 text-sm text-gray-700 md:min-h-0">
                     <input type="radio" name="paper-cash-source" checked={cashSource === s} onChange={() => setCashSource(s)} className="h-4 w-4 accent-teal-600" />
-                    {CASH_SOURCE_LABEL[s]}
+                    {L.cashSource[s]}
                   </label>
                 ))}
               </div>
             ) : null}
             {payment !== "unpaid" ? (
               <label className="mt-2 block text-sm">
-                <span className="mb-1 block text-xs text-gray-500">Дата оплаты (пусто = дата накладной)</span>
-                <Input type="date" value={paidAt} onChange={(e) => setPaidAt(e.target.value)} className="h-11 md:h-9" />
+                <span className="mb-1 block text-xs text-gray-500">{F.paidAt}</span>
+                <Input
+                  type="date"
+                  value={paidAt}
+                  max={today}
+                  onChange={(e) => setPaidAt(e.target.value)}
+                  className="h-11 md:h-9"
+                  aria-invalid={paidInFuture || undefined}
+                />
+                {paidInFuture ? <span className="mt-0.5 block text-[11px] text-rose-700">{F.dateFuture}</span> : null}
               </label>
             ) : null}
           </fieldset>
 
           <label className="block text-sm">
-            <span className={LABEL}>Комментарий</span>
+            <span className={LABEL}>{F.note}</span>
             <textarea
               value={note}
               onChange={(e) => setNote(e.target.value.slice(0, 1000))}
               rows={2}
-              placeholder="Что купили, кто привёз (необязательно)"
+              placeholder={F.notePlaceholder}
               className="w-full rounded-md border border-gray-200 px-3 py-2 text-base focus:border-gray-400 focus:outline-none md:text-sm"
             />
           </label>
@@ -751,17 +776,17 @@ function PaperInvoiceDialogBody({
             <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900" role="alert">
               <div className="flex items-center gap-1.5 font-medium">
                 <AlertTriangle className="h-4 w-4" aria-hidden />
-                Похоже, такая накладная уже есть
+                {F.dupTitle}
               </div>
               <ul className="mt-1.5 space-y-0.5 text-xs">
                 {warnings.map((w) => (
                   <li key={w.id}>
-                    {w.source === "paper" ? "Бумажная" : "e-Factura"} {w.document} от {formatShortDate(w.issueDate)} на {money(w.total)}
-                    {w.kind === "same_number" ? " — тот же номер" : " — та же сумма, даты рядом"}
+                    {F.dupLine(F.dupSource[w.source], w.document, formatShortDate(w.issueDate), money(w.total))}
+                    {w.kind === "same_number" ? F.dupSameNumber : F.dupSameTotal}
                   </li>
                 ))}
               </ul>
-              <p className="mt-1.5 text-xs">Если это другая поставка — сохраните всё равно.</p>
+              <p className="mt-1.5 text-xs">{F.dupHint}</p>
             </div>
           ) : null}
           {error ? (
@@ -773,11 +798,11 @@ function PaperInvoiceDialogBody({
 
         <div className="mt-5 flex flex-col-reverse gap-2 border-t border-gray-100 pt-4 sm:flex-row sm:justify-end">
           <Button type="button" variant="outline" className="h-11 md:h-9" onClick={onClose} disabled={busy}>
-            Отмена
+            {F.cancel}
           </Button>
           <Button type="button" className="h-11 gap-2 md:h-9" disabled={!canSave} onClick={() => void save(warnings.length > 0)}>
             {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Check className="h-4 w-4" aria-hidden />}
-            {warnings.length > 0 ? "Всё равно сохранить" : "Сохранить"}
+            {warnings.length > 0 ? F.saveAnyway : F.save}
           </Button>
         </div>
       </div>
@@ -803,6 +828,7 @@ export function AddPaperInvoiceButton({
   size?: "sm" | "default";
 }) {
   const [open, setOpen] = useState(false);
+  const { L } = usePaperLabels();
   return (
     <>
       <Button
@@ -811,11 +837,11 @@ export function AddPaperInvoiceButton({
         variant="outline"
         className={cn("h-10 gap-1.5 md:h-9", className)}
         disabled={disabled}
-        title={disabled ? disabledTitle : "Товар пришёл с бумажной накладной, а не с e-Factura"}
+        title={disabled ? disabledTitle : L.add.title}
         onClick={() => setOpen(true)}
       >
         <Plus className="h-4 w-4" aria-hidden />
-        Добавить бумажную накладную
+        {L.add.label}
       </Button>
       <PaperInvoiceDialog
         open={open}
@@ -850,16 +876,18 @@ export function PaperInvoiceActions({
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [busy, setBusy] = useState<"delete" | "confirm" | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const { L, money } = usePaperLabels();
+  const A = L.actions;
   const who = useMemo(() => {
     const parts: string[] = [];
     if (invoice.enteredByName || invoice.enteredAt) {
-      parts.push(`Ввёл ${invoice.enteredByName ?? "—"}${invoice.enteredAt ? `, ${formatShortDate(invoice.enteredAt)}` : ""}`);
+      parts.push(A.entered(invoice.enteredByName ?? "—", invoice.enteredAt ? formatShortDate(invoice.enteredAt) : null));
     }
     if (invoice.reviewedAt && invoice.reviewedByName && invoice.reviewedByName !== invoice.enteredByName) {
-      parts.push(`проверил ${invoice.reviewedByName}`);
+      parts.push(A.checked(invoice.reviewedByName));
     }
     return parts.join(" · ");
-  }, [invoice]);
+  }, [invoice, A]);
 
   async function remove() {
     setBusy("delete");
@@ -867,14 +895,14 @@ export function PaperInvoiceActions({
     try {
       const res = await fetch(`${API}/${encodeURIComponent(invoice.id)}`, { method: "DELETE", headers: { "x-no-error-toast": "1" } });
       if (!res.ok) {
-        setDeleteError((await readError(res)).message);
+        setDeleteError((await readError(res, L)).message);
         return;
       }
       setDeleteOpen(false);
-      toast.success("Бумажная накладная удалена");
+      toast.success(A.removed);
       (onDeleted ?? onChanged)();
     } catch {
-      setDeleteError("Нет связи с сервером");
+      setDeleteError(A.offline);
     } finally {
       setBusy(null);
     }
@@ -885,10 +913,10 @@ export function PaperInvoiceActions({
     try {
       const res = await fetch(`${API}/${encodeURIComponent(invoice.id)}/confirm`, { method: "POST", headers: { "x-no-error-toast": "1" } });
       if (!res.ok) {
-        toast.error((await readError(res)).message);
+        toast.error((await readError(res, L)).message);
         return;
       }
-      toast.success("Отмечено: накладная проверена");
+      toast.success(A.confirmed);
       onChanged();
     } finally {
       setBusy(null);
@@ -905,14 +933,14 @@ export function PaperInvoiceActions({
         {canConfirm && !invoice.reviewedAt ? (
           <Button size="sm" className={btn} disabled={busy !== null} onClick={() => void confirm()}>
             {busy === "confirm" ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : <Check className="h-3.5 w-3.5" aria-hidden />}
-            Верно
+            {A.confirm}
           </Button>
         ) : null}
         {canWrite ? (
           <>
             <Button size="sm" variant="outline" className={btn} disabled={busy !== null} onClick={() => setEditOpen(true)}>
               <Pencil className="h-3.5 w-3.5" aria-hidden />
-              Изменить
+              {A.edit}
             </Button>
             <Button
               size="sm"
@@ -925,7 +953,7 @@ export function PaperInvoiceActions({
               }}
             >
               <Trash2 className="h-3.5 w-3.5" aria-hidden />
-              Удалить
+              {A.remove}
             </Button>
           </>
         ) : null}
@@ -941,10 +969,10 @@ export function PaperInvoiceActions({
       />
       <AdminConfirmDialog
         open={deleteOpen}
-        title="Удалить бумажную накладную?"
-        description={`${invoice.document} от ${formatShortDate(invoice.issueDate)} на ${money(invoice.totalAmount)}. Она перестанет считаться в сальдо поставщика. Фото останутся в хранилище; запись об удалении будет в «Журнале».`}
-        confirmLabel="Удалить"
-        cancelLabel="Отмена"
+        title={A.deleteTitle}
+        description={A.deleteText(invoice.document, formatShortDate(invoice.issueDate), money(invoice.totalAmount))}
+        confirmLabel={A.remove}
+        cancelLabel={A.cancel}
         busy={busy === "delete"}
         error={deleteError}
         onConfirm={() => void remove()}

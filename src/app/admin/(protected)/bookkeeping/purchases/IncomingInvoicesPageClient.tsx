@@ -30,6 +30,7 @@ import { getSettlementExtraLabels } from "@/lib/settlements/checkLabels";
 import { readOnlyTitle, useBookkeepingReadOnly } from "@/app/admin/_components/bookkeeping/readOnly";
 import { AddPaperInvoiceButton, PaperChips } from "@/app/admin/_components/bookkeeping/PaperInvoice";
 import { purchaseDocumentSpaced } from "@/lib/purchasing/purchaseDocument";
+import { getPaperInvoiceLabels } from "@/lib/purchasing/paperInvoiceLabels";
 
 enum ListFilter {
   Open = "open",
@@ -148,7 +149,7 @@ export default function IncomingInvoicesPageClient() {
               disabledTitle={readOnlyTitle(locale)}
               onSaved={(inv) => {
                 setFilter(ListFilter.All);
-                setMessage(`Бумажная накладная ${inv.document} сохранена`);
+                setMessage(getPaperInvoiceLabels(locale).savedMessage(inv.document));
                 void load();
               }}
             />
