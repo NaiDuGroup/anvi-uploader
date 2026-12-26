@@ -17,6 +17,7 @@ import {
 import { isBeforeStart } from "./cutover";
 import { loadCutover } from "./cutoverLoad";
 import { PURCHASE_BALANCE_STATUSES } from "./load";
+import { ACTIVE_ORDER_STATUSES } from "@/lib/bookkeeping/supplierPayments";
 
 const num = (d: Prisma.Decimal | null | undefined): number | null => (d == null ? null : Number(d));
 
@@ -59,9 +60,10 @@ const CANDIDATE_SELECT = {
 
 type Candidate = Prisma.PurchaseInvoiceGetPayload<{ select: typeof CANDIDATE_SELECT }>;
 
-function blockOf(inv: Candidate | undefined): CashMarkBlock | null {
+function blockOf(inv: Candidate | undefined, inOrder: ReadonlySet<string> = new Set()): CashMarkBlock | null {
   if (!inv) return "not_found";
   return cashMarkBlock({
+    inPaymentOrder: inOrder.has(inv.id),
     live: PURCHASE_BALANCE_STATUSES.includes(inv.eFacturaStatus) && Boolean(inv.supplierIdno),
     total: num(inv.totalAmount),
     receiptSettledAt: inv.receiptSettledAt,
@@ -88,18 +90,30 @@ export async function markCashPaid(input: CashMarkInput, actor: AuditActor | nul
     select: CANDIDATE_SELECT,
   });
 
+  // Invoices a maib payment order is paying (not cancelled / refused): never «оплачено наличными».
+  const inOrder = new Set(
+    candidates.length === 0
+      ? []
+      : (
+          await prisma.supplierPaymentOrderInvoice.findMany({
+            where: { purchaseInvoiceId: { in: candidates.map((c) => c.id) }, order: { status: { in: [...ACTIVE_ORDER_STATUSES] } } },
+            select: { purchaseInvoiceId: true },
+          })
+        ).map((r) => r.purchaseInvoiceId),
+  );
+
   let targets: Candidate[];
   if (byRange) {
     // A range only takes what can be marked; the rest is not reported as skipped.
     targets = candidates.filter(
-      (c) => c.issueDate && dayKeyOf(c.issueDate) <= input.until! && blockOf(c) === null,
+      (c) => c.issueDate && dayKeyOf(c.issueDate) <= input.until! && blockOf(c, inOrder) === null,
     );
   } else {
     const byId = new Map(candidates.map((c) => [c.id, c]));
     targets = [];
     for (const id of input.ids ?? []) {
       const c = byId.get(id);
-      const why = blockOf(c);
+      const why = blockOf(c, inOrder);
       if (why || !c) skippedReasons[id] = why ?? "not_found";
       else targets.push(c);
     }

@@ -169,11 +169,55 @@ export const paperInvoiceInputSchema = z.object({
 });
 export type PaperInvoiceInput = z.infer<typeof paperInvoiceInputSchema>;
 
-/** Edit: any subset of the create fields (photos = the new full list). */
+/**
+ * Edit: any subset of the create fields (photos = the new full list). A partial update:
+ * a field not sent keeps its value — `payment` has no default here (on create it is
+ * «не оплачена»), so a PATCH with only the amount never resets «оплачено наличными».
+ */
 export const paperInvoicePatchSchema = paperInvoiceInputSchema.partial().extend({
+  payment: paperPaymentSchema.optional(),
   force: z.boolean().optional(),
 });
 export type PaperInvoicePatch = z.infer<typeof paperInvoicePatchSchema>;
+
+// ── Lock once paid ──────────────────────────────────────────────────────────
+
+/**
+ * A paper invoice that is being paid: in a maib payment order that is not cancelled /
+ * refused, or with confirmed payment links. Its amount and VAT are fixed then, and it
+ * cannot be marked «оплачено наличными / картой» (the form disables those fields).
+ */
+export interface PaperInvoiceLock {
+  /** Active maib payment order (our document number); null = none. */
+  orderNumber: string | null;
+  /** Confirmed, non-stale payment links on it (MDL; 0 = none). */
+  allocated: number;
+}
+
+export const isPaperLocked = (lock: PaperInvoiceLock | null | undefined): boolean =>
+  !!lock && (lock.orderNumber !== null || Math.round(lock.allocated * 100) > 0);
+
+/**
+ * Pure check of an edit against the lock; the error code or null. `before` / `after`
+ * in cents; `payment` = the requested payment mode (undefined = not sent).
+ */
+export function paperEditBlock(input: {
+  lock: PaperInvoiceLock;
+  before: { total: number; vat: number; exVat: number };
+  after: { total: number; vat: number; exVat: number };
+  payment?: PaperPaymentMode;
+}): PaperErrorCode | null {
+  const allocated = Math.round(input.lock.allocated * 100);
+  if (allocated > 0 && input.after.total < allocated) return "below_allocated";
+  const moneyChanged =
+    input.after.total !== input.before.total || input.after.vat !== input.before.vat || input.after.exVat !== input.before.exVat;
+  if (isPaperLocked(input.lock) && moneyChanged) return "locked_amount";
+  if (input.payment !== undefined && input.payment !== "unpaid") {
+    if (allocated > 0) return "linked_payment_mode";
+    if (input.lock.orderNumber !== null) return "in_order_payment_mode";
+  }
+  return null;
+}
 
 // ── Photos ──────────────────────────────────────────────────────────────────
 
@@ -294,6 +338,9 @@ export const PAPER_ERROR_TEXT = {
   has_payments: "К накладной привязаны подтверждённые платежи — сначала отвяжите их в «Сопоставлении оплат»",
   in_payment_order: "Накладная уже в платёжке maib — удалить нельзя",
   linked_payment_mode: "К накладной привязаны платежи — отметить её оплаченной наличными или картой нельзя, сначала отвяжите их",
+  in_order_payment_mode: "Накладная уже в платёжке maib — отметить её оплаченной наличными или картой нельзя",
+  locked_amount: "Накладная уже оплачивается (платёжка maib или подтверждённый платёж) — сумму и НДС менять нельзя. Сначала отмените платёжку или отвяжите платёж",
+  below_allocated: "Сумма меньше уже подтверждённой оплаты по накладной — сначала отвяжите платёж",
   duplicate: "Похоже, такая накладная уже есть",
   photo_type: "Можно jpg, png, webp, heic или pdf",
   photo_size: "Файл больше 20 МБ",

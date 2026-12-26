@@ -29,7 +29,9 @@ export type CashMarkBlock =
   | "receipt"
   | "already_cash"
   /** A confirmed bank / card link pays it (partly): marking would count it twice. */
-  | "has_allocations";
+  | "has_allocations"
+  /** In a maib payment order that is not cancelled / refused: it is being paid by bank. */
+  | "in_payment_order";
 
 export interface CashMarkCandidate {
   live: boolean;
@@ -38,6 +40,8 @@ export interface CashMarkCandidate {
   cashPaidAt: Date | null;
   /** Sum of confirmed, non-stale payment links on the invoice (MDL). */
   confirmedAllocated: number;
+  /** In an active maib payment order. */
+  inPaymentOrder?: boolean;
 }
 
 export function cashMarkBlock(inv: CashMarkCandidate | null | undefined): CashMarkBlock | null {
@@ -47,6 +51,7 @@ export function cashMarkBlock(inv: CashMarkCandidate | null | undefined): CashMa
   if (inv.receiptSettledAt) return "receipt";
   if (inv.cashPaidAt) return "already_cash";
   if (Math.round(inv.confirmedAllocated * 100) > 0) return "has_allocations";
+  if (inv.inPaymentOrder) return "in_payment_order";
   return null;
 }
 

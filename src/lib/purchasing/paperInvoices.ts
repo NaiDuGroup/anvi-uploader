@@ -16,12 +16,14 @@ import { writeAudit, type AuditActor } from "@/lib/settlements/audit";
 import { isLocalObjectStorage, putObjectBuffer } from "@/lib/r2";
 import { saveLocalFile } from "@/lib/local-storage";
 import { PurchaseInvoiceStatus } from "./types";
+import { ACTIVE_ORDER_STATUSES } from "@/lib/bookkeeping/supplierPayments";
 import {
   buildPaperPhotoKey,
   computePaperVat,
   findDuplicateWarnings,
   numberErrorCode,
   paperDocument,
+  paperEditBlock,
   paperPaymentModeOf,
   parseDay,
   parsePaperInvoiceNumber,
@@ -34,6 +36,7 @@ import {
   type DuplicateWarning,
   type PaperErrorCode,
   type PaperInvoiceInput,
+  type PaperInvoiceLock,
   type PaperInvoicePatch,
   type PaperPaymentInput,
   type PaperPaymentMode,
@@ -75,6 +78,8 @@ export interface PaperInvoiceDto {
   enteredAt: string | null;
   reviewedAt: string | null;
   reviewedByName: string | null;
+  /** Being paid (active maib order / confirmed links): amount, VAT and cash / card are fixed. Null = free. */
+  lock?: PaperInvoiceLock | null;
 }
 
 const DTO_SELECT = {
@@ -134,19 +139,54 @@ export function toPaperInvoiceDto(r: DtoRow): PaperInvoiceDto {
   };
 }
 
+/**
+ * Paper invoices being paid, by id: in a maib payment order that is not cancelled /
+ * refused (`ACTIVE_ORDER_STATUSES`), or with confirmed non-stale payment links.
+ * Free ones are absent.
+ */
+export async function loadPaperLocks(ids: readonly string[]): Promise<Map<string, PaperInvoiceLock>> {
+  const list = [...new Set(ids)];
+  if (list.length === 0) return new Map();
+  const [orders, links] = await Promise.all([
+    prisma.supplierPaymentOrderInvoice.findMany({
+      where: { purchaseInvoiceId: { in: list }, order: { status: { in: [...ACTIVE_ORDER_STATUSES] } } },
+      select: { purchaseInvoiceId: true, order: { select: { documentNumber: true, createdAt: true } } },
+      orderBy: { order: { createdAt: "asc" } },
+    }),
+    prisma.supplierPaymentAllocation.groupBy({
+      by: ["purchaseInvoiceId"],
+      where: { purchaseInvoiceId: { in: list }, status: "confirmed", staleReason: null },
+      _sum: { amount: true },
+    }),
+  ]);
+  const out = new Map<string, PaperInvoiceLock>();
+  const get = (id: string) => out.get(id) ?? { orderNumber: null, allocated: 0 };
+  for (const o of orders) out.set(o.purchaseInvoiceId, { ...get(o.purchaseInvoiceId), orderNumber: o.order.documentNumber });
+  for (const l of links) {
+    const allocated = Number(l._sum.amount ?? 0);
+    if (Math.round(allocated * 100) > 0) out.set(l.purchaseInvoiceId, { ...get(l.purchaseInvoiceId), allocated });
+  }
+  return out;
+}
+
 export async function getPaperInvoice(id: string): Promise<PaperInvoiceDto | null> {
   const row = await prisma.purchaseInvoice.findUnique({ where: { id }, select: DTO_SELECT });
-  return row && row.source === PAPER_SOURCE ? toPaperInvoiceDto(row) : null;
+  if (!row || row.source !== PAPER_SOURCE) return null;
+  const locks = await loadPaperLocks([id]);
+  return { ...toPaperInvoiceDto(row), lock: locks.get(id) ?? null };
 }
 
 /** Paper rows by id (supplier card / purchases list decorate their rows with these). */
 export async function loadPaperInvoices(ids: readonly string[]): Promise<Map<string, PaperInvoiceDto>> {
   if (ids.length === 0) return new Map();
-  const rows = await prisma.purchaseInvoice.findMany({
-    where: { id: { in: [...new Set(ids)] }, source: PAPER_SOURCE },
-    select: DTO_SELECT,
-  });
-  return new Map(rows.map((r) => [r.id, toPaperInvoiceDto(r)]));
+  const [rows, locks] = await Promise.all([
+    prisma.purchaseInvoice.findMany({
+      where: { id: { in: [...new Set(ids)] }, source: PAPER_SOURCE },
+      select: DTO_SELECT,
+    }),
+    loadPaperLocks(ids),
+  ]);
+  return new Map(rows.map((r) => [r.id, { ...toPaperInvoiceDto(r), lock: locks.get(r.id) ?? null }]));
 }
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
@@ -365,7 +405,7 @@ async function loadPaperRow(id: string) {
     where: { id },
     select: {
       ...DTO_SELECT,
-      paymentAllocations: { select: { id: true, status: true, staleReason: true } },
+      paymentAllocations: { select: { id: true, status: true, staleReason: true, amount: true } },
     },
   });
   if (!row) throw new PaperInvoiceError("not_found", 404);
@@ -385,6 +425,18 @@ export async function updatePaperInvoice(
   const vatMode: PaperVatMode = patch.vatMode ?? asVatMode(before.paperVatMode) ?? "amount";
   const typedVat = patch.vatAmount !== undefined ? patch.vatAmount : num(before.vatAmount);
   const vat = vatOrThrow(total, vatMode, typedVat);
+
+  // Being paid (active maib order / confirmed links): amount, VAT and cash / card are fixed, and
+  // the amount never goes below what is already paid. Checked before the duplicate guard.
+  const lock = (await loadPaperLocks([id])).get(id) ?? { orderNumber: null, allocated: 0 };
+  const c = (n: number | null | undefined) => Math.round((n ?? 0) * 100);
+  const blocked = paperEditBlock({
+    lock,
+    before: { total: c(num(before.totalAmount)), vat: c(num(before.vatAmount)), exVat: c(num(before.totalExVat)) },
+    after: { total: c(total), vat: c(vat.vatAmount), exVat: c(vat.totalExVat) },
+    payment: patch.payment?.mode,
+  });
+  if (blocked) throw new PaperInvoiceError(blocked, 409);
 
   let seria = before.seria;
   let number = before.number;
@@ -423,6 +475,7 @@ export async function updatePaperInvoice(
   };
   if (patch.payment) {
     const was = paperPaymentModeOf(before);
+    // A link appearing after the lock read is caught here too.
     if (patch.payment.mode !== "unpaid" && live.length > 0) throw new PaperInvoiceError("linked_payment_mode", 409);
     const samePayment =
       was === patch.payment.mode &&
@@ -448,7 +501,7 @@ export async function updatePaperInvoice(
     throw error;
   }
   const b = toPaperInvoiceDto(before);
-  const a = toPaperInvoiceDto(after);
+  const a: PaperInvoiceDto = { ...toPaperInvoiceDto(after), lock: isLockEmpty(lock) ? null : lock };
   const changed: Record<string, { from: unknown; to: unknown }> = {};
   for (const k of ["document", "supplierIdno", "supplierName", "issueDate", "totalAmount", "vatAmount", "vatMode", "note", "paymentMode", "cashSource", "paidAt"] as const) {
     if (JSON.stringify(b[k]) !== JSON.stringify(a[k])) changed[k] = { from: b[k], to: a[k] };
@@ -464,6 +517,8 @@ export async function updatePaperInvoice(
   });
   return { invoice: a, warnings };
 }
+
+const isLockEmpty = (l: PaperInvoiceLock): boolean => l.orderNumber === null && Math.round(l.allocated * 100) <= 0;
 
 // ── Delete / confirm ────────────────────────────────────────────────────────
 

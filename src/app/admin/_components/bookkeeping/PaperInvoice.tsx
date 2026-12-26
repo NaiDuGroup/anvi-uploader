@@ -41,6 +41,7 @@ import {
   type DuplicateWarning,
   type PaperPaymentMode,
   type PaperVatMode,
+  isPaperLocked,
 } from "@/lib/purchasing/paperInvoiceCore";
 import type { PaperInvoiceDto } from "@/lib/purchasing/paperInvoices";
 import { cn } from "@/lib/utils";
@@ -347,24 +348,28 @@ function Segmented<T extends string>({
   options,
   onChange,
   ariaLabel,
+  disabled = false,
 }: {
   value: T;
   options: ReadonlyArray<{ value: T; label: string }>;
   onChange: (v: T) => void;
   ariaLabel: string;
+  disabled?: boolean;
 }) {
   return (
-    <div role="radiogroup" aria-label={ariaLabel} className="flex flex-wrap gap-1 rounded-lg bg-gray-100 p-1">
+    <div role="radiogroup" aria-label={ariaLabel} aria-disabled={disabled || undefined} className="flex flex-wrap gap-1 rounded-lg bg-gray-100 p-1">
       {options.map((o) => (
         <button
           key={o.value}
           type="button"
           role="radio"
           aria-checked={value === o.value}
+          disabled={disabled}
           onClick={() => onChange(o.value)}
           className={cn(
-            "min-h-10 flex-1 rounded-md px-2.5 py-1 text-sm font-medium md:min-h-8",
-            value === o.value ? "bg-white text-gray-900 shadow-sm" : "text-gray-600 hover:text-gray-900",
+            "min-h-10 flex-1 rounded-md px-2.5 py-1 text-sm font-medium disabled:cursor-not-allowed md:min-h-8",
+            value === o.value ? "bg-white text-gray-900 shadow-sm" : "text-gray-600 hover:text-gray-900 disabled:hover:text-gray-600",
+            disabled && value !== o.value && "opacity-50",
           )}
         >
           {o.label}
@@ -422,6 +427,16 @@ function PaperInvoiceDialogBody({
   const [warnings, setWarnings] = useState<DuplicateWarning[]>([]);
   const fileInput = useRef<HTMLInputElement>(null);
   useBodyScrollLock(true);
+  // Being paid (maib order / confirmed payment): amount, VAT and cash / card are fixed (the server refuses too).
+  const lock = editing && isPaperLocked(invoice?.lock) ? invoice!.lock! : null;
+  const lockText = lock
+    ? `Накладная уже оплачивается (${[
+        lock.orderNumber ? `платёжка maib № ${lock.orderNumber}` : null,
+        lock.allocated > 0.005 ? `подтверждённый платёж ${money(lock.allocated)}` : null,
+      ]
+        .filter(Boolean)
+        .join(", ")}): сумму, НДС и «оплачено наличными / картой» не изменить.`
+    : null;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -502,17 +517,20 @@ function PaperInvoiceDialogBody({
       supplierName: supplier.name,
       number: number.trim(),
       issueDate,
-      totalAmount: totalNum,
-      vatMode,
-      vatAmount: vatMode === "amount" ? vatNum : null,
+      // Locked: the money fields are not sent at all (a PATCH keeps what is not sent).
+      ...(lock ? {} : { totalAmount: totalNum, vatMode, vatAmount: vatMode === "amount" ? vatNum : null }),
       note: note.trim() || null,
       photoKeys: photos.map((p) => p.key),
-      payment:
-        payment === "cash"
-          ? { mode: "cash", source: cashSource, paidAt: paidAt || null }
-          : payment === "card"
-            ? { mode: "card", paidAt: paidAt || null }
-            : { mode: "unpaid" },
+      ...(lock && payment !== "unpaid"
+        ? {}
+        : {
+            payment:
+              payment === "cash"
+                ? { mode: "cash", source: cashSource, paidAt: paidAt || null }
+                : payment === "card"
+                  ? { mode: "card", paidAt: paidAt || null }
+                  : { mode: "unpaid" },
+          }),
       force,
     };
     try {
@@ -584,21 +602,42 @@ function PaperInvoiceDialogBody({
             </label>
           </div>
 
+          {lockText ? (
+            <p id="paper-lock-note" className="flex items-start gap-1.5 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900 ring-1 ring-amber-200">
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+              <span>{lockText}</span>
+            </p>
+          ) : null}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <label className="block text-sm">
               <span className={LABEL}>Сумма с НДС, MDL</span>
-              <Input value={total} onChange={(e) => setTotal(e.target.value)} placeholder="11 681,04" inputMode="decimal" className="h-11 tabular-nums md:h-9" />
+              <Input
+                value={total}
+                onChange={(e) => setTotal(e.target.value)}
+                placeholder="11 681,04"
+                inputMode="decimal"
+                className="h-11 tabular-nums md:h-9"
+                disabled={lock !== null}
+                aria-describedby={lock ? "paper-lock-note" : undefined}
+              />
             </label>
             {vatMode === "amount" ? (
               <label className="block text-sm">
                 <span className={LABEL}>НДС, MDL</span>
-                <Input value={vatTyped} onChange={(e) => setVatTyped(e.target.value)} placeholder="1 946,84" inputMode="decimal" className="h-11 tabular-nums md:h-9" />
+                <Input
+                  value={vatTyped}
+                  onChange={(e) => setVatTyped(e.target.value)}
+                  placeholder="1 946,84"
+                  inputMode="decimal"
+                  className="h-11 tabular-nums md:h-9"
+                  disabled={lock !== null}
+                />
               </label>
             ) : null}
           </div>
           <div>
             <span className={LABEL}>НДС</span>
-            <Segmented value={vatMode} options={VAT_OPTIONS} onChange={setVatMode} ariaLabel="НДС" />
+            <Segmented value={vatMode} options={VAT_OPTIONS} onChange={setVatMode} ariaLabel="НДС" disabled={lock !== null} />
             <p className="mt-1 text-xs tabular-nums text-gray-500">
               {vat
                 ? `НДС ${money(vat.vatAmount)} · без НДС ${money(vat.totalExVat)}`
@@ -653,20 +692,31 @@ function PaperInvoiceDialogBody({
           <fieldset>
             <legend className={LABEL}>Оплата</legend>
             <div className="space-y-1.5">
-              {PAYMENT_OPTIONS.map((o) => (
+              {PAYMENT_OPTIONS.map((o) => {
+                const off = lock !== null && o.value !== "unpaid" && payment !== o.value;
+                return (
                 <label
                   key={o.value}
                   className={cn(
-                    "flex min-h-11 cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 text-sm",
+                    "flex min-h-11 items-center gap-2.5 rounded-lg border px-3 py-2 text-sm",
+                    off ? "cursor-not-allowed opacity-50" : "cursor-pointer",
                     payment === o.value ? "border-amber-400 bg-amber-50/60 text-gray-900" : "border-gray-200 text-gray-700",
                   )}
                 >
-                  <input type="radio" name="paper-payment" checked={payment === o.value} onChange={() => setPayment(o.value)} className="h-4 w-4 accent-amber-600" />
+                  <input
+                    type="radio"
+                    name="paper-payment"
+                    checked={payment === o.value}
+                    onChange={() => setPayment(o.value)}
+                    disabled={off}
+                    className="h-4 w-4 accent-amber-600"
+                  />
                   <span>
                     {o.label} <span className="text-xs text-gray-500">— {o.hint}</span>
                   </span>
                 </label>
-              ))}
+                );
+              })}
             </div>
             {payment === "cash" ? (
               <div className="mt-2 space-y-1.5 rounded-lg border border-gray-200 p-2.5">

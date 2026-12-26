@@ -298,6 +298,8 @@ describe("cashMarkBlock", () => {
     expect(cashMarkBlock({ ...ok, receiptSettledAt: day("2026-01-01") })).toBe("receipt");
     expect(cashMarkBlock({ ...ok, cashPaidAt: day("2026-01-01") })).toBe("already_cash");
     expect(cashMarkBlock({ ...ok, confirmedAllocated: 0.01 })).toBe("has_allocations");
+    expect(cashMarkBlock({ ...ok, inPaymentOrder: true })).toBe("in_payment_order");
+    expect(cashMarkBlock({ ...ok, inPaymentOrder: false })).toBeNull();
   });
 });
 

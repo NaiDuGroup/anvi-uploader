@@ -12,7 +12,13 @@ const session = vi.hoisted(() => ({
 
 const db = vi.hoisted(() => {
   type Row = Record<string, unknown> & { id: string };
-  const state = { invoices: [] as Row[], allocations: [] as Array<{ purchaseInvoiceId: string; status: string; staleReason: string | null; amount: number }>, audit: [] as Array<Record<string, unknown>> };
+  const state = {
+    invoices: [] as Row[],
+    allocations: [] as Array<{ purchaseInvoiceId: string; status: string; staleReason: string | null; amount: number }>,
+    /** maib payment order lines: invoice id + order status. */
+    orderInvoices: [] as Array<{ purchaseInvoiceId: string; status: string }>,
+    audit: [] as Array<Record<string, unknown>>,
+  };
   const match = (r: Row, where: Record<string, unknown>): boolean =>
     Object.entries(where).every(([k, v]) => {
       if (k === "id" && v && typeof v === "object" && "in" in v) return (v as { in: string[] }).in.includes(r.id);
@@ -37,6 +43,13 @@ const db = vi.hoisted(() => {
         for (const r of rows) Object.assign(r, data);
         return { count: rows.length };
       }),
+    },
+    supplierPaymentOrderInvoice: {
+      findMany: vi.fn(async ({ where }: { where: { purchaseInvoiceId: { in: string[] }; order: { status: { in: string[] } } } }) =>
+        state.orderInvoices
+          .filter((o) => where.purchaseInvoiceId.in.includes(o.purchaseInvoiceId) && where.order.status.in.includes(o.status))
+          .map((o) => ({ purchaseInvoiceId: o.purchaseInvoiceId })),
+      ),
     },
     supplierPaymentAllocation: {
       deleteMany: vi.fn(async ({ where }: { where: { purchaseInvoiceId: { in: string[] }; status: string } }) => {
@@ -110,6 +123,7 @@ function invoice(id: string, total: number, date: string, extra: Record<string, 
 beforeEach(() => {
   db.state.invoices = [];
   db.state.allocations = [];
+  db.state.orderInvoices = [];
   db.state.audit = [];
   vi.clearAllMocks();
 });
@@ -222,6 +236,23 @@ describe("mark / unmark", () => {
     });
     expect(db.state.invoices.find((i) => i.id === "LINKED")!.cashPaidAt).toBeNull();
     expect(db.state.audit).toHaveLength(1);
+  });
+
+  it("an invoice in an active maib payment order is refused (a cancelled order does not block)", async () => {
+    as("superadmin");
+    db.state.invoices = [invoice("ORDER", 4000, "2026-12-20"), invoice("CANCELLED", 500, "2026-12-20")];
+    db.state.orderInvoices = [
+      { purchaseInvoiceId: "ORDER", status: "waiting_signature" },
+      { purchaseInvoiceId: "CANCELLED", status: "canceled" },
+    ];
+    const res = await POST(req("POST", { ids: ["ORDER", "CANCELLED"], source: "till" }));
+    const body = await res.json();
+    expect(body).toMatchObject({ done: 1, skipped: 1, skippedReasons: { ORDER: "in_payment_order" }, sum: 500 });
+    expect(db.state.invoices.find((i) => i.id === "ORDER")!.cashPaidAt).toBeNull();
+    // By range too: the invoice in the order is left out.
+    db.state.invoices.find((i) => i.id === "CANCELLED")!.cashPaidAt = null;
+    const range = await POST(req("POST", { idno: AGRAF, until: "2026-12-31", source: "till" }));
+    expect(await range.json()).toMatchObject({ done: 1, sum: 500 });
   });
 
   it("idno + until marks every markable invoice issued up to that day", async () => {
