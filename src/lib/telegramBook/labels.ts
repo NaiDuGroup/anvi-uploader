@@ -1,0 +1,341 @@
+/** «Из Telegram» admin page texts (ru / ro / en). The bot itself talks Russian (`flow.ts`). */
+import type { Locale } from "@/lib/i18n/types";
+import type { TgKind, TgPaySource } from "./types";
+
+export interface TelegramBookLabels {
+  title: string;
+  hint: string;
+  pendingTitle: string;
+  pendingEmpty: string;
+  checkedTitle: string;
+  checkedEmpty: string;
+  kinds: Record<TgKind | "none", string>;
+  from: (name: string, when: string) => string;
+  statusConfirmed: (name: string | null, when: string) => string;
+  statusRejected: (name: string | null, when: string) => string;
+  rejectReason: (why: string) => string;
+  lastError: (text: string) => string;
+  f: {
+    supplier: string;
+    client: string;
+    invoice: string;
+    number: string;
+    date: string;
+    amount: string;
+    payment: string;
+    paidWith: string;
+    paidOn: string;
+    bon: string;
+    photos: string;
+  };
+  paper: { unpaid: string; till: string; owner: string; staff: (name: string) => string; card: string };
+  paySource: Record<TgPaySource, string>;
+  method: { cash: string; card: string };
+  bonPhoto: string;
+  noBon: string;
+  noInvoice: string;
+  openSupplier: string;
+  openClient: string;
+  openInvoice: string;
+  confirm: string;
+  reject: string;
+  rejectTitle: string;
+  rejectText: string;
+  rejectPlaceholder: string;
+  rejectNeedReason: string;
+  cancel: string;
+  confirmed: string;
+  rejected: string;
+  offline: string;
+  dupTitle: string;
+  dupText: string;
+  dupSave: string;
+  dupLine: (doc: string, date: string, total: string, paper: boolean) => string;
+  readOnly: string;
+  bot: {
+    title: string;
+    notConnected: string;
+    token: string;
+    secret: string;
+    yes: string;
+    no: string;
+    users: string;
+    usersEmpty: string;
+    owner: string;
+    webhook: string;
+    webhookOk: string;
+    webhookOther: (url: string) => string;
+    webhookNone: string;
+    webhookUnknown: string;
+    webhookError: (text: string) => string;
+    connect: string;
+    connected: string;
+    stepsTitle: string;
+    steps: string[];
+  };
+  todayLine: (n: number) => string;
+}
+
+const RU: TelegramBookLabels = {
+  title: "Из Telegram",
+  hint: "Записи, которые сотрудники прислали боту. Сальдо меняется только после «Верно».",
+  pendingTitle: "На проверке",
+  pendingEmpty: "Новых записей нет.",
+  checkedTitle: "Проверенные (последние 50)",
+  checkedEmpty: "Пока ничего не проверено.",
+  kinds: { paper_invoice: "Накладная поставщика", client_paid: "Клиент заплатил", purchase_paid: "Мы оплатили покупку", none: "Запись" },
+  from: (name, when) => `${name} · ${when}`,
+  statusConfirmed: (name, when) => `Проверено${name ? `: ${name}` : ""} · ${when}`,
+  statusRejected: (name, when) => `Отклонено${name ? `: ${name}` : ""} · ${when}`,
+  rejectReason: (why) => `Причина: ${why}`,
+  lastError: (t) => `Не получилось: ${t}`,
+  f: {
+    supplier: "Поставщик",
+    client: "Клиент",
+    invoice: "Фактура",
+    number: "Номер",
+    date: "Дата",
+    amount: "Сумма",
+    payment: "Оплата",
+    paidWith: "Чем платили",
+    paidOn: "Оплачено",
+    bon: "Бон фискальный",
+    photos: "Фото",
+  },
+  paper: {
+    unpaid: "не оплачена",
+    till: "наличными из кассы",
+    owner: "своими деньгами (владелец)",
+    staff: (n) => `своими деньгами: ${n} (фирма должна ему)`,
+    card: "картой фирмы",
+  },
+  paySource: { firm_card: "карта фирмы", own: "свои деньги", till: "касса" },
+  method: { cash: "наличными", card: "картой" },
+  bonPhoto: "есть фото",
+  noBon: "без бона",
+  noInvoice: "накладной в программе нет — будет добавлена бумажная",
+  openSupplier: "Карточка поставщика",
+  openClient: "Карточка клиента",
+  openInvoice: "Открыть накладную",
+  confirm: "Верно",
+  reject: "Отклонить",
+  rejectTitle: "Отклонить запись?",
+  rejectText: "Ничего не сохранится. Сотрудник получит в Telegram причину.",
+  rejectPlaceholder: "Причина, например: это не та накладная",
+  rejectNeedReason: "Напишите причину",
+  cancel: "Отмена",
+  confirmed: "Проверено — сохранено в учёте",
+  rejected: "Запись отклонена",
+  offline: "Нет связи с сервером — попробуйте ещё раз",
+  dupTitle: "Похоже, такая накладная уже есть",
+  dupText: "У этого поставщика уже есть похожая накладная. Сохранить всё равно?",
+  dupSave: "Всё равно сохранить",
+  dupLine: (doc, date, total, paper) => `${doc} от ${date} на ${total}${paper ? " (бумажная)" : " (e-Factura)"}`,
+  readOnly: "Только просмотр",
+  bot: {
+    title: "Бот для бухгалтерии",
+    notConnected: "Бот не подключён.",
+    token: "Токен бота",
+    secret: "Секрет вебхука",
+    yes: "задан",
+    no: "не задан",
+    users: "Кому можно писать боту",
+    usersEmpty: "Список пуст — бот никого не примет.",
+    owner: "владелец",
+    webhook: "Вебхук",
+    webhookOk: "подключён",
+    webhookOther: (url) => `указывает на другой адрес: ${url}`,
+    webhookNone: "не подключён",
+    webhookUnknown: "Telegram не ответил",
+    webhookError: (t) => `последняя ошибка Telegram: ${t}`,
+    connect: "Подключить бота",
+    connected: "Бот подключён",
+    stepsTitle: "Как подключить",
+    steps: [
+      "В Telegram откройте @BotFather → /newbot → имя и username бота (на «bot»). Скопируйте токен.",
+      "В Vercel → Settings → Environment Variables (Production) добавьте: TELEGRAM_BOOK_BOT_TOKEN = токен; TELEGRAM_BOOK_WEBHOOK_SECRET = 32+ случайных знака (латиница, цифры, _ и -); TELEGRAM_BOOK_USERS = список «id=Имя» через запятую, владельцу добавьте «*» (например 123456789=Анатолий*,987654321=Виталий).",
+      "Сделайте Redeploy.",
+      "Нажмите здесь «Подключить бота».",
+      "Каждый сотрудник пишет боту /start. Если его ещё нет в списке, бот ответит его Telegram id — добавьте его в TELEGRAM_BOOK_USERS и сделайте Redeploy.",
+    ],
+  },
+  todayLine: (n) => `Из Telegram на проверке: ${n}`,
+};
+
+const RO: TelegramBookLabels = {
+  title: "Din Telegram",
+  hint: "Înregistrări trimise botului de angajați. Soldul se schimbă doar după «Corect».",
+  pendingTitle: "De verificat",
+  pendingEmpty: "Nu sunt înregistrări noi.",
+  checkedTitle: "Verificate (ultimele 50)",
+  checkedEmpty: "Încă nimic verificat.",
+  kinds: { paper_invoice: "Factura furnizorului", client_paid: "Clientul a plătit", purchase_paid: "Am plătit o achiziție", none: "Înregistrare" },
+  from: (name, when) => `${name} · ${when}`,
+  statusConfirmed: (name, when) => `Verificat${name ? `: ${name}` : ""} · ${when}`,
+  statusRejected: (name, when) => `Respins${name ? `: ${name}` : ""} · ${when}`,
+  rejectReason: (why) => `Motiv: ${why}`,
+  lastError: (t) => `Nu s-a reușit: ${t}`,
+  f: {
+    supplier: "Furnizor",
+    client: "Client",
+    invoice: "Factura",
+    number: "Număr",
+    date: "Data",
+    amount: "Suma",
+    payment: "Plata",
+    paidWith: "Cu ce s-a plătit",
+    paidOn: "Achitat",
+    bon: "Bon fiscal",
+    photos: "Poze",
+  },
+  paper: {
+    unpaid: "neachitată",
+    till: "numerar din casă",
+    owner: "banii proprii (proprietarul)",
+    staff: (n) => `banii proprii: ${n} (firma îi datorează)`,
+    card: "cu cardul firmei",
+  },
+  paySource: { firm_card: "cardul firmei", own: "banii proprii", till: "casa" },
+  method: { cash: "numerar", card: "card" },
+  bonPhoto: "are poză",
+  noBon: "fără bon",
+  noInvoice: "factura nu e în program — se va adăuga una pe hârtie",
+  openSupplier: "Fișa furnizorului",
+  openClient: "Fișa clientului",
+  openInvoice: "Deschide factura",
+  confirm: "Corect",
+  reject: "Respinge",
+  rejectTitle: "Respingeți înregistrarea?",
+  rejectText: "Nu se salvează nimic. Angajatul primește motivul în Telegram.",
+  rejectPlaceholder: "Motiv, de ex.: nu este factura potrivită",
+  rejectNeedReason: "Scrieți motivul",
+  cancel: "Anulare",
+  confirmed: "Verificat — salvat în evidență",
+  rejected: "Înregistrare respinsă",
+  offline: "Fără legătură cu serverul — încercați din nou",
+  dupTitle: "Se pare că factura există deja",
+  dupText: "Furnizorul are deja o factură asemănătoare. Salvați totuși?",
+  dupSave: "Salvează totuși",
+  dupLine: (doc, date, total, paper) => `${doc} din ${date} pe ${total}${paper ? " (pe hârtie)" : " (e-Factura)"}`,
+  readOnly: "Doar vizualizare",
+  bot: {
+    title: "Botul pentru contabilitate",
+    notConnected: "Botul nu este conectat.",
+    token: "Tokenul botului",
+    secret: "Secretul webhook-ului",
+    yes: "setat",
+    no: "nesetat",
+    users: "Cine poate scrie botului",
+    usersEmpty: "Lista e goală — botul nu acceptă pe nimeni.",
+    owner: "proprietar",
+    webhook: "Webhook",
+    webhookOk: "conectat",
+    webhookOther: (url) => `indică altă adresă: ${url}`,
+    webhookNone: "neconectat",
+    webhookUnknown: "Telegram nu a răspuns",
+    webhookError: (t) => `ultima eroare Telegram: ${t}`,
+    connect: "Conectează botul",
+    connected: "Botul este conectat",
+    stepsTitle: "Cum se conectează",
+    steps: [
+      "În Telegram deschideți @BotFather → /newbot → nume și username (se termină cu «bot»). Copiați tokenul.",
+      "În Vercel → Settings → Environment Variables (Production) adăugați: TELEGRAM_BOOK_BOT_TOKEN = tokenul; TELEGRAM_BOOK_WEBHOOK_SECRET = 32+ caractere aleatorii (litere latine, cifre, _ și -); TELEGRAM_BOOK_USERS = lista «id=Nume» separată prin virgulă, proprietarului adăugați «*» (de ex. 123456789=Anatolii*,987654321=Vitalii).",
+      "Faceți Redeploy.",
+      "Apăsați aici «Conectează botul».",
+      "Fiecare angajat scrie botului /start. Dacă nu e încă în listă, botul îi răspunde cu id-ul Telegram — adăugați-l în TELEGRAM_BOOK_USERS și faceți Redeploy.",
+    ],
+  },
+  todayLine: (n) => `Din Telegram de verificat: ${n}`,
+};
+
+const EN: TelegramBookLabels = {
+  title: "From Telegram",
+  hint: "Entries staff sent to the bot. Balances change only after «Correct».",
+  pendingTitle: "To check",
+  pendingEmpty: "No new entries.",
+  checkedTitle: "Checked (last 50)",
+  checkedEmpty: "Nothing checked yet.",
+  kinds: { paper_invoice: "Supplier invoice", client_paid: "Client paid", purchase_paid: "We paid a purchase", none: "Entry" },
+  from: (name, when) => `${name} · ${when}`,
+  statusConfirmed: (name, when) => `Checked${name ? `: ${name}` : ""} · ${when}`,
+  statusRejected: (name, when) => `Turned down${name ? `: ${name}` : ""} · ${when}`,
+  rejectReason: (why) => `Reason: ${why}`,
+  lastError: (t) => `Failed: ${t}`,
+  f: {
+    supplier: "Supplier",
+    client: "Client",
+    invoice: "Invoice",
+    number: "Number",
+    date: "Date",
+    amount: "Amount",
+    payment: "Payment",
+    paidWith: "Paid with",
+    paidOn: "Paid on",
+    bon: "Fiscal receipt",
+    photos: "Photos",
+  },
+  paper: {
+    unpaid: "unpaid",
+    till: "cash from the till",
+    owner: "own money (owner)",
+    staff: (n) => `own money: ${n} (the company owes them)`,
+    card: "company card",
+  },
+  paySource: { firm_card: "company card", own: "own money", till: "till" },
+  method: { cash: "cash", card: "card" },
+  bonPhoto: "photo attached",
+  noBon: "no receipt",
+  noInvoice: "invoice not in the program — a paper invoice will be added",
+  openSupplier: "Supplier card",
+  openClient: "Client card",
+  openInvoice: "Open invoice",
+  confirm: "Correct",
+  reject: "Turn down",
+  rejectTitle: "Turn the entry down?",
+  rejectText: "Nothing is saved. The employee gets the reason in Telegram.",
+  rejectPlaceholder: "Reason, e.g.: wrong invoice",
+  rejectNeedReason: "Write a reason",
+  cancel: "Cancel",
+  confirmed: "Checked — saved in the books",
+  rejected: "Entry turned down",
+  offline: "No connection to the server — try again",
+  dupTitle: "This invoice seems to exist already",
+  dupText: "The supplier already has a similar invoice. Save anyway?",
+  dupSave: "Save anyway",
+  dupLine: (doc, date, total, paper) => `${doc} of ${date} for ${total}${paper ? " (paper)" : " (e-Factura)"}`,
+  readOnly: "Read only",
+  bot: {
+    title: "Bookkeeping bot",
+    notConnected: "The bot is not connected.",
+    token: "Bot token",
+    secret: "Webhook secret",
+    yes: "set",
+    no: "not set",
+    users: "Who may write to the bot",
+    usersEmpty: "The list is empty — the bot accepts nobody.",
+    owner: "owner",
+    webhook: "Webhook",
+    webhookOk: "connected",
+    webhookOther: (url) => `points to another address: ${url}`,
+    webhookNone: "not connected",
+    webhookUnknown: "Telegram did not answer",
+    webhookError: (t) => `last Telegram error: ${t}`,
+    connect: "Connect the bot",
+    connected: "The bot is connected",
+    stepsTitle: "How to connect",
+    steps: [
+      "In Telegram open @BotFather → /newbot → a name and a username ending in «bot». Copy the token.",
+      "In Vercel → Settings → Environment Variables (Production) add: TELEGRAM_BOOK_BOT_TOKEN = the token; TELEGRAM_BOOK_WEBHOOK_SECRET = 32+ random characters (Latin letters, digits, _ and -); TELEGRAM_BOOK_USERS = «id=Name» list separated by commas, mark the owner with «*» (e.g. 123456789=Anatolii*,987654321=Vitalii).",
+      "Redeploy.",
+      "Press «Connect the bot» here.",
+      "Each employee writes /start to the bot. If he is not on the list yet, the bot answers with his Telegram id — add it to TELEGRAM_BOOK_USERS and redeploy.",
+    ],
+  },
+  todayLine: (n) => `From Telegram to check: ${n}`,
+};
+
+export const TELEGRAM_BOOK_LABELS: Record<Locale, TelegramBookLabels> = { ru: RU, ro: RO, en: EN };
+
+export function getTelegramBookLabels(locale: Locale): TelegramBookLabels {
+  return TELEGRAM_BOOK_LABELS[locale] ?? RU;
+}

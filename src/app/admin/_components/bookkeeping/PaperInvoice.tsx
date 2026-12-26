@@ -428,7 +428,7 @@ function PaperInvoiceDialogBody({
   const [uploading, setUploading] = useState(0);
   const [payment, setPayment] = useState<PaperPaymentMode>(invoice?.paymentMode ?? "unpaid");
   const [cashSource, setCashSource] = useState<CashSource>(
-    invoice?.cashSource === "till" || invoice?.cashSource === "owner" ? invoice.cashSource : "unknown",
+    invoice?.cashSource === "till" || invoice?.cashSource === "owner" || invoice?.cashSource === "staff" ? invoice.cashSource : "unknown",
   );
   const [paidAt, setPaidAt] = useState(invoice?.paidAt ? dayKeyOf(new Date(invoice.paidAt)) : "");
   const [busy, setBusy] = useState(false);

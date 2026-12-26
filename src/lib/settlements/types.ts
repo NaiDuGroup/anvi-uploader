@@ -316,7 +316,7 @@ export interface LedgerEntry {
   payerName?: string | null;
   /** receipt_out: "card" | "cash" | null. */
   receiptMethod?: string | null;
-  /** cash_out: "till" | "owner" | "unknown". */
+  /** cash_out: "till" | "owner" | "staff" | "unknown". */
   cashSource?: string | null;
   /** opening_balance: computed from the carry-over window («авто») or set by hand. */
   openingSource?: "auto" | "manual" | null;

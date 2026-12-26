@@ -38,7 +38,8 @@ export interface CashPaidLabels {
   blocked: Record<CashMarkBlock, string>;
   /** Summary for the accountant. */
   summaryLine: (count: number, sum: string) => string;
-  summaryBySource: (till: string, owner: string, unknown: string) => string;
+  /** `staff` (employees' own money: the company owes them) is passed only when it is not zero. */
+  summaryBySource: (till: string, owner: string, unknown: string, staff?: string | null) => string;
   /** Part of the summary on invoices before «Дата начала учёта» (not in the balances). */
   summaryBeforeStart: (count: number, sum: string) => string;
   beforeStartBadge: string;
@@ -68,10 +69,11 @@ const RU: CashPaidLabels = {
   untilLabel: "Неоплаченные до даты",
   untilButton: "Отметить",
   untilNone: "До этой даты неоплаченных фактур нет.",
-  sourceShort: { till: "касса", owner: "владелец", unknown: "?" },
+  sourceShort: { till: "касса", owner: "владелец", staff: "сотрудник", unknown: "?" },
   sourceLong: {
     till: "Из кассы",
     owner: "Лично владелец",
+    staff: "Свои деньги сотрудника — фирма должна ему",
     unknown: "Не известно — уточнит бухгалтер",
   },
   badge: (s) => `наличными · ${s}`,
@@ -104,7 +106,7 @@ const RU: CashPaidLabels = {
     in_payment_order: "уже в платёжке maib",
   },
   summaryLine: (count, sum) => `Оплачено наличными: ${countRu(count, "фактура", "фактуры", "фактур")} на ${sum}`,
-  summaryBySource: (a, b, c) => `касса ${a}, владелец ${b}, неизвестно ${c}`,
+  summaryBySource: (a, b, c, d) => `касса ${a}, владелец ${b}, неизвестно ${c}${d ? `; фирма должна сотрудникам ${d}` : ""}`,
   summaryBeforeStart: (count, sum) => `из них до начала учёта: ${countRu(count, "фактура", "фактуры", "фактур")} на ${sum} — в сальдо не входят`,
   beforeStartBadge: "до начала учёта",
   beforeStartHint: "Фактура раньше даты начала учёта: в списке видна, в сальдо не входит.",
@@ -117,7 +119,7 @@ const RU: CashPaidLabels = {
   csv: "Скачать CSV",
   csvLabels: {
     header: ["Поставщик", "IDNO", "Фактура", "Дата фактуры", "Сумма", "Оплачено", "Источник", "Комментарий", "Отметил"],
-    sources: { till: "Из кассы", owner: "Лично владелец", unknown: "Не известно" },
+    sources: { till: "Из кассы", owner: "Лично владелец", staff: "Свои деньги сотрудника", unknown: "Не известно" },
   },
   colInvoice: "Фактура",
   colDate: "Дата",
@@ -136,10 +138,11 @@ const RO: CashPaidLabels = {
   untilLabel: "Neachitate până la data",
   untilButton: "Marchează",
   untilNone: "Nu sunt facturi neachitate până la această dată.",
-  sourceShort: { till: "casa", owner: "proprietar", unknown: "?" },
+  sourceShort: { till: "casa", owner: "proprietar", staff: "angajat", unknown: "?" },
   sourceLong: {
     till: "Din casă",
     owner: "Personal proprietarul",
+    staff: "Banii proprii ai angajatului — firma îi datorează",
     unknown: "Necunoscut — va preciza contabilul",
   },
   badge: (s) => `numerar · ${s}`,
@@ -172,7 +175,7 @@ const RO: CashPaidLabels = {
     in_payment_order: "deja într-un ordin de plată maib",
   },
   summaryLine: (count, sum) => `Achitat în numerar: ${countRo(count, "factură", "facturi")} pe ${sum}`,
-  summaryBySource: (a, b, c) => `casa ${a}, proprietar ${b}, necunoscut ${c}`,
+  summaryBySource: (a, b, c, d) => `casa ${a}, proprietar ${b}, necunoscut ${c}${d ? `; firma datorează angajaților ${d}` : ""}`,
   summaryBeforeStart: (count, sum) =>
     `dintre ele înainte de începutul evidenței: ${countRo(count, "factură", "facturi")} pe ${sum} — nu intră în sold`,
   beforeStartBadge: "înainte de începutul evidenței",
@@ -186,7 +189,7 @@ const RO: CashPaidLabels = {
   csv: "Descarcă CSV",
   csvLabels: {
     header: ["Furnizor", "IDNO", "Factura", "Data facturii", "Suma", "Achitat", "Sursa", "Comentariu", "Marcat de"],
-    sources: { till: "Din casă", owner: "Personal proprietarul", unknown: "Necunoscut" },
+    sources: { till: "Din casă", owner: "Personal proprietarul", staff: "Banii angajatului", unknown: "Necunoscut" },
   },
   colInvoice: "Factura",
   colDate: "Data",
@@ -205,10 +208,11 @@ const EN: CashPaidLabels = {
   untilLabel: "Unpaid up to date",
   untilButton: "Mark",
   untilNone: "No unpaid invoices up to this date.",
-  sourceShort: { till: "till", owner: "owner", unknown: "?" },
+  sourceShort: { till: "till", owner: "owner", staff: "employee", unknown: "?" },
   sourceLong: {
     till: "From the till",
     owner: "Owner personally",
+    staff: "An employee's own money — the company owes them",
     unknown: "Unknown — the accountant will clarify",
   },
   badge: (s) => `cash · ${s}`,
@@ -241,7 +245,7 @@ const EN: CashPaidLabels = {
     in_payment_order: "already in a maib payment order",
   },
   summaryLine: (count, sum) => `Paid in cash: ${countEn(count, "invoice", "invoices")} for ${sum}`,
-  summaryBySource: (a, b, c) => `till ${a}, owner ${b}, unknown ${c}`,
+  summaryBySource: (a, b, c, d) => `till ${a}, owner ${b}, unknown ${c}${d ? `; the company owes employees ${d}` : ""}`,
   summaryBeforeStart: (count, sum) =>
     `of them before the accounting start: ${countEn(count, "invoice", "invoices")} for ${sum} — not in the balances`,
   beforeStartBadge: "before accounting start",
@@ -255,7 +259,7 @@ const EN: CashPaidLabels = {
   csv: "Download CSV",
   csvLabels: {
     header: ["Supplier", "IDNO", "Invoice", "Invoice date", "Amount", "Paid on", "Source", "Comment", "Marked by"],
-    sources: { till: "From the till", owner: "Owner personally", unknown: "Unknown" },
+    sources: { till: "From the till", owner: "Owner personally", staff: "Employee's own money", unknown: "Unknown" },
   },
   colInvoice: "Invoice",
   colDate: "Date",

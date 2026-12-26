@@ -31,6 +31,8 @@ export interface BookkeepingLabels {
     docsStatements: string;
     docsBalances: string;
     docsJournal: string;
+    /** Bookkeeping Telegram bot entries. */
+    docsTelegram: string;
   };
   common: {
     all: string;
@@ -244,6 +246,7 @@ const RU: BookkeepingLabels = {
     docsStatements: "Выписки",
     docsBalances: "Сальдо всех фирм",
     docsJournal: "Журнал действий",
+    docsTelegram: "Из Telegram",
   },
   common: {
     all: "Все",
@@ -418,6 +421,7 @@ const RO: BookkeepingLabels = {
     docsStatements: "Extrase",
     docsBalances: "Soldul tuturor firmelor",
     docsJournal: "Jurnal de acțiuni",
+    docsTelegram: "Din Telegram",
   },
   common: {
     all: "Toate",
@@ -591,6 +595,7 @@ const EN: BookkeepingLabels = {
     docsStatements: "Statements",
     docsBalances: "All balances",
     docsJournal: "Action log",
+    docsTelegram: "From Telegram",
   },
   common: {
     all: "All",

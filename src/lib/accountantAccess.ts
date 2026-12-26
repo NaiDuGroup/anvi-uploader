@@ -46,6 +46,8 @@ const READ_PATTERNS: readonly RegExp[] = [
   /^\/api\/admin\/bookkeeping\/supplier-payments$/,
   // Stage 5: «Итоги» (profit, money by bank, top clients; read-only by design)
   /^\/api\/admin\/bookkeeping\/results$/,
+  // «Из Telegram»: bot entries list (read-only; «Верно» / «Отклонить» / webhook stay super admin)
+  /^\/api\/admin\/bookkeeping\/telegram$/,
   // Сверка
   /^\/api\/admin\/bank-statements$/,
   new RegExp(`^/api/admin/bank-statements/${SEG}$`),

@@ -188,7 +188,7 @@ export function CashPaidSummaryLine({
         <span className="min-w-0 flex-1 text-sm">
           <span className="font-medium text-gray-900">{C.summaryLine(summary.count, money(summary.sum))}</span>{" "}
           <span className="text-gray-500">
-            ({C.summaryBySource(money(b.till.sum), money(b.owner.sum), money(b.unknown.sum))})
+            ({C.summaryBySource(money(b.till.sum), money(b.owner.sum), money(b.unknown.sum), b.staff?.count ? money(b.staff.sum) : null)})
           </span>
           {summary.beforeStart?.count ? (
             <span className="block text-xs text-gray-400">
@@ -242,7 +242,12 @@ export function CashPaidSummaryLine({
                     </span>
                     <span className="w-full text-[11px] text-gray-400">
                       IDNO {g.idno} ·{" "}
-                      {C.summaryBySource(money(g.bySource.till.sum), money(g.bySource.owner.sum), money(g.bySource.unknown.sum))}
+                      {C.summaryBySource(
+                        money(g.bySource.till.sum),
+                        money(g.bySource.owner.sum),
+                        money(g.bySource.unknown.sum),
+                        g.bySource.staff?.count ? money(g.bySource.staff.sum) : null,
+                      )}
                     </span>
                   </div>
                   <ul className="divide-y divide-gray-100">

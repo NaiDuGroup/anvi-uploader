@@ -172,6 +172,58 @@ export async function markCashPaid(input: CashMarkInput, actor: AuditActor | nul
   return { done, skipped: Object.keys(skippedReasons).length, skippedReasons, sum: sumCents / 100 };
 }
 
+/**
+ * «Оплачено картой фирмы» on one supplier invoice (e-Factura or paper): a receipt mark like a
+ * B/f card receipt from the XML (`receiptMethod = "card"`, `receiptSettledAt`, `receiptRef`) —
+ * the balance counts it as paid on the spot (`receipt_out`; a matching card purchase from the
+ * bank statement covers it instead, `receiptsNotCoveredByCard`). Refused for the same reasons
+ * as a cash mark (`cashMarkBlock`): never counted twice.
+ */
+export async function markCardPaid(
+  input: { id: string; paidAt: Date; ref: string; note?: Record<string, unknown> },
+  actor: AuditActor | null,
+): Promise<{ done: boolean; block: CashMarkBlock | null; sum: number }> {
+  const c = await prisma.purchaseInvoice.findUnique({ where: { id: input.id }, select: CANDIDATE_SELECT });
+  const inOrder = new Set(
+    c
+      ? (
+          await prisma.supplierPaymentOrderInvoice.findMany({
+            where: { purchaseInvoiceId: c.id, order: { status: { in: [...ACTIVE_ORDER_STATUSES] } } },
+            select: { purchaseInvoiceId: true },
+          })
+        ).map((r) => r.purchaseInvoiceId)
+      : [],
+  );
+  const block = blockOf(c ?? undefined, inOrder);
+  if (block || !c) return { done: false, block: block ?? "not_found", sum: 0 };
+  const ref = input.ref.trim().slice(0, 200);
+  const done = await prisma.$transaction(async (db) => {
+    const res = await db.purchaseInvoice.updateMany({
+      where: { id: c.id, cashPaidAt: null, receiptSettledAt: null },
+      data: { receiptMethod: "card", receiptSettledAt: input.paidAt, receiptRef: ref },
+    });
+    if (res.count === 0) return false;
+    await db.supplierPaymentAllocation.deleteMany({ where: { purchaseInvoiceId: { in: [c.id] }, status: "suggested" } });
+    return true;
+  });
+  if (!done) return { done: false, block: "receipt", sum: 0 };
+  const total = Number(c.totalAmount);
+  await writeAudit(actor, {
+    action: "card_paid_marked",
+    entityType: "purchase_invoice",
+    entityId: c.id,
+    counterpartyIdno: c.supplierIdno,
+    amount: total,
+    details: {
+      document: purchaseDocument(c.seria, c.number),
+      paidAt: input.paidAt.toISOString(),
+      ref,
+      ...(input.note ?? {}),
+    },
+  });
+  return { done: true, block: null, sum: total };
+}
+
 /** Removes the cash mark: the invoices count as unpaid again (unless something else pays them). */
 export async function unmarkCashPaid(
   ids: string[],

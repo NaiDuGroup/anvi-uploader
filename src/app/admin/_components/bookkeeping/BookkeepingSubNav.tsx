@@ -37,6 +37,7 @@ const ITEMS: Record<Section, Item[]> = {
     { href: R.docsStatements, label: (L) => L.sub.docsStatements, match: under(R.docsStatements) },
     { href: R.docsBalances, label: (L) => L.sub.docsBalances, match: under(R.docsBalances) },
     { href: R.docsJournal, label: (L) => L.sub.docsJournal, match: under(R.docsJournal) },
+    { href: R.docsTelegram, label: (L) => L.sub.docsTelegram, match: under(R.docsTelegram) },
   ],
 };
 

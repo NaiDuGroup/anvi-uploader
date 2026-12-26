@@ -71,6 +71,11 @@ export const AUDIT_ACTIONS = [
   /** A bank payment set aside with «Игнорировать» / brought back («вернуть из игнорирования»). */
   "payment_ignored",
   "payment_unignored",
+  /** «Оплачено картой фирмы» set on a supplier invoice (receipt mark, like a B/f card receipt). */
+  "card_paid_marked",
+  /** «Из Telegram»: the owner checked a bot entry («Верно») / turned it down («Отклонить»). */
+  "telegram_confirm",
+  "telegram_reject",
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];

@@ -2989,3 +2989,50 @@ model AccountantQuestionMessage {
   @@index([questionId, createdAt])
   @@map("accountant_question_messages")
 }
+
+/// «Бухгалтерия → Документы → Из Telegram»: one conversation with the bookkeeping Telegram bot
+/// (`src/lib/telegramBook`). While the sender chats it is a `draft`; «Отправить на проверку» makes it
+/// `pending` (photos copied to storage). NOTHING here changes a balance until the owner presses «Верно»
+/// (`confirmed`: only then the paper invoice / cash mark / POS settle is written) or «Отклонить».
+model TelegramBookEntry {
+  id             String    @id @default(uuid())
+  /// paper_invoice | client_paid | purchase_paid; null while the sender chooses.
+  kind           String?
+  /// draft | pending | processing (while «Верно» runs) | confirmed | rejected | cancelled
+  status         String    @default("draft")
+  /// Conversation step key (`src/lib/telegramBook/flow.ts`).
+  step           String    @default("menu")
+  telegramUserId String    @map("telegram_user_id")
+  senderName     String    @map("sender_name")
+  chatId         String    @map("chat_id")
+  /// Telegram file_id of the photos / documents received (downloaded on «Отправить»).
+  fileIds        String[]  @default([]) @map("file_ids")
+  /// Storage keys after «Отправить» (`paper-invoices/<idno>/…` or `receipts/<idno>/…`).
+  photoKeys      String[]  @default([]) @map("photo_keys")
+  /// Fields of the kind (`TgData` in `src/lib/telegramBook/types.ts`).
+  data           Json      @default("{}")
+  /// What «Верно» created / updated (purchase or fiscal invoice id).
+  resultRef      String?   @map("result_ref")
+  /// Last «Верно» failure (shown on the admin page).
+  error          String?
+  reviewedById   String?   @map("reviewed_by_id")
+  reviewedByName String?   @map("reviewed_by_name")
+  reviewedAt     DateTime? @map("reviewed_at")
+  rejectReason   String?   @map("reject_reason")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+  submittedAt    DateTime? @map("submitted_at")
+
+  @@index([status, createdAt])
+  @@index([telegramUserId, status])
+  @@map("telegram_book_entries")
+}
+
+/// Bookkeeping bot webhook dedupe: Telegram `update_id`s already handled (pruned after 7 days).
+model TelegramBookUpdate {
+  updateId  BigInt   @id @map("update_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([createdAt])
+  @@map("telegram_book_updates")
+}

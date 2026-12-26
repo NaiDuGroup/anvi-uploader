@@ -37,6 +37,8 @@ const EXPECTED_ALLOWED = [
   "GET /api/admin/bookkeeping/supplier-payments",
   // Stage 5: «Итоги» (read-only page).
   "GET /api/admin/bookkeeping/results",
+  // «Из Telegram»: bot entries list (read-only; «Верно» / «Отклонить» / webhook stay super admin).
+  "GET /api/admin/bookkeeping/telegram",
   "GET /api/admin/bookkeeping/today",
   "GET /api/admin/file-by-key",
   "GET /api/admin/fiscal-invoices",

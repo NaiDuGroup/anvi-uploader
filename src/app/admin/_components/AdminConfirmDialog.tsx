@@ -41,6 +41,8 @@ export type AdminConfirmDialogProps = {
    * (one Enter confirms). Pass «cancel» for consequential non-destructive actions (posting, waiving).
    */
   initialFocus?: "confirm" | "cancel";
+  /** Extra content under the description (e.g. a reason field). */
+  children?: ReactNode;
 };
 
 const subscribeNoop = () => () => {};
@@ -64,6 +66,7 @@ export function AdminConfirmDialog({
   icon,
   returnFocusRef,
   initialFocus,
+  children,
 }: AdminConfirmDialogProps) {
   const ids = useId();
   const titleId = `admin-confirm-title-${ids}`;
@@ -128,6 +131,7 @@ export function AdminConfirmDialog({
             <p id={descId} className="mt-2 text-sm leading-relaxed text-gray-600">
               {description}
             </p>
+            {children ? <div className="mt-3">{children}</div> : null}
           </div>
         </div>
         {error ? (

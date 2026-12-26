@@ -1,12 +1,13 @@
 /**
  * «Оплачено наличными»: supplier invoices paid in cash at the supplier's shop
- * (from our till or the owner's pocket), marked by hand. A mark pays the whole
+ * (from our till, the owner's pocket or an employee's own money — then the
+ * company owes that employee), marked by hand or confirmed from the Telegram bot. A mark pays the whole
  * invoice; the accountant later books it as a till expense or as founder's money.
  *
  * Pure (no Prisma): eligibility, summary and the accountant list / CSV.
  */
 
-export const CASH_SOURCES = ["till", "owner", "unknown"] as const;
+export const CASH_SOURCES = ["till", "owner", "staff", "unknown"] as const;
 export type CashSource = (typeof CASH_SOURCES)[number];
 
 export function isCashSource(v: unknown): v is CashSource {
@@ -79,7 +80,12 @@ export function emptyCashSummary(): CashPaidSummary {
   return {
     count: 0,
     sum: 0,
-    bySource: { till: { count: 0, sum: 0 }, owner: { count: 0, sum: 0 }, unknown: { count: 0, sum: 0 } },
+    bySource: {
+      till: { count: 0, sum: 0 },
+      owner: { count: 0, sum: 0 },
+      staff: { count: 0, sum: 0 },
+      unknown: { count: 0, sum: 0 },
+    },
     beforeStart: { count: 0, sum: 0 },
   };
 }
@@ -89,7 +95,7 @@ export function summarizeCash(
   items: ReadonlyArray<{ amount: number; source: string | null; beforeStart?: boolean }>,
 ): CashPaidSummary {
   const out = emptyCashSummary();
-  const c = { all: 0, till: 0, owner: 0, unknown: 0, before: 0 };
+  const c = { all: 0, till: 0, owner: 0, staff: 0, unknown: 0, before: 0 };
   for (const it of items) {
     const cents = Math.round(it.amount * 100);
     const s = asCashSource(it.source);

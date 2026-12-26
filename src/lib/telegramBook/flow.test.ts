@@ -1,0 +1,212 @@
+import { describe, expect, it } from "vitest";
+import { step, TEXT, type FlowCtx, type FlowEntry, type FlowEvent, type FlowLookups, type FlowResult } from "./flow";
+
+const SUP = { idno: "1003600012345", name: "PRINT SUPPLY SRL" };
+const FISCAL = { id: "11111111-1111-1111-1111-111111111111", document: "EBN000123", buyerName: "FIRMA SRL", buyerIdno: "1009600000001", amount: 1250 };
+const PURCHASE = {
+  id: "22222222-2222-2222-2222-222222222222",
+  document: "EAA000555666",
+  supplierIdno: SUP.idno,
+  issueDate: "2026-12-20",
+  amount: 480.5,
+};
+
+const lookups: FlowLookups = {
+  searchSuppliers: async (q) => (q.toLowerCase().includes("print") ? [SUP] : []),
+  supplierName: async (idno) => (idno === SUP.idno ? SUP.name : null),
+  searchOpenFiscalInvoices: async (q) => (q.includes("123") || q.toLowerCase().includes("firma") ? [FISCAL] : []),
+  openFiscalInvoice: async (id) => (id === FISCAL.id ? FISCAL : null),
+  openPurchaseInvoices: async (idno) => (idno === SUP.idno ? [PURCHASE] : []),
+  openPurchaseInvoice: async (id) => (id === PURCHASE.id ? PURCHASE : null),
+};
+
+const NOW = new Date("2026-12-26T08:00:00.000Z");
+const ctx = (owner = false): FlowCtx => ({ senderName: "Виталий", senderIsOwner: owner, now: NOW, lookups });
+
+/** Runs events in order, carrying the state like the handler does. */
+async function run(events: FlowEvent[], owner = false, start: FlowEntry | null = null) {
+  let entry = start;
+  let last: FlowResult = { next: null, replies: [] };
+  for (const ev of events) {
+    last = await step(entry, ev, ctx(owner));
+    if (last.next) entry = last.next.status === "cancelled" ? null : last.next;
+  }
+  return { entry, last };
+}
+
+const text = (t: string): FlowEvent => ({ type: "text", text: t });
+const cb = (data: string): FlowEvent => ({ type: "callback", data });
+const photo = (id: string, mediaGroupId?: string): FlowEvent => ({ type: "file", fileId: id, mediaGroupId });
+const buttons = (r: FlowResult) => r.replies.flatMap((x) => x.buttons ?? []).flat().map((b) => b.data);
+
+describe("menu and drafts", () => {
+  it("/start or text without a draft → menu with three kinds; nothing saved", async () => {
+    for (const ev of [{ type: "command", command: "start" } as const, text("привет")]) {
+      const r = await step(null, ev, ctx());
+      expect(r.next).toBeNull();
+      expect(r.replies[0]!.text).toBe(TEXT.menu);
+      expect(buttons(r)).toEqual(["k:paper", "k:client", "k:purchase"]);
+    }
+  });
+
+  it("a photo without a draft → new draft holding it, «Что это?»", async () => {
+    const r = await step(null, photo("F1"), ctx());
+    expect(r.next).toMatchObject({ kind: null, step: "kind", fileIds: ["F1"], status: "draft" });
+    expect(r.replies[0]!.text).toBe(TEXT.whatIsIt);
+    expect(buttons(r)).toEqual(["k:paper", "k:client", "k:purchase", "x"]);
+  });
+
+  it("album photos join silently; a 4th photo outside the album is announced", async () => {
+    const { entry, last } = await run([photo("F1", "G"), photo("F2", "G"), photo("F3", "G")]);
+    expect(entry!.fileIds).toEqual(["F1", "F2", "F3"]);
+    expect(last.replies).toEqual([]);
+    const r = await step(entry, photo("F4"), ctx());
+    expect(r.next!.fileIds).toHaveLength(4);
+    expect(r.replies[0]!.text).toBe(TEXT.photoAdded(4));
+  });
+
+  it("at most 10 photos", async () => {
+    const events = Array.from({ length: 11 }, (_, i) => photo(`F${i}`));
+    const { entry, last } = await run(events);
+    expect(entry!.fileIds).toHaveLength(10);
+    expect(last.replies[0]!.text).toBe(TEXT.tooManyPhotos);
+  });
+
+  it("/cancel and «Отмена» cancel the draft; /start drops it and shows the menu", async () => {
+    const draft = (await step(null, photo("F1"), ctx())).next!;
+    expect((await step(draft, { type: "command", command: "cancel" }, ctx())).next!.status).toBe("cancelled");
+    expect((await step(draft, cb("x"), ctx())).next!.status).toBe("cancelled");
+    const s = await step(draft, { type: "command", command: "start" }, ctx());
+    expect(s.next!.status).toBe("cancelled");
+    expect(s.replies.map((r) => r.text)).toEqual([TEXT.draftCancelled, TEXT.menu]);
+  });
+
+  it("a stale button re-asks the current question; text on a button step asks for a button", async () => {
+    const draft = (await step(null, photo("F1"), ctx())).next!;
+    const r = await step(draft, cb("m:cash"), ctx());
+    expect(r.replies[0]!.text).toBe(TEXT.staleButton);
+    expect(r.next).toBe(draft);
+    const t = await step(draft, text("накладная"), ctx());
+    expect(t.replies[0]!.text).toBe(TEXT.useButtons);
+  });
+});
+
+describe("paper invoice", () => {
+  it("photo first → kind → supplier search → amount → number → date → paid → summary → send", async () => {
+    const { entry, last } = await run([
+      photo("F1"),
+      cb("k:paper"),
+      text("print"),
+      cb(`s:${SUP.idno}`),
+      text("11 681,04"),
+      text("ААХ 0546002"),
+      cb("d:yest"),
+      cb("pay:till"),
+    ]);
+    expect(entry).toMatchObject({
+      kind: "paper_invoice",
+      step: "summary",
+      fileIds: ["F1"],
+      data: {
+        supplierIdno: SUP.idno,
+        supplierName: SUP.name,
+        totalAmount: 11681.04,
+        number: "ААХ 0546002",
+        issueDate: "2026-12-25",
+        payment: "cash",
+        cashSource: "till",
+      },
+    });
+    expect(last.replies[0]!.text).toContain("Сумма: 11 681,04 лей");
+    expect(buttons(last)).toEqual(["go", "x"]);
+    const sent = await step(entry, cb("go"), ctx());
+    expect(sent.submit).toBe(true);
+  });
+
+  it("menu first: photo is asked last; an unknown IDNO asks for the name; «Своими деньгами» = staff / owner", async () => {
+    const steps: FlowEvent[] = [cb("k:paper"), text("1003600099999"), text("Новая фирма SRL"), text("500"), text("12/45"), text("24.12"), cb("pay:own")];
+    const { entry, last } = await run(steps);
+    expect(entry!.step).toBe("p_photo");
+    expect(entry!.data).toMatchObject({ supplierIdno: "1003600099999", supplierName: "Новая фирма SRL", payment: "cash", cashSource: "staff" });
+    expect(last.replies[0]!.text).toBe(TEXT.photoPaper);
+    const done = await step(entry, photo("P1"), ctx());
+    expect(done.next!.step).toBe("summary");
+    const owner = await run(steps, true);
+    expect(owner.entry!.data.cashSource).toBe("owner");
+  });
+
+  it("bad amount, e-Factura number and future date are refused with the reason", async () => {
+    const { entry } = await run([cb("k:paper"), cb(`s:${SUP.idno}`)]);
+    // s:<idno> on the supplier step works without a search first.
+    expect(entry!.step).toBe("p_amount");
+    expect((await step(entry, text("abc"), ctx())).replies[0]!.text).toBe(TEXT.amountBad);
+    const withAmount = (await step(entry, text("100"), ctx())).next!;
+    expect((await step(withAmount, text("EAA123456789"), ctx())).replies[0]!.text).toContain("номер e-Factura");
+    const withNumber = (await step(withAmount, text("AAX0546002"), ctx())).next!;
+    expect((await step(withNumber, text("31.12.2026"), ctx())).replies[0]!.text).toBe(TEXT.dateFuture);
+  });
+
+  it("«go» before the entry is complete does nothing", async () => {
+    const { entry } = await run([cb("k:paper")]);
+    const r = await step(entry, cb("go"), ctx());
+    expect(r.submit).toBeUndefined();
+    expect(r.replies[0]!.text).toBe(TEXT.staleButton);
+  });
+});
+
+describe("client paid", () => {
+  it("search → invoice → cash → bon photo asked → «Без бона» → summary", async () => {
+    const { entry, last } = await run([cb("k:client"), text("123"), cb(`fi:${FISCAL.id}`), cb("m:cash")]);
+    expect(entry!.step).toBe("c_bon");
+    expect(buttons(last)).toEqual(["nb", "x"]);
+    const r = await step(entry, cb("nb"), ctx());
+    expect(r.next).toMatchObject({
+      step: "summary",
+      data: { fiscalInvoiceId: FISCAL.id, invoiceNumber: "EBN000123", buyerIdno: FISCAL.buyerIdno, amount: 1250, method: "cash", noBon: true },
+    });
+    expect(r.replies[0]!.text).toContain("без бона");
+  });
+
+  it("a photo already in the draft is the bon", async () => {
+    const { entry } = await run([photo("B1"), cb("k:client"), text("firma"), cb(`fi:${FISCAL.id}`), cb("m:card")]);
+    expect(entry).toMatchObject({ step: "summary", fileIds: ["B1"], data: { method: "card" } });
+  });
+
+  it("search results are buttons; nothing found says so; a paid invoice is refused", async () => {
+    const { entry } = await run([cb("k:client")]);
+    const found = await step(entry, text("firma"), ctx());
+    expect(buttons(found)).toEqual([`fi:${FISCAL.id}`, "x"]);
+    expect(found.replies[0]!.buttons![0]![0]!.text).toContain("EBN000123 · FIRMA SRL · 1 250 лей");
+    expect((await step(entry, text("zzz"), ctx())).replies[0]!.text).toContain("Не нашёл открытую фактуру");
+    const gone = await step(entry, cb("fi:33333333-3333-3333-3333-333333333333"), ctx());
+    expect(gone.replies[0]!.text).toBe(TEXT.clientInvoiceGone);
+  });
+});
+
+describe("purchase paid", () => {
+  it("firm card → supplier → existing invoice → photo → summary", async () => {
+    const { entry, last } = await run([cb("k:purchase"), cb("ps:firm_card"), text("print"), cb(`s:${SUP.idno}`)]);
+    expect(entry!.step).toBe("u_invoice");
+    expect(buttons(last)).toEqual([`pi:${PURCHASE.id}`, "ni", "x"]);
+    const picked = (await step(entry, cb(`pi:${PURCHASE.id}`), ctx())).next!;
+    expect(picked).toMatchObject({
+      step: "u_photo",
+      data: { paySource: "firm_card", purchaseInvoiceId: PURCHASE.id, amount: 480.5, invoiceNumber: "EAA000555666", paidDay: "2026-12-26" },
+    });
+    expect((await step(picked, photo("C1"), ctx())).next!.step).toBe("summary");
+  });
+
+  it("«Накладной в программе нет» → amount, number, date like a paper invoice", async () => {
+    const { entry } = await run([cb("k:purchase"), cb("ps:own"), cb(`s:${SUP.idno}`), cb("ni"), text("300,50"), text("AAX0000001"), cb("d:today"), photo("C1")]);
+    expect(entry).toMatchObject({
+      step: "summary",
+      data: { paySource: "own", noInvoice: true, amount: 300.5, number: "AAX0000001", issueDate: "2026-12-26", paidDay: "2026-12-26" },
+    });
+  });
+
+  it("no unpaid invoices → only «Накладной в программе нет»", async () => {
+    const { last } = await run([cb("k:purchase"), cb("ps:till"), text("1003600099999"), text("Магазин SRL")]);
+    expect(last.replies[0]!.text).toBe(TEXT.invoiceNone("Магазин SRL"));
+    expect(buttons(last)).toEqual(["ni", "x"]);
+  });
+});

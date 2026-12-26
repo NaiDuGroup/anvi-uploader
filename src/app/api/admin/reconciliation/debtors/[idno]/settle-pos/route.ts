@@ -1,12 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ZodError } from "zod";
-import { prisma } from "@/lib/prisma";
 import { getSessionUser } from "@/lib/auth";
 import { isSuperAdmin } from "@/lib/roles";
 import { settlePosSchema } from "@/lib/validations";
-import { STATEMENT_EFACTURA_STATUSES } from "@/lib/reconciliation/autoMatch";
-import { excludeNonDeliveryWhere } from "@/lib/reconciliation/fiscalFlags";
 import { buildManualReceiptRef } from "@/lib/reconciliation/posSettle";
+import { settleFiscalInvoicesPos } from "@/lib/reconciliation/posSettleDb";
 
 export const runtime = "nodejs";
 
@@ -35,46 +33,24 @@ export async function POST(
     const validated = settlePosSchema.parse(body);
     const ids = [...new Set(validated.fiscalInvoiceIds)];
 
-    const found = await prisma.fiscalInvoice.findMany({
-      where: {
-        id: { in: ids },
-        buyerIdno: idno,
-        paidAt: null,
-        receiptSettledAt: null,
-        eFacturaStatus: { in: STATEMENT_EFACTURA_STATUSES },
-        AND: [excludeNonDeliveryWhere()],
-      },
-      select: { id: true, totalAmount: true },
-    });
-
-    if (found.length !== ids.length) {
-      return NextResponse.json(
-        { error: "invoices_not_open_or_wrong_buyer" },
-        { status: 400 },
-      );
-    }
-
     const now = new Date();
     const receiptRef = buildManualReceiptRef(validated.method, now);
     const noteSuffix = validated.note?.trim()
       ? ` · ${validated.note.trim()}`
       : "";
 
-    await prisma.fiscalInvoice.updateMany({
-      where: { id: { in: ids } },
-      data: {
-        receiptMethod: validated.method,
-        receiptSettledAt: now,
-        paidAt: now,
-        receiptRef: `${receiptRef}${noteSuffix}`.slice(0, 200),
-        receiptPhotoKey: validated.photoKey,
-      },
+    const result = await settleFiscalInvoicesPos({
+      ids,
+      buyerIdno: idno,
+      method: validated.method,
+      receiptRef: `${receiptRef}${noteSuffix}`,
+      photoKey: validated.photoKey,
+      at: now,
     });
-
-    const settledAmount = found.reduce(
-      (s, f) => s + Number(f.totalAmount?.toFixed(2) ?? 0),
-      0,
-    );
+    if (!result.ok) {
+      return NextResponse.json({ error: result.error }, { status: 400 });
+    }
+    const settledAmount = result.settledAmount;
 
     return NextResponse.json({
       settled: ids.length,

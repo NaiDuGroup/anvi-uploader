@@ -138,7 +138,7 @@ const RU: PaperInvoiceLabels = {
     cash: { label: "Оплачено наличными", hint: "из кассы или лично" },
     card: { label: "Оплачено картой фирмы", hint: "на месте, по терминалу" },
   },
-  cashSource: { till: "Из кассы", owner: "Лично владелец", unknown: "Не известно (уточнит бухгалтер)" },
+  cashSource: { till: "Из кассы", owner: "Лично владелец", staff: "Свои деньги сотрудника (фирма должна ему)", unknown: "Не известно (уточнит бухгалтер)" },
   picker: {
     other: "Другой",
     idnoPlaceholder: "IDNO (13 цифр)",
@@ -249,7 +249,7 @@ const RO: PaperInvoiceLabels = {
     cash: { label: "Achitată în numerar", hint: "din casă sau personal" },
     card: { label: "Achitată cu cardul firmei", hint: "pe loc, la terminal" },
   },
-  cashSource: { till: "Din casă", owner: "Personal proprietarul", unknown: "Necunoscut (va preciza contabilul)" },
+  cashSource: { till: "Din casă", owner: "Personal proprietarul", staff: "Banii angajatului (firma îi datorează)", unknown: "Necunoscut (va preciza contabilul)" },
   picker: {
     other: "Altul",
     idnoPlaceholder: "IDNO (13 cifre)",
@@ -384,7 +384,7 @@ const EN: PaperInvoiceLabels = {
     cash: { label: "Paid in cash", hint: "from the till or personally" },
     card: { label: "Paid by company card", hint: "on the spot, at the terminal" },
   },
-  cashSource: { till: "From the till", owner: "The owner personally", unknown: "Not known (the accountant will check)" },
+  cashSource: { till: "From the till", owner: "The owner personally", staff: "An employee's own money (the company owes them)", unknown: "Not known (the accountant will check)" },
   picker: {
     other: "Change",
     idnoPlaceholder: "IDNO (13 digits)",

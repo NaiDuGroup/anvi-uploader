@@ -381,6 +381,12 @@ function makeDetails(w: DetailsDict): SettlementExtraLabels["journal"]["details"
       if (name) parts.push(name);
       parts.push(str(d.bic) ?? "—");
     }
+    if (action === "telegram_confirm" || action === "telegram_reject" || action === "card_paid_marked") {
+      const sender = str(d.sender);
+      if (sender) parts.push(`Telegram · ${sender}`);
+      const why = str(d.rejectReason);
+      if (why) parts.push(why);
+    }
     if (action === "cash_paid_marked" || action === "cash_paid_unmarked") {
       const src = str(d.source);
       if (src) parts.push(w.cashSources[src] ?? src);
@@ -646,6 +652,9 @@ const RU: SettlementExtraLabels = {
       supplier_pay_again: "Платёжка по фактуре, которая уже казалась оплаченной (выбрано вручную)",
       payment_ignored: "Платёж отмечен «Игнорировать»",
       payment_unignored: "Платёж возвращён из «Игнорировать»",
+      card_paid_marked: "Оплачено картой фирмы",
+      telegram_confirm: "Запись из Telegram проверена («Верно»)",
+      telegram_reject: "Запись из Telegram отклонена",
     },
     colAt: "Когда",
     colUser: "Кто",
@@ -669,7 +678,7 @@ const RU: SettlementExtraLabels = {
       pp: "п/п",
       asOf: (d) => `на ${d}`,
       cutover: (d, n) => `с ${d} · перенос ${n} мес.`,
-      cashSources: { till: "из кассы", owner: "лично владелец", unknown: "источник не известен" },
+      cashSources: { till: "из кассы", owner: "лично владелец", staff: "свои деньги сотрудника", unknown: "источник не известен" },
       cashPaidOn: (d) => `оплачено ${d}`,
       startedBy: (name) => `запустил ${name}`,
       autoTrigger: {
@@ -961,6 +970,9 @@ const RO: SettlementExtraLabels = {
       supplier_pay_again: "Ordin de plată pentru o factură care părea deja plătită (ales manual)",
       payment_ignored: "Plată marcată «Ignoră»",
       payment_unignored: "Plată scoasă din «Ignorate»",
+      card_paid_marked: "Achitat cu cardul firmei",
+      telegram_confirm: "Înregistrare din Telegram verificată",
+      telegram_reject: "Înregistrare din Telegram respinsă",
     },
     colAt: "Când",
     colUser: "Cine",
@@ -984,7 +996,7 @@ const RO: SettlementExtraLabels = {
       pp: "OP",
       asOf: (d) => `la ${d}`,
       cutover: (d, n) => `de la ${d} · transfer ${n} luni`,
-      cashSources: { till: "din casă", owner: "personal proprietarul", unknown: "sursă necunoscută" },
+      cashSources: { till: "din casă", owner: "personal proprietarul", staff: "banii angajatului", unknown: "sursă necunoscută" },
       cashPaidOn: (d) => `achitat ${d}`,
       startedBy: (name) => `pornit de ${name}`,
       autoTrigger: {
@@ -1276,6 +1288,9 @@ const EN: SettlementExtraLabels = {
       supplier_pay_again: "Payment order for an invoice that already seemed paid (chosen on purpose)",
       payment_ignored: "Payment marked «Ignore»",
       payment_unignored: "Payment taken back from «Ignored»",
+      card_paid_marked: "Paid by company card",
+      telegram_confirm: "Telegram entry checked",
+      telegram_reject: "Telegram entry turned down",
     },
     colAt: "When",
     colUser: "Who",
@@ -1299,7 +1314,7 @@ const EN: SettlementExtraLabels = {
       pp: "PO",
       asOf: (d) => `as of ${d}`,
       cutover: (d, n) => `from ${d} · carry-over ${n} mo.`,
-      cashSources: { till: "from the till", owner: "owner personally", unknown: "source unknown" },
+      cashSources: { till: "from the till", owner: "owner personally", staff: "employee's own money", unknown: "source unknown" },
       cashPaidOn: (d) => `paid ${d}`,
       startedBy: (name) => `started by ${name}`,
       autoTrigger: {

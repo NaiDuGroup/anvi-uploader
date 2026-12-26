@@ -1,0 +1,439 @@
+"use client";
+
+/**
+ * «Документы → Из Telegram»: what staff sent to the bookkeeping bot. Pending entries first
+ * («Верно» / «Отклонить», super admin only), then the last 50 checked; the bot status block
+ * (super admin). Texts ru / ro / en (`telegramBook/labels`). Modals close by their buttons only.
+ */
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import useSWR from "swr";
+import { toast } from "sonner";
+import { Bot, Check, Loader2, Send, X as XIcon } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { useLanguageStore } from "@/stores/useLanguageStore";
+import { fetcher } from "@/lib/swr/fetcher";
+import { formatMoney } from "@/lib/reconciliation/labels";
+import { BOOKKEEPING_ROUTES as R, firmCardHref } from "@/lib/bookkeeping/nav";
+import { isSuperAdmin } from "@/lib/roles";
+import type { DuplicateWarning } from "@/lib/purchasing/paperInvoiceCore";
+import { getTelegramBookLabels, type TelegramBookLabels } from "@/lib/telegramBook/labels";
+import type { TgBotStatus, TgEntryDto, TgListResponse } from "@/lib/telegramBook/types";
+import { cn } from "@/lib/utils";
+import { AdminConfirmDialog } from "../AdminConfirmDialog";
+import { PaperPhotoStrip } from "./PaperInvoice";
+import { ErrorLine, LoadingBlock } from "./ui";
+
+export const TELEGRAM_BOOK_API = "/api/admin/bookkeeping/telegram";
+
+const KIND_CHIP: Record<string, string> = {
+  paper_invoice: "bg-amber-50 text-amber-900 ring-amber-200",
+  client_paid: "bg-emerald-50 text-emerald-800 ring-emerald-200",
+  purchase_paid: "bg-sky-50 text-sky-800 ring-sky-200",
+  none: "bg-gray-50 text-gray-700 ring-gray-200",
+};
+
+const when = (iso: string | null) =>
+  iso
+    ? new Intl.DateTimeFormat("ru-RU", { timeZone: "Europe/Chisinau", dateStyle: "short", timeStyle: "short" }).format(new Date(iso))
+    : "—";
+const day = (ymd: string | null | undefined) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(ymd ?? "");
+  return m ? `${m[3]}.${m[2]}.${m[1]}` : "—";
+};
+
+export default function TelegramBookPageClient({ role }: { role: string }) {
+  const locale = useLanguageStore((s) => s.locale);
+  const L = getTelegramBookLabels(locale);
+  const canReview = isSuperAdmin(role);
+  const money = (n: number | null | undefined) => (n == null ? "—" : formatMoney(n.toFixed(2), "MDL", locale));
+  const { data, error, mutate } = useSWR<TgListResponse>(TELEGRAM_BOOK_API, fetcher, { revalidateOnFocus: true });
+
+  if (error && !data) return <ErrorLine text={L.offline} />;
+  if (!data) return <LoadingBlock />;
+
+  return (
+    <div className="space-y-5">
+      <div>
+        <h1 className="text-lg font-semibold text-gray-900">{L.title}</h1>
+        <p className="mt-0.5 text-sm text-gray-500">{L.hint}</p>
+      </div>
+
+      {canReview && data.status ? <BotStatusBlock status={data.status} L={L} /> : null}
+
+      <section className="space-y-2">
+        <h2 className="text-sm font-semibold uppercase tracking-wider text-gray-500">
+          {L.pendingTitle} {data.pending.length ? <span className="text-gray-900">· {data.pending.length}</span> : null}
+        </h2>
+        {data.pending.length === 0 ? (
+          <p className="rounded-lg border border-dashed border-gray-200 px-3 py-4 text-sm text-gray-500">{L.pendingEmpty}</p>
+        ) : (
+          data.pending.map((e) => <EntryCard key={e.id} e={e} L={L} money={money} canReview={canReview} onChanged={() => void mutate()} />)
+        )}
+      </section>
+
+      <section className="space-y-2">
+        <h2 className="text-sm font-semibold uppercase tracking-wider text-gray-500">{L.checkedTitle}</h2>
+        {data.checked.length === 0 ? (
+          <p className="rounded-lg border border-dashed border-gray-200 px-3 py-4 text-sm text-gray-500">{L.checkedEmpty}</p>
+        ) : (
+          data.checked.map((e) => <EntryCard key={e.id} e={e} L={L} money={money} canReview={false} onChanged={() => void mutate()} />)
+        )}
+      </section>
+    </div>
+  );
+}
+
+function Row({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex flex-wrap gap-x-2 text-sm">
+      <span className="w-32 shrink-0 text-gray-500">{label}</span>
+      <span className="min-w-0 flex-1 break-words text-gray-900">{children}</span>
+    </div>
+  );
+}
+
+function EntryCard({
+  e,
+  L,
+  money,
+  canReview,
+  onChanged,
+}: {
+  e: TgEntryDto;
+  L: TelegramBookLabels;
+  money: (n: number | null | undefined) => string;
+  canReview: boolean;
+  onChanged: () => void;
+}) {
+  const d = e.data;
+  const [busy, setBusy] = useState<"confirm" | "reject" | null>(null);
+  const [rejectOpen, setRejectOpen] = useState(false);
+  const [reason, setReason] = useState("");
+  const [rejectError, setRejectError] = useState<string | null>(null);
+  const [dups, setDups] = useState<DuplicateWarning[] | null>(null);
+  const kindKey = e.kind ?? "none";
+
+  async function confirm(force = false) {
+    setBusy("confirm");
+    try {
+      const res = await fetch(`${TELEGRAM_BOOK_API}/${encodeURIComponent(e.id)}/confirm`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-no-error-toast": "1" },
+        body: JSON.stringify(force ? { force: true } : {}),
+      });
+      const body = (await res.json().catch(() => null)) as { error?: string; code?: string; warnings?: DuplicateWarning[] } | null;
+      if (!res.ok) {
+        if (res.status === 409 && body?.code === "duplicate" && body.warnings?.length && !force) {
+          setDups(body.warnings);
+          return;
+        }
+        toast.error(body?.error || L.offline);
+        onChanged();
+        return;
+      }
+      setDups(null);
+      toast.success(L.confirmed);
+      onChanged();
+    } catch {
+      toast.error(L.offline);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function reject() {
+    if (!reason.trim()) {
+      setRejectError(L.rejectNeedReason);
+      return;
+    }
+    setBusy("reject");
+    setRejectError(null);
+    try {
+      const res = await fetch(`${TELEGRAM_BOOK_API}/${encodeURIComponent(e.id)}/reject`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-no-error-toast": "1" },
+        body: JSON.stringify({ reason: reason.trim() }),
+      });
+      const body = (await res.json().catch(() => null)) as { error?: string } | null;
+      if (!res.ok) {
+        setRejectError(body?.error || L.offline);
+        return;
+      }
+      setRejectOpen(false);
+      setReason("");
+      toast.success(L.rejected);
+      onChanged();
+    } catch {
+      setRejectError(L.offline);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const supplierIdno = d.supplierIdno;
+  const invoiceId = e.kind === "purchase_paid" && !d.noInvoice ? d.purchaseInvoiceId : e.status === "confirmed" && e.kind !== "client_paid" ? e.resultRef : null;
+
+  return (
+    <article className="rounded-xl border border-gray-200 bg-white p-3 shadow-sm sm:p-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className={cn("inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ring-1", KIND_CHIP[kindKey])}>
+          {L.kinds[kindKey]}
+        </span>
+        <span className="text-xs text-gray-500">{L.from(e.senderName, when(e.submittedAt ?? e.createdAt))}</span>
+        {e.status === "confirmed" ? (
+          <span className="text-xs font-medium text-emerald-700">{L.statusConfirmed(e.reviewedByName, when(e.reviewedAt))}</span>
+        ) : e.status === "rejected" ? (
+          <span className="text-xs font-medium text-rose-700">{L.statusRejected(e.reviewedByName, when(e.reviewedAt))}</span>
+        ) : null}
+      </div>
+
+      <div className="mt-2 space-y-0.5">
+        {e.kind === "paper_invoice" ? (
+          <>
+            <Row label={L.f.supplier}>{`${d.supplierName ?? "—"}${supplierIdno ? ` · ${supplierIdno}` : ""}`}</Row>
+            <Row label={L.f.amount}>{money(d.totalAmount)}</Row>
+            <Row label={L.f.number}>{d.number ?? "—"}</Row>
+            <Row label={L.f.date}>{day(d.issueDate)}</Row>
+            <Row label={L.f.payment}>
+              {d.payment === "card"
+                ? L.paper.card
+                : d.payment === "cash"
+                  ? d.cashSource === "till"
+                    ? L.paper.till
+                    : d.cashSource === "owner"
+                      ? L.paper.owner
+                      : L.paper.staff(e.senderName)
+                  : L.paper.unpaid}
+            </Row>
+          </>
+        ) : e.kind === "client_paid" ? (
+          <>
+            <Row label={L.f.invoice}>{d.invoiceNumber ?? "—"}</Row>
+            <Row label={L.f.client}>{`${d.buyerName ?? "—"}${d.buyerIdno ? ` · ${d.buyerIdno}` : ""}`}</Row>
+            <Row label={L.f.amount}>{money(d.amount)}</Row>
+            <Row label={L.f.payment}>{d.method ? L.method[d.method] : "—"}</Row>
+            <Row label={L.f.bon}>{d.noBon ? <span className="font-medium text-amber-700">{L.noBon}</span> : L.bonPhoto}</Row>
+          </>
+        ) : e.kind === "purchase_paid" ? (
+          <>
+            <Row label={L.f.paidWith}>
+              {d.paySource ? L.paySource[d.paySource] : "—"}
+              {d.paySource === "own" ? ` (${e.senderName})` : ""}
+            </Row>
+            <Row label={L.f.supplier}>{`${d.supplierName ?? "—"}${supplierIdno ? ` · ${supplierIdno}` : ""}`}</Row>
+            {d.noInvoice ? (
+              <>
+                <Row label={L.f.invoice}>{L.noInvoice}</Row>
+                <Row label={L.f.number}>{d.number ?? "—"}</Row>
+                <Row label={L.f.date}>{day(d.issueDate)}</Row>
+              </>
+            ) : (
+              <Row label={L.f.invoice}>{`${d.invoiceNumber ?? "—"}${d.issueDate ? ` · ${day(d.issueDate)}` : ""}`}</Row>
+            )}
+            <Row label={L.f.amount}>{money(d.amount)}</Row>
+            <Row label={L.f.paidOn}>{day(d.paidDay)}</Row>
+          </>
+        ) : null}
+      </div>
+
+      {e.photoKeys.length > 0 ? (
+        <div className="mt-2">
+          <PaperPhotoStrip keys={e.photoKeys} />
+        </div>
+      ) : null}
+
+      {e.rejectReason ? <p className="mt-2 text-sm text-rose-700">{L.rejectReason(e.rejectReason)}</p> : null}
+      {e.error && e.status !== "confirmed" ? (
+        <p className="mt-2 rounded-lg bg-amber-50 px-2.5 py-1.5 text-sm text-amber-900 ring-1 ring-amber-200">{L.lastError(e.error)}</p>
+      ) : null}
+
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        {supplierIdno ? (
+          <Link href={firmCardHref(supplierIdno, "suppliers")} className="text-xs text-teal-700 underline-offset-2 hover:underline">
+            {L.openSupplier}
+          </Link>
+        ) : null}
+        {e.kind === "client_paid" && d.buyerIdno ? (
+          <Link href={firmCardHref(d.buyerIdno, "clients")} className="text-xs text-teal-700 underline-offset-2 hover:underline">
+            {L.openClient}
+          </Link>
+        ) : null}
+        {invoiceId ? (
+          <Link href={`${R.suppliersReview}/${encodeURIComponent(invoiceId)}`} className="text-xs text-teal-700 underline-offset-2 hover:underline">
+            {L.openInvoice}
+          </Link>
+        ) : null}
+        {canReview && e.status === "pending" ? (
+          <span className="ml-auto flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-10 gap-1.5 text-rose-700 hover:text-rose-800 md:h-9"
+              disabled={busy !== null}
+              onClick={() => {
+                setRejectError(null);
+                setRejectOpen(true);
+              }}
+            >
+              <XIcon className="h-4 w-4" aria-hidden />
+              {L.reject}
+            </Button>
+            <Button size="sm" className="h-10 gap-1.5 md:h-9" disabled={busy !== null} onClick={() => void confirm(false)}>
+              {busy === "confirm" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Check className="h-4 w-4" aria-hidden />}
+              {L.confirm}
+            </Button>
+          </span>
+        ) : null}
+      </div>
+
+      <AdminConfirmDialog
+        open={rejectOpen}
+        title={L.rejectTitle}
+        description={L.rejectText}
+        confirmLabel={L.reject}
+        cancelLabel={L.cancel}
+        busy={busy === "reject"}
+        error={rejectError}
+        initialFocus="cancel"
+        onConfirm={() => void reject()}
+        onClose={() => setRejectOpen(false)}
+      >
+        <textarea
+          value={reason}
+          onChange={(ev) => setReason(ev.target.value.slice(0, 500))}
+          placeholder={L.rejectPlaceholder}
+          rows={3}
+          className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-gray-500 focus:outline-none"
+        />
+      </AdminConfirmDialog>
+
+      <AdminConfirmDialog
+        open={dups !== null}
+        title={L.dupTitle}
+        description={L.dupText}
+        confirmLabel={L.dupSave}
+        cancelLabel={L.cancel}
+        confirmVariant="default"
+        initialFocus="cancel"
+        busy={busy === "confirm"}
+        onConfirm={() => void confirm(true)}
+        onClose={() => setDups(null)}
+      >
+        <ul className="list-disc space-y-0.5 pl-5 text-sm text-gray-700">
+          {(dups ?? []).map((w) => (
+            <li key={`${w.id}-${w.kind}`}>{L.dupLine(w.document, day(w.issueDate), money(w.total), w.source === "paper")}</li>
+          ))}
+        </ul>
+      </AdminConfirmDialog>
+    </article>
+  );
+}
+
+interface WebhookState {
+  connected: boolean;
+  reachable: boolean;
+  url?: string;
+  expectedUrl: string;
+  lastErrorMessage?: string | null;
+}
+
+function BotStatusBlock({ status, L }: { status: TgBotStatus; L: TelegramBookLabels }) {
+  const B = L.bot;
+  const ready = status.hasToken && status.hasSecret;
+  const { data: hook, mutate } = useSWR<WebhookState>(ready ? `${TELEGRAM_BOOK_API}/webhook` : null, fetcher, {
+    revalidateOnFocus: false,
+  });
+  const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!ready || (hook && !hook.connected)) setOpen(true);
+  }, [ready, hook]);
+
+  async function connect() {
+    setBusy(true);
+    try {
+      const res = await fetch(`${TELEGRAM_BOOK_API}/webhook`, { method: "POST", headers: { "x-no-error-toast": "1" } });
+      const body = (await res.json().catch(() => null)) as { error?: string } | null;
+      if (!res.ok) {
+        toast.error(body?.error || L.offline);
+        return;
+      }
+      toast.success(B.connected);
+      void mutate();
+    } catch {
+      toast.error(L.offline);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const yesNo = (v: boolean) => <span className={v ? "text-emerald-700" : "text-rose-700"}>{v ? B.yes : B.no}</span>;
+
+  return (
+    <section className="rounded-xl border border-gray-200 bg-gray-50/60 p-3 sm:p-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <Bot className="h-4 w-4 text-gray-600" aria-hidden />
+        <h2 className="text-sm font-semibold text-gray-900">{B.title}</h2>
+        {!ready ? <span className="text-sm text-rose-700">{B.notConnected}</span> : null}
+        {ready ? (
+          <Button size="sm" variant="outline" className="ml-auto h-10 gap-1.5 md:h-8" disabled={busy} onClick={() => void connect()}>
+            {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Send className="h-4 w-4" aria-hidden />}
+            {B.connect}
+          </Button>
+        ) : null}
+      </div>
+      <div className="mt-2 grid gap-1 text-sm sm:grid-cols-2">
+        <div>
+          <span className="text-gray-500">{B.token}: </span>
+          {yesNo(status.hasToken)}
+        </div>
+        <div>
+          <span className="text-gray-500">{B.secret}: </span>
+          {yesNo(status.hasSecret)}
+        </div>
+        {ready ? (
+          <div className="sm:col-span-2">
+            <span className="text-gray-500">{B.webhook}: </span>
+            {!hook ? (
+              "…"
+            ) : !hook.reachable ? (
+              <span className="text-amber-700">{B.webhookUnknown}</span>
+            ) : hook.connected ? (
+              <span className="text-emerald-700">{B.webhookOk}</span>
+            ) : hook.url ? (
+              <span className="text-amber-700">{B.webhookOther(hook.url)}</span>
+            ) : (
+              <span className="text-rose-700">{B.webhookNone}</span>
+            )}
+            {hook?.lastErrorMessage ? <span className="block text-xs text-amber-700">{B.webhookError(hook.lastErrorMessage)}</span> : null}
+          </div>
+        ) : null}
+        <div className="sm:col-span-2">
+          <span className="text-gray-500">{B.users}: </span>
+          {status.users.length === 0 ? (
+            <span className="text-rose-700">{B.usersEmpty}</span>
+          ) : (
+            status.users.map((u, i) => (
+              <span key={u.id}>
+                {i > 0 ? ", " : ""}
+                {u.name} <span className="text-gray-400">({u.id})</span>
+                {u.owner ? <span className="text-gray-500"> — {B.owner}</span> : null}
+              </span>
+            ))
+          )}
+        </div>
+      </div>
+      <details className="mt-2" open={open} onToggle={(ev) => setOpen((ev.currentTarget as HTMLDetailsElement).open)}>
+        <summary className="min-h-10 cursor-pointer py-2 text-sm font-medium text-gray-700 md:min-h-0">{B.stepsTitle}</summary>
+        <ol className="list-decimal space-y-1 pl-5 text-sm text-gray-600">
+          {B.steps.map((s) => (
+            <li key={s} className="break-words">
+              {s}
+            </li>
+          ))}
+        </ol>
+      </details>
+    </section>
+  );
+}

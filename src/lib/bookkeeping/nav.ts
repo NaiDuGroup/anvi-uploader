@@ -25,6 +25,8 @@ export const BOOKKEEPING_ROUTES = {
   docsStatements: `${BK}/documents/statements`,
   docsBalances: `${BK}/documents/balances`,
   docsJournal: `${BK}/documents/journal`,
+  /** «Из Telegram»: bookkeeping bot entries waiting for «Верно». */
+  docsTelegram: `${BK}/documents/telegram`,
   /** Stage 5: «Итоги» (profit by month, money by bank, top clients). */
   results: `${BK}/results`,
   questions: `${BK}/questions`,

@@ -1,0 +1,549 @@
+/**
+ * Bookkeeping bot conversation: a state machine without IO (unit-tested). The webhook
+ * handler loads the sender's open draft, calls {@link step} with one event and saves `next`,
+ * sends `replies`, and on `submit` copies the photos to storage and marks the entry pending.
+ *
+ * The next question is always «the first field still missing» of the kind
+ * ({@link nextStep}), so every answer just sets a field and asks what comes next.
+ */
+import {
+  chisinauToday,
+  numberErrorCode,
+  PAPER_ERROR_TEXT,
+  PAPER_MAX_PHOTOS,
+  parsePaperInvoiceNumber,
+} from "@/lib/purchasing/paperInvoiceCore";
+import { parseAmountText, parseDayText, parseIdnoText, shiftDay } from "./parse";
+import { dayRu, formatLei, summaryLinesRu, type TgData, type TgKind } from "./types";
+
+export type Step =
+  | "menu"
+  | "kind"
+  | "p_supplier"
+  | "p_supplier_name"
+  | "p_amount"
+  | "p_number"
+  | "p_date"
+  | "p_paid"
+  | "p_photo"
+  | "c_invoice"
+  | "c_method"
+  | "c_bon"
+  | "u_source"
+  | "u_supplier"
+  | "u_supplier_name"
+  | "u_invoice"
+  | "u_amount"
+  | "u_number"
+  | "u_date"
+  | "u_photo"
+  | "summary";
+
+export interface FlowEntry {
+  kind: TgKind | null;
+  /** The flow only produces drafts and cancellations; «pending» is set by the handler on submit. */
+  status: "draft" | "cancelled";
+  step: Step;
+  data: TgData;
+  fileIds: string[];
+}
+
+export interface FiscalPick {
+  id: string;
+  document: string;
+  buyerName: string | null;
+  buyerIdno: string | null;
+  amount: number | null;
+}
+
+export interface PurchasePick {
+  id: string;
+  document: string;
+  supplierIdno: string | null;
+  /** YYYY-MM-DD. */
+  issueDate: string | null;
+  amount: number | null;
+}
+
+export interface FlowLookups {
+  searchSuppliers(q: string): Promise<Array<{ idno: string; name: string }>>;
+  supplierName(idno: string): Promise<string | null>;
+  /** Open fiscal invoices (settle-pos filter) by number fragment / buyer name / IDNO, up to 6. */
+  searchOpenFiscalInvoices(q: string): Promise<FiscalPick[]>;
+  /** One fiscal invoice if it is still open, else null. */
+  openFiscalInvoice(id: string): Promise<FiscalPick | null>;
+  /** Unpaid purchase invoices of a supplier, newest first, up to 6. */
+  openPurchaseInvoices(idno: string): Promise<PurchasePick[]>;
+  /** One purchase invoice if it is still unpaid, else null. */
+  openPurchaseInvoice(id: string): Promise<PurchasePick | null>;
+}
+
+export interface FlowCtx {
+  senderName: string;
+  senderIsOwner: boolean;
+  now: Date;
+  lookups: FlowLookups;
+}
+
+export type FlowEvent =
+  | { type: "command"; command: "start" | "cancel" | "help" }
+  | { type: "text"; text: string }
+  | { type: "callback"; data: string }
+  | { type: "file"; fileId: string; mediaGroupId?: string | null }
+  | { type: "bad_file"; reason: "type" | "size" }
+  | { type: "other" };
+
+export interface Button {
+  text: string;
+  /** callback_data, ≤ 64 bytes. */
+  data: string;
+}
+
+export interface Reply {
+  text: string;
+  buttons?: Button[][];
+}
+
+export interface FlowResult {
+  /** State to save; null = no draft before and none now (nothing to save). */
+  next: FlowEntry | null;
+  replies: Reply[];
+  /** «Отправить на проверку» pressed on a complete entry. */
+  submit?: boolean;
+}
+
+// ── Texts ───────────────────────────────────────────────────────────────────
+
+export const TEXT = {
+  menu: "Что записать?\nМожно сразу прислать фото — я спрошу, что это.",
+  whatIsIt: "Что это?",
+  cancelled: "Отменено. Начать заново: /start",
+  draftCancelled: "Прежний черновик отменён.",
+  staleButton: "Эта кнопка уже не действует.",
+  useButtons: "Выберите вариант кнопкой ниже.",
+  sendPhoto: "Пришлите фото (можно несколько).",
+  other: "Пришлите текст, фото или нажмите кнопку.",
+  help:
+    "Бот для бухгалтерии ANVI: накладные поставщиков, оплаты клиентов на месте и наши покупки.\n" +
+    "/start — начать, /cancel — отменить черновик.\n" +
+    "Ничего не меняется в сальдо, пока владелец не нажмёт «Верно».",
+  submitted: "Отправлено владельцу на проверку. Сальдо изменится после проверки.",
+  failed: "Не получилось, попробуйте ещё раз.",
+  photoAdded: (n: number) => `📎 Фото добавлено (${n}).`,
+  tooManyPhotos: `Не больше ${PAPER_MAX_PHOTOS} фото — лишние не добавлены.`,
+  badFileType: "Этот файл не подходит: можно фото, jpg, png, webp, heic или pdf.",
+  badFileSize: "Файл больше 20 МБ — пришлите поменьше.",
+  supplier: "Поставщик? Напишите часть названия или IDNO (13 цифр).",
+  supplierShort: "Напишите хотя бы 2 буквы названия или IDNO (13 цифр).",
+  supplierNone: (q: string) => `Не нашёл поставщика «${q}». Напишите другую часть названия или IDNO (13 цифр).`,
+  supplierPick: "Выберите поставщика:",
+  supplierName: (idno: string) => `Фирмы с IDNO ${idno} в программе ещё нет. Как она называется?`,
+  supplierNameBad: "Напишите название фирмы (2–200 знаков).",
+  amount: "Сумма с НДС? Например: 11 681,04",
+  amountBad: "Не понял сумму. Напишите, например: 1250 или 11 681,04",
+  number: "Номер накладной? Например: AAX0546002",
+  date: "Дата накладной? Нажмите кнопку или напишите, например: 24.12 или 24.12.2026",
+  dateBad: "Не понял дату. Напишите, например: 24.12 или 24.12.2026",
+  dateFuture: "Дата не может быть позже сегодняшнего дня.",
+  paid: "Накладная оплачена?",
+  photoPaper: "Пришлите фото накладной (можно несколько страниц).",
+  photoPurchase: "Пришлите фото чека или накладной.",
+  clientInvoice: "Какая фактура? Напишите номер (например EBN000123), название фирмы или IDNO.",
+  clientInvoiceShort: "Напишите хотя бы 3 знака: номер фактуры, название фирмы или IDNO.",
+  clientInvoiceNone: (q: string) =>
+    `Не нашёл открытую фактуру по «${q}». Напишите другой номер, название фирмы или IDNO.`,
+  clientInvoicePick: "Выберите фактуру:",
+  clientInvoiceGone: "Эта фактура уже оплачена или не найдена. Выберите другую.",
+  method: "Как заплатил клиент?",
+  bon: "Пришлите фото бона фискального. Если бона не было — нажмите «Без бона».",
+  source: "Чем платили?",
+  invoicePick: (name: string) => `Какую накладную ${name} оплатили?`,
+  invoiceNone: (name: string) => `Неоплаченных накладных ${name} в программе нет.`,
+  invoiceGone: "Эта накладная уже оплачена или не найдена. Выберите другую.",
+  summary: "Проверьте и отправьте на проверку (можно добавить ещё фото):",
+} as const;
+
+const CANCEL_ROW: Button[] = [{ text: "Отмена", data: "x" }];
+
+const KIND_BUTTONS: Button[][] = [
+  [{ text: "📄 Накладная поставщика", data: "k:paper" }],
+  [{ text: "💵 Клиент заплатил", data: "k:client" }],
+  [{ text: "🛒 Мы оплатили покупку", data: "k:purchase" }],
+];
+
+const KIND_BY_DATA: Record<string, TgKind> = { "k:paper": "paper_invoice", "k:client": "client_paid", "k:purchase": "purchase_paid" };
+
+export const MENU_REPLY: Reply = { text: TEXT.menu, buttons: KIND_BUTTONS };
+
+const PHOTO_STEPS: ReadonlySet<Step> = new Set(["p_photo", "u_photo", "c_bon"]);
+const BUTTON_STEPS: ReadonlySet<Step> = new Set(["kind", "p_paid", "c_method", "u_source", "u_invoice", "summary"]);
+
+const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+
+// ── Next question ───────────────────────────────────────────────────────────
+
+/** The first field still missing → the step that asks for it («summary» = complete). */
+export function nextStep(kind: TgKind | null, d: TgData, files: number): Step {
+  if (kind === "paper_invoice") {
+    if (!d.supplierIdno) return "p_supplier";
+    if (!d.supplierName) return "p_supplier_name";
+    if (d.totalAmount == null) return "p_amount";
+    if (!d.number) return "p_number";
+    if (!d.issueDate) return "p_date";
+    if (!d.payment) return "p_paid";
+    if (files < 1) return "p_photo";
+    return "summary";
+  }
+  if (kind === "client_paid") {
+    if (!d.fiscalInvoiceId) return "c_invoice";
+    if (!d.method) return "c_method";
+    if (files < 1 && !d.noBon) return "c_bon";
+    return "summary";
+  }
+  if (kind === "purchase_paid") {
+    if (!d.paySource) return "u_source";
+    if (!d.supplierIdno) return "u_supplier";
+    if (!d.supplierName) return "u_supplier_name";
+    if (!d.purchaseInvoiceId && !d.noInvoice) return "u_invoice";
+    if (d.noInvoice) {
+      if (d.amount == null) return "u_amount";
+      if (!d.number) return "u_number";
+      if (!d.issueDate) return "u_date";
+    }
+    if (files < 1) return "u_photo";
+    return "summary";
+  }
+  return "kind";
+}
+
+/** The question of a step (with its buttons). */
+export async function ask(entry: FlowEntry, ctx: FlowCtx): Promise<Reply> {
+  const d = entry.data;
+  switch (entry.step) {
+    case "menu":
+      return MENU_REPLY;
+    case "kind":
+      return { text: TEXT.whatIsIt, buttons: [...KIND_BUTTONS, CANCEL_ROW] };
+    case "p_supplier":
+    case "u_supplier":
+      return { text: TEXT.supplier, buttons: [CANCEL_ROW] };
+    case "p_supplier_name":
+    case "u_supplier_name":
+      return { text: TEXT.supplierName(d.supplierIdno ?? ""), buttons: [CANCEL_ROW] };
+    case "p_amount":
+    case "u_amount":
+      return { text: TEXT.amount, buttons: [CANCEL_ROW] };
+    case "p_number":
+    case "u_number":
+      return { text: TEXT.number, buttons: [CANCEL_ROW] };
+    case "p_date":
+    case "u_date":
+      return {
+        text: TEXT.date,
+        buttons: [
+          [
+            { text: "Сегодня", data: "d:today" },
+            { text: "Вчера", data: "d:yest" },
+          ],
+          CANCEL_ROW,
+        ],
+      };
+    case "p_paid":
+      return {
+        text: TEXT.paid,
+        buttons: [
+          [{ text: "Не оплачена", data: "pay:unpaid" }],
+          [{ text: "Наличными из кассы", data: "pay:till" }],
+          [{ text: "Своими деньгами", data: "pay:own" }],
+          [{ text: "Картой фирмы", data: "pay:card" }],
+          CANCEL_ROW,
+        ],
+      };
+    case "p_photo":
+      return { text: TEXT.photoPaper, buttons: [CANCEL_ROW] };
+    case "u_photo":
+      return { text: TEXT.photoPurchase, buttons: [CANCEL_ROW] };
+    case "c_invoice":
+      return { text: TEXT.clientInvoice, buttons: [CANCEL_ROW] };
+    case "c_method":
+      return {
+        text: TEXT.method,
+        buttons: [
+          [
+            { text: "Наличные", data: "m:cash" },
+            { text: "Карта", data: "m:card" },
+          ],
+          CANCEL_ROW,
+        ],
+      };
+    case "c_bon":
+      return { text: TEXT.bon, buttons: [[{ text: "Без бона", data: "nb" }], CANCEL_ROW] };
+    case "u_source":
+      return {
+        text: TEXT.source,
+        buttons: [
+          [{ text: "Карта фирмы", data: "ps:firm_card" }],
+          [{ text: "Свои деньги", data: "ps:own" }],
+          [{ text: "Касса", data: "ps:till" }],
+          CANCEL_ROW,
+        ],
+      };
+    case "u_invoice": {
+      const name = d.supplierName ?? d.supplierIdno ?? "";
+      const list = d.supplierIdno ? await ctx.lookups.openPurchaseInvoices(d.supplierIdno) : [];
+      const rows: Button[][] = list.map((p) => [
+        { text: cut(`${p.document} · ${dayRu(p.issueDate)} · ${formatLei(p.amount)}`, 60), data: `pi:${p.id}` },
+      ]);
+      rows.push([{ text: "Накладной в программе нет", data: "ni" }], CANCEL_ROW);
+      return { text: list.length ? TEXT.invoicePick(name) : TEXT.invoiceNone(name), buttons: rows };
+    }
+    case "summary":
+      return {
+        text: [TEXT.summary, "", ...summaryLinesRu(entry.kind, d, ctx.senderName, entry.fileIds.length)].join("\n"),
+        buttons: [[{ text: "✅ Отправить на проверку", data: "go" }], CANCEL_ROW],
+      };
+  }
+}
+
+/** Sets the next step and returns its question. */
+async function advance(entry: FlowEntry, ctx: FlowCtx, before: Reply[] = []): Promise<FlowResult> {
+  const next: FlowEntry = { ...entry, step: nextStep(entry.kind, entry.data, entry.fileIds.length) };
+  return { next, replies: [...before, await ask(next, ctx)] };
+}
+
+function newEntry(ctx: FlowCtx, kind: TgKind | null, fileIds: string[] = [], mediaGroupId?: string | null): FlowEntry {
+  const data: TgData = { senderIsOwner: ctx.senderIsOwner };
+  if (mediaGroupId) data.mediaGroupId = mediaGroupId;
+  return { kind, status: "draft", step: kind ? nextStep(kind, data, fileIds.length) : "kind", data, fileIds };
+}
+
+// ── Step ────────────────────────────────────────────────────────────────────
+
+export async function step(entry: FlowEntry | null, event: FlowEvent, ctx: FlowCtx): Promise<FlowResult> {
+  if (event.type === "command") {
+    if (event.command === "help") {
+      return { next: entry, replies: [{ text: TEXT.help }, entry ? await ask(entry, ctx) : MENU_REPLY] };
+    }
+    if (event.command === "cancel") {
+      return { next: entry ? { ...entry, status: "cancelled" } : null, replies: [{ text: TEXT.cancelled }] };
+    }
+    // /start: a fresh menu (an open draft is dropped).
+    return {
+      next: entry ? { ...entry, status: "cancelled" } : null,
+      replies: entry ? [{ text: TEXT.draftCancelled }, MENU_REPLY] : [MENU_REPLY],
+    };
+  }
+
+  if (!entry) return startWithout(event, ctx);
+
+  if (event.type === "callback" && event.data === "x") {
+    return { next: { ...entry, status: "cancelled" }, replies: [{ text: TEXT.cancelled }] };
+  }
+  if (event.type === "file") return addFile(entry, event.fileId, event.mediaGroupId ?? null, ctx);
+  if (event.type === "bad_file") {
+    return { next: entry, replies: [{ text: event.reason === "size" ? TEXT.badFileSize : TEXT.badFileType }, await ask(entry, ctx)] };
+  }
+  if (event.type === "other") return { next: entry, replies: [{ text: TEXT.other }, await ask(entry, ctx)] };
+  if (event.type === "callback") return onCallback(entry, event.data, ctx);
+  return onText(entry, event.text.trim(), ctx);
+}
+
+async function startWithout(event: FlowEvent, ctx: FlowCtx): Promise<FlowResult> {
+  if (event.type === "file") {
+    const entry = newEntry(ctx, null, [event.fileId], event.mediaGroupId);
+    return { next: entry, replies: [await ask(entry, ctx)] };
+  }
+  if (event.type === "callback") {
+    const kind = KIND_BY_DATA[event.data];
+    if (kind) {
+      const entry = newEntry(ctx, kind);
+      return { next: entry, replies: [await ask(entry, ctx)] };
+    }
+    return { next: null, replies: [{ text: TEXT.staleButton }, MENU_REPLY] };
+  }
+  if (event.type === "bad_file") {
+    return { next: null, replies: [{ text: event.reason === "size" ? TEXT.badFileSize : TEXT.badFileType }, MENU_REPLY] };
+  }
+  return { next: null, replies: [MENU_REPLY] };
+}
+
+async function addFile(entry: FlowEntry, fileId: string, mediaGroupId: string | null, ctx: FlowCtx): Promise<FlowResult> {
+  const sameAlbum = mediaGroupId !== null && entry.data.mediaGroupId === mediaGroupId;
+  if (entry.fileIds.includes(fileId)) return { next: entry, replies: [] };
+  if (entry.fileIds.length >= PAPER_MAX_PHOTOS) {
+    return { next: entry, replies: sameAlbum ? [] : [{ text: TEXT.tooManyPhotos }] };
+  }
+  const data: TgData = { ...entry.data };
+  if (mediaGroupId) data.mediaGroupId = mediaGroupId;
+  else delete data.mediaGroupId;
+  const next: FlowEntry = { ...entry, data, fileIds: [...entry.fileIds, fileId] };
+  if (PHOTO_STEPS.has(entry.step)) return advance(next, ctx);
+  // Album photos after the first one join silently (one question per album).
+  if (sameAlbum) return { next, replies: [] };
+  return { next, replies: [{ text: TEXT.photoAdded(next.fileIds.length) }, await ask(next, ctx)] };
+}
+
+const ownCash = (ctx: FlowCtx) => (ctx.senderIsOwner ? "owner" : "staff") as "owner" | "staff";
+
+async function onCallback(entry: FlowEntry, data: string, ctx: FlowCtx): Promise<FlowResult> {
+  const stale = async () => ({ next: entry, replies: [{ text: TEXT.staleButton }, await ask(entry, ctx)] });
+  const set = (patch: Partial<TgData>, kind?: TgKind) =>
+    advance({ ...entry, kind: kind ?? entry.kind, data: { ...entry.data, ...patch } }, ctx);
+  const s = entry.step;
+  const today = chisinauToday(ctx.now);
+
+  if (data.startsWith("k:")) {
+    const kind = KIND_BY_DATA[data];
+    if (!kind || s !== "kind") return stale();
+    return set({}, kind);
+  }
+  if (data.startsWith("s:")) {
+    const idno = data.slice(2);
+    if ((s !== "p_supplier" && s !== "u_supplier") || !/^\d{13}$/.test(idno)) return stale();
+    const name = await ctx.lookups.supplierName(idno);
+    return set({ supplierIdno: idno, supplierName: name ?? undefined });
+  }
+  if (data === "d:today" || data === "d:yest") {
+    if (s !== "p_date" && s !== "u_date") return stale();
+    return set({ issueDate: data === "d:today" ? today : shiftDay(today, 1) });
+  }
+  if (data.startsWith("pay:")) {
+    if (s !== "p_paid") return stale();
+    const v = data.slice(4);
+    if (v === "unpaid") return set({ payment: "unpaid", cashSource: undefined });
+    if (v === "till") return set({ payment: "cash", cashSource: "till" });
+    if (v === "own") return set({ payment: "cash", cashSource: ownCash(ctx) });
+    if (v === "card") return set({ payment: "card", cashSource: undefined });
+    return stale();
+  }
+  if (data.startsWith("fi:")) {
+    if (s !== "c_invoice") return stale();
+    const inv = await ctx.lookups.openFiscalInvoice(data.slice(3));
+    if (!inv) return { next: entry, replies: [{ text: TEXT.clientInvoiceGone }, await ask(entry, ctx)] };
+    return set({
+      fiscalInvoiceId: inv.id,
+      invoiceNumber: inv.document,
+      buyerName: inv.buyerName ?? undefined,
+      buyerIdno: inv.buyerIdno ?? undefined,
+      amount: inv.amount ?? undefined,
+    });
+  }
+  if (data === "m:cash" || data === "m:card") {
+    if (s !== "c_method") return stale();
+    return set({ method: data === "m:cash" ? "cash" : "card" });
+  }
+  if (data === "nb") {
+    if (s !== "c_bon") return stale();
+    return set({ noBon: true });
+  }
+  if (data.startsWith("ps:")) {
+    const v = data.slice(3);
+    if (s !== "u_source" || (v !== "firm_card" && v !== "own" && v !== "till")) return stale();
+    return set({ paySource: v });
+  }
+  if (data.startsWith("pi:")) {
+    if (s !== "u_invoice") return stale();
+    const inv = await ctx.lookups.openPurchaseInvoice(data.slice(3));
+    if (!inv || inv.supplierIdno !== entry.data.supplierIdno) {
+      return { next: entry, replies: [{ text: TEXT.invoiceGone }, await ask(entry, ctx)] };
+    }
+    return set({
+      purchaseInvoiceId: inv.id,
+      invoiceNumber: inv.document,
+      issueDate: inv.issueDate ?? undefined,
+      amount: inv.amount ?? undefined,
+      noInvoice: undefined,
+      paidDay: today,
+    });
+  }
+  if (data === "ni") {
+    if (s !== "u_invoice") return stale();
+    return set({ noInvoice: true, purchaseInvoiceId: undefined, paidDay: today });
+  }
+  if (data === "go") {
+    if (s !== "summary" || nextStep(entry.kind, entry.data, entry.fileIds.length) !== "summary") return stale();
+    return { next: entry, replies: [], submit: true };
+  }
+  return stale();
+}
+
+async function onText(entry: FlowEntry, text: string, ctx: FlowCtx): Promise<FlowResult> {
+  const s = entry.step;
+  const again = async (msg: string) => ({ next: entry, replies: [{ text: msg }, await ask(entry, ctx)] });
+  const set = (patch: Partial<TgData>) => advance({ ...entry, data: { ...entry.data, ...patch } }, ctx);
+
+  if (PHOTO_STEPS.has(s)) return again(TEXT.sendPhoto);
+  if (BUTTON_STEPS.has(s)) return again(TEXT.useButtons);
+
+  switch (s) {
+    case "menu":
+      return { next: entry, replies: [MENU_REPLY] };
+    case "p_supplier":
+    case "u_supplier": {
+      const idno = parseIdnoText(text);
+      if (idno) {
+        const name = await ctx.lookups.supplierName(idno);
+        return set({ supplierIdno: idno, supplierName: name ?? undefined });
+      }
+      if (text.length < 2) return { next: entry, replies: [{ text: TEXT.supplierShort, buttons: [CANCEL_ROW] }] };
+      const found = (await ctx.lookups.searchSuppliers(text)).slice(0, 6);
+      if (found.length === 0) return { next: entry, replies: [{ text: TEXT.supplierNone(cut(text, 60)), buttons: [CANCEL_ROW] }] };
+      return {
+        next: entry,
+        replies: [
+          {
+            text: TEXT.supplierPick,
+            buttons: [...found.map((f) => [{ text: cut(`${f.name} · ${f.idno}`, 60), data: `s:${f.idno}` }]), CANCEL_ROW],
+          },
+        ],
+      };
+    }
+    case "p_supplier_name":
+    case "u_supplier_name": {
+      const name = text.replace(/\s+/g, " ").trim();
+      if (name.length < 2 || name.length > 200) return again(TEXT.supplierNameBad);
+      return set({ supplierName: name });
+    }
+    case "p_amount":
+    case "u_amount": {
+      const n = parseAmountText(text);
+      if (n == null) return again(TEXT.amountBad);
+      return set(s === "p_amount" ? { totalAmount: n } : { amount: n });
+    }
+    case "p_number":
+    case "u_number": {
+      const parsed = parsePaperInvoiceNumber(text);
+      if (!parsed.ok) return again(PAPER_ERROR_TEXT[numberErrorCode(parsed.error)]);
+      return set({ number: text.replace(/\s+/g, " ").trim().slice(0, 60) });
+    }
+    case "p_date":
+    case "u_date": {
+      const r = parseDayText(text, ctx.now);
+      if (!r.ok) return again(r.error === "future" ? TEXT.dateFuture : TEXT.dateBad);
+      return set({ issueDate: r.day });
+    }
+    case "c_invoice": {
+      if (text.length < 3) return { next: entry, replies: [{ text: TEXT.clientInvoiceShort, buttons: [CANCEL_ROW] }] };
+      const found = (await ctx.lookups.searchOpenFiscalInvoices(text)).slice(0, 6);
+      if (found.length === 0) {
+        return { next: entry, replies: [{ text: TEXT.clientInvoiceNone(cut(text, 60)), buttons: [CANCEL_ROW] }] };
+      }
+      return {
+        next: entry,
+        replies: [
+          {
+            text: TEXT.clientInvoicePick,
+            buttons: [
+              ...found.map((f) => [
+                { text: cut(`${f.document} · ${cut(f.buyerName ?? "—", 24)} · ${formatLei(f.amount)}`, 60), data: `fi:${f.id}` },
+              ]),
+              CANCEL_ROW,
+            ],
+          },
+        ],
+      };
+    }
+    default:
+      return { next: entry, replies: [await ask(entry, ctx)] };
+  }
+}

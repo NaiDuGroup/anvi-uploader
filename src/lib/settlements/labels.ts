@@ -387,7 +387,7 @@ const RU: SettlementLabels = {
   paidByReceipt: (m) => `в т.ч. на месте (B/f) ${m}`,
   paidByCash: (m) => `в т.ч. наличными ${m}`,
   cashOutText: (source, note) =>
-    [`наличными (${source === "till" ? "из кассы" : source === "owner" ? "лично владелец" : "источник не известен"})`, typeof note === "string" ? note.trim() : null]
+    [`наличными (${source === "till" ? "из кассы" : source === "owner" ? "лично владелец" : source === "staff" ? "свои деньги сотрудника" : "источник не известен"})`, typeof note === "string" ? note.trim() : null]
       .filter(Boolean)
       .join(" · "),
   receiptOutText: (ref, method) =>
@@ -638,7 +638,7 @@ const RO: SettlementLabels = {
   paidByReceipt: (m) => `inclusiv pe loc (B/f) ${m}`,
   paidByCash: (m) => `inclusiv în numerar ${m}`,
   cashOutText: (source, note) =>
-    [`în numerar (${source === "till" ? "din casă" : source === "owner" ? "personal proprietarul" : "sursă necunoscută"})`, typeof note === "string" ? note.trim() : null]
+    [`în numerar (${source === "till" ? "din casă" : source === "owner" ? "personal proprietarul" : source === "staff" ? "banii angajatului" : "sursă necunoscută"})`, typeof note === "string" ? note.trim() : null]
       .filter(Boolean)
       .join(" · "),
   receiptOutText: (ref, method) =>
@@ -888,7 +888,7 @@ const EN: SettlementLabels = {
   paidByReceipt: (m) => `incl. on the spot (B/f) ${m}`,
   paidByCash: (m) => `incl. in cash ${m}`,
   cashOutText: (source, note) =>
-    [`in cash (${source === "till" ? "from the till" : source === "owner" ? "owner personally" : "source unknown"})`, typeof note === "string" ? note.trim() : null]
+    [`in cash (${source === "till" ? "from the till" : source === "owner" ? "owner personally" : source === "staff" ? "employee's own money" : "source unknown"})`, typeof note === "string" ? note.trim() : null]
       .filter(Boolean)
       .join(" · "),
   receiptOutText: (ref, method) =>

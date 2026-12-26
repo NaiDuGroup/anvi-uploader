@@ -11,6 +11,7 @@ import { BOOKKEEPING_ROUTES as R, firmCardHref } from "@/lib/bookkeeping/nav";
 import type { TodayOverdueItem, TodayResponse } from "@/lib/bookkeeping/debtBook";
 import { getReminderLabels } from "@/lib/bookkeeping/reminderLabels";
 import { getSupplierPaymentLabels } from "@/lib/bookkeeping/supplierPaymentLabels";
+import { getTelegramBookLabels } from "@/lib/telegramBook/labels";
 import { canSendDebtReminders, isAccountant } from "@/lib/roles";
 import { cn } from "@/lib/utils";
 import ReconciliationPageClient from "../ReconciliationPageClient";
@@ -40,6 +41,11 @@ export default function TodayPageClient({ role }: { role: string }) {
     revalidateOnFocus: false,
     keepPreviousData: true,
   });
+  /** «Из Telegram на проверке: N» (own small call: the morning list stays one settlements load). */
+  const { data: tg } = useSWR<{ pendingCount: number }>("/api/admin/bookkeeping/telegram?count=1", fetcher, {
+    revalidateOnFocus: false,
+  });
+  const tgPending = tg?.pendingCount ?? 0;
   /** `?payer=` (from «Деньги без фактуры»): the queue stays open even when nothing waits. */
   const payerMode = Boolean(useSearchParams()?.get("payer"));
   useEffect(() => {
@@ -56,6 +62,15 @@ export default function TodayPageClient({ role }: { role: string }) {
 
   return (
     <div className="space-y-4">
+      {tgPending > 0 ? (
+        <Link
+          href={R.docsTelegram}
+          className="flex min-h-11 items-center justify-between gap-2 rounded-xl border border-sky-200 bg-sky-50/60 px-3 py-2 text-sm font-medium text-sky-900 hover:bg-sky-50"
+        >
+          <span>{getTelegramBookLabels(locale).todayLine(tgPending)}</span>
+          <span aria-hidden>→</span>
+        </Link>
+      ) : null}
       <div className="grid grid-cols-1 gap-2 min-[420px]:grid-cols-3">
         <Link href={R.clients} className="block">
           <StatTile
