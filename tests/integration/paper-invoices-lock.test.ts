@@ -16,7 +16,12 @@ const shouldRun = Boolean(process.env.TEST_BASE_URL ?? process.env.PLAYWRIGHT_BA
 const RUN = randomUUID().slice(0, 8);
 const SUPPLIER = `78${Date.now().toString().slice(-11)}`;
 const NUM = Date.now().toString().slice(-6);
-const PHOTO = `paper-invoices/${SUPPLIER}/it-${RUN}.png`;
+/** 1×1 transparent PNG, uploaded once through «…/paper/photos» (only uploaded keys are accepted). */
+const PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
+  "base64",
+);
+let PHOTO = "";
 
 describe.skipIf(!shouldRun)("integration: paper invoice lock + partial PATCH", () => {
   let cookie = "";
@@ -53,6 +58,17 @@ describe.skipIf(!shouldRun)("integration: paper invoice lock + partial PATCH", (
 
   beforeAll(async () => {
     cookie = (await login(TEST_SUPERADMIN.name, TEST_SUPERADMIN.password)).cookie;
+    const pre = await call("POST", "/api/admin/purchase-invoices/paper/photos", {
+      idno: SUPPLIER,
+      fileName: `it-${RUN}.png`,
+      contentType: "image/png",
+      size: PNG.byteLength,
+    });
+    expect(pre.status).toBe(200);
+    const up = (await pre.json()) as { uploadUrl: string; fileKey: string; contentType: string };
+    const put = await fetch(up.uploadUrl, { method: "PUT", body: PNG, headers: { "Content-Type": up.contentType } });
+    expect(put.ok).toBe(true);
+    PHOTO = up.fileKey;
     const st = await prisma.bankStatement.create({ data: { fileName: `it-paper-lock-${RUN}.csv`, rowCount: 1 } });
     statementId = st.id;
     const tx = await prisma.bankTransaction.create({

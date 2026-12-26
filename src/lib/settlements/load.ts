@@ -57,6 +57,7 @@ import {
   type SettlementPeriod,
   type SettlementsResponse,
 } from "./types";
+import { purchaseDocument } from "@/lib/purchasing/purchaseDocument";
 
 /** Purchase documents that count: same live set as sales (no draft / rejected / cancelled). */
 export const PURCHASE_BALANCE_STATUSES: readonly number[] = ISSUED_EFACTURA_STATUSES;
@@ -140,7 +141,7 @@ export function toSettlementPurchase(p: PurchaseRow): SettlementPurchase {
     supplierName: p.supplierName,
     totalAmount: num(p.totalAmount),
     issueDate: p.issueDate,
-    document: `${p.seria}${p.number}`,
+    document: purchaseDocument(p.seria, p.number),
     receipt: p.receiptSettledAt
       ? { ref: p.receiptRef, method: p.receiptMethod, date: p.receiptSettledAt }
       : null,
@@ -287,7 +288,7 @@ async function loadBankSettledInvoiceKeys(cardDebitIds: ReadonlySet<string>): Pr
     const keys = new Set<string>();
     for (const r of rows) {
       if (cardDebitIds.has(r.bankTransactionId) || !r.purchaseInvoice.supplierIdno) continue;
-      keys.add(`${r.purchaseInvoice.supplierIdno}|${r.purchaseInvoice.seria}${r.purchaseInvoice.number}`);
+      keys.add(`${r.purchaseInvoice.supplierIdno}|${purchaseDocument(r.purchaseInvoice.seria, r.purchaseInvoice.number)}`);
     }
     return keys;
   } catch {
@@ -862,7 +863,7 @@ export async function loadSettlementLedger(
     raw.push({
       kind: "purchase_invoice",
       date,
-      document: `${p.seria}${p.number}`,
+      document: purchaseDocument(p.seria, p.number),
       description: null,
       amount: -num(p.totalAmount),
       side: "purchase",
@@ -911,7 +912,7 @@ export async function loadSettlementLedger(
       p.receiptSettledAt
         ? [
             {
-              document: `${p.seria}${p.number}`,
+              document: purchaseDocument(p.seria, p.number),
               supplierIdno: idno,
               amount: num(p.totalAmount),
               date: p.receiptSettledAt,
@@ -948,7 +949,7 @@ export async function loadSettlementLedger(
     raw.push({
       kind: "cash_out",
       date,
-      document: `${p.seria}${p.number}`,
+      document: purchaseDocument(p.seria, p.number),
       description: p.cashNote?.trim() || null,
       amount,
       cashSource: p.cashSource,

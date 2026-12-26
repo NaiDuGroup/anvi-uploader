@@ -10,17 +10,17 @@
 import { z } from "zod";
 import { EFACTURA_STATUS } from "@/lib/efactura/types";
 import { CASH_SOURCES } from "@/lib/settlements/cashPaid";
-import { IDNO_PATTERN } from "@/lib/settlements/http";
 import { isSafeKeyPath } from "@/lib/uploads/keyPath";
+import { dayKeyOf } from "@/lib/shop/report/period";
+import { FREE_PAPER_SERIA, purchaseDocument, visibleNumber } from "./purchaseDocument";
+
+export { FREE_PAPER_SERIA } from "./purchaseDocument";
 
 export const PAPER_SOURCE = "paper";
 export const EFACTURA_SOURCE = "efactura";
 
 /** Stored e-Factura status of a paper row: «accepted by buyer», a member of every live set. */
 export const PAPER_EFACTURA_STATUS: number = EFACTURA_STATUS.ACCEPTED_BUYER;
-
-/** Seria of a paper invoice whose number is not «3 letters + 7 digits» (free text). */
-export const FREE_PAPER_SERIA = "BF";
 
 /** Uploads-bucket prefix of the photos: outside `uploads/` and `layouts/`, so never expired. */
 export const PAPER_PHOTO_PREFIX = "paper-invoices/";
@@ -69,14 +69,26 @@ export function parsePaperInvoiceNumber(raw: string): ParsedPaperNumber {
   return { ok: true, seria: FREE_PAPER_SERIA, number: free, kind: "free" };
 }
 
-/** «AAX0546002» → «AAX0546002»; seria + number as everywhere else (`${seria}${number}`). */
+/**
+ * The number as people see it: «AAX0546002», a free one as typed («12/45»), never the
+ * internal «BF» seria or «#2» tail (see `purchaseDocument`).
+ */
 export function paperDocument(seria: string, number: string): string {
-  return `${seria}${number}`;
+  return purchaseDocument(seria, number);
 }
 
-/** Comparable document key: case, spaces and separators do not matter. */
+/**
+ * Comparable document key of the visible number: case, spaces, separators and the
+ * internal tail do not matter («AAX 0546002», «AAX0546002#2» → «AAX0546002»).
+ */
 export function documentKey(seria: string, number: string): string {
-  return `${seria}${number}`.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  return purchaseDocument(seria, number).toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
+
+/** The internal number of a repeat: «0546002», «0546002#2», «0546002#3»… */
+export function repeatNumber(number: string, n: number): string {
+  const base = visibleNumber(number);
+  return n <= 1 ? base : `${base}#${n}`;
 }
 
 // ── VAT ─────────────────────────────────────────────────────────────────────
@@ -137,24 +149,46 @@ export function parseDay(raw: string): Date | null {
   return Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== raw ? null : d;
 }
 
+/** A paper invoice is Moldovan: the supplier IDNO is 13 digits (as the form hint says). */
+export const PAPER_IDNO_PATTERN = /^\d{13}$/;
+
+/** «Сегодня» in Chișinău, YYYY-MM-DD. */
+export function chisinauToday(now: Date = new Date()): string {
+  return dayKeyOf(now);
+}
+
+/** A day after today (Chișinău) — an invoice or a payment cannot be dated in the future. */
+export function isFutureDay(day: string, now: Date = new Date()): boolean {
+  return day > chisinauToday(now);
+}
+
+/**
+ * Key of a photo uploaded through `POST …/paper/photos` (or the multipart API):
+ * `paper-invoices/<idno|unknown>/<ms>-<8 chars>-<name>.<ext>` (see `buildPaperPhotoKey`).
+ */
+const PHOTO_KEY_RE = /^paper-invoices\/[0-9A-Za-z]{1,20}\/\d{10,16}-[A-Za-z0-9_-]{8}-[A-Za-z0-9_-]{1,60}\.(?:jpg|png|webp|heic|heif|pdf)$/;
+
 export function isPaperPhotoKey(key: string): boolean {
-  return key.startsWith(PAPER_PHOTO_PREFIX) && key.length <= 400 && isSafeKeyPath(key);
+  return key.length <= 400 && key.startsWith(PAPER_PHOTO_PREFIX) && isSafeKeyPath(key) && PHOTO_KEY_RE.test(key);
 }
 
 const MONEY = z.coerce.number().finite();
 
+/** A day not after today (Chișinău): «future_day» otherwise. */
+const PAST_DAY = DAY.refine((s) => !isFutureDay(s), { message: "future_day" });
+
 export const paperPaymentSchema = z.discriminatedUnion("mode", [
   z.object({ mode: z.literal("unpaid") }),
-  z.object({ mode: z.literal("cash"), source: z.enum(CASH_SOURCES).default("unknown"), paidAt: DAY.nullish() }),
-  z.object({ mode: z.literal("card"), paidAt: DAY.nullish() }),
+  z.object({ mode: z.literal("cash"), source: z.enum(CASH_SOURCES).default("unknown"), paidAt: PAST_DAY.nullish() }),
+  z.object({ mode: z.literal("card"), paidAt: PAST_DAY.nullish() }),
 ]);
 export type PaperPaymentInput = z.infer<typeof paperPaymentSchema>;
 
 export const paperInvoiceInputSchema = z.object({
-  supplierIdno: z.string().trim().regex(IDNO_PATTERN),
+  supplierIdno: z.string().trim().regex(PAPER_IDNO_PATTERN, { message: "invalid_idno" }),
   supplierName: z.string().trim().min(1).max(200),
   number: z.string().trim().min(1).max(60),
-  issueDate: DAY,
+  issueDate: PAST_DAY,
   totalAmount: MONEY.refine((n) => n > 0 && n < 100_000_000, { message: "invalid_total" }),
   vatMode: z.enum(PAPER_VAT_MODES),
   vatAmount: MONEY.nullish(),
@@ -328,6 +362,9 @@ export function findDuplicateWarnings(
 
 export const PAPER_ERROR_TEXT = {
   invalid_body: "Проверьте поля: номер, дата, сумма, НДС и хотя бы одно фото",
+  future_day: "Дата не может быть позже сегодняшнего дня",
+  invalid_idno: "IDNO поставщика — 13 цифр",
+  invalid_photo_key: "Фото не найдено: загрузите его ещё раз через форму накладной",
   number_empty: "Укажите номер накладной",
   efactura_number: "Это номер e-Factura — такая фактура придёт сама из e-Factura, вводить её не нужно",
   number_too_long: "Номер слишком длинный (до 40 знаков)",

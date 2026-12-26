@@ -12,6 +12,7 @@ import type { Locale } from "@/lib/i18n/types";
 import { cn } from "@/lib/utils";
 import { QuestionFormDialog, QuestionNoteDialog, TEXTAREA_CLASS } from "./QuestionDialogs";
 import { QUESTIONS_API, revalidateQuestions, sendJson } from "./questionsApi";
+import { purchaseDocument } from "@/lib/purchasing/purchaseDocument";
 
 const STATUS_TONE: Record<QuestionStatus, string> = {
   open: "bg-amber-50 text-amber-800 ring-amber-200",
@@ -195,8 +196,8 @@ export function QuestionCard({
                     className="inline-flex min-h-10 items-center gap-1 break-words text-amber-800 underline-offset-2 hover:underline md:min-h-0"
                   >
                     <ExternalLink className="h-3.5 w-3.5 shrink-0" />
-                    {L.purchaseInvoice} {q.purchaseInvoice.seria}
-                    {q.purchaseInvoice.number}, {formatShortDate(q.purchaseInvoice.issueDate)}
+                    {L.purchaseInvoice} {purchaseDocument(q.purchaseInvoice.seria, q.purchaseInvoice.number)},{" "}
+                    {formatShortDate(q.purchaseInvoice.issueDate)}
                     {q.purchaseInvoice.total != null ? `, ${money(q.purchaseInvoice.total, "MDL")}` : ""}
                   </Link>
                 </li>

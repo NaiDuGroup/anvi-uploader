@@ -26,6 +26,7 @@
  * Amounts are integer cents inside; never more than the payment or the
  * invoice's open amount is allocated.
  */
+import { FREE_PAPER_SERIA, purchaseDocument, visibleNumber } from "@/lib/purchasing/purchaseDocument";
 
 const DAY_MS = 86_400_000;
 
@@ -104,8 +105,9 @@ export function mayAutoConfirm(s: Pick<SmSuggestion, "autoConfirm" | "signal">, 
   return mode === "all" || s.signal === "cited";
 }
 
+/** The number as people see it (a paper invoice's internal «BF» seria / «#2» tail hidden). */
 export const invoiceDocument = (inv: Pick<SmInvoice, "seria" | "number">): string =>
-  `${inv.seria}${inv.number}`;
+  purchaseDocument(inv.seria, inv.number);
 
 function stripZeros(s: string): string {
   const t = s.replace(/^0+/, "");
@@ -170,8 +172,8 @@ const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 
 /** True when the purpose cites this invoice (series + number, long number, or keyword + number). */
 export function isInvoiceCited(inv: Pick<SmInvoice, "seria" | "number">, refs: CitedRefs): boolean {
-  const seria = fold(inv.seria).replace(/[^A-Z0-9]/g, "");
-  const number = inv.number.replace(/\s+/g, "");
+  const seria = inv.seria === FREE_PAPER_SERIA ? "" : fold(inv.seria).replace(/[^A-Z0-9]/g, "");
+  const number = visibleNumber(inv.number).replace(/\s+/g, "");
   const stripped = stripZeros(number);
   if (seria && number && new RegExp(`${escapeRe(seria)}${escapeRe(number)}(?!\\d)`).test(refs.compact)) return true;
   if (seria && stripped.length >= 3 && new RegExp(`${escapeRe(seria)}0*${escapeRe(stripped)}(?!\\d)`).test(refs.compact)) {
@@ -264,7 +266,7 @@ export function extractInvoiceRefs(purpose: string | null | undefined): InvoiceR
   return { seriesRefs, groups, dates };
 }
 
-const digitsOf = (inv: Pick<SmInvoice, "number">): string => inv.number.replace(/\s+/g, "");
+const digitsOf = (inv: Pick<SmInvoice, "number">): string => visibleNumber(inv.number).replace(/\s+/g, "");
 const seriesOf = (inv: Pick<SmInvoice, "seria">): string => fold(inv.seria).replace(/[^A-Z0-9]/g, "");
 
 export interface SeriesHit {

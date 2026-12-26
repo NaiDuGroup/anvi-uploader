@@ -13,13 +13,14 @@ import { Prisma } from "@prisma/client";
 import { nanoid } from "nanoid";
 import { prisma } from "@/lib/prisma";
 import { writeAudit, type AuditActor } from "@/lib/settlements/audit";
-import { isLocalObjectStorage, putObjectBuffer } from "@/lib/r2";
-import { saveLocalFile } from "@/lib/local-storage";
+import { getObjectMeta, isLocalObjectStorage, putObjectBuffer } from "@/lib/r2";
+import { saveLocalFile, statLocalFile } from "@/lib/local-storage";
 import { PurchaseInvoiceStatus } from "./types";
 import { ACTIVE_ORDER_STATUSES } from "@/lib/bookkeeping/supplierPayments";
 import {
   buildPaperPhotoKey,
   computePaperVat,
+  documentKey,
   findDuplicateWarnings,
   numberErrorCode,
   paperDocument,
@@ -27,6 +28,7 @@ import {
   paperPaymentModeOf,
   parseDay,
   parsePaperInvoiceNumber,
+  repeatNumber,
   PAPER_CARD_RECEIPT_REF,
   PAPER_EFACTURA_STATUS,
   PAPER_ERROR_TEXT,
@@ -254,25 +256,58 @@ function vatOrThrow(total: number, mode: PaperVatMode, typed: number | null | un
   return v;
 }
 
-/** Free-text numbers may repeat between suppliers: the second one gets «-<last 4 of IDNO>». */
+/**
+ * Internal number to store, unique with the seria. The visible number never changes:
+ * a repeat gets an internal tail «#2», «#3»… (see `purchaseDocument`), so
+ * - a free-text number may repeat between suppliers («12/45» at two suppliers);
+ * - the same supplier's same number is saved on «Всё равно сохранить» (`force`).
+ * A standard number («3 letters + 7 digits» is a printed blank) taken by another
+ * supplier is refused: that is a typo, not a second invoice.
+ */
 async function uniqueNumber(
   seria: string,
   number: string,
   kind: "standard" | "free",
   idno: string,
   excludeId: string | null,
+  force: boolean,
 ): Promise<string> {
-  const taken = await prisma.purchaseInvoice.findUnique({
-    where: { seria_number: { seria, number } },
-    select: { id: true, supplierIdno: true },
+  const rows = await prisma.purchaseInvoice.findMany({
+    where: { seria, OR: [{ number }, { number: { startsWith: `${number}#` } }] },
+    select: { id: true, number: true, supplierIdno: true },
   });
-  if (!taken || taken.id === excludeId) return number;
-  if (taken.supplierIdno === idno) return number; // same supplier: the duplicate guard reports it
-  if (kind === "standard") throw new PaperInvoiceError("number_taken", 409);
-  const alt = `${number}-${idno.slice(-4)}`;
-  const again = await prisma.purchaseInvoice.findUnique({ where: { seria_number: { seria, number: alt } }, select: { id: true } });
-  if (again && again.id !== excludeId) throw new PaperInvoiceError("number_taken", 409);
-  return alt;
+  const taken = rows.filter((r) => r.id !== excludeId && repeatNumber(r.number, 1) === number);
+  if (taken.length === 0) return number;
+  if (kind === "standard" && taken.some((r) => r.supplierIdno !== idno)) throw new PaperInvoiceError("number_taken", 409);
+  // The same supplier's number again: only on purpose (the duplicate guard asked first).
+  if (!force && taken.some((r) => r.supplierIdno === idno)) throw new PaperInvoiceError("duplicate", 409);
+  const used = new Set(taken.map((r) => r.number));
+  for (let n = 1; n <= 99; n++) {
+    const candidate = repeatNumber(number, n);
+    if (!used.has(candidate)) return candidate;
+  }
+  throw new PaperInvoiceError("number_taken", 409);
+}
+
+/**
+ * Photo keys of a create / edit: uploaded through `POST …/paper/photos` (key format,
+ * checked by the schema) and really in storage. Keys already on the row are not
+ * checked again. One HEAD per new key (at most 10).
+ */
+async function assertPhotosStored(keys: readonly string[], known: readonly string[] = []): Promise<void> {
+  const fresh = [...new Set(keys)].filter((k) => !known.includes(k));
+  const found = await Promise.all(
+    fresh.map(async (k) => {
+      try {
+        return isLocalObjectStorage() ? (await statLocalFile(k)) !== null : (await getObjectMeta(k)) !== null;
+      } catch (error) {
+        // Storage not answering: do not block the entry (the format was checked).
+        console.error("paper invoice photo check:", error);
+        return true;
+      }
+    }),
+  );
+  if (found.some((ok) => !ok)) throw new PaperInvoiceError("invalid_photo_key", 400);
 }
 
 /** Same supplier's invoices that look like this one (any source). */
@@ -338,11 +373,9 @@ export async function createPaperInvoice(
     issueDate,
   });
   if (warnings.length > 0 && !input.force) throw new PaperInvoiceError("duplicate", 409, warnings);
-  if (warnings.some((w) => w.kind === "same_number" && w.document === paperDocument(parsed.seria, parsed.number))) {
-    // Exactly the same document of this supplier exists: the unique key forbids a second row.
-    throw new PaperInvoiceError("duplicate", 409, warnings);
-  }
-  const number = await uniqueNumber(parsed.seria, parsed.number, parsed.kind, idno, null);
+  // «Всё равно сохранить» on the same number: saved under an internal tail («#2»), shown as typed.
+  const number = await uniqueNumber(parsed.seria, parsed.number, parsed.kind, idno, null, input.force === true);
+  await assertPhotosStored(input.photoKeys);
 
   const now = new Date();
   let row: DtoRow;
@@ -440,22 +473,33 @@ export async function updatePaperInvoice(
 
   let seria = before.seria;
   let number = before.number;
-  if (patch.number !== undefined) {
-    const parsed = numberOrThrow(patch.number);
-    if (paperDocument(parsed.seria, parsed.number) !== paperDocument(before.seria, before.number) || idno !== before.supplierIdno) {
-      seria = parsed.seria;
-      number = await uniqueNumber(parsed.seria, parsed.number, parsed.kind, idno, id);
+  let renumber: { seria: string; number: string; kind: "standard" | "free" } | null = null;
+  if (patch.number !== undefined || idno !== before.supplierIdno) {
+    const parsed = numberOrThrow(patch.number ?? paperDocument(before.seria, before.number));
+    if (documentKey(parsed.seria, parsed.number) !== documentKey(before.seria, before.number) || idno !== before.supplierIdno) {
+      renumber = parsed;
     }
   }
 
-  const warnings = await findPaperDuplicates({ supplierIdno: idno, seria, number, totalAmount: total, issueDate, excludeId: id });
+  const warnings = await findPaperDuplicates({
+    supplierIdno: idno,
+    seria: renumber?.seria ?? seria,
+    number: renumber?.number ?? number,
+    totalAmount: total,
+    issueDate,
+    excludeId: id,
+  });
   const changedKey =
+    renumber !== null ||
     idno !== before.supplierIdno ||
-    seria !== before.seria ||
-    number !== before.number ||
     Math.round(total * 100) !== Math.round((num(before.totalAmount) ?? 0) * 100) ||
     issueDate.getTime() !== before.issueDate?.getTime();
   if (changedKey && warnings.length > 0 && !patch.force) throw new PaperInvoiceError("duplicate", 409, warnings);
+  if (renumber) {
+    seria = renumber.seria;
+    number = await uniqueNumber(renumber.seria, renumber.number, renumber.kind, idno, id, patch.force === true);
+  }
+  if (patch.photoKeys) await assertPhotosStored(patch.photoKeys, before.paperPhotoKeys);
 
   const live = before.paymentAllocations.filter((a) => a.status === "confirmed" && !a.staleReason);
   const now = new Date();

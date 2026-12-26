@@ -12,6 +12,7 @@ import { computeSettlementsReportFull } from "./load";
 import { buildSupplierContexts, loadSupplierAllocations } from "./supplierMatchLoad";
 import type { CheckSignal, SettlementChecks, SettlementsResponse } from "./types";
 import { loadSupplierTermDays } from "./paymentTermLoad";
+import { purchaseDocument } from "@/lib/purchasing/purchaseDocument";
 
 const num = (d: unknown): number | null => (d == null ? null : Number(d));
 
@@ -113,7 +114,7 @@ async function buildChecks(
     })),
     vatPurchases: internals.purchases.map((p) => ({
       id: p.id,
-      document: `${p.seria}${p.number}`,
+      document: purchaseDocument(p.seria, p.number),
       idno: p.supplierIdno,
       total: Number(p.totalAmount ?? 0),
       vat: num(p.vatAmount),

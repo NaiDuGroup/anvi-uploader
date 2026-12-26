@@ -42,13 +42,20 @@ export async function requirePaperReader(): Promise<{ user: User } | { response:
   return { user };
 }
 
+/** The most precise code of a validation error (future date, IDNO, photo key), else «invalid_body». */
+export function zodPaperErrorCode(error: ZodError): PaperErrorCode {
+  const messages = new Set(error.issues.map((i) => i.message));
+  for (const code of ["future_day", "invalid_idno", "invalid_photo_key"] as const) if (messages.has(code)) return code;
+  return "invalid_body";
+}
+
 /** Any thrown error → a JSON answer (Russian `message` for the toast). */
 export function handlePaperError(error: unknown, where: string): NextResponse {
   if (error instanceof PaperInvoiceError) {
     return errorResponse(error.code, error.status, error.warnings.length ? { warnings: error.warnings } : {});
   }
   if (error instanceof ZodError) {
-    return errorResponse("invalid_body", 400, { details: error.flatten() });
+    return errorResponse(zodPaperErrorCode(error), 400, { details: error.flatten() });
   }
   console.error(`${where}:`, error);
   return errorResponse("failed", 500);

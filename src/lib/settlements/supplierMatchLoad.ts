@@ -53,6 +53,7 @@ import { isBeforeStart, type Cutover } from "./cutover";
 import { loadCutover } from "./cutoverLoad";
 import { isPaperSource } from "@/lib/purchasing/paperInvoiceCore";
 import { loadPaperInvoices, type PaperInvoiceDto } from "@/lib/purchasing/paperInvoices";
+import { purchaseDocument } from "@/lib/purchasing/purchaseDocument";
 
 const num = (d: Prisma.Decimal | number | null | undefined): number => (d == null ? 0 : Number(d));
 const cents = (n: number): number => Math.round(n * 100);
@@ -264,7 +265,7 @@ export async function loadSupplierAllocations(
     confirmedAt: r.confirmedAt,
     createdAt: r.createdAt,
     staleReason: asStale(r.staleReason),
-    invoiceDocument: r.purchaseInvoice ? `${r.purchaseInvoice.seria}${r.purchaseInvoice.number}` : null,
+    invoiceDocument: r.purchaseInvoice ? purchaseDocument(r.purchaseInvoice.seria, r.purchaseInvoice.number) : null,
     invoiceIdno: r.purchaseInvoice?.supplierIdno ?? null,
   }));
 }
@@ -378,7 +379,7 @@ export function buildSupplierContexts(
       id: p.id,
       seria: p.seria,
       number: p.number,
-      document: `${p.seria}${p.number}`,
+      document: purchaseDocument(p.seria, p.number),
       total: num(p.totalAmount),
       issueDate: p.issueDate,
       paidOnSpot: keptReceipts.has(p.id) || paidInCash,
@@ -1234,7 +1235,7 @@ export async function confirmSupplierAllocations(ids: string[], actor: AuditActo
         counterpartyIdno: r.purchaseInvoice.supplierIdno,
         amount,
         details: {
-          document: `${r.purchaseInvoice.seria}${r.purchaseInvoice.number}`,
+          document: purchaseDocument(r.purchaseInvoice.seria, r.purchaseInvoice.number),
           bankTransactionId: r.bankTransactionId,
           confidence: r.confidence,
           reason: r.reason,
@@ -1281,7 +1282,7 @@ export async function rejectSupplierAllocations(ids: string[], actor: AuditActor
       counterpartyIdno: r.purchaseInvoice.supplierIdno,
       amount: num(r.amount),
       details: {
-        document: `${r.purchaseInvoice.seria}${r.purchaseInvoice.number}`,
+        document: purchaseDocument(r.purchaseInvoice.seria, r.purchaseInvoice.number),
         bankTransactionId: r.bankTransactionId,
         confidence: r.confidence,
         reason: r.reason,
@@ -1408,7 +1409,7 @@ export async function manualSupplierAllocate(
         entityId: inv.id,
         counterpartyIdno: inv.supplierIdno ?? tx.counterpartyIdno,
         amount,
-        details: { document: `${inv.seria}${inv.number}`, bankTransactionId: tx.id, paymentDocument: tx.documentNumber },
+        details: { document: purchaseDocument(inv.seria, inv.number), bankTransactionId: tx.id, paymentDocument: tx.documentNumber },
       });
     }
     if (done > 0) {
@@ -1443,7 +1444,7 @@ export async function undoSupplierAllocation(id: string, actor: AuditActor | nul
     counterpartyIdno: row.purchaseInvoice.supplierIdno,
     amount: num(row.amount),
     details: {
-      document: `${row.purchaseInvoice.seria}${row.purchaseInvoice.number}`,
+      document: purchaseDocument(row.purchaseInvoice.seria, row.purchaseInvoice.number),
       bankTransactionId: row.bankTransactionId,
       previousStatus: row.status,
     },

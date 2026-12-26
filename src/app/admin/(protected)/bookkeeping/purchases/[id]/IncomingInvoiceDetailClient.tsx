@@ -31,6 +31,7 @@ import {
 import { readOnlyTitle, useBookkeepingReadOnly } from "@/app/admin/_components/bookkeeping/readOnly";
 import { PaperChips, PaperInvoiceActions } from "@/app/admin/_components/bookkeeping/PaperInvoice";
 import { useRouter } from "next/navigation";
+import { purchaseDocumentSpaced } from "@/lib/purchasing/purchaseDocument";
 
 type Props = { invoiceId: string };
 
@@ -214,7 +215,7 @@ export default function IncomingInvoiceDetailClient({ invoiceId }: Props) {
       <div className="mb-6 flex flex-wrap items-start justify-between gap-4 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm md:p-5">
         <div className="min-w-0">
           <h1 className="text-xl font-bold text-gray-900">
-            {invoice.seria} {invoice.number}
+            {purchaseDocumentSpaced(invoice.seria, invoice.number)}
           </h1>
           <p className="mt-1 text-sm text-gray-700">
             {invoice.supplierName ?? "—"}

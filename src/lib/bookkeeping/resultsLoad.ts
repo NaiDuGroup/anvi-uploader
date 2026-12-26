@@ -33,6 +33,7 @@ import {
   type ResultsPeriod,
   type ResultsResponse,
 } from "./results";
+import { purchaseDocument } from "@/lib/purchasing/purchaseDocument";
 
 const num = (d: Prisma.Decimal | null | undefined): number => (d == null ? 0 : Number(d));
 
@@ -361,7 +362,7 @@ export async function loadPurchaseDetail(
     .map((p) => ({
       id: p.id,
       date: dayKeyOf(p.issueDate!),
-      document: `${p.seria}${p.number}`,
+      document: purchaseDocument(p.seria, p.number),
       supplierIdno: p.supplierIdno,
       supplierName: p.supplierName?.trim() || null,
       exVat: purchaseExVat(p),

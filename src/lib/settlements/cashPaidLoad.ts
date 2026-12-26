@@ -18,6 +18,7 @@ import { isBeforeStart } from "./cutover";
 import { loadCutover } from "./cutoverLoad";
 import { PURCHASE_BALANCE_STATUSES } from "./load";
 import { ACTIVE_ORDER_STATUSES } from "@/lib/bookkeeping/supplierPayments";
+import { purchaseDocument } from "@/lib/purchasing/purchaseDocument";
 
 const num = (d: Prisma.Decimal | null | undefined): number | null => (d == null ? null : Number(d));
 
@@ -152,7 +153,7 @@ export async function markCashPaid(input: CashMarkInput, actor: AuditActor | nul
           counterpartyIdno: c.supplierIdno,
           amount: total,
           details: {
-            document: `${c.seria}${c.number}`,
+            document: purchaseDocument(c.seria, c.number),
             source: input.source,
             paidAt: paidAt.toISOString(),
             note,
@@ -203,7 +204,7 @@ export async function unmarkCashPaid(
           counterpartyIdno: r.supplierIdno,
           amount: num(r.totalAmount),
           details: {
-            document: `${r.seria}${r.number}`,
+            document: purchaseDocument(r.seria, r.number),
             source: r.cashSource,
             paidAt: r.cashPaidAt?.toISOString() ?? null,
             note: r.cashNote,
@@ -258,7 +259,7 @@ export async function listCashPaid(idno?: string | null): Promise<CashPaidListRe
       idno: r.supplierIdno!,
       name: manualName.get(r.supplierIdno!)?.trim() || r.supplierName,
       id: r.id,
-      document: `${r.seria}${r.number}`,
+      document: purchaseDocument(r.seria, r.number),
       issueDate: r.issueDate?.toISOString() ?? null,
       total: Number(r.totalAmount),
       paidAt: r.cashPaidAt!.toISOString(),

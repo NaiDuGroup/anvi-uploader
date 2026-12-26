@@ -29,6 +29,7 @@ import { PaymentStatusPill } from "@/app/admin/_components/SupplierMatchPanel";
 import { getSettlementExtraLabels } from "@/lib/settlements/checkLabels";
 import { readOnlyTitle, useBookkeepingReadOnly } from "@/app/admin/_components/bookkeeping/readOnly";
 import { AddPaperInvoiceButton, PaperChips } from "@/app/admin/_components/bookkeeping/PaperInvoice";
+import { purchaseDocumentSpaced } from "@/lib/purchasing/purchaseDocument";
 
 enum ListFilter {
   Open = "open",
@@ -252,7 +253,7 @@ export default function IncomingInvoicesPageClient() {
                     <span className="whitespace-nowrap">{formatDate(inv.deliveryDate ?? inv.issueDate, locale)}</span>
                     {" · "}
                     <span className="whitespace-nowrap">
-                      {inv.seria} {inv.number}
+                      {purchaseDocumentSpaced(inv.seria, inv.number)}
                     </span>
                     {inv.supplierName && inv.supplierIdno ? (
                       <>
@@ -327,7 +328,7 @@ export default function IncomingInvoicesPageClient() {
                   className="cursor-pointer hover:bg-gray-50"
                 >
                   <td className="px-4 py-3 font-medium text-gray-900">
-                    {inv.seria} {inv.number}
+                    {purchaseDocumentSpaced(inv.seria, inv.number)}
                   </td>
                   <td className="px-4 py-3 text-gray-700">{inv.supplierName ?? inv.supplierIdno ?? "—"}</td>
                   <td className="px-4 py-3 text-gray-700">

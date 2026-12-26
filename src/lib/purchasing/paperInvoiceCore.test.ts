@@ -1,10 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
+import { ZodError } from "zod";
 
 vi.mock("@/lib/prisma", () => ({ prisma: {} }));
 import {
   buildPaperPhotoKey,
   computePaperVat,
+  documentKey,
   findDuplicateWarnings,
+  isFutureDay,
+  paperDocument,
+  paperInvoicePatchSchema,
+  repeatNumber,
   FREE_PAPER_SERIA,
   isPaperPhotoKey,
   paperInvoiceInputSchema,
@@ -16,6 +22,8 @@ import {
 } from "./paperInvoiceCore";
 import { ISSUED_EFACTURA_STATUSES } from "@/lib/efactura/types";
 import { PURCHASE_BALANCE_STATUSES } from "@/lib/settlements/load";
+import { zodPaperErrorCode } from "./paperInvoiceHttp";
+import { purchaseDocument, purchaseDocumentSpaced, visibleNumber } from "./purchaseDocument";
 
 describe("parsePaperInvoiceNumber", () => {
   it("splits a Moldovan paper invoice number into seria + number", () => {
@@ -124,7 +132,7 @@ describe("input + status", () => {
       issueDate: "2026-07-09",
       totalAmount: "11681.04",
       vatMode: "20",
-      photoKeys: ["paper-invoices/1003600012345/1-a-x.jpg"],
+      photoKeys: ["paper-invoices/1003600012345/1700000000000-abcd1234-x.jpg"],
     });
     expect(v.totalAmount).toBe(11681.04);
     expect(v.payment).toEqual({ mode: "unpaid" });
@@ -142,5 +150,81 @@ describe("input + status", () => {
   it("days are noon UTC (same calendar day in Chișinău)", () => {
     expect(parseDay("2026-07-09")?.toISOString()).toBe("2026-07-09T12:00:00.000Z");
     expect(parseDay("2026-13-01")).toBeNull();
+  });
+});
+
+describe("number as on paper (B-8) + repeats (B-7)", () => {
+  it("shows a free number as typed: no «BF» seria, no internal tail", () => {
+    expect(paperDocument(FREE_PAPER_SERIA, "12/45")).toBe("12/45");
+    expect(paperDocument(FREE_PAPER_SERIA, "12/45#2")).toBe("12/45");
+    expect(paperDocument("AAX", "0546002")).toBe("AAX0546002");
+    expect(paperDocument("AAX", "0546002#3")).toBe("AAX0546002");
+    expect(purchaseDocument("EBP", "000774444")).toBe("EBP000774444");
+    expect(purchaseDocumentSpaced("EBP", "000774444")).toBe("EBP 000774444");
+    expect(purchaseDocumentSpaced(FREE_PAPER_SERIA, "12/45#2")).toBe("12/45");
+    expect(visibleNumber("0546002")).toBe("0546002");
+  });
+
+  it("a repeat gets «#2», «#3»… inside; the comparable key ignores it", () => {
+    expect(repeatNumber("0546002", 1)).toBe("0546002");
+    expect(repeatNumber("0546002", 2)).toBe("0546002#2");
+    expect(repeatNumber("0546002#2", 3)).toBe("0546002#3");
+    expect(documentKey("AAX", "0546002#2")).toBe(documentKey("AAX", "0546002"));
+    expect(documentKey(FREE_PAPER_SERIA, "12/45#2")).toBe("1245");
+  });
+
+  it("the duplicate guard sees a saved repeat as the same number", () => {
+    const w = findDuplicateWarnings(
+      { seria: "AAX", number: "0546002", totalAmount: 50, issueDate: new Date("2026-07-09T12:00:00Z") },
+      [{ id: "b", seria: "AAX", number: "0546002#2", totalAmount: 900, issueDate: new Date("2026-03-01T12:00:00Z"), source: "paper" }],
+    );
+    expect(w).toEqual([expect.objectContaining({ kind: "same_number", document: "AAX0546002" })]);
+  });
+});
+
+describe("API validation (B-10)", () => {
+  const good = {
+    supplierIdno: "1003600012345",
+    supplierName: "MENAJ LUX SRL",
+    number: "AAX0546002",
+    issueDate: "2026-07-09",
+    totalAmount: 100,
+    vatMode: "20",
+    photoKeys: ["paper-invoices/1003600012345/1700000000000-abcd1234-x.jpg"],
+  };
+  const codeOf = (body: unknown, schema: { parse: (v: unknown) => unknown } = paperInvoiceInputSchema): string | null => {
+    try {
+      schema.parse(body);
+      return null;
+    } catch (e) {
+      return zodPaperErrorCode(e as ZodError);
+    }
+  };
+
+  it("refuses a day after today in Chișinău (invoice and payment date)", () => {
+    // 26.12 22:30 UTC is already 27.12 in Chișinău.
+    const late = new Date("2026-12-26T22:30:00.000Z");
+    expect(isFutureDay("2026-12-27", late)).toBe(false);
+    expect(isFutureDay("2026-12-28", late)).toBe(true);
+    expect(isFutureDay("2026-12-27", new Date("2026-12-26T12:00:00.000Z"))).toBe(true);
+    expect(codeOf({ ...good, issueDate: "2099-01-15" })).toBe("future_day");
+    expect(codeOf({ ...good, payment: { mode: "cash", paidAt: "2099-01-15" } })).toBe("future_day");
+    expect(codeOf({ issueDate: "2099-01-15" }, paperInvoicePatchSchema)).toBe("future_day");
+    expect(codeOf(good)).toBeNull();
+  });
+
+  it("refuses an IDNO that is not 13 digits", () => {
+    expect(codeOf({ ...good, supplierIdno: "12345" })).toBe("invalid_idno");
+    expect(codeOf({ ...good, supplierIdno: "100360001234A" })).toBe("invalid_idno");
+    expect(codeOf({ supplierIdno: "12345" }, paperInvoicePatchSchema)).toBe("invalid_idno");
+  });
+
+  it("accepts only keys made by the photo upload", () => {
+    expect(isPaperPhotoKey("paper-invoices/unknown/1700000000000-Ab_-1234-scan.pdf")).toBe(true);
+    expect(isPaperPhotoKey("paper-invoices/1003600012345/never-uploaded.jpg")).toBe(false);
+    expect(isPaperPhotoKey("paper-invoices/1003600012345/1700000000000-abcd1234-x.exe")).toBe(false);
+    expect(codeOf({ ...good, photoKeys: ["paper-invoices/x/y.jpg"] })).toBe("invalid_photo_key");
+    expect(codeOf({ ...good, photoKeys: ["uploads/1700000000000-abcd1234-x.jpg"] })).toBe("invalid_photo_key");
+    expect(codeOf({ ...good, totalAmount: -1 })).toBe("invalid_body");
   });
 });
