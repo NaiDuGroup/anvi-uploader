@@ -228,6 +228,8 @@ export default function DebtBookPageClient({ side, role }: { side: DebtSide; rol
               cs.oweUsPrior > 0.005 && D.prior(money(cs.oweUsPrior)),
               cs.oweUsUnsigned > 0.005 && D.unsigned(money(cs.oweUsUnsigned)),
               cs.oweUsDuplicate > 0.005 && D.duplicates(money(cs.oweUsDuplicate)),
+              // The chip «Нам должны N» counts every firm owing; say why the tile's count is smaller.
+              cs.oweUsCount !== cs.oweUsCurrentCount && D.allFirms(B.common.companies(cs.oweUsCount)),
             ]}
             tone="text-amber-700"
             active={clientFilter === "owe_us"}

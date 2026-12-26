@@ -16,7 +16,7 @@ import { fetcher } from "@/lib/swr/fetcher";
 import type { Locale } from "@/lib/i18n/types";
 import { cn } from "@/lib/utils";
 import { BK, BOOKKEEPING_ROUTES, firmCardHref } from "@/lib/bookkeeping/nav";
-import { getBookkeepingLabels } from "@/lib/bookkeeping/labels";
+import { debtSplitLine, getBookkeepingLabels, type BookkeepingLabels } from "@/lib/bookkeeping/labels";
 import { expenseCategoryLabels } from "@/lib/purchasing/expenseCategories";
 import {
   BANK_IN_KINDS,
@@ -211,7 +211,7 @@ export default function ResultsPageClient() {
       ) : null}
 
       <ProfitSection data={data} T={T} locale={locale} whole={whole} money={money} onDrill={setDrill} />
-      <MoneySection data={data} T={T} whole={whole} money={money} onDrill={setDrill} />
+      <MoneySection data={data} T={T} whole={whole} money={money} onDrill={setDrill} split={B.debtSplit} />
       <ClientsSection data={data} T={T} money={money} />
 
       {drill ? (
@@ -445,14 +445,25 @@ function MoneySection({
   whole,
   money,
   onDrill,
+  split,
 }: {
   data: ResultsResponse;
   T: ResultsLabels;
   whole: (n: number) => string;
   money: (n: number) => string;
   onDrill: (d: Drill) => void;
+  split: BookkeepingLabels["debtSplit"];
 }) {
   const M = T.money;
+  const splitLine =
+    data.now.clientsOweUsCurrent != null
+      ? debtSplitLine(split, money, {
+          current: data.now.clientsOweUsCurrent,
+          prior: data.now.clientsOweUsPrior ?? 0,
+          unsigned: data.now.clientsOweUsUnsigned ?? 0,
+          startDay: data.settlementsStart || null,
+        })
+      : "";
   const months = data.money.months;
   const total = data.money.total;
   const inKinds = BANK_IN_KINDS.filter((k) => Math.abs(total.in[k]) >= 0.005);
@@ -542,6 +553,7 @@ function MoneySection({
             {M.suppliersLink}
           </Link>
         </p>
+        {splitLine ? <p className="mt-1 text-xs text-sky-800">{splitLine}</p> : null}
       </div>
     </Section>
   );

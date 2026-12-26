@@ -218,6 +218,10 @@ export interface ResultsResponse {
   /** Filled by the loader. */
   now: {
     clientsOweUs: number;
+    /** Of clientsOweUs: current period (signed), prior years, not signed by the buyer — as on «Сегодня». */
+    clientsOweUsCurrent?: number;
+    clientsOweUsPrior?: number;
+    clientsOweUsUnsigned?: number;
     clientsOverdue: number;
     clientsAdvance: number;
     suppliersWeOwe: number;

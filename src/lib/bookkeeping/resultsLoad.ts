@@ -274,6 +274,9 @@ export async function loadResults(period: ResultsPeriod): Promise<ResultsRespons
     ...result,
     now: {
       clientsOweUs: cs.oweUs,
+      clientsOweUsCurrent: cs.oweUsCurrent,
+      clientsOweUsPrior: cs.oweUsPrior,
+      clientsOweUsUnsigned: cs.oweUsUnsigned,
       clientsOverdue: cs.overdue,
       clientsAdvance: cs.weOwe,
       suppliersWeOwe: ss.weOwe,

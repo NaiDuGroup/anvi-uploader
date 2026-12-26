@@ -43,6 +43,7 @@ import SettlementsCutoverHeader from "./SettlementsCutover";
 import { getSettlementExtraLabels, type SettlementExtraLabels, type SettlementsView } from "@/lib/settlements/checkLabels";
 import type { CheckSignal } from "@/lib/settlements/types";
 import { readOnlyTitle, useBookkeepingReadOnly } from "./bookkeeping/readOnly";
+import { debtSplitLine, getBookkeepingLabels } from "@/lib/bookkeeping/labels";
 
 const PAGE = 100;
 /** Phone card list grows 50 at a time (each card is tall). */
@@ -231,9 +232,24 @@ export default function SettlementsPageClient({ role, view }: { role: string; vi
   }
 
   const summary = data?.summary;
-  const cards: Array<{ label: string; value: string; tone: string; onClick: () => void }> = summary
+  // The same split as on «Сегодня» / «Клиенты» under the one big «Нам должны».
+  const theyOweSplit = summary
+    ? debtSplitLine(getBookkeepingLabels(locale).debtSplit, money, {
+        current: summary.theyOweCurrent,
+        prior: summary.theyOwePrior,
+        unsigned: summary.theyOweUnsigned,
+        startDay: data?.cutover?.startDate ?? null,
+      })
+    : "";
+  const cards: Array<{ label: string; value: string; tone: string; sub?: string; onClick: () => void }> = summary
     ? [
-        { label: L.sumTheyOwe, value: money(summary.theyOwe), tone: "text-amber-700", onClick: () => setFilter("they_owe") },
+        {
+          label: L.sumTheyOwe,
+          value: money(summary.theyOwe),
+          tone: "text-amber-700",
+          sub: theyOweSplit || undefined,
+          onClick: () => setFilter("they_owe"),
+        },
         { label: L.sumWeOwe, value: money(summary.weOwe), tone: "text-rose-700", onClick: () => setFilter("we_owe") },
         { label: L.sumWeOverpaid, value: money(summary.weOverpaid), tone: "text-violet-700", onClick: () => setFilter("we_overpaid") },
         { label: L.sumTheyOverpaid, value: money(summary.theyOverpaid), tone: "text-sky-700", onClick: () => setFilter("they_overpaid") },
@@ -312,6 +328,7 @@ export default function SettlementsPageClient({ role, view }: { role: string; vi
               >
                 <div className="text-xs text-gray-500">{c.label}</div>
                 <div className={cn("mt-0.5 text-base font-semibold tabular-nums sm:text-lg", c.tone)}>{c.value}</div>
+                {c.sub ? <div className="mt-0.5 text-[11px] leading-4 text-gray-500">{c.sub}</div> : null}
               </button>
             ))}
           </div>

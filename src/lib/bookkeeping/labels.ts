@@ -151,6 +151,15 @@ export interface BookkeepingLabels {
     priorChip: string;
     /** Hint under the split (what the parts mean). */
     hint: string;
+    /** Tile «Нам должны»: all firms owing (the chip count) when it differs from the current-period count. */
+    allFirms: (companies: string) => string;
+    /** «из них …» line under one big «Нам должны» (Итоги, Сальдо): the same split as on «Сегодня». */
+    ofLead: string;
+    /** Name of the current part when no start day is set. */
+    currentNoStart: string;
+    currentPart: (since: string, amount: string) => string;
+    priorPart: (amount: string) => string;
+    unsignedPart: (amount: string) => string;
   };
 }
 
@@ -384,6 +393,12 @@ const RU: BookkeepingLabels = {
     duplicateChip: "похоже на дубль — аннулировать в e-Factura",
     priorChip: "прошлые годы",
     hint: "Главная цифра — долг по фактурам с даты начала учёта, подписанным клиентом. Прошлые годы и неподписанные фактуры показаны отдельно и в просрочку не входят.",
+    allFirms: (c) => `всего ${c} — вместе с прошлыми годами и неподписанными`,
+    ofLead: "из них",
+    currentNoStart: "текущий долг",
+    currentPart: (since, a) => `${since}: ${a}`,
+    priorPart: (a) => `прошлые годы: ${a}`,
+    unsignedPart: (a) => `не подписаны клиентом: ${a}`,
   },
 };
 
@@ -551,6 +566,12 @@ const RO: BookkeepingLabels = {
     duplicateChip: "pare dublură — anulați în e-Factura",
     priorChip: "anii trecuți",
     hint: "Cifra principală — datoria pe facturile de la data începerii evidenței, semnate de client. Anii trecuți și facturile nesemnate sunt arătate separat și nu intră în restanțe.",
+    allFirms: (c) => `în total ${c} — împreună cu anii trecuți și facturile nesemnate`,
+    ofLead: "dintre care",
+    currentNoStart: "datoria curentă",
+    currentPart: (since, a) => `${since}: ${a}`,
+    priorPart: (a) => `anii trecuți: ${a}`,
+    unsignedPart: (a) => `nesemnate de client: ${a}`,
   },
 };
 
@@ -718,9 +739,34 @@ const EN: BookkeepingLabels = {
     duplicateChip: "looks like a duplicate — cancel in e-Factura",
     priorChip: "prior years",
     hint: "The main figure is the debt on invoices from the start date signed by the client. Prior years and unsigned invoices are shown apart and are not counted as overdue.",
+    allFirms: (c) => `${c} in all — with prior years and unsigned invoices`,
+    ofLead: "of which",
+    currentNoStart: "current debt",
+    currentPart: (since, a) => `${since}: ${a}`,
+    priorPart: (a) => `prior years: ${a}`,
+    unsignedPart: (a) => `not signed by the client: ${a}`,
   },
 };
 
 export function getBookkeepingLabels(locale: Locale): BookkeepingLabels {
   return locale === "ru" ? RU : locale === "en" ? EN : RO;
+}
+
+/**
+ * «из них с 1 января 2026: 180 118,20, прошлые годы: 12 085,56, не подписаны клиентом: 14 983,00»
+ * under a single «Нам должны» (Итоги, Сальдо), so it reads like the split on «Сегодня» / «Клиенты».
+ * Empty when there is nothing apart from the current debt.
+ */
+export function debtSplitLine(
+  D: BookkeepingLabels["debtSplit"],
+  money: (n: number) => string,
+  split: { current: number; prior: number; unsigned: number; startDay: string | null },
+): string {
+  if (split.prior < 0.005 && split.unsigned < 0.005) return "";
+  const parts = [
+    D.currentPart(split.startDay ? D.since(split.startDay) : D.currentNoStart, money(split.current)),
+  ];
+  if (split.prior >= 0.005) parts.push(D.priorPart(money(split.prior)));
+  if (split.unsigned >= 0.005) parts.push(D.unsignedPart(money(split.unsigned)));
+  return `${D.ofLead} ${parts.join(", ")}`;
 }
