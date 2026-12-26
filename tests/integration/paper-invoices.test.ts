@@ -165,9 +165,16 @@ describe.skipIf(!shouldRun)("integration: «Бумажная накладная�
     const payables = await loadPayables();
     expect(payables.suppliers.find((s) => s.idno === SUPPLIER)).toMatchObject({ owed: 11681.05 });
 
-    // The very same document cannot be entered twice, even with force.
-    const same = await call("POST", "/api/admin/purchase-invoices/paper", superCookie, body({ number: DOC, totalAmount: 5, force: true }));
-    expect(same.status).toBe(409);
+    // The very same document: warned first, «Всё равно сохранить» (force) saves it as a repeat
+    // with the same visible number (QA 26.12 B-7); removed again right away.
+    const sameWarn = await call("POST", "/api/admin/purchase-invoices/paper", superCookie, body({ number: DOC, totalAmount: 5, issueDate: "2026-01-20" }));
+    expect(sameWarn.status).toBe(409);
+    expect(((await sameWarn.json()) as { warnings: Array<{ kind: string }> }).warnings).toEqual([expect.objectContaining({ kind: "same_number" })]);
+    const same = await call("POST", "/api/admin/purchase-invoices/paper", superCookie, body({ number: DOC, totalAmount: 5, issueDate: "2026-01-20", force: true }));
+    expect(same.status).toBe(201);
+    const repeat = ((await same.json()) as { invoice: { id: string; document: string } }).invoice;
+    expect(repeat.document).toBe(DOC);
+    expect((await call("DELETE", `/api/admin/purchase-invoices/paper/${repeat.id}`, superCookie)).status).toBe(200);
     // An e-Factura number is refused.
     const ef = await call("POST", "/api/admin/purchase-invoices/paper", superCookie, body({ number: "EAA000280800", totalAmount: 7 }));
     expect(ef.status).toBe(400);
@@ -246,10 +253,10 @@ describe.skipIf(!shouldRun)("integration: «Бумажная накладная�
       orderBy: { at: "asc" },
     });
     const actions = log.map((l) => l.action);
-    expect(actions.filter((a) => a === "paper_invoice_create")).toHaveLength(4);
+    expect(actions.filter((a) => a === "paper_invoice_create")).toHaveLength(5);
     expect(actions).toContain("paper_invoice_update");
     expect(actions).toContain("paper_invoice_confirm");
-    expect(actions.filter((a) => a === "paper_invoice_delete")).toHaveLength(4);
+    expect(actions.filter((a) => a === "paper_invoice_delete")).toHaveLength(5);
     const first = log.find((l) => l.entityId === paperId && l.action === "paper_invoice_create")!;
     expect(first.details).toMatchObject({ document: DOC, total: 11681.04, photos: 1 });
   });
