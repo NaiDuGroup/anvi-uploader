@@ -8,10 +8,15 @@ import {
   BANK_TRANSACTION_INCLUDE,
   toSerializableBankTransaction,
 } from "@/lib/reconciliation/serialize";
+import { actorOf, writeAudit } from "@/lib/settlements/audit";
+import { ignoreAuditEntry } from "@/lib/reconciliation/ignoreAudit";
 
 export const runtime = "nodejs";
 
-/** Marks a transaction as intentionally not reconciled (or clears that flag). */
+/**
+ * Marks a transaction as intentionally not reconciled (or clears that flag).
+ * Both go to «Журнал» (who, payment date / amount / payer, note).
+ */
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
@@ -29,7 +34,16 @@ export async function POST(
 
     const existing = await prisma.bankTransaction.findUnique({
       where: { id },
-      select: { id: true },
+      select: {
+        id: true,
+        matchStatus: true,
+        bookingDate: true,
+        amount: true,
+        direction: true,
+        counterpartyName: true,
+        counterpartyIdno: true,
+        documentNumber: true,
+      },
     });
     if (!existing) {
       return NextResponse.json({ error: "Not found" }, { status: 404 });
@@ -42,6 +56,7 @@ export async function POST(
         : // Also restores ACT_SETTLED / HISTORICAL leftovers cleared via ledger.
           { matchStatus: "UNMATCHED", historicalDocument: null },
     });
+    await writeAudit(actorOf(user), ignoreAuditEntry(existing, validated.ignore, validated.note));
 
     const updated = await prisma.bankTransaction.findUniqueOrThrow({
       where: { id },

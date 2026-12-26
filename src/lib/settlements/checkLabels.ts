@@ -211,6 +211,14 @@ export function journalDay(v: string): string {
   return `${m[3]}.${m[2]}.${m[1]}`;
 }
 
+/**
+ * Dates inside free journal text (a job summary, a stored reason, an error) as people
+ * read them: «2026-12-18» → «18.12.2026», an ISO timestamp → its Chișinău day.
+ */
+export function journalText(v: string): string {
+  return v.replace(/\b\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?(?![\d-])/g, (m) => journalDay(m));
+}
+
 /** Fetch/undici abort and timeout messages are not for people. */
 export function isAbortText(e: string | null | undefined): boolean {
   return !!e && /operation was aborted|aborterror|timed? ?out|timeout/i.test(e);
@@ -286,17 +294,23 @@ function makeDetails(w: DetailsDict): SettlementExtraLabels["journal"]["details"
       const state = jobRunState(d, null);
       if (state === "ok") {
         const summary = str(d.summary);
-        if (summary) parts.push(summary);
+        if (summary) parts.push(journalText(summary));
       } else if (state === "running") {
         parts.push(w.jobRunning);
       } else if (state === "aborted") {
         parts.push(w.jobAborted);
       } else {
         const err = str(d.error);
-        parts.push(w.jobFailed(isAbortText(err) ? w.aborted : (err ?? "—")));
+        parts.push(w.jobFailed(isAbortText(err) ? w.aborted : journalText(err ?? "—")));
       }
     }
     if (action === "job_stale_alert") parts.push(w.jobStale(str(d.lastOkAt)));
+    if (action === "payment_ignored" || action === "payment_unignored") {
+      const payer = str(d.payer);
+      if (payer) parts.push(payer);
+      const date = str(d.date);
+      if (date) parts.push(day(date));
+    }
     if (action === "money_decision") {
       const payer = str(d.payer);
       if (payer) parts.push(payer);
@@ -317,7 +331,7 @@ function makeDetails(w: DetailsDict): SettlementExtraLabels["journal"]["details"
       const lang = str(d.lang);
       if (lang) parts.push(lang.toUpperCase());
       const err = str(d.error);
-      if (action === "debt_reminder_failed" && err) parts.push(isAbortText(err) ? w.aborted : err);
+      if (action === "debt_reminder_failed" && err) parts.push(isAbortText(err) ? w.aborted : journalText(err));
     }
     if (action === "debt_contact_set") {
       const emails = Array.isArray(d.emails) ? d.emails.filter((x) => typeof x === "string").join(", ") : null;
@@ -357,7 +371,7 @@ function makeDetails(w: DetailsDict): SettlementExtraLabels["journal"]["details"
       if (d.linked === true) parts.push(w.paymentLinked(d.done ?? 0));
       if (d.local === true) parts.push(w.paymentLocal);
       const err = str(d.error);
-      if (err) parts.push(isAbortText(err) ? w.aborted : err);
+      if (err) parts.push(isAbortText(err) ? w.aborted : journalText(err));
     }
     if (action === "supplier_bic_set") {
       const name = str(d.supplierName);
@@ -372,7 +386,7 @@ function makeDetails(w: DetailsDict): SettlementExtraLabels["journal"]["details"
     }
     if (typeof d.confidence === "number") parts.push(`${d.confidence}%`);
     const reason = str(d.reason);
-    if (reason) parts.push(reason);
+    if (reason) parts.push(journalText(reason));
     const note = str(d.note);
     if (note) parts.push(`«${note}»`);
     const startedBy = str(d.startedBy);
@@ -627,6 +641,8 @@ const RU: SettlementExtraLabels = {
       paper_invoice_delete: "Удалил бумажную накладную",
       paper_invoice_confirm: "Бумажная накладная проверена («Верно»)",
       supplier_pay_again: "Платёжка по фактуре, которая уже казалась оплаченной (выбрано вручную)",
+      payment_ignored: "Платёж отмечен «Игнорировать»",
+      payment_unignored: "Платёж возвращён из «Игнорировать»",
     },
     colAt: "Когда",
     colUser: "Кто",
@@ -939,6 +955,8 @@ const RO: SettlementExtraLabels = {
       paper_invoice_delete: "A șters factura pe hârtie",
       paper_invoice_confirm: "Factura pe hârtie verificată",
       supplier_pay_again: "Ordin de plată pentru o factură care părea deja plătită (ales manual)",
+      payment_ignored: "Plată marcată «Ignoră»",
+      payment_unignored: "Plată scoasă din «Ignorate»",
     },
     colAt: "Când",
     colUser: "Cine",
@@ -1251,6 +1269,8 @@ const EN: SettlementExtraLabels = {
       paper_invoice_delete: "Deleted a paper invoice",
       paper_invoice_confirm: "Paper invoice checked",
       supplier_pay_again: "Payment order for an invoice that already seemed paid (chosen on purpose)",
+      payment_ignored: "Payment marked «Ignore»",
+      payment_unignored: "Payment taken back from «Ignored»",
     },
     colAt: "When",
     colUser: "Who",
