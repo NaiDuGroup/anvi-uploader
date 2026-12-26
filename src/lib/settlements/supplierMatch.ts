@@ -89,6 +89,21 @@ export interface SmSuggestion {
 const cents = (n: number): number => Math.round(n * 100);
 const mdl = (c: number): number => c / 100;
 
+/**
+ * Which suggestions a run may confirm without a human:
+ *  - `all` — «Подобрать» pressed by a person: every `autoConfirm` rule
+ *    (cited number + exact amount, or a unique exact amount);
+ *  - `cited_exact` — a run nobody started (after a bank import, a category
+ *    change, a purchase sync): only the invoice number cited in the purpose
+ *    with the exact amount. Amount-only matches stay suggestions.
+ */
+export type SupplierAutoConfirmMode = "all" | "cited_exact";
+
+export function mayAutoConfirm(s: Pick<SmSuggestion, "autoConfirm" | "signal">, mode: SupplierAutoConfirmMode): boolean {
+  if (!s.autoConfirm) return false;
+  return mode === "all" || s.signal === "cited";
+}
+
 export const invoiceDocument = (inv: Pick<SmInvoice, "seria" | "number">): string =>
   `${inv.seria}${inv.number}`;
 

@@ -5,7 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { isCounterpartyCategory } from "@/lib/settlements/types";
 import { actorOf, writeAudit } from "@/lib/settlements/audit";
 import { parseIdno } from "@/lib/settlements/guard";
-import { syncStaleSupplierAllocations } from "@/lib/settlements/supplierMatchLoad";
+import { runSupplierAutoMatchFor, syncStaleSupplierAllocations } from "@/lib/settlements/supplierMatchLoad";
 
 export const runtime = "nodejs";
 
@@ -59,7 +59,10 @@ export async function PUT(request: NextRequest) {
     });
     // Links whose card / category basis changed become stale.
     await syncStaleSupplierAllocations().catch(() => {});
-    return NextResponse.json({ ok: true, idno, category });
+    // Now a supplier / courier: match its invoices and our transfers at once (logs, never throws).
+    const supplierMatch =
+      category === "supplier" || category === "courier" ? await runSupplierAutoMatchFor({ idnos: [idno] }, "category") : null;
+    return NextResponse.json({ ok: true, idno, category, supplierMatch });
   } catch (error) {
     console.error("PUT /api/admin/settlements/category:", error);
     return NextResponse.json({ error: "Failed to save category" }, { status: 500 });

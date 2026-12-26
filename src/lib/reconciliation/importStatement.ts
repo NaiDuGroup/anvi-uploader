@@ -55,6 +55,8 @@ export interface SaveParsedStatementResult {
   namelessTwinCount: number;
   /** Named rows that filled in a stored nameless row instead of a new row. */
   enrichedCount: number;
+  /** Outgoing rows saved or filled in by this import (the supplier matching runs for their suppliers). */
+  debitIds: string[];
 }
 
 export async function saveParsedStatement(input: SaveParsedStatementInput): Promise<SaveParsedStatementResult> {
@@ -131,7 +133,18 @@ export async function saveParsedStatement(input: SaveParsedStatementInput): Prom
     });
   }
 
+  // Outgoing rows this import added or filled in: the caller runs the supplier matching for them.
+  const insertedDebits =
+    inserted.count > 0
+      ? await prisma.bankTransaction.findMany({ where: { statementId: statement.id, direction: "DEBIT" }, select: { id: true } })
+      : [];
+  const debitIds = [
+    ...insertedDebits.map((r) => r.id),
+    ...[...twins.enrich].filter(([tx]) => tx.direction === "DEBIT").map(([, id]) => id),
+  ];
+
   const counts = {
+    debitIds,
     insertedCount: inserted.count,
     parsedCount: parsed.transactions.length,
     duplicateCount: toInsert.length - inserted.count,

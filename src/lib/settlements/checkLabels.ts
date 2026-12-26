@@ -143,6 +143,8 @@ interface DetailsDict {
   cashSources: Record<string, string>;
   cashPaidOn: (date: string) => string;
   startedBy: (name: string) => string;
+  /** Automatic «Подобрать»: what started it (`details.trigger`). */
+  autoTrigger: Record<string, string>;
   supplierRun: (processed: unknown, confirmed: unknown, suggested: unknown, remaining: unknown) => string;
   paymentsRun: (scanned: unknown, applied: unknown, created: unknown) => string;
   /** «Удалил выписку»: payments removed + invoices whose «оплачено» was taken off. */
@@ -375,6 +377,8 @@ function makeDetails(w: DetailsDict): SettlementExtraLabels["journal"]["details"
     if (note) parts.push(`«${note}»`);
     const startedBy = str(d.startedBy);
     if (startedBy) parts.push(w.startedBy(startedBy));
+    const trigger = str(d.trigger);
+    if (trigger && (action === "supplier_auto_match" || action === "auto_confirm")) parts.push(w.autoTrigger[trigger] ?? trigger);
     if (d.processed != null && action === "supplier_auto_match") {
       parts.push(w.supplierRun(d.processed, d.confirmed ?? 0, d.suggested ?? 0, d.remaining));
     }
@@ -648,6 +652,11 @@ const RU: SettlementExtraLabels = {
       cashSources: { till: "из кассы", owner: "лично владелец", unknown: "источник не известен" },
       cashPaidOn: (d) => `оплачено ${d}`,
       startedBy: (name) => `запустил ${name}`,
+      autoTrigger: {
+        bank_import: "само, после загрузки выписки",
+        category: "само, после смены категории",
+        purchase_sync: "само, после загрузки фактур",
+      },
       supplierRun: (p, c, s, r) =>
         `поставщиков: ${p}, подтверждено: ${c}, подсказок: ${s}${Number(r) > 0 ? `, осталось: ${r}` : ""}`,
       paymentsRun: (sc, a, c) => `платежей: ${sc}, применено: ${a}, новых связей: ${c}`,
@@ -954,6 +963,11 @@ const RO: SettlementExtraLabels = {
       cashSources: { till: "din casă", owner: "personal proprietarul", unknown: "sursă necunoscută" },
       cashPaidOn: (d) => `achitat ${d}`,
       startedBy: (name) => `pornit de ${name}`,
+      autoTrigger: {
+        bank_import: "automat, după încărcarea extrasului",
+        category: "automat, după schimbarea categoriei",
+        purchase_sync: "automat, după încărcarea facturilor",
+      },
       supplierRun: (p, c, s, r) =>
         `furnizori: ${p}, confirmate: ${c}, sugestii: ${s}${Number(r) > 0 ? `, rămase: ${r}` : ""}`,
       paymentsRun: (sc, a, c) => `plăți: ${sc}, aplicate: ${a}, legături noi: ${c}`,
@@ -1260,6 +1274,11 @@ const EN: SettlementExtraLabels = {
       cashSources: { till: "from the till", owner: "owner personally", unknown: "source unknown" },
       cashPaidOn: (d) => `paid ${d}`,
       startedBy: (name) => `started by ${name}`,
+      autoTrigger: {
+        bank_import: "automatic, after a statement import",
+        category: "automatic, after a category change",
+        purchase_sync: "automatic, after an invoice sync",
+      },
       supplierRun: (p, c, s, r) =>
         `suppliers: ${p}, confirmed: ${c}, suggestions: ${s}${Number(r) > 0 ? `, left: ${r}` : ""}`,
       paymentsRun: (sc, a, c) => `payments: ${sc}, applied: ${a}, new links: ${c}`,

@@ -39,8 +39,10 @@ import {
   capAllocation,
   creditNoteOffsets,
   invoicePaymentStatus,
+  mayAutoConfirm,
   suggestSupplierMatches,
   type InvoicePaymentStatus,
+  type SupplierAutoConfirmMode,
   type SmInvoice,
   type SmPayment,
   type SupplierAllocationStatus,
@@ -521,6 +523,7 @@ export interface SupplierAutoMatchResult {
  */
 async function matchOne(
   ctx: SupplierContext,
+  mode: SupplierAutoConfirmMode = "all",
 ): Promise<{ suggested: number; confirmed: Array<{ invoiceId: string; paymentId: string; amount: number; reason: string; confidence: number }> }> {
   const suggestions = suggestSupplierMatches({
     payments: ctx.payments,
@@ -544,7 +547,7 @@ async function matchOne(
     const rows: Prisma.SupplierPaymentAllocationCreateManyInput[] = [];
     for (const s of suggestions) {
       let amount = s.amount;
-      let auto = s.autoConfirm;
+      let auto = mayAutoConfirm(s, mode);
       if (auto) {
         const capped = capAllocation({
           requested: s.amount,
@@ -673,6 +676,112 @@ export async function runSupplierAutoMatch(options: {
     suggested,
     confirmed: confirmedCount,
   };
+}
+
+/** What started an automatic «Подобрать» (journal text). */
+export type SupplierAutoTrigger = "bank_import" | "category" | "purchase_sync";
+
+export interface SupplierTouch {
+  /** Suppliers named directly (e.g. a category change). */
+  idnos?: Iterable<string | null | undefined>;
+  /** New / changed bank debits: their supplier now (transfer counterparty or card attribution). */
+  paymentIds?: Iterable<string>;
+  /** New / changed purchase invoices: their supplier. */
+  invoiceIds?: Iterable<string>;
+}
+
+/** Pure: the supplier IDNOs a change touches (unknown ids and nobody-attributed payments are dropped). */
+export function touchedSupplierIdnos(touch: SupplierTouch, index: SupplierLinkIndex): Set<string> {
+  const out = new Set<string>();
+  for (const i of touch.idnos ?? []) if (i?.trim()) out.add(i.trim());
+  for (const id of touch.paymentIds ?? []) {
+    const idno = index.paymentIdno.get(id);
+    if (idno) out.add(idno);
+  }
+  for (const id of touch.invoiceIds ?? []) {
+    const idno = index.invoiceIdno.get(id);
+    if (idno) out.add(idno);
+  }
+  return out;
+}
+
+export interface SupplierAutoRunResult {
+  processed: number;
+  suggested: number;
+  confirmed: number;
+  idnos: string[];
+}
+
+/**
+ * «Подобрать» that nobody pressed: after a bank import, a category change to
+ * supplier / courier, or a purchase sync that added invoices. Only the touched
+ * suppliers are matched; suggestions are replaced as in the manual run,
+ * confirmed and rejected links stay. Auto-confirms ONLY the invoice number
+ * cited in the purpose with the exact amount (`cited_exact`); everything else
+ * stays a suggestion. Idempotent. Never throws: a failure is logged and
+ * null is returned, so the import / sync that called it goes on.
+ */
+export async function runSupplierAutoMatchFor(
+  touch: SupplierTouch,
+  trigger: SupplierAutoTrigger,
+): Promise<SupplierAutoRunResult | null> {
+  const hasAny = (it: Iterable<unknown> | undefined) => {
+    if (!it) return false;
+    for (const _ of it) return true;
+    return false;
+  };
+  if (!hasAny(touch.idnos) && !hasAny(touch.paymentIds) && !hasAny(touch.invoiceIds)) {
+    return { processed: 0, suggested: 0, confirmed: 0, idnos: [] };
+  }
+  try {
+    const [sources, loaded] = await Promise.all([loadSupplierSources(), loadSupplierAllocations()]);
+    const wanted = touchedSupplierIdnos(touch, buildLinkIndex(sources));
+    if (wanted.size === 0) return { processed: 0, suggested: 0, confirmed: 0, idnos: [] };
+    const { allocations } = await syncStaleSupplierAllocations(sources, loaded);
+    const ctxs = buildSupplierContexts(sources, allocations, wanted);
+    const list = [...ctxs.values()]
+      .filter((c) => (c.invoices.length > 0 && c.payments.length > 0) || c.allocations.some((a) => a.status === "suggested"))
+      .sort((a, b) => a.idno.localeCompare(b.idno));
+    let suggested = 0;
+    let confirmed = 0;
+    const log: AuditEntry[] = [];
+    for (const ctx of list) {
+      const r = await matchOne(ctx, "cited_exact");
+      suggested += r.suggested;
+      confirmed += r.confirmed.length;
+      const docOf = new Map(ctx.invoices.map((i) => [i.id, i.document]));
+      for (const c of r.confirmed) {
+        log.push({
+          action: "auto_confirm",
+          entityType: "purchase_invoice",
+          entityId: c.invoiceId,
+          counterpartyIdno: ctx.idno,
+          amount: c.amount,
+          details: {
+            document: docOf.get(c.invoiceId),
+            bankTransactionId: c.paymentId,
+            reason: c.reason,
+            confidence: c.confidence,
+            trigger,
+          },
+        });
+      }
+    }
+    const idnos = list.map((c) => c.idno);
+    if (list.length > 0) {
+      log.push({
+        action: "supplier_auto_match",
+        entityType: "run",
+        counterpartyIdno: idnos.length === 1 ? idnos[0]! : null,
+        details: { processed: list.length, suggested, confirmed, remaining: 0, total: list.length, trigger, auto: true },
+      });
+      await writeAudit(null, log);
+    }
+    return { processed: list.length, suggested, confirmed, idnos };
+  } catch (error) {
+    console.error(`[supplier-match] automatic run after ${trigger} failed:`, error);
+    return null;
+  }
 }
 
 /* ------------------------------------------------------------------ */

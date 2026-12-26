@@ -22,6 +22,7 @@ import { isConfidentMapping } from "./supplierRules";
 import { applyPoliciesToInvoices } from "./supplierRulesApply";
 import { rememberSupplierBankAccount } from "./supplierBankAccounts";
 import { PAPER_SOURCE } from "./paperInvoiceCore";
+import { runSupplierAutoMatchFor } from "@/lib/settlements/supplierMatchLoad";
 
 /** Incoming statuses worth importing: sent to us, and signed by us. */
 export const INCOMING_STATUSES: readonly number[] = [
@@ -342,6 +343,8 @@ export async function syncPurchaseInvoices(
   });
 
   let attempted = 0;
+  /** Invoices that got their supplier and total in this run (the supplier matching runs for them). */
+  const imported: string[] = [];
   for (const inv of pending.slice(0, MAX_DETAIL_FETCHES)) {
     if (shouldStop()) break;
     attempted += 1;
@@ -352,6 +355,7 @@ export async function syncPurchaseInvoices(
       const parsed = parseInvoiceXml(xml);
       await storeInvoiceDetails(inv.id, parsed, xml);
       result.imported += 1;
+      imported.push(inv.id);
       await rememberSupplierBankAccount({
         invoiceId: inv.id,
         supplierIdno: parsed.supplierIdno,
@@ -365,6 +369,8 @@ export async function syncPurchaseInvoices(
     }
   }
   result.remainingDetails = Math.max(0, pending.length - attempted);
+  // New invoices may be what earlier transfers paid: «Подобрать» for their suppliers (logs, never throws).
+  if (imported.length > 0) await runSupplierAutoMatchFor({ invoiceIds: imported }, "purchase_sync");
 
   const openWhere = {
     detailsFetchedAt: { not: null },

@@ -9,6 +9,7 @@ import {
   toSerializableBankStatement,
 } from "@/lib/reconciliation/serialize";
 import { saveParsedStatement } from "@/lib/reconciliation/importStatement";
+import { runSupplierAutoMatchFor } from "@/lib/settlements/supplierMatchLoad";
 
 export const runtime = "nodejs";
 
@@ -120,6 +121,8 @@ export async function POST(request: NextRequest) {
       raw: { body: buffer, contentType: "text/csv" },
     });
     const withMeta = saved.statement!;
+    // Supplier payments: «Подобрать» for the suppliers of the new outgoing rows (logs, never throws).
+    const supplierMatch = await runSupplierAutoMatchFor({ paymentIds: saved.debitIds }, "bank_import");
 
     return NextResponse.json(
       {
@@ -129,6 +132,7 @@ export async function POST(request: NextRequest) {
         duplicateCount: saved.duplicateCount,
         namelessTwinCount: saved.namelessTwinCount,
         enrichedCount: saved.enrichedCount,
+        supplierMatch,
         warnings: parsed.warnings,
       },
       { status: 201 },

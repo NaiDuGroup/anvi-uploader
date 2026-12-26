@@ -28,6 +28,7 @@ import { prisma } from "@/lib/prisma";
 import { getOrCreateCompanyProfile } from "@/lib/invoice/companyProfile";
 import { saveParsedStatement } from "@/lib/reconciliation/importStatement";
 import { runAutoMatch, type AutoMatchResult } from "@/lib/reconciliation/autoMatch";
+import { runSupplierAutoMatchFor, type SupplierAutoRunResult } from "@/lib/settlements/supplierMatchLoad";
 import { writeAudit, type AuditActor } from "@/lib/settlements/audit";
 import { getMaibApiConfig, type MaibApiConfig } from "./config";
 import {
@@ -151,6 +152,8 @@ export interface MaibImportResult {
   /** All bank rows already stored with a booking date inside the period (any account / source). */
   systemRowsInPeriod: number;
   match: AutoMatchResult | null;
+  /** «Подобрать» for the suppliers of the new outgoing rows (null: not run or failed — the import stands). */
+  supplierMatch: SupplierAutoRunResult | null;
 }
 
 export interface MaibImportOptions {
@@ -361,6 +364,7 @@ async function runImport(opts: MaibImportOptions): Promise<MaibImportResult> {
   // and save each account's rows once.
   const freshKeys = new Set<string>();
   const saved = new Set<string>();
+  const debitIds: string[] = [];
   for (const account of accounts) {
     const key = accountKey(account);
     const parsed = merged.get(key) ?? null;
@@ -408,6 +412,7 @@ async function runImport(opts: MaibImportOptions): Promise<MaibImportResult> {
       row.namelessTwins = savedStatement.namelessTwinCount;
       row.enriched = savedStatement.enrichedCount;
       row.statementId = savedStatement.statement?.id ?? null;
+      debitIds.push(...(savedStatement.debitIds ?? []));
     }
     results.push(row);
   }
@@ -422,6 +427,11 @@ async function runImport(opts: MaibImportOptions): Promise<MaibImportResult> {
       console.error("[maib-api] auto-match after import failed:", error);
     }
   }
+  // Supplier payments: «Подобрать» for the suppliers of the new outgoing rows (never throws).
+  const supplierMatch =
+    !opts.dryRun && debitIds.length > 0 && opts.runMatch !== false
+      ? await runSupplierAutoMatchFor({ paymentIds: debitIds }, "bank_import")
+      : null;
 
   return {
     dryRun: opts.dryRun,
@@ -436,5 +446,6 @@ async function runImport(opts: MaibImportOptions): Promise<MaibImportResult> {
     enrichedTotal: results.reduce((n, r) => n + r.enriched, 0),
     systemRowsInPeriod,
     match,
+    supplierMatch,
   };
 }
