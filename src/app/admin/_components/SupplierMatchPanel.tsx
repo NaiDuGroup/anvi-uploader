@@ -26,6 +26,7 @@ import { CASH_BADGE, CashPaidDialog } from "./SettlementsCashPaid";
 import { AddPaperInvoiceButton, PaperChips, PaperInvoiceActions } from "./bookkeeping/PaperInvoice";
 import { getPaperInvoiceLabels } from "@/lib/purchasing/paperInvoiceLabels";
 import { supplierReasonText } from "@/lib/settlements/supplierReasonText";
+import { readOnlyTitle } from "./bookkeeping/readOnly";
 
 const STATUS_PILL: Record<InvoicePaymentStatus, string> = {
   paid: "bg-emerald-50 text-emerald-800 ring-emerald-200",
@@ -78,7 +79,12 @@ async function post(url: string, body: unknown, method = "POST"): Promise<{ done
     headers: { "Content-Type": "application/json" },
     body: body == null ? undefined : JSON.stringify(body),
   });
-  if (!res.ok) throw new Error(String(res.status));
+  if (!res.ok) {
+    // A 403 carries a readable text (the accountant's «Только просмотр…»); other failures get the panel's own.
+    const body = (await res.json().catch(() => null)) as { error?: unknown; message?: unknown } | null;
+    const text = res.status === 403 ? (typeof body?.message === "string" ? body.message : typeof body?.error === "string" ? body.error : "") : "";
+    throw new Error(text);
+  }
   return res.json();
 }
 
@@ -136,12 +142,14 @@ export default function SupplierMatchPanel({
       if (r.suggested != null && r.confirmed != null) toast.success(M.autoDone(r.suggested, r.confirmed));
       else if (r.skipped) toast.message(M.skipped(r.skipped));
       else toast.success(M.saved);
-    } catch {
-      toast.error(M.error);
+    } catch (e) {
+      toast.error(e instanceof Error && e.message ? e.message : M.error);
     } finally {
       setBusy(null);
     }
   }
+  /** Accountant: every write is shown disabled with «Только просмотр». */
+  const roTitle = readOnly ? readOnlyTitle(locale) : undefined;
 
   const loaded = Boolean(data);
   useEffect(() => {
@@ -279,7 +287,8 @@ export default function SupplierMatchPanel({
             size="sm"
             variant="outline"
             className="h-10 w-full gap-1.5 sm:w-auto md:h-9"
-            disabled={busy !== null}
+            disabled={busy !== null || readOnly}
+            title={roTitle}
             onClick={() => run("auto", () => post("/api/admin/settlements/supplier-match/auto", { idno }))}
           >
             {busy === "auto" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
@@ -299,7 +308,8 @@ export default function SupplierMatchPanel({
               size="sm"
               variant="outline"
               className="h-10 w-full text-xs sm:w-auto md:h-7"
-              disabled={busy !== null}
+              disabled={busy !== null || readOnly}
+              title={roTitle}
               onClick={() => run("all", () => post("/api/admin/settlements/supplier-match/confirm", { ids: strong }))}
             >
               {M.confirmAll(strong.length)}
@@ -336,7 +346,8 @@ export default function SupplierMatchPanel({
                   <Button
                     size="sm"
                     className="h-10 gap-1 text-xs md:h-7"
-                    disabled={busy !== null}
+                    disabled={busy !== null || readOnly}
+                    title={roTitle}
                     onClick={() =>
                       run(s.allocationId, () => post("/api/admin/settlements/supplier-match/confirm", { ids: [s.allocationId] }))
                     }
@@ -348,7 +359,8 @@ export default function SupplierMatchPanel({
                     size="sm"
                     variant="outline"
                     className="h-10 gap-1 text-xs md:h-7"
-                    disabled={busy !== null}
+                    disabled={busy !== null || readOnly}
+                    title={roTitle}
                     onClick={() =>
                       run(`r${s.allocationId}`, () => post("/api/admin/settlements/supplier-match/reject", { ids: [s.allocationId] }))
                     }
@@ -403,7 +415,8 @@ export default function SupplierMatchPanel({
                         size="sm"
                         variant="outline"
                         className="h-10 shrink-0 gap-1 self-stretch text-xs sm:self-auto md:h-7"
-                        disabled={busy !== null}
+                        disabled={busy !== null || readOnly}
+                        title={roTitle}
                         onClick={() =>
                           run(`u${s.allocationId}`, async () => {
                             await post(`/api/admin/settlements/supplier-match/${encodeURIComponent(s.allocationId)}`, null, "DELETE");
@@ -450,7 +463,8 @@ export default function SupplierMatchPanel({
                   size="sm"
                   variant="outline"
                   className="h-10 shrink-0 px-2 text-[11px] md:h-6"
-                  disabled={busy !== null}
+                  disabled={busy !== null || readOnly}
+                  title={roTitle}
                   onClick={() => setUndoLink(l)}
                 >
                   {M.undo}
@@ -594,9 +608,10 @@ export default function SupplierMatchPanel({
                             </span>
                             <button
                               type="button"
-                              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded px-1 text-gray-400 hover:bg-gray-100 hover:text-rose-700 md:h-auto md:w-auto"
-                              title={M.undo}
+                              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded px-1 text-gray-400 hover:bg-gray-100 hover:text-rose-700 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-gray-400 md:h-auto md:w-auto"
+                              title={roTitle ?? M.undo}
                               aria-label={M.undo}
+                              disabled={readOnly}
                               onClick={() => setUndoLink(l)}
                             >
                               <XIcon className="h-3.5 w-3.5" />
@@ -647,6 +662,8 @@ export default function SupplierMatchPanel({
                             size="sm"
                             variant="outline"
                             className="h-10 gap-1 px-3 text-[11px] md:h-6 md:px-2"
+                            disabled={readOnly}
+                            title={roTitle}
                             onClick={() => setLinking(linking === p.id ? null : p.id)}
                           >
                             <Link2 className="h-3 w-3" />
