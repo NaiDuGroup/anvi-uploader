@@ -217,7 +217,14 @@ describe.skipIf(!shouldRun)("integration: supplier rules («Разбор по п
     expect((await call("PUT", "/api/admin/bookkeeping/supplier-term", superCookie, { days: 45 })).status).toBe(200);
     const pay = (await (await call("GET", "/api/admin/bookkeeping/payables", superCookie)).json()) as PayablesResponse;
     expect(pay.termDays).toBe(45);
-    for (const s of pay.suppliers) for (const i of s.invoices) expect(i.due).toBe(i.days !== null && i.days > 45);
+    // «Пора платить» = older than the term, except invoices closed by our advance, carried over from
+    // before «Дата начала учёта» or already in a maib payment order (5bc73fec, 64902c68).
+    for (const s of pay.suppliers) {
+      for (const i of s.invoices) {
+        const waiting = !i.coveredByAdvance && !i.beforeStart && !i.order;
+        expect(i.due, i.document).toBe(waiting && i.days !== null && i.days > 45);
+      }
+    }
     const today = (await (await call("GET", "/api/admin/bookkeeping/today", superCookie)).json()) as TodayResponse;
     expect(today.supplierTermDays).toBe(45);
     expect(today.purchasesToReview.suppliers).toBeGreaterThanOrEqual(1);
