@@ -78,3 +78,13 @@ describe("journal: dates in free text (A-7) and «Игнорировать» (B-
     expect(getSettlementExtraLabels("ro").journal.actions.payment_ignored).toBe("Plată marcată «Ignoră»");
   });
 });
+
+describe("journal: supplier-match reasons in RO (A-5)", () => {
+  it("an auto-confirm reason reads Romanian in the RO journal, Russian in RU", () => {
+    const d = { document: "EBN000025614", confidence: 100, reason: "Номер EBN000025614 указан в назначении платежа; сумма совпадает" };
+    expect(getSettlementExtraLabels("ro").journal.details("auto_confirm", d)).toBe(
+      "EBN000025614 · 100% · Numărul EBN000025614 e indicat în destinația plății; suma coincide",
+    );
+    expect(J.details("auto_confirm", d)).toContain("указан в назначении платежа");
+  });
+});

@@ -7,6 +7,7 @@ import { formatMoney } from "@/lib/reconciliation/labels";
 import type { InvoicePaymentStatus } from "./supplierMatch";
 import { PAYMENT_STATUS_EN, PAYMENT_STATUS_RO, PAYMENT_STATUS_RU } from "@/lib/bookkeeping/supplierPaymentLabels";
 import type { CheckSignal, CheckType, CounterpartyCategoryCode, VatAnomalyReason } from "./types";
+import { supplierReasonText } from "./supplierReasonText";
 
 export type SettlementsView = "who" | "balances" | "checks" | "journal";
 
@@ -131,6 +132,8 @@ interface DetailsDict {
   checkTypes: () => Record<string, string>;
   /** Technical error texts → words («This operation was aborted» → «прервано (таймаут)»). */
   aborted: string;
+  /** A stored (Russian) supplier-match reason in this language. */
+  reasonText: (reason: string) => string;
   categories: Record<string, string>;
   categoryReset: string;
   cardReset: string;
@@ -386,7 +389,7 @@ function makeDetails(w: DetailsDict): SettlementExtraLabels["journal"]["details"
     }
     if (typeof d.confidence === "number") parts.push(`${d.confidence}%`);
     const reason = str(d.reason);
-    if (reason) parts.push(journalText(reason));
+    if (reason) parts.push(journalText(w.reasonText(reason)));
     const note = str(d.note);
     if (note) parts.push(`«${note}»`);
     const startedBy = str(d.startedBy);
@@ -658,6 +661,7 @@ const RU: SettlementExtraLabels = {
       money: (n) => formatMoney(n.toFixed(2), "MDL", "ru"),
       checkTypes: () => RU.checks.types,
       aborted: "прервано (таймаут)",
+      reasonText: (r) => r,
       categories: CATEGORY_RU,
       categoryReset: "сброшена (авто)",
       cardReset: "сброс (авто)",
@@ -972,6 +976,7 @@ const RO: SettlementExtraLabels = {
       money: (n) => formatMoney(n.toFixed(2), "MDL", "ro"),
       checkTypes: () => RO.checks.types,
       aborted: "întrerupt (timp expirat)",
+      reasonText: (r) => supplierReasonText(r, "ro"),
       categories: CATEGORY_RO,
       categoryReset: "resetată (auto)",
       cardReset: "resetare (auto)",
@@ -1286,6 +1291,7 @@ const EN: SettlementExtraLabels = {
       money: (n) => formatMoney(n.toFixed(2), "MDL", "en"),
       checkTypes: () => EN.checks.types,
       aborted: "aborted (timeout)",
+      reasonText: (r) => supplierReasonText(r, "en"),
       categories: CATEGORY_EN,
       categoryReset: "reset (auto)",
       cardReset: "reset (auto)",
