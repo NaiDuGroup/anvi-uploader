@@ -240,23 +240,30 @@ export async function refreshMissingInvoiceStatuses(
   const delayMs = options?.delayMs ?? 400;
   const client = getEFacturaClient();
 
-  // Prefer "sent" (awaiting buyer) — most likely to move to rejected/cancelled.
-  const candidates = await prisma.fiscalInvoice.findMany({
-    where: {
-      eFacturaStatus: { in: [...ISSUED_EFACTURA_STATUSES] },
-    },
-    orderBy: [
-      { eFacturaStatus: "asc" }, // 1,3,6,7,8,10 — 7 Sent near the middle; boost below
-      { lastSyncedAt: "asc" },
-    ],
-    select: {
-      id: true,
-      seria: true,
-      number: true,
-      eFacturaStatus: true,
-    },
+  // Prefer "sent" (awaiting buyer) — most likely to move to signed / rejected /
+  // cancelled. Two queries: with one `take: 500` ordered by status, the ~660
+  // archived (6) rows filled the page and «sent» (7) ones were never re-checked
+  // (an invoice cancelled in e-Factura stayed «не подписана» for months).
+  const select = { id: true, seria: true, number: true, eFacturaStatus: true } as const;
+  const sent = await prisma.fiscalInvoice.findMany({
+    where: { eFacturaStatus: EFACTURA_STATUS.SENT_TO_BUYER },
+    orderBy: [{ lastSyncedAt: "asc" }],
+    select,
     take: 500,
   });
+  const others = await prisma.fiscalInvoice.findMany({
+    where: {
+      eFacturaStatus: {
+        in: ISSUED_EFACTURA_STATUSES.filter((s) => s !== EFACTURA_STATUS.SENT_TO_BUYER),
+      },
+    },
+    orderBy: [{ lastSyncedAt: "asc" }],
+    select,
+    take: 500,
+  });
+  const byId = new Map<string, (typeof sent)[number]>();
+  for (const row of [...sent, ...others]) if (!byId.has(row.id)) byId.set(row.id, row);
+  const candidates = [...byId.values()];
 
   const missing = candidates
     .filter((row) => !seenKeys.has(fiscalKey(row.seria, row.number)))
