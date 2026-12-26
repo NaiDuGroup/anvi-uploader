@@ -656,6 +656,7 @@ const RU: SettlementExtraLabels = {
         bank_import: "само, после загрузки выписки",
         category: "само, после смены категории",
         purchase_sync: "само, после загрузки фактур",
+        payables: "само, перед подтверждением оплаты на «Кому мы должны»",
       },
       supplierRun: (p, c, s, r) =>
         `поставщиков: ${p}, подтверждено: ${c}, подсказок: ${s}${Number(r) > 0 ? `, осталось: ${r}` : ""}`,
@@ -967,6 +968,7 @@ const RO: SettlementExtraLabels = {
         bank_import: "automat, după încărcarea extrasului",
         category: "automat, după schimbarea categoriei",
         purchase_sync: "automat, după încărcarea facturilor",
+        payables: "automat, înainte de confirmarea plății pe «Cui datorăm»",
       },
       supplierRun: (p, c, s, r) =>
         `furnizori: ${p}, confirmate: ${c}, sugestii: ${s}${Number(r) > 0 ? `, rămase: ${r}` : ""}`,
@@ -1278,6 +1280,7 @@ const EN: SettlementExtraLabels = {
         bank_import: "automatic, after a statement import",
         category: "automatic, after a category change",
         purchase_sync: "automatic, after an invoice sync",
+        payables: "automatic, before confirming a payment on «Who we owe»",
       },
       supplierRun: (p, c, s, r) =>
         `suppliers: ${p}, confirmed: ${c}, suggestions: ${s}${Number(r) > 0 ? `, left: ${r}` : ""}`,

@@ -81,11 +81,38 @@ export async function loadSupplierContexts(internals: SettlementsInternals): Pro
   );
 }
 
+/** «Похоже, уже оплачена» only on strong evidence: below this the suggestion is a queue (FIFO) guess (35 / 45). */
+export const SEEMS_PAID_MIN_CONFIDENCE = 60;
+
 /**
- * «Похоже, уже оплачена» per invoice: the surest suggested link of ours to it, else
- * (no suggestion stored yet — «Подобрать» has not run since) an unlinked payment
- * whose purpose cites the invoice number, as the matching engine would point it.
- * Only for the given (open) invoices.
+ * A suggestion whose reason says the purpose cites the invoice: full or truncated number,
+ * or the last digits of several invoices (the engine's «cited» texts).
+ */
+export function isCitedReason(reason: string | null | undefined): boolean {
+  return /в назначении|подходит к \d+ фактур/i.test(reason ?? "");
+}
+
+interface SeemsCandidate {
+  allocationIds: string[];
+  paymentId: string;
+  paymentDate: string | null;
+  paymentAmount: number | null;
+  paymentKind: "bank" | "card" | null;
+  paymentDocument: string | null;
+  amount: number;
+  confidence: number;
+  reason: string | null;
+  cited: boolean;
+}
+
+/**
+ * «Похоже, уже оплачена» per open invoice — strong evidence only:
+ *  - a pending suggestion with confidence ≥ {@link SEEMS_PAID_MIN_CONFIDENCE} (cited /
+ *    truncated number, last digits of several invoices, exact amount, sum of invoices);
+ *  - an unlinked payment whose purpose cites the invoice number, as the matching engine
+ *    would link it (no suggestion stored yet — «Подобрать» has not run since).
+ * Queue (FIFO) suggestions never flag. The payment shown: a cited one first, then the
+ * highest confidence (a stored suggestion before an equal unstored one), then the earliest.
  */
 export function seemsPaidByInvoice(
   ctx: SupplierContext | undefined,
@@ -96,16 +123,69 @@ export function seemsPaidByInvoice(
   const out = new Map<string, PayableSeemsPaid>();
   if (!ctx || openIds.size === 0) return out;
   const old = (iso: string | null) => isBeforeStart(cutover, ctx.idno, iso);
+  const byInvoice = new Map<string, SeemsCandidate[]>();
+  const add = (invoiceId: string, c: SeemsCandidate) => byInvoice.set(invoiceId, [...(byInvoice.get(invoiceId) ?? []), c]);
+
   for (const inv of card.invoices) {
     if (!openIds.has(inv.id)) continue;
-    const links = inv.links
-      .filter((l) => l.status === "suggested" && !l.staleReason)
-      .sort((a, b) => b.confidence - a.confidence || (a.paymentDate ?? "").localeCompare(b.paymentDate ?? ""));
-    const best = links[0];
-    if (!best) continue;
-    // Confirm / reject act on the payment shown only; other suggested payments stay in the queue.
-    out.set(inv.id, {
-      allocationIds: links.filter((l) => l.paymentId === best.paymentId).map((l) => l.allocationId),
+    const strong = inv.links.filter((l) => l.status === "suggested" && !l.staleReason && l.confidence >= SEEMS_PAID_MIN_CONFIDENCE);
+    for (const pid of new Set(strong.map((l) => l.paymentId))) {
+      const mine = strong.filter((l) => l.paymentId === pid);
+      const l = mine.reduce((a, b) => (b.confidence > a.confidence ? b : a));
+      add(inv.id, {
+        allocationIds: mine.map((x) => x.allocationId),
+        paymentId: pid,
+        paymentDate: l.paymentDate,
+        paymentAmount: l.paymentAmount,
+        paymentKind: l.paymentKind,
+        paymentDocument: l.paymentDocument,
+        amount: mine.reduce((t, x) => t + Math.round(x.amount * 100), 0) / 100,
+        confidence: l.confidence,
+        reason: l.reason,
+        cited: mine.some((x) => isCitedReason(x.reason)),
+      });
+    }
+  }
+
+  // Not stored yet: what the engine would link by the cited invoice number (never by amount only).
+  if (ctx.payments.length > 0) {
+    const payById = new Map(ctx.payments.map((p) => [p.id, p]));
+    const fresh = suggestSupplierMatches({ payments: ctx.payments, invoices: ctx.invoices, allocations: engineAllocations(ctx) });
+    for (const sug of fresh) {
+      if (sug.signal !== "cited" || sug.confidence < SEEMS_PAID_MIN_CONFIDENCE || !openIds.has(sug.invoiceId)) continue;
+      if ((byInvoice.get(sug.invoiceId) ?? []).some((c) => c.paymentId === sug.paymentId)) continue;
+      // The pair is already linked / rejected: nothing to show. A weak suggestion stored for it
+      // (queue rule) is what «Подтвердить» / «Не эта оплата» act on — the cited purpose is the evidence.
+      const pair = ctx.allocations.filter((a) => a.paymentId === sug.paymentId && a.invoiceId === sug.invoiceId && !a.staleReason);
+      if (pair.some((a) => a.status !== "suggested")) continue;
+      const p = payById.get(sug.paymentId);
+      add(sug.invoiceId, {
+        allocationIds: pair.map((a) => a.id),
+        paymentId: sug.paymentId,
+        paymentDate: p ? p.date.toISOString() : null,
+        paymentAmount: p?.amount ?? null,
+        paymentKind: p?.kind ?? null,
+        paymentDocument: p?.document ?? null,
+        amount: pair.length > 0 ? pair.reduce((t, a) => t + Math.round(a.amount * 100), 0) / 100 : sug.amount,
+        confidence: sug.confidence,
+        reason: sug.reason,
+        cited: true,
+      });
+    }
+  }
+
+  for (const [invoiceId, list] of byInvoice) {
+    const sorted = [...list].sort(
+      (a, b) =>
+        Number(b.cited) - Number(a.cited) ||
+        b.confidence - a.confidence ||
+        Number(b.allocationIds.length > 0) - Number(a.allocationIds.length > 0) ||
+        (a.paymentDate ?? "").localeCompare(b.paymentDate ?? ""),
+    );
+    const best = sorted[0]!;
+    // Confirm / reject act on the payment shown only; the others stay where they are.
+    out.set(invoiceId, {
+      allocationIds: best.allocationIds,
       paymentId: best.paymentId,
       paymentDate: best.paymentDate,
       paymentAmount: best.paymentAmount,
@@ -114,31 +194,8 @@ export function seemsPaidByInvoice(
       amount: best.amount,
       confidence: best.confidence,
       reason: best.reason,
-      more: new Set(links.map((l) => l.paymentId)).size - 1,
+      more: sorted.length - 1,
       ...(old(best.paymentDate) ? { beforeStart: true } : {}),
-    });
-  }
-  const rest = [...openIds].filter((id) => !out.has(id));
-  if (rest.length === 0 || ctx.payments.length === 0) return out;
-  // Not stored yet: what the engine would link by the cited invoice number (never by amount only).
-  const payById = new Map(ctx.payments.map((p) => [p.id, p]));
-  const fresh = suggestSupplierMatches({ payments: ctx.payments, invoices: ctx.invoices, allocations: engineAllocations(ctx) });
-  for (const sug of fresh) {
-    if (sug.signal !== "cited" || out.has(sug.invoiceId) || !rest.includes(sug.invoiceId)) continue;
-    const p = payById.get(sug.paymentId);
-    const date = p ? p.date.toISOString() : null;
-    out.set(sug.invoiceId, {
-      allocationIds: [],
-      paymentId: sug.paymentId,
-      paymentDate: date,
-      paymentAmount: p?.amount ?? null,
-      paymentKind: p?.kind ?? null,
-      paymentDocument: p?.document ?? null,
-      amount: sug.amount,
-      confidence: sug.confidence,
-      reason: sug.reason,
-      more: 0,
-      ...(old(date) ? { beforeStart: true } : {}),
     });
   }
   return out;

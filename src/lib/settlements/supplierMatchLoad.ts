@@ -679,7 +679,7 @@ export async function runSupplierAutoMatch(options: {
 }
 
 /** What started an automatic «Подобрать» (journal text). */
-export type SupplierAutoTrigger = "bank_import" | "category" | "purchase_sync";
+export type SupplierAutoTrigger = "bank_import" | "category" | "purchase_sync" | "payables";
 
 export interface SupplierTouch {
   /** Suppliers named directly (e.g. a category change). */
@@ -782,6 +782,59 @@ export async function runSupplierAutoMatchFor(
     console.error(`[supplier-match] automatic run after ${trigger} failed:`, error);
     return null;
   }
+}
+
+export type SeemsPaidDecision = "confirm" | "reject";
+
+export interface SeemsPaidDecisionResult {
+  /** confirmed / rejected now; already_confirmed: the automatic run confirmed it (cited number + exact amount). */
+  outcome: "confirmed" | "rejected" | "already_confirmed";
+  allocationId: string;
+}
+
+export class SeemsPaidDecisionError extends Error {
+  constructor(public code: "invoice_not_found" | "link_not_found" | "already_confirmed" | "match_failed") {
+    super(code);
+  }
+}
+
+/**
+ * «Подтвердить оплату» / «Не эта оплата» on «Кому мы должны» for an invoice whose
+ * evidence is an unlinked payment citing its number (no suggestion row yet): the
+ * supplier's automatic matching runs first (`cited_exact`: only a cited number with the
+ * exact amount is confirmed by itself), then the suggestion for that payment + invoice
+ * is confirmed or rejected through the usual actions (journal as there).
+ */
+export async function decideSeemsPaid(
+  input: { invoiceId: string; paymentId: string; action: SeemsPaidDecision },
+  actor: AuditActor | null,
+): Promise<SeemsPaidDecisionResult> {
+  const inv = await prisma.purchaseInvoice.findUnique({ where: { id: input.invoiceId }, select: { supplierIdno: true } });
+  if (!inv?.supplierIdno) throw new SeemsPaidDecisionError("invoice_not_found");
+  const find = () =>
+    prisma.supplierPaymentAllocation.findUnique({
+      where: { bankTransactionId_purchaseInvoiceId: { bankTransactionId: input.paymentId, purchaseInvoiceId: input.invoiceId } },
+      select: { id: true, status: true, staleReason: true },
+    });
+  let row = await find();
+  if (!row || row.status !== "suggested") {
+    if (row?.status === "rejected") throw new SeemsPaidDecisionError("link_not_found");
+    if (!row) {
+      const run = await runSupplierAutoMatchFor({ idnos: [inv.supplierIdno] }, "payables");
+      if (!run) throw new SeemsPaidDecisionError("match_failed");
+      row = await find();
+    }
+  }
+  if (!row || row.staleReason) throw new SeemsPaidDecisionError("link_not_found");
+  if (row.status === "confirmed") {
+    if (input.action === "confirm") return { outcome: "already_confirmed", allocationId: row.id };
+    throw new SeemsPaidDecisionError("already_confirmed");
+  }
+  if (row.status !== "suggested") throw new SeemsPaidDecisionError("link_not_found");
+  const r =
+    input.action === "confirm" ? await confirmSupplierAllocations([row.id], actor) : await rejectSupplierAllocations([row.id], actor);
+  if (r.done !== 1) throw new SeemsPaidDecisionError("link_not_found");
+  return { outcome: input.action === "confirm" ? "confirmed" : "rejected", allocationId: row.id };
 }
 
 /* ------------------------------------------------------------------ */

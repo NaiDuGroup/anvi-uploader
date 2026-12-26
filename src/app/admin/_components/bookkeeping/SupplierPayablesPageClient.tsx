@@ -142,20 +142,34 @@ export default function SupplierPayablesPageClient({ role }: { role: string }) {
 
   async function decide(inv: PayableInvoice, kind: "confirm" | "reject") {
     const sp = inv.seemsPaid;
-    if (!sp || sp.allocationIds.length === 0) return;
+    if (!sp) return;
     setDecideBusy(inv.id);
     try {
-      const res = await fetch(`/api/admin/settlements/supplier-match/${kind}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ids: sp.allocationIds }),
-      });
-      if (!res.ok) throw new Error(String(res.status));
+      // A stored suggestion: confirm / reject it. Only an unlinked payment citing the number: the
+      // server runs the supplier's automatic matching first, then confirms / rejects its suggestion.
+      const res =
+        sp.allocationIds.length > 0
+          ? await fetch(`/api/admin/settlements/supplier-match/${kind}`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ ids: sp.allocationIds }),
+            })
+          : await fetch("/api/admin/bookkeeping/payables/seems-paid", {
+              method: "POST",
+              headers: { "Content-Type": "application/json", "x-no-error-toast": "1" },
+              body: JSON.stringify({ invoiceId: inv.id, paymentId: sp.paymentId, action: kind }),
+            });
+      if (!res.ok) {
+        const err = (await res.json().catch(() => null)) as { message?: string } | null;
+        throw new Error(err?.message ?? "");
+      }
       toast.success(kind === "confirm" ? P.seemsPaid.confirmed : P.seemsPaid.rejected);
       toggle([inv.id], false);
       await mutate();
-    } catch {
-      toast.error(P.pending.error);
+    } catch (e) {
+      // Server texts are Russian (as the other bookkeeping errors); otherwise the page's own.
+      toast.error(e instanceof Error && e.message ? e.message : P.pending.error);
+      await mutate();
     } finally {
       setDecideBusy(null);
     }
@@ -612,7 +626,7 @@ function SupplierCard({
                 </span>
                 )}
               </label>
-              {sp ? <SeemsPaidLine inv={i} sp={sp} s={s} P={P} money={money} seems={seems} again={again} /> : null}
+              {sp ? <SeemsPaidLine inv={i} sp={sp} P={P} money={money} seems={seems} again={again} /> : null}
             </li>
             );
           })}
@@ -638,7 +652,6 @@ interface SeemsActions {
 function SeemsPaidLine({
   inv,
   sp,
-  s,
   P,
   money,
   seems,
@@ -646,7 +659,6 @@ function SeemsPaidLine({
 }: {
   inv: PayableInvoice;
   sp: NonNullable<PayableInvoice["seemsPaid"]>;
-  s: PayableSupplier;
   P: PayablesLabels;
   money: (n: number) => string;
   seems: SeemsActions;
@@ -668,8 +680,7 @@ function SeemsPaidLine({
       </p>
       {!seems.readOnly ? (
         <div className="mt-1.5 flex flex-wrap gap-1.5">
-          {sp.allocationIds.length > 0 ? (
-            <>
+          <>
               <Button size="sm" className="min-h-10 flex-1 sm:h-8 sm:min-h-0 sm:flex-none" disabled={busy} onClick={() => seems.onDecide(inv, "confirm")}>
                 <Check className="mr-1 h-4 w-4" aria-hidden />
                 {T.confirm}
@@ -684,12 +695,7 @@ function SeemsPaidLine({
                 <XIcon className="mr-1 h-4 w-4" aria-hidden />
                 {T.reject}
               </Button>
-            </>
-          ) : (
-            <Button size="sm" variant="outline" className="min-h-10 flex-1 bg-white sm:h-8 sm:min-h-0 sm:flex-none" asChild>
-              <Link href={firmCardHref(s.idno, "suppliers", "supplier-match")}>{T.openCard}</Link>
-            </Button>
-          )}
+          </>
           {!again && !inv.order ? (
             <Button
               size="sm"

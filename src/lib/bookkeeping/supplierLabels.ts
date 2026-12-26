@@ -121,7 +121,6 @@ export interface PayablesLabels {
     chip: string;
     confirm: string;
     reject: string;
-    openCard: string;
     payAgain: string;
     payAgainChosen: string;
     againTitle: (doc: string) => string;
@@ -303,7 +302,6 @@ const ru: { review: SupplierReviewLabels; pay: PayablesLabels } = {
       chip: "похоже, оплачена",
       confirm: "Подтвердить оплату",
       reject: "Не эта оплата",
-      openCard: "Подобрать в карточке",
       payAgain: "Оплатить ещё раз…",
       payAgainChosen: "выбрано: оплатить ещё раз",
       againTitle: (doc) => `Оплатить ${doc} ещё раз?`,
@@ -487,7 +485,6 @@ const ro: typeof ru = {
       chip: "pare plătită",
       confirm: "Confirmă plata",
       reject: "Nu e această plată",
-      openCard: "Asociază în fișă",
       payAgain: "Plătește din nou…",
       payAgainChosen: "ales: plătește din nou",
       againTitle: (doc) => `Plătiți ${doc} din nou?`,
@@ -671,7 +668,6 @@ const en: typeof ru = {
       chip: "seems paid",
       confirm: "Confirm payment",
       reject: "Not this payment",
-      openCard: "Match on the card",
       payAgain: "Pay again…",
       payAgainChosen: "chosen: pay again",
       againTitle: (doc) => `Pay ${doc} again?`,

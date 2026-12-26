@@ -7,7 +7,9 @@
  *  - idempotent: a repeat import adds nothing; a repeat run keeps confirmed links and
  *    leaves a rejected suggestion rejected;
  *  - after the category is set to «Поставщик» (route) for that supplier only;
- *  - «Кому мы должны»: the invoice with the pending suggestion is «похоже, уже оплачена».
+ *  - «Кому мы должны»: the invoice with the pending suggestion is «похоже, уже оплачена»;
+ *  - an unlinked transfer citing an invoice (no suggestion yet): «Не эта оплата» / «Подтвердить»
+ *    through POST /api/admin/bookkeeping/payables/seems-paid (the supplier is matched first).
  * Dates are in 2031 so real rows never collide.
  */
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
@@ -27,6 +29,7 @@ const RUN = randomUUID().slice(0, 8);
 const stamp = Date.now().toString().slice(-9);
 const SUP = `72${stamp}01`;
 const SUP2 = `72${stamp}02`;
+const SUP3 = `72${stamp}03`;
 const CONFIG = getMaibApiConfig({ MAIB_API_CLIENT_ID: `it-auto-${RUN}`, MAIB_API_CLIENT_SECRET: "it-secret" })!;
 const FROM = "2031-05-01";
 const TO = "2031-05-10";
@@ -106,9 +109,9 @@ describe.skipIf(!shouldRun)("integration: automatic supplier matching", () => {
     await prisma.bankStatement.deleteMany({ where: { id: { in: statementIds } } });
     const st2 = await prisma.bankStatement.findMany({ where: { fileName: `it-auto-${RUN}.csv` }, select: { id: true } });
     await prisma.bankStatement.deleteMany({ where: { id: { in: st2.map((s) => s.id) } } });
-    await prisma.purchaseInvoice.deleteMany({ where: { supplierIdno: { in: [SUP, SUP2] } } });
-    await prisma.counterpartyCategory.deleteMany({ where: { idno: { in: [SUP, SUP2] } } });
-    await prisma.reconciliationAuditLog.deleteMany({ where: { counterpartyIdno: { in: [SUP, SUP2] }, at: { gte: startedAt } } });
+    await prisma.purchaseInvoice.deleteMany({ where: { supplierIdno: { in: [SUP, SUP2, SUP3] } } });
+    await prisma.counterpartyCategory.deleteMany({ where: { idno: { in: [SUP, SUP2, SUP3] } } });
+    await prisma.reconciliationAuditLog.deleteMany({ where: { counterpartyIdno: { in: [SUP, SUP2, SUP3] }, at: { gte: startedAt } } });
     await prisma.reconciliationAuditLog.deleteMany({ where: { action: MAIB_IMPORT_AUDIT_ACTION, at: { gte: startedAt } } });
     await prisma.$disconnect();
   });
@@ -194,5 +197,70 @@ describe.skipIf(!shouldRun)("integration: automatic supplier matching", () => {
     const body = (await res.json()) as { supplierMatch: { processed: number; confirmed: number; idnos: string[] } | null };
     expect(body.supplierMatch).toMatchObject({ processed: 1, confirmed: 1, idnos: [SUP2] });
     expect((await links(inv.D!)).map((l) => l.status)).toEqual(["confirmed"]);
+  });
+
+  it("unlinked transfers citing invoices: the route matches the supplier first, then rejects / reports", async () => {
+    await invoice("F", SUP3, "2031-07-01", 900); // cited by a 300 transfer → a suggestion
+    await invoice("G", SUP3, "2031-07-02", 450); // cited with the exact amount → confirmed by the run
+    const st = await prisma.bankStatement.create({ data: { fileName: `it-auto-${RUN}.csv`, rowCount: 2 } });
+    const txF = await prisma.bankTransaction.create({
+      data: {
+        statementId: st.id,
+        bookingDate: new Date("2031-07-03T00:00:00.000Z"),
+        direction: "DEBIT",
+        amount: new Prisma.Decimal("300.00"),
+        counterpartyIdno: SUP3,
+        counterpartyName: "IT TREI SRL",
+        documentNumber: doc(11),
+        purpose: `Avans conform factura EBA${num("F")}`,
+        txTypeCode: "1",
+        dedupeKey: `it-auto-${RUN}-11`,
+      },
+    });
+    const txG = await prisma.bankTransaction.create({
+      data: {
+        statementId: st.id,
+        bookingDate: new Date("2031-07-04T00:00:00.000Z"),
+        direction: "DEBIT",
+        amount: new Prisma.Decimal("450.00"),
+        counterpartyIdno: SUP3,
+        counterpartyName: "IT TREI SRL",
+        documentNumber: doc(12),
+        purpose: `Plata factura EBA${num("G")}`,
+        txTypeCode: "1",
+        dedupeKey: `it-auto-${RUN}-12`,
+      },
+    });
+    await prisma.counterpartyCategory.create({ data: { idno: SUP3, category: "supplier", name: "IT TREI SRL" } });
+
+    const before = await loadPayables();
+    const f = [...before.suppliers, ...before.prepaid].flatMap((x) => x.invoices).find((i) => i.id === inv.F)!;
+    expect(f.seemsPaid).toMatchObject({ paymentId: txF.id, allocationIds: [], paymentAmount: 300 });
+
+    const cookie = (await login(TEST_SUPERADMIN.name, TEST_SUPERADMIN.password)).cookie;
+    const decide = (invoiceId: string, paymentId: string, action: string) =>
+      fetch(`${baseUrl()}/api/admin/bookkeeping/payables/seems-paid`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: cookie },
+        body: JSON.stringify({ invoiceId, paymentId, action }),
+      });
+    expect((await decide(inv.F!, txF.id, "maybe")).status).toBe(400);
+
+    const rej = await decide(inv.F!, txF.id, "reject");
+    expect(rej.status).toBe(200);
+    expect(await rej.json()).toMatchObject({ outcome: "rejected" });
+    expect((await links(inv.F!)).map((l) => l.status)).toEqual(["rejected"]);
+    const run = await prisma.reconciliationAuditLog.findFirst({ where: { counterpartyIdno: SUP3, action: "supplier_auto_match" } });
+    expect(run?.details).toMatchObject({ trigger: "payables" });
+    const after = await loadPayables();
+    expect([...after.suppliers, ...after.prepaid].flatMap((x) => x.invoices).find((i) => i.id === inv.F)?.seemsPaid).toBeUndefined();
+
+    // G was confirmed by that same run (cited + exact): confirm → nothing to do; reject → refused with the reason.
+    expect((await links(inv.G!)).map((l) => l.status)).toEqual(["confirmed"]);
+    const conf = await decide(inv.G!, txG.id, "confirm");
+    expect(await conf.json()).toMatchObject({ outcome: "already_confirmed" });
+    const late = await decide(inv.G!, txG.id, "reject");
+    expect(late.status).toBe(409);
+    expect(((await late.json()) as { message: string }).message).toMatch(/подтверждена автоматически/);
   });
 });

@@ -12,7 +12,7 @@ vi.mock("@/lib/reconciliation/credits", () => ({ loadRefunds: vi.fn() }));
 import { buildSupplierContexts, type SupplierAllocationRow, type SupplierSources } from "@/lib/settlements/supplierMatchLoad";
 import type { SettlementRow } from "@/lib/settlements/types";
 import type { Cutover } from "@/lib/settlements/cutover";
-import { payablesFromContexts } from "./payablesLoad";
+import { isCitedReason, payablesFromContexts } from "./payablesLoad";
 import { summarizePayables } from "./payables";
 
 const day = (s: string) => new Date(`${s}T00:00:00.000Z`);
@@ -212,9 +212,85 @@ describe("seemsPaidByInvoice: two suggested payments on one invoice (VITOIL: 5 0
     { ...alloc("s2", "P_Q", "000484651", 0.03), status: "suggested", confidence: 45, reason: "По очереди" },
   ];
 
-  it("shows the surest payment; confirm / reject act on its links only; the other one is counted", () => {
+  it("shows the cited 06.01 payment; the 0,03 queue suggestion is not evidence (not counted, not acted on)", () => {
     const built = payablesFromContexts({ rows: [row("VIT", 2499.97, "we_overpaid")], ctxs: buildSupplierContexts(src, sugs), cutover: null, termDays: 30, now: NOW });
     const v = built.prepaid[0]!.invoices[0]!;
-    expect(v.seemsPaid).toMatchObject({ allocationIds: ["s1"], paymentId: "P_V", amount: 5000, confidence: 73, more: 1 });
+    expect(v.seemsPaid).toMatchObject({ allocationIds: ["s1"], paymentId: "P_V", amount: 5000, confidence: 73, more: 0 });
+  });
+});
+
+describe("seemsPaidByInvoice: strong evidence only (queue suggestions never flag)", () => {
+  const base = (debits: unknown[]) =>
+    ({
+      purchases: [purchase("000900100", "ADV", 104349, "2026-11-10"), purchase("000900200", "ADV", 600, "2026-11-20")],
+      debits,
+      cards: [],
+      refundedByTx: new Map(),
+      categories: new Map(),
+      ownIdno: null,
+    }) as unknown as SupplierSources;
+  const fifo = (id: string, pay: string, inv: string, amount: number, confidence = 45): SupplierAllocationRow => ({
+    ...alloc(id, pay, inv, amount),
+    status: "suggested",
+    confidence,
+    reason: "По очереди: часть платежа на фактуру",
+  });
+
+  it("only a queue (FIFO) suggestion: nothing flagged, the row stays as before (toPay, checkbox)", () => {
+    const src = base([debit("P1", "ADV", 50000, "2026-11-25")]);
+    const built = payablesFromContexts({
+      rows: [row("ADV", -54949, "we_owe")],
+      ctxs: buildSupplierContexts(src, [fifo("f1", "P1", "000900100", 50000), fifo("f2", "P1", "000900200", 0, 35)]),
+      cutover: null,
+      termDays: 30,
+      now: NOW,
+    });
+    const invs = built.suppliers[0]!.invoices;
+    expect(invs.every((i) => !i.seemsPaid)).toBe(true);
+    expect(invs.map((i) => [i.document, i.toPay])).toEqual([
+      ["EBP000900100", 54349],
+      ["EBP000900200", 600],
+    ]);
+    // Still in «Оплаты на подтверждение».
+    expect(built.pending.flatMap((g) => g.allocationIds).sort()).toEqual(["f1", "f2"]);
+  });
+
+  it("an exact-amount suggestion (≥ 60) flags; an unlinked debit citing the number wins over it", () => {
+    const cited = { ...debit("P_C", "ADV", 300, "2026-11-22"), purpose: "Plata partiala factura EBP000900200" };
+    const src = base([debit("P_E", "ADV", 600, "2026-11-21"), cited]);
+    const exact: SupplierAllocationRow = { ...alloc("e1", "P_E", "000900200", 600), status: "suggested", confidence: 90, reason: "Сумма совпадает с фактурой EBP000900200" };
+    const only = payablesFromContexts({ rows: [row("ADV", -104049, "we_owe")], ctxs: buildSupplierContexts(base([debit("P_E", "ADV", 600, "2026-11-21")]), [exact]), cutover: null, termDays: 30, now: NOW });
+    expect(only.suppliers[0]!.invoices.find((i) => i.document === "EBP000900200")!.seemsPaid).toMatchObject({ allocationIds: ["e1"], paymentId: "P_E" });
+
+    const both = payablesFromContexts({ rows: [row("ADV", -103749, "we_owe")], ctxs: buildSupplierContexts(src, [exact]), cutover: null, termDays: 30, now: NOW });
+    const sp = both.suppliers[0]!.invoices.find((i) => i.document === "EBP000900200")!.seemsPaid!;
+    expect(sp).toMatchObject({ paymentId: "P_C", allocationIds: [], paymentAmount: 300, more: 1 });
+  });
+
+  it("a cited purpose behind a weak stored suggestion of the same pair: flagged, acting on that row", () => {
+    const cited = { ...debit("P_C", "ADV", 600, "2026-11-22"), purpose: "Plata factura EBP000900200" };
+    const src = base([cited]);
+    const built = payablesFromContexts({
+      rows: [row("ADV", -104349, "we_owe")],
+      ctxs: buildSupplierContexts(src, [fifo("w1", "P_C", "000900200", 600)]),
+      cutover: null,
+      termDays: 30,
+      now: NOW,
+    });
+    expect(built.suppliers[0]!.invoices.find((i) => i.document === "EBP000900200")!.seemsPaid).toMatchObject({
+      paymentId: "P_C",
+      allocationIds: ["w1"],
+      amount: 600,
+    });
+  });
+
+  it("isCitedReason: the engine's cited texts, never amount / queue ones", () => {
+    expect(isCitedReason("Номер EBE000484651 указан в назначении платежа; сумма совпадает")).toBe(true);
+    expect(isCitedReason("Номер EBE00048465… (обрезан) указан в назначении → EBE000484651")).toBe(true);
+    expect(isCitedReason("Номер EBD0003528… (обрезан) подходит к 2 фактурам; выбрана EBD000352804 по сумме")).toBe(true);
+    expect(isCitedReason("Платёж = EBO000390294 + EBO000883651 (последние цифры в назначении)")).toBe(true);
+    expect(isCitedReason("Сумма совпадает с фактурой EBP1, единственной в окне")).toBe(false);
+    expect(isCitedReason("По очереди: самая ранняя неоплаченная фактура EBP1")).toBe(false);
+    expect(isCitedReason(null)).toBe(false);
   });
 });
