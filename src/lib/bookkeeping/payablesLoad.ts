@@ -12,10 +12,13 @@ import { computeSettlementsReportFull, type SettlementsInternals } from "@/lib/s
 import { loadSupplierTermDays } from "@/lib/settlements/paymentTermLoad";
 import {
   buildSupplierContexts,
+  engineAllocations,
   loadSupplierAllocations,
   toSupplierCard,
   type SupplierContext,
+  type SupplierMatchCardResponse,
 } from "@/lib/settlements/supplierMatchLoad";
+import { suggestSupplierMatches } from "@/lib/settlements/supplierMatch";
 import type { SettlementRow } from "@/lib/settlements/types";
 import { isMaibApiConfigured } from "@/lib/maibApi/config";
 import { sideOf } from "./debtBook";
@@ -27,6 +30,7 @@ import {
   summarizePayables,
   type PayableInvoiceInput,
   type PayableOrderRef,
+  type PayableSeemsPaid,
   type PayableSupplier,
   type PayablesSummary,
   type PendingLinkInput,
@@ -78,12 +82,76 @@ export async function loadSupplierContexts(internals: SettlementsInternals): Pro
 }
 
 /**
+ * «Похоже, уже оплачена» per invoice: the surest suggested link of ours to it, else
+ * (no suggestion stored yet — «Подобрать» has not run since) an unlinked payment
+ * whose purpose cites the invoice number, as the matching engine would point it.
+ * Only for the given (open) invoices.
+ */
+export function seemsPaidByInvoice(
+  ctx: SupplierContext | undefined,
+  card: SupplierMatchCardResponse,
+  openIds: ReadonlySet<string>,
+  cutover: Cutover | null,
+): Map<string, PayableSeemsPaid> {
+  const out = new Map<string, PayableSeemsPaid>();
+  if (!ctx || openIds.size === 0) return out;
+  const old = (iso: string | null) => isBeforeStart(cutover, ctx.idno, iso);
+  for (const inv of card.invoices) {
+    if (!openIds.has(inv.id)) continue;
+    const links = inv.links
+      .filter((l) => l.status === "suggested" && !l.staleReason)
+      .sort((a, b) => b.confidence - a.confidence || (a.paymentDate ?? "").localeCompare(b.paymentDate ?? ""));
+    const best = links[0];
+    if (!best) continue;
+    // Confirm / reject act on the payment shown only; other suggested payments stay in the queue.
+    out.set(inv.id, {
+      allocationIds: links.filter((l) => l.paymentId === best.paymentId).map((l) => l.allocationId),
+      paymentId: best.paymentId,
+      paymentDate: best.paymentDate,
+      paymentAmount: best.paymentAmount,
+      paymentKind: best.paymentKind,
+      paymentDocument: best.paymentDocument,
+      amount: best.amount,
+      confidence: best.confidence,
+      reason: best.reason,
+      more: new Set(links.map((l) => l.paymentId)).size - 1,
+      ...(old(best.paymentDate) ? { beforeStart: true } : {}),
+    });
+  }
+  const rest = [...openIds].filter((id) => !out.has(id));
+  if (rest.length === 0 || ctx.payments.length === 0) return out;
+  // Not stored yet: what the engine would link by the cited invoice number (never by amount only).
+  const payById = new Map(ctx.payments.map((p) => [p.id, p]));
+  const fresh = suggestSupplierMatches({ payments: ctx.payments, invoices: ctx.invoices, allocations: engineAllocations(ctx) });
+  for (const sug of fresh) {
+    if (sug.signal !== "cited" || out.has(sug.invoiceId) || !rest.includes(sug.invoiceId)) continue;
+    const p = payById.get(sug.paymentId);
+    const date = p ? p.date.toISOString() : null;
+    out.set(sug.invoiceId, {
+      allocationIds: [],
+      paymentId: sug.paymentId,
+      paymentDate: date,
+      paymentAmount: p?.amount ?? null,
+      paymentKind: p?.kind ?? null,
+      paymentDocument: p?.document ?? null,
+      amount: sug.amount,
+      confidence: sug.confidence,
+      reason: sug.reason,
+      more: 0,
+      ...(old(date) ? { beforeStart: true } : {}),
+    });
+  }
+  return out;
+}
+
+/**
  * Invoices of a supplier not covered by confirmed links / credit notes. Unpaid
  * invoices from the carry-over window (before «Дата начала учёта») form the
  * opening balance: they are listed too (chip «до учёта»), so the remainder can be
  * paid by invoice instead of «без фактуры в списке» (LAMODA EBD000947300).
  * `carryOver: false` (suppliers with our advance): only invoices from the start
  * date — an old one is already netted in the automatic opening balance.
+ * Each one carries `seemsPaid` when our payment already seems to pay it.
  */
 function openInvoicesOf(
   ctx: SupplierContext | undefined,
@@ -94,7 +162,7 @@ function openInvoicesOf(
   const card = toSupplierCard(ctx, idno, cutover);
   const windowStart = carryOver ? cutover?.windowStart ?? null : null;
   const inWindow = (iso: string | null) => !!windowStart && !!iso && dayKeyOf(new Date(iso)) >= windowStart;
-  return card.invoices
+  const open = card.invoices
     .filter((i) => i.status === "unpaid" || i.status === "partial" || (i.status === "before_start" && inWindow(i.issueDate)))
     .map((i) => ({
       id: i.id,
@@ -107,6 +175,11 @@ function openInvoicesOf(
       ...(i.status === "unpaid" ? { noPayments: true } : {}),
     }))
     .filter((i) => cents(i.left) > 0);
+  const seems = seemsPaidByInvoice(ctx, card, new Set(open.map((i) => i.id)), cutover);
+  return open.map((i) => {
+    const sp = seems.get(i.id);
+    return sp ? { ...i, seemsPaid: sp } : i;
+  });
 }
 
 /**

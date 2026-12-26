@@ -66,6 +66,8 @@ export const AUDIT_ACTIONS = [
   "paper_invoice_update",
   "paper_invoice_delete",
   "paper_invoice_confirm",
+  /** «Оплатить ещё раз»: a payment order for invoices that already seemed paid by our payment, chosen on purpose. */
+  "supplier_pay_again",
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];

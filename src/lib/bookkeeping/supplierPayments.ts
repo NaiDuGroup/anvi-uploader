@@ -177,6 +177,11 @@ export type PaymentWarningCode =
   | "prepaid"
   /** A selected invoice is closed by our earlier unlinked payment by the balance: paid by invoice only. */
   | "covered"
+  /** A selected invoice seems paid already by our payment (suggested link / cited number) and the
+   * person did not say «оплатить ещё раз» for it: blocks. */
+  | "seems_paid"
+  /** Same, but the person chose to pay it again on purpose: a reminder only. */
+  | "seems_paid_again"
   | "not_payable"
   | "bad_idno"
   | "name_changed"
@@ -252,6 +257,11 @@ export interface PlanInput {
   today: string;
   /** invoice id → VAT rate in % (vat / ex-VAT), null when unknown — for the «TVA 20» tail. */
   vatRates?: ReadonlyMap<string, number | null>;
+  /**
+   * Invoices «похоже, уже оплачена» the person explicitly chose to pay again. Any other
+   * selected invoice with `seemsPaid` blocks its supplier's order («seems_paid»).
+   */
+  payAgain?: ReadonlySet<string>;
 }
 
 /** «TVA 20» / «TVA 8» / «fara TVA» when every invoice has the same rate; else null. */
@@ -302,6 +312,15 @@ export function planPaymentOrders(input: PlanInput): PaymentPlan {
 
     const busy = picked.filter((i) => input.inOrder.has(i.id) || i.order);
     if (busy.length > 0) warnings.push({ code: "in_order", blocking: true, documents: busy.map((i) => i.document) });
+
+    // «Похоже, уже оплачена»: our payment already seems to pay it — paid again only on purpose.
+    const seems = picked.filter((i) => i.seemsPaid);
+    const notConfirmed = seems.filter((i) => !input.payAgain?.has(i.id));
+    const again = seems.filter((i) => input.payAgain?.has(i.id));
+    if (notConfirmed.length > 0) {
+      warnings.push({ code: "seems_paid", blocking: true, documents: notConfirmed.map((i) => i.document) });
+    }
+    if (again.length > 0) warnings.push({ code: "seems_paid_again", blocking: false, documents: again.map((i) => i.document) });
 
     const invoices: PaymentPlanInvoice[] = picked.map((i) => ({
       id: i.id,

@@ -15,7 +15,10 @@
  *    listed under «prepaid» and paid by invoice in full, with the «prepaid» warning (MENAJ LUX);
  *  - a supplier in our debt whose older invoice the balance closes with an unlinked payment
  *    lists it as «covered» (toPay 0, totals untouched); selecting it makes one order «по
- *    фактурам» for the full unpaid sum with the «covered» warning (CASA MOROSAN).
+ *    фактурам» for the full unpaid sum with the «covered» warning (CASA MOROSAN);
+ *  - an invoice our transfer already seems to pay («похоже, уже оплачена», VITOIL) blocks the
+ *    order unless `payAgain` names it; then the order goes through with a reminder and a
+ *    «supplier_pay_again» journal entry.
  */
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { randomUUID } from "node:crypto";
@@ -45,6 +48,7 @@ const S2 = `71${stamp}2`;
 const S3 = `71${stamp}3`;
 const S4 = `71${stamp}4`;
 const S5 = `71${stamp}5`;
+const S6 = `71${stamp}6`;
 const CONFIG = getMaibApiConfig({ MAIB_API_CLIENT_ID: `it-pay-${RUN}`, MAIB_API_CLIENT_SECRET: "it-secret" })!;
 const ORDINARY = "/api/transfers/mdl/ordinary";
 const STATE = "/api/transfers/state-queries";
@@ -62,6 +66,7 @@ const IBAN2 = makeIban("VI", `9${stamp}02`);
 const IBAN3 = makeIban("AG", `9${stamp}03`);
 const IBAN4 = makeIban("VI", `9${stamp}04`);
 const IBAN5 = makeIban("AG", `9${stamp}05`);
+const IBAN6 = makeIban("FT", `9${stamp}06`);
 
 type BankState = Record<string, string>;
 
@@ -151,12 +156,16 @@ describe.skipIf(!shouldRun)("integration: maib payment orders to suppliers (mock
     // S5: two e-Facturas 600 + 900 unpaid by links; an unlinked payment of 1 000 → we owe 500.
     await invoice("F", S5, "IT PLATA CINCI SRL", "2026-12-17", 600);
     await invoice("G", S5, "IT PLATA CINCI SRL", "2026-12-18", 900);
+    // S6: H 5 000,03 cited by our 5 000,00 transfer (not confirmed); I 700 normal → we owe 700,03.
+    await invoice("H", S6, "IT PLATA SASE SRL", "2026-12-05", 5000.03);
+    await invoice("I", S6, "IT PLATA SASE SRL", "2026-12-19", 700);
     for (const [idno, iban, bic] of [
       [S1, IBAN1, "FTMDMD2X437"],
       [S2, IBAN2, null],
       [S3, IBAN3, null],
       [S4, IBAN4, null],
       [S5, IBAN5, null],
+      [S6, IBAN6, "FTMDMD2X437"],
     ] as const) {
       await prisma.supplierBankAccount.create({ data: { supplierIdno: idno, iban, bankName: "IT bank", bic } });
     }
@@ -170,11 +179,11 @@ describe.skipIf(!shouldRun)("integration: maib payment orders to suppliers (mock
   afterAll(async () => {
     const batches = await prisma.supplierPaymentBatch.findMany({ where: { submitId: { in: submitIds } }, select: { id: true } });
     await prisma.supplierPaymentBatch.deleteMany({ where: { id: { in: batches.map((b) => b.id) } } });
-    await prisma.supplierPaymentOrder.deleteMany({ where: { supplierIdno: { in: [S1, S2, S3, S4, S5] } } });
+    await prisma.supplierPaymentOrder.deleteMany({ where: { supplierIdno: { in: [S1, S2, S3, S4, S5, S6] } } });
     await prisma.bankStatement.deleteMany({ where: { id: { in: statementIds } } });
-    await prisma.purchaseInvoice.deleteMany({ where: { supplierIdno: { in: [S1, S2, S3, S4, S5] } } });
-    await prisma.supplierBankAccount.deleteMany({ where: { supplierIdno: { in: [S1, S2, S3, S4, S5] } } });
-    await prisma.reconciliationAuditLog.deleteMany({ where: { counterpartyIdno: { in: [S1, S2, S3, S4, S5] }, at: { gte: startedAt } } });
+    await prisma.purchaseInvoice.deleteMany({ where: { supplierIdno: { in: [S1, S2, S3, S4, S5, S6] } } });
+    await prisma.supplierBankAccount.deleteMany({ where: { supplierIdno: { in: [S1, S2, S3, S4, S5, S6] } } });
+    await prisma.reconciliationAuditLog.deleteMany({ where: { counterpartyIdno: { in: [S1, S2, S3, S4, S5, S6] }, at: { gte: startedAt } } });
     await prisma.$disconnect();
   });
 
@@ -532,5 +541,62 @@ describe.skipIf(!shouldRun)("integration: maib payment orders to suppliers (mock
       createSupplierPayments({ submitId: sid(), invoiceIds: [inv.F!], actor }, { config: CONFIG, fetchImpl: bank.fetchImpl }),
     ).rejects.toMatchObject({ code: "blocked" });
     expect(bank.ordinary()).toHaveLength(1);
+  });
+
+  it("an invoice our transfer already seems to pay: blocked unless «оплатить ещё раз» names it", async () => {
+    const st = await prisma.bankStatement.create({ data: { fileName: `it-pay-seems-${RUN}.csv`, rowCount: 1 } });
+    statementIds.push(st.id);
+    await prisma.bankTransaction.create({
+      data: {
+        statementId: st.id,
+        bookingDate: new Date("2026-12-06T00:00:00.000Z"),
+        direction: "DEBIT",
+        amount: new Prisma.Decimal("5000.00"),
+        counterpartyIdno: S6,
+        counterpartyIban: IBAN6,
+        counterpartyName: "IT PLATA SASE SRL",
+        documentNumber: "330",
+        purpose: `Plata p/u marfa conform e-factura Nr.EBT${stamp}H din 05-12-2026`,
+        txTypeCode: "1",
+        dedupeKey: `it-pay-seems-${RUN}-${randomUUID()}`,
+      },
+    });
+
+    const payables = await loadPayables();
+    const s6 = payables.suppliers.find((s) => s.idno === S6)!;
+    expect(s6.owed).toBe(700.03);
+    const h = s6.invoices.find((i) => i.id === inv.H)!;
+    expect(h.seemsPaid).toMatchObject({ paymentAmount: 5000, paymentDocument: "330" });
+    expect(s6.invoices.find((i) => i.id === inv.I)!.seemsPaid).toBeUndefined();
+
+    // Review and create refuse it without the explicit choice — even when the browser skips the UI.
+    const review = await buildPaymentReview([inv.H!, inv.I!], undefined, { config: CONFIG });
+    expect(review.plan.blocked).toBe(true);
+    expect(review.plan.rows[0]!.warnings).toContainEqual({ code: "seems_paid", blocking: true, documents: [`EBT${stamp}H`] });
+    const bank = fakeBank();
+    await expect(
+      createSupplierPayments({ submitId: sid(), invoiceIds: [inv.H!, inv.I!], actor }, { config: CONFIG, fetchImpl: bank.fetchImpl }),
+    ).rejects.toMatchObject({ code: "blocked" });
+    expect(bank.ordinary()).toHaveLength(0);
+    // The review route reads `payAgain` too.
+    const viaRoute = await call("POST", "/api/admin/bookkeeping/supplier-payments/review", superCookie, {
+      invoiceIds: [inv.H!],
+      payAgain: [inv.H!],
+    });
+    expect(viaRoute.status).toBe(200);
+    const routeRow = ((await viaRoute.json()) as { plan: { rows: Array<{ warnings: Array<{ code: string }> }> } }).plan.rows[0]!;
+    expect(routeRow.warnings.map((w) => w.code)).toContain("seems_paid_again");
+    expect(routeRow.warnings.map((w) => w.code)).not.toContain("seems_paid");
+
+    // Chosen on purpose: the order goes through, with a reminder and a journal entry.
+    const created = await createSupplierPayments(
+      { submitId: sid(), invoiceIds: [inv.H!, inv.I!], payAgain: [inv.H!], actor },
+      { config: CONFIG, fetchImpl: bank.fetchImpl },
+    );
+    expect(created.orders).toHaveLength(1);
+    expect(created.orders[0]).toMatchObject({ idno: S6, status: "sent" });
+    expect(bank.ordinary()).toHaveLength(1);
+    const log = await prisma.reconciliationAuditLog.findFirst({ where: { action: "supplier_pay_again", counterpartyIdno: S6 } });
+    expect(log?.details).toMatchObject({ invoices: [`EBT${stamp}H`] });
   });
 });

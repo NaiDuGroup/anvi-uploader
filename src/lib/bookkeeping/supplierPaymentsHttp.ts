@@ -14,6 +14,15 @@ export function parseInvoiceIds(v: unknown): string[] | null {
   return ids.length > 0 && ids.length <= 500 ? ids : null;
 }
 
+/**
+ * «Оплатить ещё раз»: invoice ids («похоже, уже оплачена») the person chose to pay
+ * anyway, one by one. Missing / bad → none (the plan then blocks such invoices).
+ */
+export function parsePayAgain(v: unknown): string[] {
+  if (!Array.isArray(v)) return [];
+  return [...new Set(v.filter((x): x is string => typeof x === "string" && x.length > 0 && x.length <= 64))].slice(0, 500);
+}
+
 /** Per-supplier choices; any amount / IBAN / BIC / name fields are ignored (server computes them). */
 export function parseChoices(v: unknown): PaymentRowChoice[] {
   if (!Array.isArray(v)) return [];

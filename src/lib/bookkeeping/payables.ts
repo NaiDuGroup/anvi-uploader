@@ -46,6 +46,32 @@ export interface PayableInvoiceInput {
   beforeStart?: boolean;
   /** No confirmed payment link at all (status «не оплачена»): may be listed as «закрыта авансом». */
   noPayments?: boolean;
+  /** Our payment that seems to pay it already (suggested link / cited number), waiting for a decision. */
+  seemsPaid?: PayableSeemsPaid | null;
+}
+
+/**
+ * «Похоже, уже оплачена»: a bank / card payment of ours that the matching points at
+ * this invoice but nobody confirmed yet. Such an invoice is never picked by the
+ * supplier checkbox, and a payment order for it needs an explicit «оплатить ещё раз»
+ * (checked on the server too). Debt totals do not change.
+ */
+export interface PayableSeemsPaid {
+  /** Suggested links of the shown payment to this invoice (confirm / reject them); empty = found by the cited number only, no stored suggestion yet. */
+  allocationIds: string[];
+  paymentId: string;
+  paymentDate: string | null;
+  paymentAmount: number | null;
+  paymentKind: "bank" | "card" | null;
+  paymentDocument: string | null;
+  /** Part of that payment on this invoice (MDL). */
+  amount: number;
+  confidence: number;
+  reason: string | null;
+  /** Other payments suggested for the same invoice. */
+  more: number;
+  /** The payment is before «Дата начала учёта»: confirming it moves the opening balance. */
+  beforeStart?: boolean;
 }
 
 export interface PayableInvoice {
@@ -70,6 +96,8 @@ export interface PayableInvoice {
    * selectable — an order with it pays the selected invoices in full («по фактурам»).
    */
   coveredByAdvance?: boolean;
+  /** «Похоже, уже оплачена: платёж … — подтвердите»; not picked by the supplier checkbox, paid again only on purpose. */
+  seemsPaid?: PayableSeemsPaid | null;
 }
 
 /** Active payment order an invoice is in. */
@@ -114,6 +142,7 @@ export function payableInvoices(
       // Before «Дата начала учёта»: payable, but not «пора платить» (old debt is not today's work).
       due: !inv.beforeStart && isSupplierInvoiceDue(days, termDays),
       ...(inv.beforeStart ? { beforeStart: true } : {}),
+      ...(inv.seemsPaid ? { seemsPaid: inv.seemsPaid } : {}),
     });
   }
   picked.reverse();
@@ -193,6 +222,7 @@ export function buildPayableSupplier(input: {
       days: i.issueDate ? chisinauDaysSince(i.issueDate, input.now) : null,
       due: false,
       coveredByAdvance: true,
+      ...(i.seemsPaid ? { seemsPaid: i.seemsPaid } : {}),
     }));
   const invoices = [...covered, ...listed.invoices].map((i) => {
     const order = input.inOrder?.get(i.id);
@@ -285,6 +315,14 @@ export function sortPayables(list: readonly PayableSupplier[], sort: PayablesSor
     const m = cents(b.owed) - cents(a.owed);
     return m !== 0 ? m : a.name.localeCompare(b.name);
   });
+}
+
+/**
+ * Invoices of a supplier the supplier checkbox picks: not in an order, not closed by
+ * an advance, not «похоже, уже оплачена» (those are picked one by one, on purpose).
+ */
+export function bulkSelectableIds(invoices: ReadonlyArray<Pick<PayableInvoice, "id" | "order" | "coveredByAdvance" | "seemsPaid">>): string[] {
+  return invoices.filter((i) => !i.order && !i.coveredByAdvance && !i.seemsPaid).map((i) => i.id);
 }
 
 /**

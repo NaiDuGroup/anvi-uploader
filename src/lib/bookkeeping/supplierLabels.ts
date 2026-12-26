@@ -114,6 +114,22 @@ export interface PayablesLabels {
   partOf: (part: string, total: string) => string;
   /** Invoice without confirmed payments that the balance closes with our advance (dimmed row). */
   covered: { note: string; hint: string; unpaid: (sum: string) => string };
+  /** «Похоже, уже оплачена»: our payment seems to pay this invoice already (suggested link / cited number). */
+  seemsPaid: {
+    note: (date: string, amount: string, doc: string | null, more: number) => string;
+    hint: string;
+    chip: string;
+    confirm: string;
+    reject: string;
+    openCard: string;
+    payAgain: string;
+    payAgainChosen: string;
+    againTitle: (doc: string) => string;
+    againText: (date: string, amount: string) => string;
+    againConfirm: string;
+    confirmed: string;
+    rejected: string;
+  };
   withoutInvoice: (amount: string) => string;
   /** Folded block: suppliers not in our debt (advance / zero) with invoices unpaid by links. */
   prepaid: { title: (n: number) => string; hint: string; advance: (sum: string) => string; zero: string };
@@ -279,6 +295,23 @@ const ru: { review: SupplierReviewLabels; pay: PayablesLabels } = {
       note: "по учёту закрыта авансом — можно оплатить по фактуре",
       hint: "Подтверждённых оплат по фактуре нет, но баланс считает её оплаченной нашей прошлой оплатой без документа. Если та оплата была за другой документ (например, бумажную накладную), выберите фактуру — платёжка будет по фактурам, на полную сумму. В «к оплате» и итоги она не входит.",
       unpaid: (s) => `не оплачено ${s}`,
+    },
+    seemsPaid: {
+      note: (d, a, doc, more) =>
+        `Похоже, уже оплачена: платёж ${d} на ${a}${doc ? ` (п/п ${doc})` : ""}${more > 0 ? ` и ещё ${more}` : ""} — подтвердите`,
+      hint: "Программа нашла наш платёж за эту фактуру, но его ещё никто не подтвердил. Подтвердите — фактура станет оплаченной. Если платёж был за другое, нажмите «Не эта оплата». Платить фактуру ещё раз — только через «Оплатить ещё раз».",
+      chip: "похоже, оплачена",
+      confirm: "Подтвердить оплату",
+      reject: "Не эта оплата",
+      openCard: "Подобрать в карточке",
+      payAgain: "Оплатить ещё раз…",
+      payAgainChosen: "выбрано: оплатить ещё раз",
+      againTitle: (doc) => `Оплатить ${doc} ещё раз?`,
+      againText: (d, a) =>
+        `Программа нашла наш платёж ${d} на ${a} за эту фактуру. Если создать платёжку, фактура может быть оплачена дважды. Выбирайте, только если тот платёж был за другое.`,
+      againConfirm: "Да, оплатить ещё раз",
+      confirmed: "Оплата подтверждена",
+      rejected: "Подсказка отклонена",
     },
     withoutInvoice: (a) => `Ещё ${a} — без фактуры в списке (начальное сальдо или фактуры до начала учёта)`,
     prepaid: {
@@ -447,6 +480,23 @@ const ro: typeof ru = {
       hint: "Factura nu are plăți confirmate, dar soldul o consideră achitată de o plată anterioară fără document. Dacă acea plată a fost pentru alt document (de exemplu, o factură pe hârtie), alegeți factura — ordinul va fi după facturi, pe suma întreagă. Nu intră în «de plată» și în totaluri.",
       unpaid: (s) => `neachitat ${s}`,
     },
+    seemsPaid: {
+      note: (d, a, doc, more) =>
+        `Pare deja plătită: plata din ${d} de ${a}${doc ? ` (OP ${doc})` : ""}${more > 0 ? ` și încă ${more}` : ""} — confirmați`,
+      hint: "Programul a găsit plata noastră pentru această factură, dar nimeni nu a confirmat-o încă. Confirmați — factura devine achitată. Dacă plata a fost pentru altceva, apăsați «Nu e această plată». Plătiți factura din nou doar prin «Plătește din nou».",
+      chip: "pare plătită",
+      confirm: "Confirmă plata",
+      reject: "Nu e această plată",
+      openCard: "Asociază în fișă",
+      payAgain: "Plătește din nou…",
+      payAgainChosen: "ales: plătește din nou",
+      againTitle: (doc) => `Plătiți ${doc} din nou?`,
+      againText: (d, a) =>
+        `Programul a găsit plata noastră din ${d} de ${a} pentru această factură. Dacă creați ordinul, factura poate fi plătită de două ori. Alegeți doar dacă acea plată a fost pentru altceva.`,
+      againConfirm: "Da, plătește din nou",
+      confirmed: "Plata confirmată",
+      rejected: "Sugestia respinsă",
+    },
     withoutInvoice: (a) => `Încă ${a} — fără factură în listă (sold inițial sau facturi înainte de evidență)`,
     prepaid: {
       title: (n) => `Facturi neachitate cu avans la furnizor (${n})`,
@@ -613,6 +663,23 @@ const en: typeof ru = {
       note: "closed by an advance in the books — can be paid by invoice",
       hint: "No confirmed payments on this invoice, but the balance counts it as paid by an earlier payment of ours without a document. If that payment was for another document (e.g. a paper invoice), select the invoice — the order goes by invoices, in full. Not in «to pay» or the totals.",
       unpaid: (s) => `unpaid ${s}`,
+    },
+    seemsPaid: {
+      note: (d, a, doc, more) =>
+        `Seems paid already: payment of ${d} for ${a}${doc ? ` (order ${doc})` : ""}${more > 0 ? ` and ${more} more` : ""} — confirm it`,
+      hint: "The program found our payment for this invoice, but nobody has confirmed it yet. Confirm it and the invoice becomes paid. If the payment was for something else, press «Not this payment». Pay the invoice again only through «Pay again».",
+      chip: "seems paid",
+      confirm: "Confirm payment",
+      reject: "Not this payment",
+      openCard: "Match on the card",
+      payAgain: "Pay again…",
+      payAgainChosen: "chosen: pay again",
+      againTitle: (doc) => `Pay ${doc} again?`,
+      againText: (d, a) =>
+        `The program found our payment of ${d} for ${a} for this invoice. Creating an order may pay the invoice twice. Choose this only if that payment was for something else.`,
+      againConfirm: "Yes, pay again",
+      confirmed: "Payment confirmed",
+      rejected: "Suggestion rejected",
     },
     withoutInvoice: (a) => `Another ${a} — without a listed invoice (opening balance or invoices before the start date)`,
     prepaid: {

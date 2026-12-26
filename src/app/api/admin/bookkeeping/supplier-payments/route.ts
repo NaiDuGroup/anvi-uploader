@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireBookkeepingReader, requireSuperAdmin } from "@/lib/settlements/guard";
 import { actorOf } from "@/lib/settlements/audit";
 import { createSupplierPayments, listSupplierPaymentOrders } from "@/lib/bookkeeping/supplierPaymentsLoad";
-import { parseChoices, parseInvoiceIds, paymentErrorResponse } from "@/lib/bookkeeping/supplierPaymentsHttp";
+import { parseChoices, parseInvoiceIds, parsePayAgain, paymentErrorResponse } from "@/lib/bookkeeping/supplierPaymentsHttp";
 
 export const runtime = "nodejs";
 /** Orders are posted one by one, each up to 45 s when the bank is slow. */
@@ -21,7 +21,8 @@ export async function GET(request: NextRequest) {
 }
 
 /**
- * «Создать» in «Создать платёжки в maib»: `{ submitId, invoiceIds, choices }`.
+ * «Создать» in «Создать платёжки в maib»: `{ submitId, invoiceIds, choices, payAgain? }`.
+ * `payAgain`: invoices «похоже, уже оплачена» the person chose to pay anyway (others block).
  * Super admin only. Amounts / IBANs / BICs are recomputed on the server; the
  * same submitId twice creates nothing new.
  */
@@ -33,7 +34,13 @@ export async function POST(request: NextRequest) {
   const invoiceIds = parseInvoiceIds(body?.invoiceIds);
   if (!submitId || !invoiceIds) return NextResponse.json({ error: "bad_request" }, { status: 400 });
   try {
-    const result = await createSupplierPayments({ submitId, invoiceIds, choices: parseChoices(body?.choices), actor: actorOf(g.user) });
+    const result = await createSupplierPayments({
+      submitId,
+      invoiceIds,
+      choices: parseChoices(body?.choices),
+      payAgain: parsePayAgain(body?.payAgain),
+      actor: actorOf(g.user),
+    });
     return NextResponse.json(result);
   } catch (error) {
     return paymentErrorResponse(error, "POST /api/admin/bookkeeping/supplier-payments");

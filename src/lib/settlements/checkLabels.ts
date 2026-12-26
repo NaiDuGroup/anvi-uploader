@@ -339,7 +339,7 @@ function makeDetails(w: DetailsDict): SettlementExtraLabels["journal"]["details"
     }
     if (action === "supplier_alloc_bulk_confirm") parts.push(w.bulkConfirm(d.minConfidence, d.done ?? 0, d.skipped ?? 0));
     if (action === "supplier_term_set") parts.push(w.supplierTerm(d.days));
-    if (action === "supplier_payment_created" || action === "supplier_payment_failed" || action === "supplier_payment_status") {
+    if (action === "supplier_payment_created" || action === "supplier_payment_failed" || action === "supplier_payment_status" || action === "supplier_pay_again") {
       const name = str(d.supplierName);
       if (name) parts.push(name);
       const st = str(d.status);
@@ -622,6 +622,7 @@ const RU: SettlementExtraLabels = {
       paper_invoice_update: "Изменил бумажную накладную",
       paper_invoice_delete: "Удалил бумажную накладную",
       paper_invoice_confirm: "Бумажная накладная проверена («Верно»)",
+      supplier_pay_again: "Платёжка по фактуре, которая уже казалась оплаченной (выбрано вручную)",
     },
     colAt: "Когда",
     colUser: "Кто",
@@ -927,6 +928,7 @@ const RO: SettlementExtraLabels = {
       paper_invoice_update: "A modificat factura pe hârtie",
       paper_invoice_delete: "A șters factura pe hârtie",
       paper_invoice_confirm: "Factura pe hârtie verificată",
+      supplier_pay_again: "Ordin de plată pentru o factură care părea deja plătită (ales manual)",
     },
     colAt: "Când",
     colUser: "Cine",
@@ -1232,6 +1234,7 @@ const EN: SettlementExtraLabels = {
       paper_invoice_update: "Edited a paper invoice",
       paper_invoice_delete: "Deleted a paper invoice",
       paper_invoice_confirm: "Paper invoice checked",
+      supplier_pay_again: "Payment order for an invoice that already seemed paid (chosen on purpose)",
     },
     colAt: "When",
     colUser: "Who",

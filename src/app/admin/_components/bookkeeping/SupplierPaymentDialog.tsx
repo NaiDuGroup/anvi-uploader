@@ -36,12 +36,15 @@ const subscribeNoop = () => () => {};
 export function SupplierPaymentDialog({
   open,
   invoiceIds,
+  payAgainIds = [],
   L,
   money,
   onClose,
 }: {
   open: boolean;
   invoiceIds: string[];
+  /** «Оплатить ещё раз»: invoices «похоже, уже оплачена» chosen on purpose (the server blocks the others). */
+  payAgainIds?: string[];
   L: SupplierPaymentLabels;
   money: (n: number) => string;
   /** `changed`: orders were created (reload the page, clear the selection). */
@@ -78,7 +81,7 @@ export function SupplierPaymentDialog({
         const res = await fetch(REVIEW_API, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ invoiceIds: list, choices: choiceList(c) }),
+          body: JSON.stringify({ invoiceIds: list, choices: choiceList(c), payAgain: payAgainIds.filter((id) => list.includes(id)) }),
         });
         if (!res.ok) throw new Error(String(res.status));
         const data = (await res.json()) as PaymentReviewResponse;
@@ -96,7 +99,7 @@ export function SupplierPaymentDialog({
         setLoading(false);
       }
     },
-    [L.error, choiceList],
+    [L.error, choiceList, payAgainIds],
   );
 
   useEffect(() => {
@@ -161,7 +164,12 @@ export function SupplierPaymentDialog({
       const res = await fetch(CREATE_API, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ submitId: submitIdRef.current, invoiceIds: ids, choices: choiceList(choices) }),
+        body: JSON.stringify({
+          submitId: submitIdRef.current,
+          invoiceIds: ids,
+          choices: choiceList(choices),
+          payAgain: payAgainIds.filter((id) => ids.includes(id)),
+        }),
       });
       const data = (await res.json().catch(() => null)) as (CreatePaymentsResult & { error?: string; plan?: PaymentPlan; documents?: string[] }) | null;
       if (res.ok && data && Array.isArray(data.orders)) {
@@ -494,6 +502,10 @@ function ReviewRow({
                     ? R.coveredAdvance(money(w.advance ?? 0), w.documents.join(", "))
                   : w.code === "in_order" && w.documents
                     ? R.inOrderDocs(w.documents.join(", "))
+                  : w.code === "seems_paid" && w.documents
+                    ? R.seemsPaidDocs(w.documents.join(", "))
+                  : w.code === "seems_paid_again" && w.documents
+                    ? R.seemsPaidAgainDocs(w.documents.join(", "))
                     : R.warnings[w.code]}
               </span>
             </li>

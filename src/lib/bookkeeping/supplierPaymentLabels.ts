@@ -115,6 +115,9 @@ export interface SupplierPaymentLabels {
     prepaidZero: string;
     /** «covered» warning: the part the balance closes with our advance / unknown part. */
     coveredAdvance: (advance: string, docs: string) => string;
+    /** «seems_paid» / «seems_paid_again» with the invoice numbers. */
+    seemsPaidDocs: (docs: string) => string;
+    seemsPaidAgainDocs: (docs: string) => string;
     inOrderDocs: (docs: string) => string;
     bicEdit: string;
     bicSave: string;
@@ -231,12 +234,16 @@ const RU: SupplierPaymentLabels = {
       bad_idno: "Необычный IDNO поставщика",
       name_changed: "Имя переписано латиницей для банка",
       past_date: "Дата платежа в прошлом",
+      seems_paid: "Похоже, фактура уже оплачена нашим платежом — сначала подтвердите или отклоните его",
+      seems_paid_again: "Фактура, похоже, уже оплачена — вы выбрали оплатить её ещё раз",
     },
     owedLess: (o, s) => `По балансу мы должны ${o}, а по выбранным фактурам — ${s}. Сумма платёжки: по балансу; можно выбрать «по фактурам».`,
     prepaidAdvance: (a) => `По учёту у поставщика наш аванс ${a}. Платите по фактуре, только если аванс закрыт другим документом (например, бумажной накладной).`,
     prepaidZero: "По учёту мы поставщику ничего не должны. Платите по фактуре, только если оплаты в учёте закрывают другой документ (например, бумажную накладную).",
     coveredAdvance: (a, d) =>
       `По учёту часть выбранных фактур (${d}) закрыта нашим авансом ${a}. Платите по фактурам, только если аванс закрыт другим документом (например, бумажной накладной).`,
+    seemsPaidDocs: (d) => `Похоже, уже оплачены нашим платежом: ${d}. Подтвердите платёж на странице «Кому мы должны» или выберите «Оплатить ещё раз» у фактуры.`,
+    seemsPaidAgainDocs: (d) => `Вы выбрали оплатить ещё раз: ${d} — программа нашла наш платёж за эти фактуры. Проверьте, что это не двойная оплата.`,
     inOrderDocs: (d) => `Уже в платёжке: ${d}`,
     bicEdit: "Ввести BIC",
     bicSave: "Сохранить",
@@ -346,12 +353,16 @@ const RO: SupplierPaymentLabels = {
       bad_idno: "IDNO neobișnuit",
       name_changed: "Numele a fost transcris cu litere latine",
       past_date: "Data plății este în trecut",
+      seems_paid: "Factura pare deja plătită de plata noastră — confirmați sau respingeți întâi plata",
+      seems_paid_again: "Factura pare deja plătită — ați ales să o plătiți din nou",
     },
     owedLess: (o, s) => `După sold datorăm ${o}, după facturile alese — ${s}. Suma: după sold; se poate alege «după facturi».`,
     prepaidAdvance: (a) => `După evidență furnizorul are avansul nostru de ${a}. Plătiți factura doar dacă avansul e închis de alt document (de exemplu, o factură pe hârtie).`,
     prepaidZero: "După evidență nu datorăm nimic furnizorului. Plătiți factura doar dacă plățile din evidență închid alt document (de exemplu, o factură pe hârtie).",
     coveredAdvance: (a, d) =>
       `După evidență o parte din facturile alese (${d}) e închisă de avansul nostru de ${a}. Plătiți după facturi doar dacă avansul e închis de alt document (de exemplu, o factură pe hârtie).`,
+    seemsPaidDocs: (d) => `Par deja plătite de plata noastră: ${d}. Confirmați plata pe pagina «Cui datorăm» sau alegeți «Plătește din nou» la factură.`,
+    seemsPaidAgainDocs: (d) => `Ați ales să plătiți din nou: ${d} — programul a găsit plata noastră pentru aceste facturi. Verificați că nu e o plată dublă.`,
     inOrderDocs: (d) => `Deja în ordin: ${d}`,
     bicEdit: "Introduceți BIC",
     bicSave: "Salvează",
@@ -459,12 +470,16 @@ const EN: SupplierPaymentLabels = {
       bad_idno: "Unusual supplier IDNO",
       name_changed: "Name transliterated to Latin for the bank",
       past_date: "Payment date is in the past",
+      seems_paid: "The invoice seems paid by our payment already — confirm or reject that payment first",
+      seems_paid_again: "The invoice seems paid already — you chose to pay it again",
     },
     owedLess: (o, s) => `The balance says we owe ${o}, the selected invoices ${s}. Amount: by balance; «by invoices» can be chosen.`,
     prepaidAdvance: (a) => `By the books the supplier holds our advance of ${a}. Pay the invoice only if another document closes the advance (e.g. a paper invoice).`,
     prepaidZero: "By the books we owe the supplier nothing. Pay the invoice only if the recorded payments close another document (e.g. a paper invoice).",
     coveredAdvance: (a, d) =>
       `By the books some selected invoices (${d}) are closed by our advance of ${a}. Pay by invoices only if another document closes the advance (e.g. a paper invoice).`,
+    seemsPaidDocs: (d) => `Seem paid by our payment already: ${d}. Confirm the payment on «Who we owe» or choose «Pay again» on the invoice.`,
+    seemsPaidAgainDocs: (d) => `You chose to pay again: ${d} — the program found our payment for these invoices. Make sure it is not a double payment.`,
     inOrderDocs: (d) => `Already in an order: ${d}`,
     bicEdit: "Enter BIC",
     bicSave: "Save",

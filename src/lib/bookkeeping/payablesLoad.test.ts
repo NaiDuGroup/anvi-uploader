@@ -139,3 +139,82 @@ describe("payablesFromContexts: invoices closed by our advance (supplier in our 
     expect(summarizePayables(built.suppliers, built.overpaid)).toMatchObject({ owed: 13994, owedCount: 1, due: 0, dueCount: 0 });
   });
 });
+
+describe("payablesFromContexts: «похоже, уже оплачена» (A-1, VITOIL EBE000484651)", () => {
+  // V1 5 000,03 cited by our 5 000,00 transfer (amount not exact → never auto-confirmed);
+  // V2 2 000,00 matched only by an equal amount → not «уже оплачена».
+  const cited = { ...debit("P_V", "VIT", 5000, "2026-01-06"), purpose: "Plata p/u marfa conform e-factura Nr.EBP000484651 din 05-01-2026" };
+  const src = {
+    purchases: [purchase("000484651", "VIT", 5000.03, "2026-01-05"), purchase("000777001", "VIT", 2000, "2026-11-01")],
+    debits: [cited, debit("P_X", "VIT", 2000, "2026-11-03")],
+    cards: [],
+    refundedByTx: new Map(),
+    categories: new Map(),
+    ownIdno: null,
+  } as unknown as SupplierSources;
+  const rows = [row("VIT", -0.03, "we_owe")];
+
+  it("no suggestion stored yet: the cited payment marks the invoice, an amount-only match does not", () => {
+    const built = payablesFromContexts({ rows, ctxs: buildSupplierContexts(src, []), cutover: null, termDays: 30, now: NOW });
+    const vit = built.suppliers[0]!;
+    const v1 = vit.invoices.find((i) => i.document === "EBP000484651")!;
+    expect(v1.coveredByAdvance).toBe(true);
+    expect(v1.seemsPaid).toMatchObject({ allocationIds: [], paymentId: "P_V", paymentAmount: 5000, amount: 5000, more: 0 });
+    expect(v1.seemsPaid!.paymentDate).toBe("2026-01-06T00:00:00.000Z");
+    const v2 = vit.invoices.find((i) => i.document === "EBP000777001")!;
+    expect(v2.seemsPaid).toBeUndefined();
+    // Debt totals stay as they are.
+    expect(summarizePayables(built.suppliers, built.overpaid)).toMatchObject({ owed: 0.03, owedCount: 1 });
+  });
+
+  it("a stored suggestion wins (its links can be confirmed / rejected from the row)", () => {
+    const sug: SupplierAllocationRow = { ...alloc("s1", "P_V", "000484651", 5000), status: "suggested", confidence: 80, reason: "Номер указан" };
+    const built = payablesFromContexts({ rows, ctxs: buildSupplierContexts(src, [sug]), cutover: null, termDays: 30, now: NOW });
+    const v1 = built.suppliers[0]!.invoices.find((i) => i.document === "EBP000484651")!;
+    expect(v1.seemsPaid).toMatchObject({ allocationIds: ["s1"], paymentId: "P_V", confidence: 80, reason: "Номер указан" });
+    // The same pending link is still in «Оплаты на подтверждение».
+    expect(built.pending.flatMap((g) => g.allocationIds)).toEqual(["s1"]);
+  });
+
+  it("a payment before «Дата начала учёта» is flagged (confirming it moves the opening balance)", () => {
+    // Prepayment 08.01 for an invoice of 12.01; the books start on 10.01.
+    const pre = { ...debit("P_PRE", "PRE", 900, "2026-01-08"), purpose: "Avans conform factura EBP000555001" };
+    const s2 = {
+      purchases: [purchase("000555001", "PRE", 900, "2026-01-12")],
+      debits: [pre],
+      cards: [],
+      refundedByTx: new Map(),
+      categories: new Map(),
+      ownIdno: null,
+    } as unknown as SupplierSources;
+    const cut: Cutover = { start: "2026-01-10", windowStart: "2025-10-10", carryMonths: 3, manualStarts: new Map() };
+    const sug: SupplierAllocationRow = { ...alloc("s9", "P_PRE", "000555001", 900), status: "suggested", confidence: 100, reason: null };
+    const built = payablesFromContexts({ rows: [row("PRE", 0, "settled")], ctxs: buildSupplierContexts(s2, [sug]), cutover: cut, termDays: 30, now: NOW });
+    const inv = built.prepaid[0]!.invoices[0]!;
+    expect(inv.seemsPaid).toMatchObject({ allocationIds: ["s9"], beforeStart: true });
+  });
+});
+
+describe("seemsPaidByInvoice: two suggested payments on one invoice (VITOIL: 5 000 cited + 0,03 by queue)", () => {
+  const src = {
+    purchases: [purchase("000484651", "VIT", 5000.03, "2026-01-05")],
+    debits: [
+      { ...debit("P_V", "VIT", 5000, "2026-01-06"), purpose: "conform e-factura Nr.EBP000484651" },
+      debit("P_Q", "VIT", 7500, "2026-06-02"),
+    ],
+    cards: [],
+    refundedByTx: new Map(),
+    categories: new Map(),
+    ownIdno: null,
+  } as unknown as SupplierSources;
+  const sugs: SupplierAllocationRow[] = [
+    { ...alloc("s1", "P_V", "000484651", 5000), status: "suggested", confidence: 73, reason: "Номер указан" },
+    { ...alloc("s2", "P_Q", "000484651", 0.03), status: "suggested", confidence: 45, reason: "По очереди" },
+  ];
+
+  it("shows the surest payment; confirm / reject act on its links only; the other one is counted", () => {
+    const built = payablesFromContexts({ rows: [row("VIT", 2499.97, "we_overpaid")], ctxs: buildSupplierContexts(src, sugs), cutover: null, termDays: 30, now: NOW });
+    const v = built.prepaid[0]!.invoices[0]!;
+    expect(v.seemsPaid).toMatchObject({ allocationIds: ["s1"], paymentId: "P_V", amount: 5000, confidence: 73, more: 1 });
+  });
+});

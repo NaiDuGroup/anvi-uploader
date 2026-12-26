@@ -113,7 +113,12 @@ async function loadVatRates(ids: readonly string[]): Promise<Map<string, number 
   );
 }
 
-async function freshPlan(invoiceIds: readonly string[], choices: readonly PaymentRowChoice[] | undefined, now: Date): Promise<PaymentPlan> {
+async function freshPlan(
+  invoiceIds: readonly string[],
+  choices: readonly PaymentRowChoice[] | undefined,
+  now: Date,
+  payAgain: readonly string[] = [],
+): Promise<PaymentPlan> {
   const [payables, inOrder, activeBySupplier, vatRates] = await Promise.all([
     loadPayables(now),
     loadActiveOrderInvoices(),
@@ -129,6 +134,7 @@ async function freshPlan(invoiceIds: readonly string[], choices: readonly Paymen
     choices,
     today: chisinauTodayIso(now),
     vatRates,
+    payAgain: new Set(payAgain),
   });
 }
 
@@ -137,9 +143,10 @@ export async function buildPaymentReview(
   invoiceIds: readonly string[],
   choices: readonly PaymentRowChoice[] | undefined,
   deps: PaymentDeps = {},
+  payAgain: readonly string[] = [],
 ): Promise<PaymentReviewResponse> {
   const now = nowOf(deps);
-  const [plan, company] = await Promise.all([freshPlan(invoiceIds, choices, now), getOrCreateCompanyProfile()]);
+  const [plan, company] = await Promise.all([freshPlan(invoiceIds, choices, now, payAgain), getOrCreateCompanyProfile()]);
   return {
     plan,
     configured: configOf(deps) !== null,
@@ -177,7 +184,14 @@ const SUBMIT_ID_RE = /^[A-Za-z0-9-]{8,64}$/;
  * is not configured.
  */
 export async function createSupplierPayments(
-  input: { submitId: string; invoiceIds: readonly string[]; choices?: readonly PaymentRowChoice[]; actor: AuditActor | null },
+  input: {
+    submitId: string;
+    invoiceIds: readonly string[];
+    choices?: readonly PaymentRowChoice[];
+    /** «Оплатить ещё раз»: invoices «похоже, уже оплачена» chosen on purpose (others with it block). */
+    payAgain?: readonly string[];
+    actor: AuditActor | null;
+  },
   deps: PaymentDeps = {},
 ): Promise<CreatePaymentsResult> {
   if (!SUBMIT_ID_RE.test(input.submitId)) throw new SupplierPaymentError("bad_request");
@@ -194,7 +208,7 @@ export async function createSupplierPayments(
   const sourceIban = compactIban(company.iban);
   if (!sourceIban || !isValidIbanChecksum(sourceIban)) throw new SupplierPaymentError("source_account");
 
-  const plan = await freshPlan(input.invoiceIds, input.choices, now);
+  const plan = await freshPlan(input.invoiceIds, input.choices, now, input.payAgain ?? []);
   if (plan.blocked) throw new SupplierPaymentError("blocked", plan);
 
   let batchId: string;
@@ -257,6 +271,22 @@ export async function createSupplierPayments(
       if (again) return finishBatch(again.id, true, config, input.actor, deps);
     }
     throw error;
+  }
+  // «Оплатить ещё раз»: invoices that already seemed paid by our payment, chosen on purpose.
+  const again = plan.rows.flatMap((r) =>
+    r.warnings.filter((w) => w.code === "seems_paid_again").map((w) => ({ idno: r.idno, name: r.name, documents: w.documents ?? [] })),
+  );
+  if (again.length > 0) {
+    await writeAudit(
+      input.actor,
+      again.map((a) => ({
+        action: "supplier_pay_again" as const,
+        entityType: "supplier_payment_batch",
+        entityId: batchId,
+        counterpartyIdno: a.idno,
+        details: { supplierName: a.name, invoices: a.documents },
+      })),
+    ).catch((error) => console.error("supplier payments: pay-again journal entry not written:", error));
   }
   return finishBatch(batchId, false, config, input.actor, deps);
 }

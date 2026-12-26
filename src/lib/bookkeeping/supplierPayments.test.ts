@@ -366,3 +366,53 @@ describe("plan: invoice closed by our advance (supplier in our debt)", () => {
     expect(noIban.rows[0]!.warnings.filter((w) => w.blocking).map((w) => w.code)).toEqual(["no_iban"]);
   });
 });
+
+describe("plan: invoice «похоже, уже оплачена» (A-1)", () => {
+  // VITOIL EBE000484651 5 000,03 ↔ our transfer 06.01.2026 5 000,00 citing it, suggested, not confirmed.
+  const seemsPaid = {
+    allocationIds: ["s1"],
+    paymentId: "tx1",
+    paymentDate: "2026-01-06T00:00:00.000Z",
+    paymentAmount: 5000,
+    paymentKind: "bank" as const,
+    paymentDocument: "330",
+    amount: 5000,
+    confidence: 80,
+    reason: "Номер EBE000484651 указан в назначении платежа",
+    more: 0,
+  };
+  const vitoil = sup({
+    owed: 1000,
+    invoices: [
+      { id: "v1", document: "EBE000484651", issueDate: "2026-01-05T00:00:00.000Z", total: 5000.03, left: 5000.03, toPay: 0, days: 354, due: false, coveredByAdvance: true, seemsPaid },
+      { id: "v2", document: "EBP000100200", issueDate: "2026-12-01T00:00:00.000Z", total: 1000, left: 1000, toPay: 1000, days: 24, due: false },
+    ],
+  });
+
+  it("blocks the order unless the person chose «оплатить ещё раз» for that invoice", () => {
+    const plan = planPaymentOrders(base({ suppliers: [vitoil], invoiceIds: ["v1", "v2"] }));
+    expect(plan.blocked).toBe(true);
+    expect(plan.rows[0]!.warnings).toContainEqual({ code: "seems_paid", blocking: true, documents: ["EBE000484651"] });
+  });
+
+  it("«оплатить ещё раз» for that invoice: a reminder only, the order can be created", () => {
+    const plan = planPaymentOrders(base({ suppliers: [vitoil], invoiceIds: ["v1", "v2"], payAgain: new Set(["v1"]) }));
+    const r = plan.rows[0]!;
+    expect(r.warnings.map((w) => w.code)).not.toContain("seems_paid");
+    expect(r.warnings).toContainEqual({ code: "seems_paid_again", blocking: false, documents: ["EBE000484651"] });
+    expect(r.blocked).toBe(false);
+    expect(plan.blocked).toBe(false);
+  });
+
+  it("«оплатить ещё раз» is per invoice: another id does not unlock it", () => {
+    const plan = planPaymentOrders(base({ suppliers: [vitoil], invoiceIds: ["v1", "v2"], payAgain: new Set(["v2", "other"]) }));
+    expect(plan.rows[0]!.warnings.find((w) => w.code === "seems_paid")?.documents).toEqual(["EBE000484651"]);
+    expect(plan.blocked).toBe(true);
+  });
+
+  it("other invoices of the supplier are not affected", () => {
+    const plan = planPaymentOrders(base({ suppliers: [vitoil], invoiceIds: ["v2"] }));
+    expect(plan.rows[0]!.warnings.map((w) => w.code)).not.toContain("seems_paid");
+    expect(plan.blocked).toBe(false);
+  });
+});

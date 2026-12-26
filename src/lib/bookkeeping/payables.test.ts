@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildPayableSupplier,
+  bulkSelectableIds,
   buildPrepaidSupplier,
   isPrepaidSupplier,
   DEFAULT_SUPPLIER_TERM_DAYS,
@@ -260,5 +261,42 @@ describe("invoices closed by our advance (supplier in our debt)", () => {
     expect(selectionTotal([s], new Set(["c1", "c2"]))).toEqual({ count: 2, total: 21158.65 });
     expect(selectionTotal([s], new Set(["c1"]))).toEqual({ count: 1, total: 6715.55 });
     expect(selectedInvoicesAmount(s.invoices)).toBe(21158.65);
+  });
+});
+
+describe("bulkSelectableIds (supplier checkbox)", () => {
+  it("leaves out invoices in an order, closed by an advance or «похоже, уже оплачена»", () => {
+    const sp = { allocationIds: [], paymentId: "p", paymentDate: null, paymentAmount: 1, paymentKind: null, paymentDocument: null, amount: 1, confidence: 90, reason: null, more: 0 };
+    expect(
+      bulkSelectableIds([
+        { id: "a" },
+        { id: "b", order: { orderId: "o", status: "sent", documentNumber: "1" } },
+        { id: "c", coveredByAdvance: true },
+        { id: "d", seemsPaid: sp },
+        { id: "e", seemsPaid: null },
+      ]),
+    ).toEqual(["a", "e"]);
+  });
+
+  it("payableInvoices / buildPayableSupplier carry `seemsPaid` to the listed and the covered rows", () => {
+    const sp = { allocationIds: ["s"], paymentId: "p", paymentDate: null, paymentAmount: 100, paymentKind: "bank" as const, paymentDocument: "1", amount: 100, confidence: 80, reason: null, more: 0 };
+    const s = buildPayableSupplier({
+      idno: "1",
+      name: "X",
+      owed: 50,
+      open: [
+        { id: "old", document: "OLD", issueDate: new Date("2026-01-01T00:00:00Z"), total: 100, left: 100, noPayments: true, seemsPaid: sp },
+        { id: "new", document: "NEW", issueDate: new Date("2026-12-01T00:00:00Z"), total: 50, left: 50, seemsPaid: sp },
+      ],
+      now: new Date("2026-12-25T00:00:00Z"),
+      termDays: 30,
+    });
+    expect(s.invoices.map((i) => [i.id, Boolean(i.coveredByAdvance), i.seemsPaid?.allocationIds])).toEqual([
+      ["old", true, ["s"]],
+      ["new", false, ["s"]],
+    ]);
+    // Debt numbers unchanged by the flag.
+    expect(s.owed).toBe(50);
+    expect(s.invoices.find((i) => i.id === "new")!.toPay).toBe(50);
   });
 });

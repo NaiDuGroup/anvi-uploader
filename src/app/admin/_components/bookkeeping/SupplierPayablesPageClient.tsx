@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import useSWR from "swr";
 import { toast } from "sonner";
-import { Check, ChevronRight, Copy, CreditCard, Landmark, Pencil, Search, X as XIcon } from "lucide-react";
+import { AlertTriangle, Check, ChevronRight, Copy, CreditCard, Landmark, Pencil, Search, X as XIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { MenuSelect } from "@/components/ui/MenuSelect";
@@ -16,11 +16,13 @@ import { firmCardHref, BOOKKEEPING_ROUTES } from "@/lib/bookkeeping/nav";
 import { getPayablesLabels, type PayablesLabels } from "@/lib/bookkeeping/supplierLabels";
 import { getBookkeepingLabels } from "@/lib/bookkeeping/labels";
 import {
+  bulkSelectableIds,
   idsAtConfidence,
   splitPendingByStart,
   selectedInvoicesAmount,
   selectionTotal,
   sortPayables,
+  type PayableInvoice,
   type PayableSupplier,
   type PayablesSort,
   type PendingPayment,
@@ -69,6 +71,12 @@ export default function SupplierPayablesPageClient({ role }: { role: string }) {
   const debounced = useDebounce(query, 200);
   const [limit, setLimit] = useState(PAGE);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  /** «Оплатить ещё раз»: invoices «похоже, уже оплачена» the person chose to pay anyway. */
+  const [payAgain, setPayAgain] = useState<Set<string>>(new Set());
+  const [againAsk, setAgainAsk] = useState<PayableInvoice | null>(null);
+  /** Confirm / reject the suggested payment of an invoice («похоже, уже оплачена»). */
+  const [decideBusy, setDecideBusy] = useState<string | null>(null);
+  const [oldDecide, setOldDecide] = useState<PayableInvoice | null>(null);
   const [payOpen, setPayOpen] = useState(false);
   const SP = getSupplierPaymentLabels(locale);
 
@@ -112,7 +120,7 @@ export default function SupplierPayablesPageClient({ role }: { role: string }) {
 
   const s = data.summary;
   const visible = filtered.slice(0, limit);
-  const toggle = (ids: string[], on: boolean) =>
+  const toggle = (ids: string[], on: boolean) => {
     setSelected((cur) => {
       const next = new Set(cur);
       for (const id of ids) {
@@ -121,6 +129,45 @@ export default function SupplierPayablesPageClient({ role }: { role: string }) {
       }
       return next;
     });
+    // Unticked: «оплатить ещё раз» has to be chosen again.
+    if (!on) {
+      setPayAgain((cur) => {
+        if (!ids.some((id) => cur.has(id))) return cur;
+        const next = new Set(cur);
+        for (const id of ids) next.delete(id);
+        return next;
+      });
+    }
+  };
+
+  async function decide(inv: PayableInvoice, kind: "confirm" | "reject") {
+    const sp = inv.seemsPaid;
+    if (!sp || sp.allocationIds.length === 0) return;
+    setDecideBusy(inv.id);
+    try {
+      const res = await fetch(`/api/admin/settlements/supplier-match/${kind}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids: sp.allocationIds }),
+      });
+      if (!res.ok) throw new Error(String(res.status));
+      toast.success(kind === "confirm" ? P.seemsPaid.confirmed : P.seemsPaid.rejected);
+      toggle([inv.id], false);
+      await mutate();
+    } catch {
+      toast.error(P.pending.error);
+    } finally {
+      setDecideBusy(null);
+    }
+  }
+  const seemsActions = {
+    readOnly,
+    busyId: decideBusy,
+    payAgain,
+    onPayAgain: (inv: PayableInvoice) => setAgainAsk(inv),
+    onDecide: (inv: PayableInvoice, kind: "confirm" | "reject") =>
+      kind === "confirm" && inv.seemsPaid?.beforeStart ? setOldDecide(inv) : void decide(inv, kind),
+  };
 
   return (
     <div className={cn("space-y-4", sel.count > 0 && "pb-44 sm:pb-20")}>
@@ -243,6 +290,7 @@ export default function SupplierPayablesPageClient({ role }: { role: string }) {
               onToggle={toggle}
               onlyDue={filter === "due"}
               SP={SP}
+              seems={seemsActions}
             />
           ))}
         </ul>
@@ -268,7 +316,17 @@ export default function SupplierPayablesPageClient({ role }: { role: string }) {
             <p className="mt-2 text-xs text-violet-900">{P.prepaid.hint}</p>
             <ul className="space-y-3">
               {prepaidFiltered.map((sup) => (
-                <SupplierCard key={sup.idno} s={sup} P={P} money={money} selected={selected} onToggle={toggle} onlyDue={false} SP={SP} />
+                <SupplierCard
+                  key={sup.idno}
+                  s={sup}
+                  P={P}
+                  money={money}
+                  selected={selected}
+                  onToggle={toggle}
+                  onlyDue={false}
+                  SP={SP}
+                  seems={seemsActions}
+                />
               ))}
             </ul>
           </div>
@@ -321,15 +379,60 @@ export default function SupplierPayablesPageClient({ role }: { role: string }) {
         </div>
       ) : null}
 
+      <AdminConfirmDialog
+        open={againAsk !== null}
+        title={againAsk ? P.seemsPaid.againTitle(againAsk.document) : ""}
+        description={
+          againAsk?.seemsPaid
+            ? P.seemsPaid.againText(
+                docDate(againAsk.seemsPaid.paymentDate),
+                againAsk.seemsPaid.paymentAmount != null ? money(againAsk.seemsPaid.paymentAmount) : "—",
+              )
+            : ""
+        }
+        confirmLabel={P.seemsPaid.againConfirm}
+        cancelLabel={P.term.cancel}
+        initialFocus="cancel"
+        onConfirm={() => {
+          const inv = againAsk;
+          if (!inv) return;
+          setPayAgain((cur) => new Set(cur).add(inv.id));
+          setSelected((cur) => new Set(cur).add(inv.id));
+          setAgainAsk(null);
+        }}
+        onClose={() => setAgainAsk(null)}
+      />
+
+      <AdminConfirmDialog
+        open={oldDecide !== null}
+        title={P.pending.oldConfirmTitle}
+        description={P.pending.oldConfirmText(data.cutoverStart ? docDate(data.cutoverStart) : "")}
+        confirmLabel={P.seemsPaid.confirm}
+        cancelLabel={P.term.cancel}
+        confirmVariant="default"
+        initialFocus="cancel"
+        busy={oldDecide !== null && decideBusy === oldDecide.id}
+        onConfirm={() => {
+          const inv = oldDecide;
+          if (!inv) return;
+          void decide(inv, "confirm").finally(() => setOldDecide(null));
+        }}
+        onClose={() => {
+          if (!decideBusy) setOldDecide(null);
+        }}
+      />
+
       <SupplierPaymentDialog
         open={payOpen}
         invoiceIds={selectedIds}
+        payAgainIds={selectedIds.filter((id) => payAgain.has(id))}
         L={SP}
         money={money}
         onClose={(changed) => {
           setPayOpen(false);
           if (changed) {
             setSelected(new Set());
+            setPayAgain(new Set());
             void mutate();
           }
         }}
@@ -346,6 +449,7 @@ function SupplierCard({
   onToggle,
   onlyDue,
   SP,
+  seems,
 }: {
   s: PayableSupplier;
   P: PayablesLabels;
@@ -354,13 +458,15 @@ function SupplierCard({
   onToggle: (ids: string[], on: boolean) => void;
   onlyDue: boolean;
   SP: SupplierPaymentLabels;
+  seems: SeemsActions;
 }) {
   const invoices = onlyDue ? s.invoices.filter((i) => i.due) : s.invoices;
   // Invoices in an active maib payment order cannot be selected again.
   // The supplier checkbox picks only the invoices the balance still owes: a row the
   // balance closes with our advance («закрыта авансом») is picked by hand, one by one,
-  // so «select the supplier» never turns into an order far above the debt.
-  const ids = invoices.filter((i) => !i.order && !i.coveredByAdvance).map((i) => i.id);
+  // so «select the supplier» never turns into an order far above the debt. A row our
+  // payment already seems to pay («похоже, уже оплачена») is paid only via «Оплатить ещё раз».
+  const ids = bulkSelectableIds(invoices);
   const picked = ids.filter((id) => selected.has(id));
   const all = ids.length > 0 && picked.length === ids.length;
 
@@ -441,8 +547,11 @@ function SupplierCard({
       </div>
       {invoices.length > 0 ? (
         <ul className="divide-y divide-gray-50">
-          {invoices.map((i) => (
-            <li key={i.id} data-covered={i.coveredByAdvance ? "1" : undefined}>
+          {invoices.map((i) => {
+            const sp = i.seemsPaid ?? null;
+            const again = sp !== null && seems.payAgain.has(i.id);
+            return (
+            <li key={i.id} data-covered={i.coveredByAdvance ? "1" : undefined} data-seems-paid={sp ? "1" : undefined}>
               <label
                 className={cn(
                   "flex cursor-pointer items-center gap-2.5 px-3 py-2 text-sm hover:bg-gray-50/70",
@@ -454,9 +563,11 @@ function SupplierCard({
                   type="checkbox"
                   className="h-4 w-4 shrink-0 accent-gray-900 disabled:opacity-40"
                   checked={selected.has(i.id) && !i.order}
-                  disabled={Boolean(i.order)}
+                  // «Похоже, уже оплачена»: ticked only through «Оплатить ещё раз» (can always be unticked).
+                  disabled={Boolean(i.order) || (sp !== null && !again && !selected.has(i.id))}
                   onChange={(e) => onToggle([i.id], e.target.checked)}
                   aria-label={i.document}
+                  title={sp && !again ? P.seemsPaid.hint : undefined}
                 />
                 <span className="min-w-0 flex-1">
                   <span className={cn("font-medium", i.coveredByAdvance ? "text-gray-500" : "text-gray-900")}>{i.document}</span>
@@ -480,7 +591,12 @@ function SupplierCard({
                       {i.due ? ` · ${P.dueBadge}` : ""}
                     </span>
                   ) : null}
-                  {i.coveredByAdvance ? <span className="block text-xs text-violet-700">{P.covered.note}</span> : null}
+                  {i.coveredByAdvance && !sp ? <span className="block text-xs text-violet-700">{P.covered.note}</span> : null}
+                  {again ? (
+                    <span className="ml-1.5 inline-block whitespace-nowrap rounded-full bg-rose-50 px-1.5 py-0.5 text-[11px] font-medium text-rose-800 ring-1 ring-rose-200">
+                      {P.seemsPaid.payAgainChosen}
+                    </span>
+                  ) : null}
                 </span>
                 {i.coveredByAdvance ? (
                   <span className="shrink-0 whitespace-nowrap text-right tabular-nums">
@@ -496,14 +612,98 @@ function SupplierCard({
                 </span>
                 )}
               </label>
+              {sp ? <SeemsPaidLine inv={i} sp={sp} s={s} P={P} money={money} seems={seems} again={again} /> : null}
             </li>
-          ))}
+            );
+          })}
         </ul>
       ) : null}
       {s.withoutInvoice > 0.005 && !onlyDue ? (
         <p className="border-t border-gray-50 px-3 py-2 text-xs text-gray-500">{P.withoutInvoice(money(s.withoutInvoice))}</p>
       ) : null}
     </li>
+  );
+}
+
+interface SeemsActions {
+  readOnly: boolean;
+  /** Invoice whose suggested payment is being confirmed / rejected. */
+  busyId: string | null;
+  payAgain: ReadonlySet<string>;
+  onPayAgain: (inv: PayableInvoice) => void;
+  onDecide: (inv: PayableInvoice, kind: "confirm" | "reject") => void;
+}
+
+/** «Похоже, уже оплачена: платёж … — подтвердите» with confirm / reject / «Оплатить ещё раз». */
+function SeemsPaidLine({
+  inv,
+  sp,
+  s,
+  P,
+  money,
+  seems,
+  again,
+}: {
+  inv: PayableInvoice;
+  sp: NonNullable<PayableInvoice["seemsPaid"]>;
+  s: PayableSupplier;
+  P: PayablesLabels;
+  money: (n: number) => string;
+  seems: SeemsActions;
+  again: boolean;
+}) {
+  const T = P.seemsPaid;
+  const doc = sp.paymentKind === "bank" && sp.paymentDocument && sp.paymentDocument !== "—" ? sp.paymentDocument : null;
+  const busy = seems.busyId !== null;
+  return (
+    <div className="mx-3 mb-2 rounded-lg bg-amber-50 px-2.5 py-2 text-xs text-amber-900 ring-1 ring-amber-200" title={T.hint}>
+      <p className="flex items-start gap-1.5">
+        <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+        <span className="min-w-0">
+          <span className="font-medium">
+            {T.note(docDate(sp.paymentDate), sp.paymentAmount != null ? money(sp.paymentAmount) : "—", doc, sp.more)}
+          </span>
+          {sp.reason ? <span className="block text-amber-800/80">{sp.reason}</span> : null}
+        </span>
+      </p>
+      {!seems.readOnly ? (
+        <div className="mt-1.5 flex flex-wrap gap-1.5">
+          {sp.allocationIds.length > 0 ? (
+            <>
+              <Button size="sm" className="min-h-10 flex-1 sm:h-8 sm:min-h-0 sm:flex-none" disabled={busy} onClick={() => seems.onDecide(inv, "confirm")}>
+                <Check className="mr-1 h-4 w-4" aria-hidden />
+                {T.confirm}
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                className="min-h-10 flex-1 bg-white sm:h-8 sm:min-h-0 sm:flex-none"
+                disabled={busy}
+                onClick={() => seems.onDecide(inv, "reject")}
+              >
+                <XIcon className="mr-1 h-4 w-4" aria-hidden />
+                {T.reject}
+              </Button>
+            </>
+          ) : (
+            <Button size="sm" variant="outline" className="min-h-10 flex-1 bg-white sm:h-8 sm:min-h-0 sm:flex-none" asChild>
+              <Link href={firmCardHref(s.idno, "suppliers", "supplier-match")}>{T.openCard}</Link>
+            </Button>
+          )}
+          {!again && !inv.order ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              className="min-h-10 flex-1 text-rose-700 hover:bg-rose-50 hover:text-rose-800 sm:h-8 sm:min-h-0 sm:flex-none"
+              disabled={busy}
+              onClick={() => seems.onPayAgain(inv)}
+            >
+              {T.payAgain}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
   );
 }
 
