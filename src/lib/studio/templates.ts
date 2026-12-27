@@ -15,6 +15,7 @@ import {
   type StudioLayer,
   type StudioQrLayer,
   type StudioShapeLayer,
+  type StudioTextFx,
   type StudioTextLayer,
   isFlatFileKind,
 } from "./document";
@@ -36,6 +37,7 @@ import { followName, startSizes } from "./thermosText";
 import { startInkSurface } from "./productInk";
 import { flowName, flowText, hasField, type TplFlow } from "./flow";
 import { isTallFlyer } from "./flyer";
+import { MUG_ART_TEMPLATES } from "./mugArtTemplates";
 import { NOTEBOOK_COVER_PREFIX, NOTEBOOK_COVER_TEMPLATES } from "./notebookCoverTemplates";
 
 /**
@@ -103,7 +105,7 @@ export const FLYER_PURPOSE_LABELS: Record<FlyerPurpose, StudioLocalized> = {
   fitness: { ro: "Fitness / sport", ru: "Фитнес / спорт", en: "Fitness / sport" },
 };
 
-export const STUDIO_OCCASIONS = ["xmas", "corporate", "birthday", "love", "wedding", "business", "school"] as const;
+export const STUDIO_OCCASIONS = ["xmas", "corporate", "birthday", "love", "wedding", "business", "school", "family", "fun"] as const;
 export type StudioOccasion = (typeof STUDIO_OCCASIONS)[number];
 export const STUDIO_INDUSTRIES = ["cafe", "beauty", "it", "construction", "medical", "auto", "education", "realty"] as const;
 /** Business-card gallery: the Moldovan trades the card templates cover. */
@@ -142,6 +144,8 @@ export const STUDIO_OCCASION_LABELS: Record<StudioOccasion, StudioLocalized> = {
   wedding: { ro: "Nuntă", ru: "Свадьба", en: "Wedding" },
   business: { ro: "Afaceri", ru: "Бизнес", en: "Business" },
   school: { ro: "Școală", ru: "Школа", en: "School" },
+  family: { ro: "Familie", ru: "Семья", en: "Family" },
+  fun: { ro: "Cu umor", ru: "С юмором", en: "Funny" },
 };
 export const STUDIO_INDUSTRY_LABELS: Record<StudioIndustry, StudioLocalized> = {
   cafe: { ro: "Cafenea / restaurant", ru: "Кафе / ресторан", en: "Café / restaurant" },
@@ -172,8 +176,10 @@ export const STUDIO_TEMPLATE_FONTS = [
   "Lobster",
   "Caveat",
 ] as const;
+/** Fonts of the drawn mug templates (`artFonts.ts`): Latin with ș / ț, Cyrillic of their own or a partner's. */
+export type StudioArtFont = "Rubik" | "Rubik Black" | "Unbounded" | "Bebas Neue" | "Graduate" | "DM Serif Display" | "Bodoni Moda" | "Shrikhand" | "Titan One" | "Pinyon Script";
 export type StudioTemplateFont = (typeof STUDIO_TEMPLATE_FONTS)[number];
-type Font = StudioTemplateFont;
+type Font = StudioTemplateFont | StudioArtFont;
 
 // ─── Template data ────────────────────────────────────────────────────────
 
@@ -222,10 +228,20 @@ export type TplText = {
   initials?: boolean;
   /** Dropped once the customer typed details but left this field empty (its badge, line, icon go with it). */
   showIf?: SmartTextKey;
+  /** Same words on the other side of the mug: the key of the pair (`twins.ts`). */
+  twin?: string;
+  /** Widest it may be (share of the area's width): longer words take a smaller size (`StudioTextLayer.fitMm`). */
+  fit?: number;
+  caps?: boolean;
+  /** Sizes in mm are for the 96 mm high mug wrap and follow another height. */
+  fx?: StudioTextFx;
 };
 export type TplShape = {
   k: "shape";
   shape: StudioShapeLayer["shape"];
+  /** `shape: "art"`: which drawing (`art/`). */
+  art?: string;
+  locked?: boolean;
   /** Box [x, y, w, h] in shares of the area, or a square. */
   box?: readonly [number, number, number, number];
   sq?: Sq;
@@ -256,6 +272,10 @@ export type TplPhoto = {
   logo?: boolean;
   /** Thermos: the logo moves up to the text on its right (along) or under it (upright): `StudioImageLayer.slot`. */
   hug?: boolean;
+  /** Same photo on the other side of the mug: the key of the pair. */
+  twin?: string;
+  /** Drawing shown in the empty spot in the gallery only. */
+  sampleArt?: string;
   /** Business cards: drawn instead of an empty logo spot once the customer typed details without a logo. */
   fallback?: TplLayer[];
   /** Dropped once the customer typed details but left this field empty. */
@@ -288,6 +308,8 @@ export interface StudioTemplate {
   onBody?: boolean;
   /** Its text stands on a see-through band over a photo: the template's own ink stays. */
   keepInk?: boolean;
+  /** Drawn from edge to edge for a white body: not offered on a coloured one. */
+  whiteOnly?: boolean;
 }
 
 /** A pen print area lower than this (mm) takes the template's `stripThin` layout. */
@@ -853,8 +875,8 @@ const BASE_TEMPLATES: readonly StudioTemplate[] = [
   },
 ];
 
-/** Every template: the notebook covers (`notebookCoverTemplates.ts`), the occasion / industry ones, the business-card families (`cardTemplates/`), flyers and the thermos band. */
-export const STUDIO_TEMPLATES: readonly StudioTemplate[] = [...NOTEBOOK_COVER_TEMPLATES, ...BASE_TEMPLATES, ...CARD_TEMPLATES, ...FLYER_TEMPLATES, ...BAND_TEMPLATES, ...TALL_TEMPLATES, ...SQUARE_TEMPLATES];
+/** Every template: the notebook covers (`notebookCoverTemplates.ts`), the drawn mugs (`mugArtTemplates.ts`), the occasion / industry ones, the business-card families (`cardTemplates/`), flyers and the thermos band. */
+export const STUDIO_TEMPLATES: readonly StudioTemplate[] = [...NOTEBOOK_COVER_TEMPLATES, ...MUG_ART_TEMPLATES, ...BASE_TEMPLATES, ...CARD_TEMPLATES, ...FLYER_TEMPLATES, ...BAND_TEMPLATES, ...TALL_TEMPLATES, ...SQUARE_TEMPLATES];
 
 // ─── Instantiation ────────────────────────────────────────────────────────
 
@@ -888,6 +910,19 @@ export function isUprightTemplate(tpl: StudioTemplate): boolean {
 export interface StudioTemplateFilter {
   occasion?: StudioOccasion | null;
   industry?: StudioIndustry | null;
+  /** Colour of the product's body: templates for white ones only are left out on another (`whiteOnly`). */
+  body?: string | null;
+}
+
+/** The template may be offered on a body of this colour. */
+export function fitsBody(tpl: StudioTemplate, bodyHex: string | null | undefined): boolean {
+  return !tpl.whiteOnly || !bodyHex || isNearWhite(bodyHex);
+}
+
+/** The occasions a product has templates for: no chip that opens an empty list. */
+export function studioOccasionsFor(kind: StudioKind, body?: string | null): StudioOccasion[] {
+  const has = new Set<StudioOccasion>(studioTemplatesFor(kind, { body }).map((t) => t.occasion));
+  return STUDIO_OCCASIONS.filter((o) => has.has(o));
 }
 
 /**
@@ -899,6 +934,7 @@ export function studioTemplatesFor(kind: StudioKind, filter: StudioTemplateFilte
     (t) =>
       (kind === "puzzle" ? (shape === "heart" ? t.layouts.heart : t.layouts.square) != null : templateLayout(t, kind) != null) &&
       t.side !== "back" &&
+      fitsBody(t, filter.body) &&
       (!filter.occasion || t.occasion === filter.occasion) &&
       (!filter.industry || (t.industries ?? []).includes(filter.industry)),
   );
@@ -937,6 +973,8 @@ function buildLayer(l: TplLayer, W: number, H: number, lang: ShopLang): StudioLa
       const lh: number = l.lh ?? 1.2;
       const h: number = l.h != null ? l.h * H : lines * sizeMm * lh + sizeMm * TEXT_PAD * 2;
       const w: number = l.w * W;
+      // The drawn mug templates give their outlines for a wrap 96 mm high.
+      const drawn: number = l.fit ? m / 96 : 1;
       const t: StudioTextLayer = {
         id: studioId(),
         kind: "text",
@@ -955,7 +993,7 @@ function buildLayer(l: TplLayer, W: number, H: number, lang: ShopLang): StudioLa
         lineHeight: lh,
         ...(l.ls ? { letterSpacingEm: l.ls } : {}),
         ...(l.arc ? { arcDeg: l.arc } : {}),
-        ...(l.stroke ? { stroke: { color: l.stroke.color, widthMm: l.stroke.mm } } : {}),
+        ...(l.stroke ? { stroke: { color: l.stroke.color, widthMm: Math.max(Math.min(0.1, l.stroke.mm), l.stroke.mm * drawn) } } : {}),
         ...(l.shadow ? { shadow: { color: "#000000", blurMm: 0.8, dxMm: 0.4, dyMm: 0.4 } } : {}),
         ...(l.bind ? { bind: l.bind } : {}),
         ...(l.bind || l.ph ? { placeholder: true } : {}),
@@ -965,6 +1003,10 @@ function buildLayer(l: TplLayer, W: number, H: number, lang: ShopLang): StudioLa
         ...(l.mark ? { name: l.mark } : {}),
         ...(l.room ? { room: { w: l.room[0], h: l.room[1], cx: l.cx, cy: l.cy } } : {}),
         ...(l.needed ? { needed: true } : {}),
+        ...(l.twin ? { twin: l.twin } : {}),
+        ...(l.fit ? { fitMm: l.fit * W } : {}),
+        ...(l.caps ? { caps: true } : {}),
+        ...(l.fx ? { fx: l.fx.k === "extrude" ? { ...l.fx, mm: Math.max(0.1, l.fx.mm * drawn) } : l.fx } : {}),
       };
       return t;
     }
@@ -974,6 +1016,8 @@ function buildLayer(l: TplLayer, W: number, H: number, lang: ShopLang): StudioLa
         id: studioId(),
         kind: "shape",
         shape: l.shape,
+        ...(l.art ? { art: l.art } : {}),
+        ...(l.locked ? { locked: true } : {}),
         ...b,
         rotation: l.rot ?? 0,
         fill: l.fill,
@@ -998,6 +1042,8 @@ function buildLayer(l: TplLayer, W: number, H: number, lang: ShopLang): StudioLa
         ...(l.frame ? { frame: { color: l.frame.color, widthMm: l.frame.mm } } : {}),
         ...(l.logo ? { bind: "logo" as const, name: "logo" } : {}),
         ...(l.hug ? { slot: { x: b.x, y: b.y, w: b.w, h: b.h } } : {}),
+        ...(l.twin ? { twin: l.twin } : {}),
+        ...(l.sampleArt ? { sampleArt: l.sampleArt } : {}),
       };
     }
     case "stack":

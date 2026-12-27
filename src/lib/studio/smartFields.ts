@@ -20,6 +20,7 @@ import {
   type StudioTextLayer,
 } from "./document";
 import { hasDotSegment } from "@/lib/uploads/keyPath";
+import { withoutSecondTwins } from "./twins";
 
 /**
  * «Datele mele» / «Мои данные»: the customer's details, typed once, filled
@@ -202,23 +203,33 @@ const hasQrData = (l: StudioQrLayer): boolean => qrPayload(l.qr.type, l.qr.data)
 export function carryOverTemplate(oldDoc: StudioDoc, newDoc: StudioDoc): StudioDoc {
   let doc: StudioDoc = applyStudioFields(newDoc, fieldsFromDoc(oldDoc));
   const oldSurface: StudioSurface = oldDoc.surfaces[0]!;
-  const texts: StudioTextLayer[] = oldSurface.layers.filter(isFreeText).filter((l) => !l.placeholder && !l.hidden && l.text.trim());
-  const photos: StudioImageLayer[] = oldSurface.layers.filter(isPhotoSlot).filter((l) => l.src && !l.hidden);
+  // A pair of the same words / photo on both sides of the mug counts as one.
+  const oldLayers: StudioLayer[] = withoutSecondTwins(oldSurface.layers);
+  const texts: StudioTextLayer[] = oldLayers.filter(isFreeText).filter((l) => !l.placeholder && !l.hidden && l.text.trim());
+  const photos: StudioImageLayer[] = oldLayers.filter(isPhotoSlot).filter((l) => l.src && !l.hidden);
   const qrs: StudioQrLayer[] = oldSurface.layers.filter(isQr).filter((l) => !l.hidden && hasQrData(l));
   const textInto: Map<string, StudioTextLayer> = matchTextSlots(texts, doc.surfaces[0]?.layers ?? []);
   const placedTexts = new Set<StudioTextLayer>(textInto.values());
   const nameFrom: StudioTextLayer | undefined = textInto.get(NAME_SLOT);
   let pi = 0;
   let qi = 0;
+  /** What went to the first of a pair goes to the other side too. */
+  const twinText = new Map<string, StudioTextLayer>();
+  const twinPhoto = new Map<string, StudioImageLayer>();
   doc = {
     ...doc,
     surfaces: doc.surfaces.map((s, si) => {
       if (si !== 0) return s;
       const layers: StudioLayer[] = s.layers.map((l) => {
-        const from: StudioTextLayer | undefined = l.kind === "text" ? (l.bind === "name" ? nameFrom : !l.bind ? textInto.get(l.id) : undefined) : undefined;
-        if (from && l.kind === "text") return { ...l, text: from.text, placeholder: false, by: "visitor" };
+        const from: StudioTextLayer | undefined = l.kind === "text" ? (l.bind === "name" ? nameFrom : !l.bind ? (textInto.get(l.id) ?? (l.twin ? twinText.get(l.twin) : undefined)) : undefined) : undefined;
+        if (from && l.kind === "text") {
+          if (l.twin) twinText.set(l.twin, from);
+          return { ...l, text: from.text, placeholder: false, by: "visitor" };
+        }
+        if (isPhotoSlot(l) && !l.src && l.twin && twinPhoto.has(l.twin)) return { ...l, src: twinPhoto.get(l.twin)!.src, crop: { zoom: 1, ox: 0, oy: 0 } };
         if (isPhotoSlot(l) && !l.src && pi < photos.length) {
           const from: StudioImageLayer = photos[pi++]!;
+          if (l.twin) twinPhoto.set(l.twin, from);
           return { ...l, src: from.src, crop: { zoom: 1, ox: 0, oy: 0 } };
         }
         if (isQr(l) && qi < qrs.length) {
@@ -228,9 +239,9 @@ export function carryOverTemplate(oldDoc: StudioDoc, newDoc: StudioDoc): StudioD
         return l;
       });
       const extra: StudioLayer[] = [
-        ...photos.slice(pi).map((l) => ({ ...l, id: studioId() })),
+        ...photos.slice(pi).map((l) => ({ ...l, id: studioId(), twin: undefined })),
         ...qrs.slice(qi).map((l) => ({ ...l, id: studioId() })),
-        ...texts.filter((l) => !placedTexts.has(l)).map((l) => ({ ...l, id: studioId() })),
+        ...texts.filter((l) => !placedTexts.has(l)).map((l) => ({ ...l, id: studioId(), twin: undefined })),
       ];
       // What is kept on top moves off the new template's content where there is room (else stays: the check flags it).
       const placed: StudioLayer[] = [...layers];
@@ -259,7 +270,7 @@ const NAME_SLOT = "\u0000name";
  * «Fotografie și vârstă»); what finds no spot is kept on top.
  */
 function matchTextSlots(texts: readonly StudioTextLayer[], newLayers: readonly StudioLayer[]): Map<string, StudioTextLayer> {
-  const free: { id: string; role: StudioTextRole }[] = newLayers.filter(isFreeText).filter((l) => l.name !== INITIAL_MARK).map((l) => ({ id: l.id, role: textRole(l.text) }));
+  const free: { id: string; role: StudioTextRole }[] = withoutSecondTwins(newLayers).filter(isFreeText).filter((l) => l.name !== INITIAL_MARK).map((l) => ({ id: l.id, role: textRole(l.text) }));
   const nameOpen: boolean = newLayers.some((l) => l.kind === "text" && l.bind === "name" && l.placeholder);
   const out = new Map<string, StudioTextLayer>();
   const take = (ok: (r: StudioTextRole) => boolean): string | null => {

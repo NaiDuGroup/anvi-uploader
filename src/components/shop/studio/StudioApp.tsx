@@ -30,6 +30,7 @@ import {
 import { thermosViewArea, type CanvasReserve } from "@/lib/studio/canvasFit";
 import { fitAllTextBoxes, loadTextFonts, onStudioFontsLoaded, textFontsReady } from "@/lib/studio/fonts";
 import { inkForProduct } from "@/lib/studio/productInk";
+import { syncTwins } from "@/lib/studio/twins";
 import { commit as commitHistory, initHistory, mapHistory, redo as redoHistory, replacePresent, resetHistory, undo as undoHistory, type History } from "@/lib/studio/history";
 import { studioEditorT, type StudioEditorKey } from "@/lib/studio/i18n.editor";
 import type { StudioT } from "@/lib/studio/i18n";
@@ -496,10 +497,10 @@ export function StudioApp({
   const surfaceRef = useRef<string | null>(null);
 
   const setDoc = useCallback((next: StudioDoc, tag?: string) => {
-    setHist((h) => (h ? commitHistory(h, { ...next, updatedAt: Date.now() }, tag ?? null) : h));
+    setHist((h) => (h ? commitHistory(h, { ...syncTwins(h.present, next), updatedAt: Date.now() }, tag ?? null) : h));
   }, []);
   const updateDoc = useCallback((change: (doc: StudioDoc) => StudioDoc, tag?: string) => {
-    setHist((h) => (h ? commitHistory(h, { ...change(h.present), updatedAt: Date.now() }, tag ?? null) : h));
+    setHist((h) => (h ? commitHistory(h, { ...syncTwins(h.present, change(h.present)), updatedAt: Date.now() }, tag ?? null) : h));
   }, []);
   const replaceDoc = useCallback((next: StudioDoc, opts?: { resetHistory?: boolean }) => {
     setHist((h) => (opts?.resetHistory || !h ? resetHistory(next) : replacePresent(h, next)));

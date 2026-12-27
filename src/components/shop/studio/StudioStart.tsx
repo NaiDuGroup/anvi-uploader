@@ -28,12 +28,13 @@ import { initialSurfaceBases, pillowFormatOf, pillowSpecs, puzzleSpecs, thermosS
 import {
   STUDIO_INDUSTRIES,
   STUDIO_INDUSTRY_LABELS,
-  STUDIO_OCCASIONS,
   STUDIO_OCCASION_LABELS,
   instantiateStudioTemplate,
   isUprightTemplate,
   studioTemplateById,
+  studioOccasionsFor,
   studioTemplatesFor,
+  fitsBody,
   type StudioIndustry,
   type StudioOccasion,
   type StudioTemplate,
@@ -54,7 +55,7 @@ import { studioVariantChoiceKind } from "@/lib/studio/verifyChecklist";
 import { studioQuoteLine } from "@/lib/studio/productLine";
 import { useShopLang } from "../ShopLangProvider";
 import { StudioHostAction, useStudioHost, useStudioQuote } from "./StudioHost";
-import { PICTURE_BG, cachedPicture, galleryInkColor, galleryLook, gallerySpecs, pictureSize, picturesDrawn, withGallerySampleQr, queuePicture, thumbAspect, useStableAssets, useStudioProductLook, type StudioProductLook } from "./StudioProductPicture";
+import { PICTURE_BG, cachedPicture, galleryInkColor, galleryLook, gallerySpecs, pictureSize, picturesDrawn, withGallerySampleArt, withGallerySampleQr, queuePicture, thumbAspect, useStableAssets, useStudioProductLook, type StudioProductLook } from "./StudioProductPicture";
 import { useMugShots, wantMugShots, type MugShotsState } from "./mugShots";
 import { Icon, STUDIO_ICONS, inputCls } from "./StudioUi";
 
@@ -166,7 +167,7 @@ function TemplateThumb({ tpl, input }: { tpl: StudioTemplate | null; input: Thum
         const r = await starterDoc(tpl, { kind, specs, lang, fields, photos, productColor });
         if (!r.fontsReady && !cancelled) off = onStudioFontsLoaded(() => setFontsEpoch((n) => n + 1));
         // An empty QR shows a sample code; only photo / logo spots are grey «+».
-        return withGallerySampleQr(photos.length ? r.doc : captionsAtHome(r.doc, measureText));
+        return withGallerySampleQr(photos.length ? r.doc : withGallerySampleArt(captionsAtHome(r.doc, measureText)));
       },
       // The gallery shows a template filled in with its samples, also where they are not printed.
       { w: size.w, h: size.h, spec: { ...specs[0]!, walkIn: false }, assets, look, isCancelled: () => cancelled, turnToContent: photos.length > 0, placeholders: inHost, ...(kind === "mug" ? { mugThumb: shots === "off" ? ("drawn" as const) : ("3d" as const) } : {}) },
@@ -212,7 +213,7 @@ export const PHOTO_ONLY = "photo";
 
 export type Filter = { photo?: boolean; occasion?: StudioOccasion; industry?: StudioIndustry };
 
-function TemplateFilters({ lang, filter, onFilter }: { lang: ShopLang; filter: Filter; onFilter: (f: Filter) => void }) {
+function TemplateFilters({ lang, occasions, filter, onFilter }: { lang: ShopLang; occasions: readonly StudioOccasion[]; filter: Filter; onFilter: (f: Filter) => void }) {
   const t = studioShopT(lang);
   const chip = (on: boolean) =>
     `min-h-11 flex-none rounded-full border-[1.5px] px-3.5 text-[13px] font-bold whitespace-nowrap ${on ? "border-(--ink) bg-(--ink) text-white" : "border-(--line2) bg-white text-(--ink)"}`;
@@ -224,7 +225,7 @@ function TemplateFilters({ lang, filter, onFilter }: { lang: ShopLang; filter: F
           <button type="button" className={chip(!filter.occasion && !filter.industry)} onClick={() => onFilter({})}>
             {t("filterAll")}
           </button>
-          {STUDIO_OCCASIONS.map((o) => (
+          {occasions.map((o) => (
             <button key={o} type="button" aria-pressed={filter.occasion === o} className={chip(filter.occasion === o)} onClick={() => onFilter({ occasion: o })}>
               {STUDIO_OCCASION_LABELS[o][lang]}
             </button>
@@ -288,7 +289,7 @@ export function TemplateGrid({
   const list = useMemo(() => {
     const own: StudioTemplate[] = layouts && !filter.occasion ? photoLayoutsFor(api.kind) : [];
     // The heart puzzle: only the templates laid out for the heart.
-    const found: StudioTemplate[] = [...own, ...studioTemplatesFor(api.kind, filter, shape)];
+    const found: StudioTemplate[] = [...own, ...studioTemplatesFor(api.kind, { ...filter, body: api.productColor }, shape)];
     const all = orderTemplatesForPhotos(filter.photo ? found.filter((x) => templatePhotoSlots(x, api.kind).photos > 0) : found, api.kind, photos.length, forHost && !!fields.name);
     const fit = readableFirst(all, api.kind, api.specs, api.productColor);
     return occasion ? [...fit.filter((x) => x.occasion === occasion), ...fit.filter((x) => x.occasion !== occasion)] : fit;
@@ -650,16 +651,20 @@ function HostStart({
   const colors = useMemo(() => studioColorChoices(product.variants), [product.variants]);
   const made: boolean = api.doc.surfaces.some((s) => s.layers.length > 0 || s.background != null);
   /** What the design on hand was started from; a blank or ready one has no template. */
-  const own: string | null = made ? api.doc.templateId : null;
+  const made0: string | null = made ? api.doc.templateId : null;
+  // A template for white mugs is no longer on offer after a coloured one was picked: another is marked.
+  const madeOf: StudioTemplate | null = studioTemplateById(made0);
+  const own: string | null = madeOf && !fitsBody(madeOf, api.productColor) ? null : made0;
   const [filter, setFilter] = useState<Filter>({});
   /** The heart puzzle has templates of its own. */
   const shape = api.specs[0]?.shape;
   const list = useMemo(() => {
-    const all = orderTemplatesForPhotos([...(layouts ? photoLayoutsFor(api.kind) : []), ...studioTemplatesFor(api.kind, {}, shape)], api.kind, photos.length, !!fields.name);
+    const all = orderTemplatesForPhotos([...(layouts ? photoLayoutsFor(api.kind) : []), ...studioTemplatesFor(api.kind, { body: api.productColor }, shape)], api.kind, photos.length, !!fields.name);
     return occasion ? [...all.filter((x) => x.occasion === occasion), ...all.filter((x) => x.occasion !== occasion)] : all;
-  }, [api.kind, layouts, photos.length, fields.name, occasion, shape]);
+  }, [api.kind, api.productColor, layouts, photos.length, fields.name, occasion, shape]);
   const [mark, setMark] = useState<string | null>(null);
-  const picked: string | null = mark ?? (made ? own : (list[0]?.id ?? null));
+  const marked: StudioTemplate | null = studioTemplateById(mark);
+  const picked: string | null = (marked && !fitsBody(marked, api.productColor) ? null : mark) ?? (made && own === made0 ? own : (list[0]?.id ?? null));
   // Photo or name given here after the design was made go into it too: the same template is filled again.
   const given: string = photos.map((p) => p.localId ?? p.key).join(",");
   const [givenBefore] = useState(given);
@@ -714,9 +719,9 @@ function HostStart({
       <section className="flex min-w-0 flex-col gap-3">
         <h2 className="m-0 text-lg font-extrabold">{tc("templates")}</h2>
         {walkIn ? (
-          photoLayoutsFor(api.kind).length ? <HostFilter lang={api.lang} filter={filter} onFilter={setFilter} /> : null
+          photoLayoutsFor(api.kind).length ? <HostFilter lang={api.lang} occasions={studioOccasionsFor(api.kind, api.productColor)} filter={filter} onFilter={setFilter} /> : null
         ) : thermos || pillow || puzzle ? null : (
-          <TemplateFilters lang={api.lang} filter={filter} onFilter={setFilter} />
+          <TemplateFilters lang={api.lang} occasions={studioOccasionsFor(api.kind, api.productColor)} filter={filter} onFilter={setFilter} />
         )}
         <TemplateGrid
           api={api}
@@ -752,7 +757,7 @@ function HostStart({
 }
 
 /** One row of chips: all, with photos, the occasions. */
-function HostFilter({ lang, filter, onFilter }: { lang: ShopLang; filter: Filter; onFilter: (f: Filter) => void }) {
+function HostFilter({ lang, occasions, filter, onFilter }: { lang: ShopLang; occasions: readonly StudioOccasion[]; filter: Filter; onFilter: (f: Filter) => void }) {
   const chip = (on: boolean, label: string, f: Filter) => (
     <button key={label} type="button" aria-pressed={on} onClick={() => onFilter(f)} className={`min-h-11 flex-none rounded-full border-[1.5px] px-3.5 text-[13px] font-bold whitespace-nowrap ${on ? "border-(--ink) bg-(--ink) text-white" : "border-(--line2) bg-white"}`}>
       {label}
@@ -762,7 +767,7 @@ function HostFilter({ lang, filter, onFilter }: { lang: ShopLang; filter: Filter
     <div className="-mx-4 flex gap-1.5 overflow-x-auto px-4 pb-1 shop-no-scrollbar">
       {chip(!filter.photo && !filter.occasion, studioShopT(lang)("filterAll"), {})}
       {chip(filter.photo === true, constructorT(lang)("filterPhoto"), { photo: true })}
-      {STUDIO_OCCASIONS.map((o) => chip(filter.occasion === o, STUDIO_OCCASION_LABELS[o][lang], { occasion: o }))}
+      {occasions.map((o) => chip(filter.occasion === o, STUDIO_OCCASION_LABELS[o][lang], { occasion: o }))}
     </div>
   );
 }
@@ -829,7 +834,7 @@ export function StudioTemplatesPanel({ api, fields }: { api: StudioEditorApi; fi
       <p className="m-0 text-xs text-(--muted)">{t("templatesKeep")}</p>
       {api.kind === "pillow" ? <StudioPillowFormat api={api} stacked /> : null}
       {isFlatFileKind(api.kind) ? <StudioPuzzleFormat api={api} stacked heartLines /> : null}
-      {api.kind === "card" || api.kind === "thermos" || api.kind === "pillow" || isFlatFileKind(api.kind) ? null : <TemplateFilters lang={api.lang} filter={filter} onFilter={setFilter} />}
+      {api.kind === "card" || api.kind === "thermos" || api.kind === "pillow" || isFlatFileKind(api.kind) ? null : <TemplateFilters lang={api.lang} occasions={studioOccasionsFor(api.kind, api.productColor)} filter={filter} onFilter={setFilter} />}
       {note ? (
         <p role="status" className="m-0 rounded-lg bg-[#e7f5ec] px-2 py-1.5 text-xs font-bold text-[#1f6b3c]">
           {t("templateApplied")}

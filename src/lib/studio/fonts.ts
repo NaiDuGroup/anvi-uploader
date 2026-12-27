@@ -10,10 +10,11 @@ import {
   resolveCanvasFontFamily,
   type FontRequest,
 } from "@/lib/editor/fontLoading";
+import { STUDIO_ART_FONTS, STUDIO_PARTNER_FONTS, familiesFor } from "./artFonts";
 import type { StudioDoc, StudioTextLayer } from "./document";
 import { docTexts } from "./document";
 import { measureTextBox } from "./render";
-import { fitDocTexts, type TextBandMode } from "./textFit";
+import { fitDocTexts, fitToPlace, type TextBandMode } from "./textFit";
 import type { StudioSurfaceSpec } from "./surfaces";
 
 /**
@@ -22,7 +23,7 @@ import type { StudioSurfaceSpec } from "./surfaces";
  * Canvas text needs that name, and the face loaded first.
  */
 
-const VAR_BY_FAMILY = new Map<string, string>(FONT_OPTIONS.map((f) => [f.family, f.cssVar]));
+const VAR_BY_FAMILY = new Map<string, string>([...FONT_OPTIONS, ...STUDIO_ART_FONTS, ...STUDIO_PARTNER_FONTS].map((f) => [f.family, f.cssVar]));
 const resolved = new Map<string, string>();
 
 function fontRoot(): Element | null {
@@ -42,8 +43,9 @@ export function resolveStudioFamily(family: string): string {
   return name;
 }
 
-function requestOf(l: Pick<StudioTextLayer, "fontFamily" | "bold" | "italic">): FontRequest {
-  return { family: resolveStudioFamily(l.fontFamily), weight: l.bold ? 700 : 400, style: l.italic ? "italic" : "normal" };
+/** The faces a text needs (a Latin-only font brings its Cyrillic partner for Russian letters). */
+function requestsOf(l: Pick<StudioTextLayer, "fontFamily" | "bold" | "italic" | "text">): FontRequest[] {
+  return familiesFor(l.fontFamily, l.text).map((f) => ({ family: resolveStudioFamily(f), weight: l.bold ? 700 : 400, style: l.italic ? "italic" : "normal" }));
 }
 
 /**
@@ -54,7 +56,7 @@ function requestOf(l: Pick<StudioTextLayer, "fontFamily" | "bold" | "italic">): 
  */
 export async function loadTextFonts(layers: readonly StudioTextLayer[]): Promise<boolean> {
   const text: string = layers.map((l) => l.text).join("");
-  const requests: FontRequest[] = layers.map(requestOf);
+  const requests: FontRequest[] = layers.flatMap(requestsOf);
   const ok: boolean = await ensureFontsLoaded(requests, { text });
   const set = typeof document !== "undefined" ? document.fonts : undefined;
   if (!set) return ok;
@@ -83,7 +85,7 @@ export function textFontsReady(layers: readonly StudioTextLayer[]): boolean {
   const set = typeof document !== "undefined" ? document.fonts : undefined;
   if (!set || layers.length === 0) return false;
   const sample: string = fontSampleKey(layers.map((l) => l.text).join(""));
-  return [...new Set(layers.map((l) => fontLoadSpec(requestOf(l))))].every((spec) => {
+  return [...new Set(layers.flatMap(requestsOf).map((r) => fontLoadSpec(r)))].every((spec) => {
     try {
       return set.check(spec, sample);
     } catch {
@@ -108,7 +110,7 @@ export function onStudioFontsLoaded(fn: () => void): () => void {
 /** Export-grade wait for every face the document draws. */
 export async function prepareStudioFonts(doc: StudioDoc): Promise<boolean> {
   const texts = docTexts(doc);
-  const ok: boolean = await ensureFontsLoadedForExport(texts.map(requestOf), { text: texts.map((t) => t.text).join("") });
+  const ok: boolean = await ensureFontsLoadedForExport(texts.flatMap(requestsOf), { text: texts.map((t) => t.text).join("") });
   if (typeof document !== "undefined" && document.fonts) {
     await Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 1500))]);
   }
@@ -126,6 +128,7 @@ export function measureText(layer: StudioTextLayer): { w: number; h: number } {
 
 /** The layer with its box re-measured, kept centred where it was. */
 export function fitTextBox(layer: StudioTextLayer): StudioTextLayer {
+  if (layer.fitMm != null) return fitToPlace(layer, measureText);
   const m = measureText(layer);
   if (Math.abs(m.w - layer.w) < 0.01 && Math.abs(m.h - layer.h) < 0.01) return layer;
   const cx: number = layer.x + layer.w / 2;

@@ -530,6 +530,8 @@ export function StudioCanvas(props: StudioCanvasProps) {
                     width={l.w}
                     height={l.h}
                     rotation={l.rotation}
+                    // A locked drawing is the ground of the design: a tap goes to what lies on or under it (the layer list still has it).
+                    listening={!(l.kind === "shape" && l.shape === "art" && l.locked)}
                     draggable={!l.locked && !(cropMode && l.id === selectedId)}
                     data-redraw={redrawKey}
                     sceneFunc={(ctx, shape) => {

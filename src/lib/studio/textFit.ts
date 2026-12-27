@@ -46,6 +46,7 @@ export type MeasureText = (layer: StudioTextLayer) => { w: number; h: number };
  * wider than the band shrinks the text (sizePt) so it fits the band width.
  */
 export function fitTextLayer(layer: StudioTextLayer, measure: MeasureText, band: number | null, minPt: number = TEXT_FIT_MIN_PT): StudioTextLayer {
+  if (layer.fitMm != null) return fitToPlace(layer, measure, band);
   let l: StudioTextLayer = layer;
   let m = measure(l);
   if (band != null && m.w > band + 0.01) {
@@ -63,6 +64,41 @@ export function fitTextLayer(layer: StudioTextLayer, measure: MeasureText, band:
   // A left / right aligned text keeps its edge (a business card's column of details); others stay centred.
   const x: number = anchoredX(layer, w);
   return { ...l, x, y: cy - h / 2, w, h };
+}
+
+/** The same text at another size, its outline and effect with it. */
+function resized(l: StudioTextLayer, sizePt: number): StudioTextLayer {
+  if (sizePt === l.sizePt) return l;
+  const k: number = sizePt / l.sizePt;
+  return {
+    ...l,
+    sizePt,
+    // In proportion and no floor: a shorter word gets exactly the outline of its template back.
+    ...(l.stroke ? { stroke: { ...l.stroke, widthMm: l.stroke.widthMm * k } } : {}),
+    ...(l.fx?.k === "extrude" ? { fx: { ...l.fx, mm: l.fx.mm * k } } : {}),
+  };
+}
+
+/**
+ * A text with a place of its own (`fitMm`): its template's size, smaller only while it is wider than the place, and
+ * back again for a shorter word. A size set by hand is the new starting size; the place still holds it.
+ */
+export function fitToPlace(layer: StudioTextLayer, measure: MeasureText, band: number | null = null): StudioTextLayer {
+  const room: number = Math.min(layer.fitMm ?? Infinity, band ?? Infinity);
+  const auto = layer.autoSize;
+  const base: number = auto && Math.abs(auto.shown - layer.sizePt) < 1e-6 ? auto.base : layer.sizePt;
+  let l: StudioTextLayer = resized(layer, base);
+  let m = measure(l);
+  for (let i = 0; i < 5 && m.w > room + 0.01 && l.sizePt > TEXT_FIT_MIN_PT; i++) {
+    l = resized(l, Math.max(TEXT_FIT_MIN_PT, Math.floor(l.sizePt * (room / m.w) * 10) / 10));
+    m = measure(l);
+  }
+  const shown: number = l.sizePt;
+  if (shown === layer.sizePt && Math.abs(m.w - layer.w) < 0.01 && Math.abs(m.h - layer.h) < 0.01) return layer;
+  const w: number = Math.max(0.5, m.w);
+  const h: number = Math.max(0.5, m.h);
+  // (Named even when gone: a caller merges this over the old layer.)
+  return { ...l, autoSize: shown !== base ? { base, shown } : undefined, x: anchoredX(layer, w), y: layer.y + layer.h / 2 - h / 2, w, h };
 }
 
 /** Left of a re-measured box of width `w`: same left / right edge for aligned, unrotated text, else the same centre. */

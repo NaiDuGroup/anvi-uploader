@@ -1,3 +1,4 @@
+import { withoutSecondTwins } from "./twins";
 import { STUDIO_APPROVAL_CHECKS } from "@/lib/storefront/design";
 import type { ShopVariant } from "@/lib/storefront/types";
 import type { StudioDoc } from "./document";
@@ -61,7 +62,7 @@ export function studioVerifyNotes(doc: StudioDoc, walkIn = false): StudioVerifyN
   const card: boolean = walkIn || isSheetKind(doc.kind) || samplesNotPrinted(undefined, doc.templateId);
   const out: StudioVerifyNotes = { samples: [], notPrinted: [] };
   for (const s of doc.surfaces) {
-    for (const l of s.layers) {
+    for (const l of withoutSecondTwins(s.layers)) {
       if (l.hidden) {
         // Hidden on purpose: say so only when it has content (a hidden empty spot is noise).
         if ((l.kind === "text" && l.text.trim()) || (l.kind === "image" && l.src) || l.kind === "shape" || l.kind === "qr") {

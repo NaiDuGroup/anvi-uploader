@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { isFlatFileKind, type StudioDoc, type StudioKind } from "@/lib/studio/document";
+import { type StudioLayer, isFlatFileKind, type StudioDoc, type StudioKind } from "@/lib/studio/document";
 import { overBody, renderPreviewCanvas } from "@/lib/studio/exportClient";
 import { studioMugLook, mugLookKey, type StudioMugLook } from "@/lib/studio/mugLook";
 import { bestMugViewCenter, drawMugMockup, drawPenMockup } from "@/lib/studio/productMockup";
@@ -152,6 +152,19 @@ export function galleryInkColor(kind: StudioKind, productColor: string | null, m
 
 /** What an empty QR shows in a gallery thumbnail: a real-looking sample code, not an empty dashed spot. */
 export const GALLERY_SAMPLE_QR_URL = "https://anvi.md";
+
+/** The template's own drawing in its empty photo spots (a cat on the magazine cover): gallery thumbnails only, and only while the customer has no photo. */
+export function withGallerySampleArt(doc: StudioDoc): StudioDoc {
+  const empty = (l: StudioLayer): boolean => l.kind === "image" && l.src == null && !!l.sampleArt;
+  if (!doc.surfaces.some((s) => s.layers.some(empty))) return doc;
+  return {
+    ...doc,
+    surfaces: doc.surfaces.map((s) => ({
+      ...s,
+      layers: s.layers.map((l): StudioLayer => (l.kind === "image" && l.src == null && l.sampleArt ? { id: l.id, kind: "shape", shape: "art", art: l.sampleArt, x: l.x, y: l.y, w: l.w, h: l.h, rotation: l.rotation, fill: null } : l)),
+    })),
+  };
+}
 
 /** A gallery thumbnail's document: empty QR codes drawn as a sample (only photo / logo spots stay grey «+»). */
 export function withGallerySampleQr(doc: StudioDoc): StudioDoc {

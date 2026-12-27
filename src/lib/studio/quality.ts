@@ -16,6 +16,8 @@ import {
   isFlatFileKind,
 } from "./document";
 import { INK_DARK, qrContrastLevel, readableInk, textContrastLevel } from "./contrast";
+import { artColorAt } from "./art";
+import { withoutSecondTwins } from "./twins";
 import { defineStudioStrings } from "./i18n";
 import { QR_MIN_MODULE_MM, QR_QUIET_MODULES, layerQrMatrix } from "./qr";
 import type { StudioSurfaceSpec } from "./surfaces";
@@ -193,6 +195,11 @@ function backgroundAt(surface: StudioSurface, index: number, px: number, py: num
     if (l.hidden || (l.opacity != null && l.opacity < 0.6)) continue;
     if (!contains(layerBounds(l), px, py)) continue;
     if (l.kind === "image" || l.kind === "qr") return null;
+    if (l.kind === "shape" && l.shape === "art") {
+      const drawn: string | null = artColorAt(l.art, (px - l.x) / l.w, (py - l.y) / l.h);
+      if (drawn) return drawn;
+      continue;
+    }
     if (l.kind === "shape" && l.fill && l.shape !== "line") return l.fill;
   }
   return surface.background ?? base;
@@ -357,6 +364,8 @@ export function evaluateStudioQuality(
       seen.add(id);
       out.push({ id, level, code, layerId: l.id, surfaceId: surface.id, ...(vars ? { vars } : {}) });
     };
+    // The same words or photo on the other side of the mug: one line in the list for both.
+    const once = new Set<StudioLayer>(withoutSecondTwins(surface.layers));
     const boxes: Rect[] = surface.layers.map((l) => contentBox(l, opts));
 
     /** QR modules against their background and a clean quiet zone. */
@@ -394,7 +403,7 @@ export function evaluateStudioQuality(
       const emptyLevel: StudioQualityLevel = spec?.trimmed ? "yellow" : "red";
       if (l.kind === "image") {
         if (!l.src) {
-          if (!stops || stops.has(l.id)) add(emptyLevel, stops && layout ? "photoOrText" : "photoEmpty", l);
+          if (once.has(l) && (!stops || stops.has(l.id))) add(emptyLevel, stops && layout ? "photoOrText" : "photoEmpty", l);
         }
         else {
           const dpi: number | null = imageEffectiveDpi(l);
@@ -431,11 +440,13 @@ export function evaluateStudioQuality(
           add("yellow", "sampleNotPrinted", l, { text: l.text.slice(0, 40) });
           return;
         }
-        if (l.placeholder) add("yellow", "textPlaceholder", l, { text: l.text.slice(0, 40) });
+        if (l.placeholder && once.has(l)) add("yellow", "textPlaceholder", l, { text: l.text.slice(0, 40) });
         // Short on width, not on care: the advice is the other way round, not «make it larger».
         if (thermos && surface.heightMm > surface.widthMm && l.sizePt < THERMOS_UPRIGHT_SMALL_PT) add("yellow", "textUprightSmall", l, { pt: Math.round(l.sizePt * 10) / 10 });
         else if (l.sizePt < smallPt) add(l.sizePt < TEXT_RED_PT ? "red" : "yellow", "textTiny", l, { pt: Math.round(l.sizePt * 10) / 10, min: smallPt });
-        if (l.stroke && l.stroke.widthMm > 0 && l.stroke.widthMm < OUTLINE_MIN_MM) add("yellow", "outlineThin", l);
+        // (Not one that got thin with a long name in its place: nothing for the customer to put right.)
+        const shrunk: boolean = l.fitMm != null && l.autoSize != null;
+        if (l.stroke && l.stroke.widthMm > 0 && l.stroke.widthMm < OUTLINE_MIN_MM && !shrunk) add("yellow", "outlineThin", l);
       }
 
       const pos = positionItem(l, b, surface, spec);

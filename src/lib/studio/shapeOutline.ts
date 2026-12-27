@@ -66,7 +66,7 @@ function inside([x, y]: P, pts: readonly P[]): boolean {
 
 const grown = (r: Rect, by: number): Rect => ({ x: r.x - by, y: r.y - by, w: r.w + 2 * by, h: r.h + 2 * by });
 const lineOf = (l: StudioShapeLayer): number => (l.stroke ? (l.strokeMm ?? 0) : 0);
-export const isSeen = (l: StudioShapeLayer): boolean => !l.hidden && (l.opacity ?? 1) > 0 && (l.fill != null || lineOf(l) > 0);
+export const isSeen = (l: StudioShapeLayer): boolean => !l.hidden && (l.opacity ?? 1) > 0 && (l.shape === "art" || l.fill != null || lineOf(l) > 0);
 
 /** The edge of the shape (its line too) runs through the box. */
 export function crossesEdge(l: StudioShapeLayer, box: Rect): boolean {

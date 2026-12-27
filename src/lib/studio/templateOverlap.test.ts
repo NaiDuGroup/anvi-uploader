@@ -18,6 +18,9 @@ const AREAS: [string, StudioKind, readonly StudioSurfaceSpec[]][] = [
   ...(["pillow", "notebook", "puzzle", "mousepad", "thermos", "pen"] as const).map((k): [string, StudioKind, readonly StudioSurfaceSpec[]] => [k, k, studioSurfaces(k)]),
 ];
 
+/** A magazine cover: its words belong on the photo (white on a drawn shade). */
+const ON_PHOTO = new Set(["mug-revista"]);
+
 /** Do the letters come onto the layer (a circle by its round edge)? */
 function touches(ink: Rect, o: StudioLayer): boolean {
   const w: number = Math.min(ink.x + ink.w, o.x + o.w) - Math.max(ink.x, o.x);
@@ -45,7 +48,7 @@ describe("template texts stay off the pictures", () => {
 
   for (const [name, kind, specs] of AREAS)
     it(`${name}: no text on a photo or logo spot, in three languages`, () => {
-      const all = studioTemplatesFor(kind).filter((t) => !t.onBody);
+      const all = studioTemplatesFor(kind).filter((t) => !t.onBody && !ON_PHOTO.has(t.id));
       expect(all.length).toBeGreaterThan(3);
       expect(all.flatMap((t) => clashes(t, kind, specs, (l) => l.kind === "image"))).toEqual([]);
     });
