@@ -130,6 +130,74 @@ describe("runInvoiceAsks", () => {
     expect(f.entries.filter((e) => e.kind === "invoice_ask")).toHaveLength(10);
   });
 
+  it("QA bug 2: 250 excluded unpaid invoices (asked / muted / reported / in a maib order) + 1 new → the new one is asked", async () => {
+    const MUTED = "1004444444444";
+    const old = Array.from({ length: 250 }, (_, i) => inv(i + 1, i % 5 === 1 ? { supplierIdno: MUTED } : {}));
+    const fresh = inv(999);
+    const f = fakeAskRepo({ candidates: [...old, fresh], muted: [MUTED], inOrder: old.filter((_, i) => i % 5 === 2).map((x) => x.id) });
+    // Asked before (answered «Это не покупка» or never answered) and reported in the bot.
+    for (const [i, x] of old.entries()) {
+      if (i % 5 === 0) await f.repo.createAsk({ chatId: "-100", invoice: x, noteId: null, text: "old" });
+      if (i % 5 >= 3) await f.repo.createPendingPurchase({ telegramUserId: "200", senderName: "Виталий", chatId: "-100", data: { purchaseInvoiceId: x.id } }, NOW);
+    }
+    const tg = recordingClient();
+    const r = await runInvoiceAsks({ env: ENV, repo: f.repo, client: tg.client, now: () => NOW });
+    expect(r).toMatchObject({ skipped: null, asked: 1, rest: 0, failed: 0 });
+    expect(tg.calls.filter((c) => c.method === "send").map((c) => c.text)).toEqual([expect.stringContaining("№ EBP000000999")]);
+  });
+
+  it("invoices in an active maib payment order are never asked", async () => {
+    const f = fakeAskRepo({ candidates: [inv(1), inv(2)], inOrder: [inv(1).id] });
+    const tg = recordingClient();
+    const r = await runInvoiceAsks({ env: ENV, repo: f.repo, client: tg.client, now: () => NOW });
+    expect(r.asked).toBe(1);
+    expect(f.entries.filter((e) => e.kind === "invoice_ask").map((e) => e.askInvoiceId)).toEqual([inv(2).id]);
+  });
+
+  it("a refused message is counted (failed) and logged, so the job line shows it", async () => {
+    const f = fakeAskRepo({ candidates: [inv(1), inv(2)] });
+    const errors: string[] = [];
+    const r = await runInvoiceAsks({
+      env: ENV,
+      repo: f.repo,
+      client: recordingClient({ failSends: true }).client,
+      now: () => NOW,
+      console: { error: (m: string) => errors.push(m), info: () => {} },
+    });
+    expect(r).toMatchObject({ asked: 0, failed: 2 });
+    expect(errors[0]).toContain("not sent");
+    expect(f.entries).toHaveLength(0);
+  });
+
+  it("a question stuck in «— отвечает X…» for over 2 h is opened again by the run (message edited back)", async () => {
+    const f = fakeAskRepo({ candidates: [inv(1), inv(2)] });
+    const tg = recordingClient();
+    await runInvoiceAsks({ env: ENV, repo: f.repo, client: tg.client, now: () => NOW });
+    const [a1, a2] = f.entries.filter((e) => e.kind === "invoice_ask");
+    await handleAskPress({ action: "b", askId: a1!.id, arg: null, user: VITALY, chatId: -100, messageId: 500, callbackId: "cb" }, { repo: f.repo, client: tg.client, lookups, now: NOW });
+    const later = new Date(NOW.getTime() + 60 * 60_000);
+    await handleAskPress({ action: "b", askId: a2!.id, arg: null, user: ANGELINA, chatId: -100, messageId: 501, callbackId: "cb" }, { repo: f.repo, client: tg.client, lookups, now: later });
+    tg.calls.length = 0;
+    const r = await runInvoiceAsks({ env: ENV, repo: f.repo, client: tg.client, now: () => new Date(NOW.getTime() + 2 * 3_600_000 + 60_000) });
+    expect(r.reopened).toBe(1);
+    expect(a1).toMatchObject({ status: "asking", step: "ask_generic" });
+    expect(a1!.data.answeringUserId).toBeUndefined();
+    expect(a2).toMatchObject({ step: "ask_buyer", data: { answeringName: "Ангелина" } });
+    expect(tg.calls).toEqual([{ method: "edit", chatId: "-100", messageId: 500, text: a1!.data.askText, buttons: [`a:b:${a1!.id}`, `a:x:${a1!.id}`, `a:t:${a1!.id}`] }]);
+  });
+
+  it("reopenAsk for a dropped draft never undoes someone else's answer", async () => {
+    const f = fakeAskRepo({ candidates: [inv(1)] });
+    const tg = recordingClient();
+    await runInvoiceAsks({ env: ENV, repo: f.repo, client: tg.client, now: () => NOW });
+    const a = f.entries.find((e) => e.kind === "invoice_ask")!;
+    await handleAskPress({ action: "b", askId: a.id, arg: null, user: ANGELINA, chatId: -100, messageId: 500, callbackId: "cb" }, { repo: f.repo, client: tg.client, lookups, now: NOW });
+    expect(await reopenAsk(a.id, { repo: f.repo, client: tg.client }, { userId: VITALY.id })).toBe(false);
+    expect(a.step).toBe("ask_buyer");
+    expect(await reopenAsk(a.id, { repo: f.repo, client: tg.client }, { userId: ANGELINA.id })).toBe(true);
+    expect(a.step).toBe("ask_generic");
+  });
+
   it("muted suppliers are not asked", async () => {
     const f = fakeAskRepo({ candidates: [inv(1), inv(2, { supplierIdno: "1002222222222" })], muted: [SUP] });
     const tg = recordingClient();

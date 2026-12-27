@@ -20,7 +20,7 @@ import { BOOKKEEPING_ROUTES as R, firmCardHref } from "@/lib/bookkeeping/nav";
 import { isSuperAdmin } from "@/lib/roles";
 import type { DuplicateWarning } from "@/lib/purchasing/paperInvoiceCore";
 import { getTelegramBookLabels, type TelegramBookLabels } from "@/lib/telegramBook/labels";
-import type { TgBotStatus, TgEntryDto, TgListResponse, TgMuteDto } from "@/lib/telegramBook/types";
+import type { TgBotStatus, TgCardCandidates, TgEntryDto, TgListResponse, TgMuteDto } from "@/lib/telegramBook/types";
 import { cn } from "@/lib/utils";
 import { AdminConfirmDialog } from "../AdminConfirmDialog";
 import { AddPaperInvoiceButton, PaperPhotoStrip } from "./PaperInvoice";
@@ -165,31 +165,45 @@ function EntryCard({
   const [reason, setReason] = useState("");
   const [rejectError, setRejectError] = useState<string | null>(null);
   const [dups, setDups] = useState<DuplicateWarning[] | null>(null);
+  const [cardOpen, setCardOpen] = useState(false);
   const kindKey = e.kind ?? "none";
+  const P = L.pay;
+  const order = e.status === "pending" ? e.paymentOrder ?? null : null;
+  const orderBlocks = !!order && e.kind === "purchase_paid" && d.paySource !== "transfer";
+  // «Карта фирмы» of an existing invoice: «Верно» picks the card debit of the statement first.
+  const needsCard = e.kind === "purchase_paid" && !d.noInvoice && d.paySource === "firm_card" && !!d.purchaseInvoiceId;
 
-  async function confirm(force = false) {
+  /** true = confirmed. */
+  async function confirm(force = false, card?: { debitIds?: string[]; withoutStatement?: boolean }): Promise<boolean> {
     setBusy("confirm");
     try {
       const res = await fetch(`${TELEGRAM_BOOK_API}/${encodeURIComponent(e.id)}/confirm`, {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-no-error-toast": "1" },
-        body: JSON.stringify(force ? { force: true } : {}),
+        body: JSON.stringify({ ...(force ? { force: true } : {}), ...(card ? { card } : {}) }),
       });
       const body = (await res.json().catch(() => null)) as { error?: string; code?: string; warnings?: DuplicateWarning[] } | null;
       if (!res.ok) {
         if (res.status === 409 && body?.code === "duplicate" && body.warnings?.length && !force) {
           setDups(body.warnings);
-          return;
+          return false;
+        }
+        if (res.status === 409 && body?.code === "card_link_required") {
+          setCardOpen(true);
+          return false;
         }
         toast.error(body?.error || L.offline);
         onChanged();
-        return;
+        return false;
       }
       setDups(null);
+      setCardOpen(false);
       toast.success(L.confirmed);
       onChanged();
+      return true;
     } catch {
       toast.error(L.offline);
+      return false;
     } finally {
       setBusy(null);
     }
@@ -288,9 +302,25 @@ function EntryCard({
             {d.paySource !== "transfer" ? <Row label={L.f.paidOn}>{day(d.paidDay)}</Row> : null}
             {d.askId ? <Row label="">{L.s2.fromAsk}</Row> : null}
             {d.confirmedByName ? <Row label="">{L.s2.confirmedBy(d.confirmedByName)}</Row> : null}
+            {d.inPaymentOrder ? <Row label="">{P.inOrderDone(d.inPaymentOrder)}</Row> : null}
+            {(d.cardLinks ?? []).map((l) => (
+              <Row key={l.bankTransactionId} label="">
+                {P.cardLinked(day(l.day), money(l.amount), l.merchant, money(l.cardAmount))}
+              </Row>
+            ))}
+            {d.cardMarkedWithoutStatement ? <Row label="">{P.cardMarkedWithout}</Row> : null}
           </>
         ) : null}
       </div>
+
+      {order ? (
+        <p
+          className="mt-2 rounded-lg bg-amber-50 px-2.5 py-1.5 text-sm text-amber-900 ring-1 ring-amber-200"
+          data-testid="tg-in-order"
+        >
+          {orderBlocks ? P.inOrderBlocked(order.documentNumber) : P.inOrderTransfer(order.documentNumber)}
+        </p>
+      ) : null}
 
       {e.photoKeys.length > 0 ? (
         <div className="mt-2">
@@ -340,10 +370,32 @@ function EntryCard({
               <XIcon className="h-4 w-4" aria-hidden />
               {L.reject}
             </Button>
-            <Button size="sm" className="h-10 gap-1.5 md:h-9" disabled={busy !== null} onClick={() => void confirm(false)}>
-              {busy === "confirm" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Check className="h-4 w-4" aria-hidden />}
-              {L.confirm}
-            </Button>
+            {orderBlocks && order ? (
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-10 gap-1.5 md:h-9"
+                disabled={busy !== null}
+                onClick={() => {
+                  setReason(P.rejectInOrderReason(order.documentNumber));
+                  setRejectError(null);
+                  setRejectOpen(true);
+                }}
+              >
+                <XIcon className="h-4 w-4" aria-hidden />
+                {P.rejectInOrder}
+              </Button>
+            ) : (
+              <Button
+                size="sm"
+                className="h-10 gap-1.5 md:h-9"
+                disabled={busy !== null}
+                onClick={() => (needsCard ? setCardOpen(true) : void confirm(false))}
+              >
+                {busy === "confirm" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Check className="h-4 w-4" aria-hidden />}
+                {L.confirm}
+              </Button>
+            )}
           </span>
         ) : null}
       </div>
@@ -369,6 +421,17 @@ function EntryCard({
         />
       </AdminConfirmDialog>
 
+      {cardOpen ? (
+        <CardLinkDialog
+          entryId={e.id}
+          L={L}
+          money={money}
+          busy={busy === "confirm"}
+          onConfirm={(card) => confirm(false, card)}
+          onClose={() => setCardOpen(false)}
+        />
+      ) : null}
+
       <AdminConfirmDialog
         open={dups !== null}
         title={L.dupTitle}
@@ -388,6 +451,131 @@ function EntryCard({
         </ul>
       </AdminConfirmDialog>
     </article>
+  );
+}
+
+/**
+ * «Верно» on «Карта фирмы»: the card debits of the maib statement (±7 days, not linked yet) to link
+ * the invoice to; none yet → «подтвердите позже»; «Отметить без выписки» = the old receipt mark, with a warning.
+ */
+function CardLinkDialog({
+  entryId,
+  L,
+  money,
+  busy,
+  onConfirm,
+  onClose,
+}: {
+  entryId: string;
+  L: TelegramBookLabels;
+  money: (n: number | null | undefined) => string;
+  busy: boolean;
+  onConfirm: (card: { debitIds?: string[]; withoutStatement?: boolean } | undefined) => Promise<boolean>;
+  onClose: () => void;
+}) {
+  const P = L.pay;
+  const { data, error } = useSWR<TgCardCandidates>(`${TELEGRAM_BOOK_API}/${encodeURIComponent(entryId)}/card-debits`, fetcher, {
+    revalidateOnFocus: false,
+  });
+  const [picked, setPicked] = useState<string[]>([]);
+  const [without, setWithout] = useState(false);
+  const [pickError, setPickError] = useState<string | null>(null);
+
+  const list = data?.candidates ?? [];
+  const sum = list.filter((c) => picked.includes(c.id)).reduce((t, c) => t + c.left, 0);
+  const empty = !!data && !data.alreadyPaid && list.length === 0;
+
+  if (without) {
+    return (
+      <AdminConfirmDialog
+        open
+        title={P.cardWithout}
+        description={P.cardWithoutWarning}
+        confirmLabel={P.cardWithoutConfirm}
+        cancelLabel={L.cancel}
+        confirmVariant="destructive"
+        tone="warning"
+        initialFocus="cancel"
+        busy={busy}
+        onConfirm={() => void onConfirm({ withoutStatement: true })}
+        onClose={() => setWithout(false)}
+      />
+    );
+  }
+
+  return (
+    <AdminConfirmDialog
+      open
+      title={P.cardTitle}
+      description={data ? P.cardText(data.invoice.document, money(data.invoice.left), day(data.window.from), day(data.window.to)) : P.cardLoading}
+      confirmLabel={empty ? P.cardLater : data?.alreadyPaid ? L.confirm : P.cardLink}
+      cancelLabel={P.cardClose}
+      confirmVariant="default"
+      initialFocus="cancel"
+      busy={busy}
+      error={error ? L.offline : pickError}
+      onConfirm={() => {
+        if (!data) return;
+        if (empty) return onClose();
+        if (data.alreadyPaid) return void onConfirm(undefined);
+        if (picked.length === 0) {
+          setPickError(P.cardTitle);
+          return;
+        }
+        setPickError(null);
+        void onConfirm({ debitIds: picked });
+      }}
+      onClose={onClose}
+    >
+      <div className="space-y-2" data-testid="tg-card-picker">
+        {!data && !error ? (
+          <p className="flex items-center gap-2 text-sm text-gray-500">
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+            {P.cardLoading}
+          </p>
+        ) : null}
+        {data?.alreadyPaid ? <p className="text-sm text-emerald-800">{P.cardAlreadyPaid}</p> : null}
+        {empty ? <p className="rounded-lg bg-amber-50 px-2.5 py-1.5 text-sm text-amber-900 ring-1 ring-amber-200">{P.cardEmpty}</p> : null}
+        {list.length > 0 ? (
+          <ul className="max-h-72 space-y-1 overflow-y-auto">
+            {list.map((c) => {
+              const on = picked.includes(c.id);
+              return (
+                <li key={c.id}>
+                  <label
+                    className={cn(
+                      "flex cursor-pointer items-start gap-2 rounded-lg border px-2.5 py-2 text-sm",
+                      on ? "border-teal-400 bg-teal-50" : "border-gray-200 hover:bg-gray-50",
+                    )}
+                  >
+                    <input
+                      type="checkbox"
+                      className="mt-0.5 h-4 w-4"
+                      checked={on}
+                      onChange={() => setPicked((p) => (on ? p.filter((x) => x !== c.id) : [...p, c.id]))}
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="block break-words text-gray-900">{P.cardRow(day(c.day), money(c.amount), c.merchant)}</span>
+                      <span className="block text-xs text-gray-500">
+                        {c.left < c.amount ? P.cardLeft(money(c.left)) : null}
+                        {c.left < c.amount && c.remember ? " · " : null}
+                        {c.remember ? P.cardRemember : null}
+                      </span>
+                    </span>
+                  </label>
+                </li>
+              );
+            })}
+          </ul>
+        ) : null}
+        {picked.length > 0 && data ? <p className="text-xs text-gray-600">{P.cardPicked(money(sum), money(data.invoice.left))}</p> : null}
+        {data && !data.alreadyPaid ? (
+          <button type="button" className="text-xs text-gray-500 underline underline-offset-2 hover:text-gray-700" onClick={() => setWithout(true)}>
+            {P.cardWithout}
+          </button>
+        ) : null}
+      </div>
+    </AdminConfirmDialog>
   );
 }
 

@@ -17,12 +17,21 @@
  *              the photo step (the usual draft machinery takes the photo; «Без фото» sends it).
  * Every answer edits the question: buttons gone, «— ответил <имя>: <способ>» appended.
  * Nothing changes a balance before the owner's «Верно».
+ *
+ * «— отвечает X…» never sticks: the question is open again (generic buttons, the message edited
+ * back) when X's draft is dropped for any reason (cancel, a menu button, 24 h stale, a draft for
+ * another question) — and when X did not move on within {@link ASK_BUYER_TIMEOUT_MS} (2 h from
+ * «Я покупал», again from the payment way picked): on the next press on that question or the next run.
+ *
+ * Selection happens in the database (`candidateInvoices`): already asked, muted suppliers,
+ * reported in the bot, in a maib payment order, paid — all left out in the query itself, so
+ * nothing excluded can fill the window and silence the questions.
  */
 import { chisinauToday } from "@/lib/purchasing/paperInvoiceCore";
 import { bookBotToken, bookChatId } from "./config";
 import type { BookTelegramClient } from "./client";
 import { tagButtons } from "./buttons";
-import { ask, PAY_SOURCE_BUTTON_TEXT, type Button, type FlowEntry, type FlowLookups } from "./flow";
+import { ask, PAY_SOURCE_BUTTON_TEXT, TEXT, type Button, type FlowEntry, type FlowLookups } from "./flow";
 import { shiftDay } from "./parse";
 import { addressRu, dayRu, formatLei, PAY_SOURCE_LOWER_RU, type TgBotUser, type TgData, type TgMuteMode, type TgPaySource } from "./types";
 
@@ -30,6 +39,8 @@ type Env = Readonly<Record<string, string | undefined>>;
 
 /** Questions per run; the rest wait for the next run. */
 export const ASK_CAP = 10;
+/** «— отвечает X…» longer than this (no payment way / no «Отправить») → the question opens again. */
+export const ASK_BUYER_TIMEOUT_MS = 2 * 60 * 60 * 1000;
 /** A «🛒 Купил» note matches an invoice issued up to 3 days before … 14 days after the purchase. */
 export const NOTE_DAYS_BEFORE_ISSUE = 14;
 export const NOTE_DAYS_AFTER_ISSUE = 3;
@@ -45,6 +56,8 @@ export const ASK_TEXT = {
   closed: "— вопрос закрыт владельцем",
   already: "Уже ответили",
   busy: (name: string) => `Уже отвечает ${name}`,
+  expired: "Прошло больше 2 часов — вопрос снова открыт. Нажмите «🙋 Я покупал» ещё раз.",
+  failedSends: (n: number) => `вопросы в Telegram не отправлены: ${n}`,
   noteGone: "Эта покупка уже не ждёт фактуру — выберите вариант ниже.",
   method: "как платили?",
   mute: (supplier: string) => `Больше не спрашивать про ${supplier}?`,
@@ -85,6 +98,15 @@ export interface AskRow {
   chatId: string;
   messageId: number | null;
   data: TgData;
+  /** Last change of the row (the «Я покупал» time of questions stuck before `answeringAt` existed). */
+  updatedAt?: Date;
+}
+
+/** A draft `createPurchaseDraft` closed to make room (one open draft per person in the group). */
+export interface ClosedDraft {
+  id: string;
+  /** The question it answered, if any (reopened). */
+  askId: string | null;
 }
 
 /** A purchase entry an answer creates (`pending`, or a `draft` of the presser at the photo step). */
@@ -99,15 +121,14 @@ export interface AskRepo {
   /** The feature start; `started` = stored just now (first configured run: ask nothing). */
   asksSince(now: Date): Promise<{ since: Date; started: boolean }>;
   /**
-   * Live e-Factura purchase invoices first seen since `since` (not paper / historical, XML read,
-   * not cash / receipt-marked, no confirmed payment, no transfer mark), oldest first.
+   * Invoices to ask about, oldest first, at most `limit`, and how many there are in all. Live
+   * e-Factura purchase invoices first seen since `since` (not paper / historical, XML read), and —
+   * in the query itself — not cash / receipt-marked, no confirmed payment, no transfer mark, not
+   * in an active maib payment order, not asked yet, supplier not muted, not reported in the bot.
    */
-  candidateInvoices(since: Date): Promise<AskInvoice[]>;
-  mutedIdnos(): Promise<Set<string>>;
-  /** Invoice ids that already have a question. */
-  askedInvoiceIds(ids: string[]): Promise<Set<string>>;
-  /** Invoice ids someone already reported in the bot (a purchase entry pending / confirmed). */
-  reportedInvoiceIds(ids: string[]): Promise<Set<string>>;
+  candidateInvoices(since: Date, limit: number): Promise<{ invoices: AskInvoice[]; total: number }>;
+  /** Open questions in `ask_buyer` whose «Я покупал» (or last step) is older than `before`. */
+  staleBuyerAsks(before: Date): Promise<AskRow[]>;
   /** «🛒 Купил» notes waiting for an invoice of these suppliers. */
   waitingNotes(idnos: string[]): Promise<AskNote[]>;
   /** Notes already offered by a question still open. */
@@ -128,14 +149,17 @@ export interface AskRepo {
   noteToPurchase(noteId: string, data: Partial<TgData>, at: Date): Promise<boolean>;
   findNote(noteId: string): Promise<(AskNote & { status: string }) | null>;
   createPendingPurchase(input: AskEntryInput, at: Date): Promise<string>;
-  /** A draft of the presser in the group at the photo step (an older draft of his there is closed). */
-  createPurchaseDraft(input: AskEntryInput): Promise<string>;
+  /** A draft of the presser in the group at the photo step (his older drafts there are closed and returned). */
+  createPurchaseDraft(input: AskEntryInput): Promise<{ id: string; closed: ClosedDraft[] }>;
   mute(input: { idno: string; name: string | null; mode: TgMuteMode; byName: string }): Promise<void>;
 }
 
 // ── Pure parts ──────────────────────────────────────────────────────────────
 
-/** What to ask now (oldest first, at most `cap`) and how many wait for the next run. */
+/**
+ * What to ask now (oldest first, at most `cap`) and how many wait for the next run — the rule the
+ * database query applies (`candidateInvoices`); kept pure for the in-memory test repo.
+ */
 export function selectAskInvoices(
   candidates: readonly AskInvoice[],
   skip: { muted: ReadonlySet<string>; asked: ReadonlySet<string>; reported: ReadonlySet<string> },
@@ -226,7 +250,24 @@ export interface AskRunResult {
   asked: number;
   /** Waiting for the next run (cap or time). */
   rest: number;
+  /** Telegram refused the message (asked again next run). */
   failed: number;
+  /** Stuck «— отвечает X…» questions opened again (2 h timeout). */
+  reopened?: number;
+}
+
+/** «— отвечает X…» since (ms): the stored time, else the row's last change; null = unknown. */
+export function answeringSince(row: Pick<AskRow, "data" | "updatedAt">): number | null {
+  const at = row.data.answeringAt ? Date.parse(row.data.answeringAt) : NaN;
+  if (Number.isFinite(at)) return at;
+  return row.updatedAt ? row.updatedAt.getTime() : null;
+}
+
+/** An open question stuck in «— отвечает X…» for longer than 2 h. */
+export function buyerExpired(row: Pick<AskRow, "status" | "step" | "data" | "updatedAt">, now: Date): boolean {
+  if (row.status !== "asking" || row.step !== "ask_buyer") return false;
+  const since = answeringSince(row);
+  return since !== null && now.getTime() - since > ASK_BUYER_TIMEOUT_MS;
 }
 
 export async function runInvoiceAsks(deps: AskRunDeps): Promise<AskRunResult> {
@@ -242,27 +283,31 @@ export async function runInvoiceAsks(deps: AskRunDeps): Promise<AskRunResult> {
   const { since, started } = await deps.repo.asksSince(now);
   if (started) return { skipped: "started", asked: 0, rest: 0, failed: 0 };
 
-  const candidates = await deps.repo.candidateInvoices(since);
-  if (candidates.length === 0) return { skipped: null, asked: 0, rest: 0, failed: 0 };
-  const ids = candidates.map((c) => c.id);
-  const [muted, asked, reported] = await Promise.all([
-    deps.repo.mutedIdnos(),
-    deps.repo.askedInvoiceIds(ids),
-    deps.repo.reportedInvoiceIds(ids),
-  ]);
-  const picked = selectAskInvoices(candidates, { muted, asked, reported });
+  // Stuck «— отвечает X…» (no payment way / no «Отправить» for 2 h): open again first.
+  let reopened = 0;
+  for (const row of await deps.repo.staleBuyerAsks(new Date(now.getTime() - ASK_BUYER_TIMEOUT_MS))) {
+    if (stop()) break;
+    try {
+      if (await reopenAsk(row.id, { repo: deps.repo, client: deps.client }, { expiredAt: now })) reopened += 1;
+    } catch (error) {
+      out.error("[telegram-book] stuck question not reopened:", error);
+    }
+  }
+
+  const { invoices, total } = await deps.repo.candidateInvoices(since, ASK_CAP);
+  if (invoices.length === 0) return { skipped: null, asked: 0, rest: 0, failed: 0, reopened };
   const [notes, inOpenAsks] = await Promise.all([
-    deps.repo.waitingNotes([...new Set(picked.ask.map((i) => i.supplierIdno))]),
+    deps.repo.waitingNotes([...new Set(invoices.map((i) => i.supplierIdno))]),
     deps.repo.notesInOpenAsks(),
   ]);
 
   const used = new Set(inOpenAsks);
   let done = 0;
   let failed = 0;
-  let rest = picked.rest;
-  for (const [i, inv] of picked.ask.entries()) {
+  let rest = Math.max(total - invoices.length, 0);
+  for (const [i, inv] of invoices.entries()) {
     if (stop()) {
-      rest += picked.ask.length - i;
+      rest += invoices.length - i;
       break;
     }
     const note = matchNote(notes, inv, used);
@@ -272,8 +317,10 @@ export async function runInvoiceAsks(deps: AskRunDeps): Promise<AskRunResult> {
     if (!askId) continue;
     const messageId = await deps.client.sendMessageId(chatId, text, note ? noteAskButtons(askId) : genericAskButtons(askId));
     if (messageId === null) {
+      // Not sent (bot removed from the group, the group id changed…): asked again next run; the job line says so.
       await deps.repo.dropAsk(askId);
       failed += 1;
+      out.error(`[telegram-book] question about ${inv.document} not sent to ${chatId}`);
       continue;
     }
     await deps.repo.setAskMessage(askId, messageId > 0 ? messageId : null);
@@ -282,7 +329,7 @@ export async function runInvoiceAsks(deps: AskRunDeps): Promise<AskRunResult> {
   if (rest > 0 && !stop()) {
     await deps.client.sendMessage(chatId, [ASK_TEXT.overflow(rest), deps.adminUrl ?? ""].filter(Boolean).join("\n"));
   }
-  return { skipped: null, asked: done, rest, failed };
+  return { skipped: null, asked: done, rest, failed, reopened };
 }
 
 // ── Answers ─────────────────────────────────────────────────────────────────
@@ -334,7 +381,7 @@ function purchaseData(row: AskRow, user: TgBotUser, paySource: TgPaySource, toda
 /** One press on a question button (the handler already checked the group, the user and the owner tag). */
 export async function handleAskPress(p: AskPress, deps: AskAnswerDeps): Promise<void> {
   const { client, repo } = deps;
-  const row = await repo.findAsk(p.askId);
+  let row = await repo.findAsk(p.askId);
   const today = chisinauToday(deps.now);
   const toast = (text?: string) => client.answerCallback(p.callbackId, text);
   const supplier = row?.data.supplierName ?? row?.data.supplierIdno ?? "";
@@ -351,6 +398,18 @@ export async function handleAskPress(p: AskPress, deps: AskAnswerDeps): Promise<
       await client.editMessage(p.chatId, p.messageId, addressed(p.action === "u" ? ASK_TEXT.muted(supplier) : ASK_TEXT.keep(supplier)));
     }
     return;
+  }
+
+  if (row && buyerExpired(row, deps.now)) {
+    // «— отвечает X…» for over 2 h: open again for everybody, then take this press as usual.
+    if (await reopenAsk(row.id, deps, { expiredAt: deps.now })) {
+      if (p.action === "m") {
+        await toast(ASK_TEXT.expired);
+        if (p.messageId) await client.clearButtons(p.chatId, p.messageId);
+        return;
+      }
+      row = await repo.findAsk(p.askId);
+    }
   }
 
   if (!row || row.status !== "asking") {
@@ -412,7 +471,7 @@ export async function handleAskPress(p: AskPress, deps: AskAnswerDeps): Promise<
     case "b": {
       const claimed = await repo.claimAsk(row.id, ["ask", "ask_generic"], {
         step: "ask_buyer",
-        data: { answeringUserId: p.user.id, answeringName: p.user.name },
+        data: { answeringUserId: p.user.id, answeringName: p.user.name, answeringAt: deps.now.toISOString() },
       });
       if (!claimed) {
         const again = await repo.findAsk(row.id);
@@ -448,12 +507,28 @@ export async function handleAskPress(p: AskPress, deps: AskAnswerDeps): Promise<
         return;
       }
       // Card / cash / own: the photo comes as the presser's own draft; the question closes on «Отправить».
+      // The 2 h of «— отвечает…» start again from here (time to take the photo).
+      if (!(await repo.claimAsk(row.id, ["ask_buyer"], { step: "ask_buyer", data: { answeringAt: deps.now.toISOString() } }))) {
+        return toast(ASK_TEXT.already);
+      }
       await toast();
       if (p.messageId) await client.clearButtons(p.chatId, p.messageId);
-      await repo.createPurchaseDraft(input);
+      const { closed } = await repo.createPurchaseDraft(input);
+      // His draft for another question was dropped to make room: that question opens again.
+      for (const c of closed) {
+        if (c.askId && c.askId !== row.id) {
+          await reopenAsk(c.askId, deps, { userId: p.user.id }).catch((e) => deps.console?.error("[telegram-book] ask not reopened:", e));
+        }
+      }
       const draft: FlowEntry = { kind: "purchase_paid", status: "draft", step: "b_photo", data: input.data, fileIds: [] };
       const q = await ask(draft, { senderName: p.user.name, senderIsOwner: p.user.owner, now: deps.now, lookups: deps.lookups });
-      await client.sendMessage(p.chatId, addressed(q.text), tagButtons(q.buttons, p.user.id), { replyTo: row.messageId ?? undefined });
+      const dropped = closed.some((c) => !c.askId);
+      await client.sendMessage(
+        p.chatId,
+        addressed(dropped ? `${TEXT.previousCancelled}\n${q.text}` : q.text),
+        tagButtons(q.buttons, p.user.id),
+        { replyTo: row.messageId ?? undefined },
+      );
       return;
     }
     case "x": {
@@ -504,7 +579,10 @@ export async function handleAskPress(p: AskPress, deps: AskAnswerDeps): Promise<
   }
 }
 
-/** The presser's photo draft was sent: the question is answered («— ответил Виталий: картой фирмы»). */
+/**
+ * The presser's photo draft was sent: the question is answered («— ответил Виталий: картой фирмы»).
+ * Also when it was opened again meanwhile (2 h) and nobody took it; not when someone else is answering.
+ */
 export async function finishAskFromDraft(
   askId: string,
   user: TgBotUser,
@@ -512,8 +590,10 @@ export async function finishAskFromDraft(
   deps: Pick<AskAnswerDeps, "repo" | "client">,
 ): Promise<void> {
   const row = await deps.repo.findAsk(askId);
-  if (!row) return;
-  const claimed = await deps.repo.claimAsk(askId, ["ask_buyer"], {
+  if (!row || row.status !== "asking") return;
+  if (row.step === "ask_buyer" && row.data.answeringUserId && row.data.answeringUserId !== user.id) return;
+  const from = row.step === "ask_buyer" ? ["ask_buyer"] : ["ask", "ask_generic"];
+  const claimed = await deps.repo.claimAsk(askId, from, {
     step: "done",
     status: "answered",
     data: { answer: "bought", answeredByName: user.name },
@@ -522,14 +602,25 @@ export async function finishAskFromDraft(
   await closeQuestion(deps, row, ASK_TEXT.answered(user.name, source ? PAY_SOURCE_LOWER_RU[source] : "—"));
 }
 
-/** The presser cancelled his photo draft: the question is open again with the usual buttons. */
-export async function reopenAsk(askId: string, deps: Pick<AskAnswerDeps, "repo" | "client">): Promise<void> {
+/**
+ * «— отвечает X…» ends: the question is open again with the usual buttons (message edited back).
+ * `userId`: only when X is that person (his draft was dropped — never someone else's answer);
+ * `expiredAt`: only when X has been at it for over 2 h. true = reopened.
+ */
+export async function reopenAsk(
+  askId: string,
+  deps: Pick<AskAnswerDeps, "repo" | "client">,
+  opts: { userId?: string; expiredAt?: Date } = {},
+): Promise<boolean> {
   const row = await deps.repo.findAsk(askId);
-  if (!row || row.status !== "asking") return;
+  if (!row || row.status !== "asking" || row.step !== "ask_buyer") return false;
+  if (opts.userId && row.data.answeringUserId && row.data.answeringUserId !== opts.userId) return false;
+  if (opts.expiredAt && !buyerExpired(row, opts.expiredAt)) return false;
   const claimed = await deps.repo.claimAsk(askId, ["ask_buyer"], {
     step: "ask_generic",
-    data: { answeringUserId: undefined, answeringName: undefined },
+    data: { answeringUserId: undefined, answeringName: undefined, answeringAt: undefined },
   });
-  if (!claimed || !row.messageId) return;
-  await deps.client.editMessage(row.chatId, row.messageId, row.data.askText ?? "", genericAskButtons(askId));
+  if (!claimed) return false;
+  if (row.messageId) await deps.client.editMessage(row.chatId, row.messageId, row.data.askText ?? "", genericAskButtons(askId));
+  return true;
 }

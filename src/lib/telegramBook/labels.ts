@@ -117,6 +117,31 @@ export interface TelegramBookLabels {
     fromAsk: string;
     noPhoto: string;
   };
+  /** maib payment orders + «Карта фирмы» linked to the card debit of the statement. */
+  pay: {
+    inOrderTransfer: (doc: string) => string;
+    inOrderBlocked: (doc: string) => string;
+    rejectInOrder: string;
+    rejectInOrderReason: (doc: string) => string;
+    inOrderDone: (doc: string) => string;
+    cardTitle: string;
+    cardText: (invoice: string, amount: string, from: string, to: string) => string;
+    cardLoading: string;
+    cardEmpty: string;
+    cardAlreadyPaid: string;
+    cardRow: (day: string, amount: string, merchant: string) => string;
+    cardLeft: (left: string) => string;
+    cardRemember: string;
+    cardPicked: (sum: string, invoice: string) => string;
+    cardLink: string;
+    cardClose: string;
+    cardLater: string;
+    cardWithout: string;
+    cardWithoutWarning: string;
+    cardWithoutConfirm: string;
+    cardLinked: (day: string, amount: string, merchant: string, cardAmount: string) => string;
+    cardMarkedWithout: string;
+  };
 }
 
 const RU: TelegramBookLabels = {
@@ -258,6 +283,33 @@ const RU: TelegramBookLabels = {
     confirmedBy: (name) => `Подтвердил в группе: ${name}`,
     fromAsk: "Ответ на вопрос бота о новой фактуре",
     noPhoto: "без фото",
+  },
+  pay: {
+    inOrderTransfer: (doc) => `Фактура уже в платёжке maib № ${doc}. «Верно» не поставит метку «Попросили перечислить» — запись закроется с пометкой «уже в платёжке».`,
+    inOrderBlocked: (doc) =>
+      `Фактура уже в платёжке maib № ${doc} — отметить оплату картой или наличными нельзя (будет двойная оплата). Если её правда так оплатили — отмените платёжку на «К оплате»; иначе отклоните запись.`,
+    rejectInOrder: "Отклонить: уже в платёжке",
+    rejectInOrderReason: (doc) => `Фактура уже оплачивается платёжкой maib № ${doc} — отмечать оплату не нужно.`,
+    inOrderDone: (doc) => `Уже была в платёжке maib № ${doc} — метка «перечислить» не ставилась`,
+    cardTitle: "С каким списанием по карте связать?",
+    cardText: (invoice, amount, from, to) =>
+      `Фактура ${invoice} на ${amount}. Списания по карте из выписки maib за ${from} – ${to}, ещё не связанные с фактурами. Выберите одно или несколько — оплата посчитается один раз, даже если сумма другая.`,
+    cardLoading: "Загружаю выписку…",
+    cardEmpty: "Списание по карте ещё не пришло в выписку — подтвердите позже (после следующей загрузки выписки maib).",
+    cardAlreadyPaid: "Фактура уже связана с оплатой — «Верно» просто закроет запись.",
+    cardRow: (day, amount, merchant) => `${day} · ${amount} · ${merchant}`,
+    cardLeft: (left) => `свободно ${left}`,
+    cardRemember: "магазин запомнится как этот поставщик",
+    cardPicked: (sum, invoice) => `Выбрано: ${sum} (фактура ${invoice})`,
+    cardLink: "Связать и подтвердить",
+    cardClose: "Закрыть",
+    cardLater: "Подтвержу позже",
+    cardWithout: "Отметить без выписки",
+    cardWithoutWarning:
+      "Старый способ: фактура помечается «Оплачено картой фирмы». Если сумма списания в выписке другая (например, одной картой оплатили две фактуры), оплата посчитается дважды и у поставщика появится ложная переплата.",
+    cardWithoutConfirm: "Всё равно отметить",
+    cardLinked: (day, amount, merchant, cardAmount) => `Связано со списанием по карте: ${day} · ${amount} из ${cardAmount} · ${merchant}`,
+    cardMarkedWithout: "Отмечено без выписки («Оплачено картой фирмы»)",
   },
 };
 
@@ -401,6 +453,33 @@ const RO: TelegramBookLabels = {
     fromAsk: "Răspuns la întrebarea botului despre o factură nouă",
     noPhoto: "fără poză",
   },
+  pay: {
+    inOrderTransfer: (doc) => `Factura e deja în ordinul de plată maib nr. ${doc}. «Corect» nu pune marcajul «Cerut transfer» — înregistrarea se închide cu nota «deja în ordin».`,
+    inOrderBlocked: (doc) =>
+      `Factura e deja în ordinul de plată maib nr. ${doc} — plata cu cardul sau numerar nu poate fi marcată (ar fi plătită de două ori). Dacă chiar așa a fost plătită — anulați ordinul la «De plătit»; altfel respingeți înregistrarea.`,
+    rejectInOrder: "Respinge: deja în ordin",
+    rejectInOrderReason: (doc) => `Factura se plătește deja prin ordinul maib nr. ${doc} — nu trebuie marcată plata.`,
+    inOrderDone: (doc) => `Era deja în ordinul maib nr. ${doc} — marcajul «transfer» nu a fost pus`,
+    cardTitle: "Cu ce plată cu cardul o legăm?",
+    cardText: (invoice, amount, from, to) =>
+      `Factura ${invoice}, ${amount}. Plăți cu cardul din extrasul maib ${from} – ${to}, încă nelegate de facturi. Alegeți una sau mai multe — plata se numără o singură dată, chiar dacă suma diferă.`,
+    cardLoading: "Se încarcă extrasul…",
+    cardEmpty: "Plata cu cardul nu a apărut încă în extras — confirmați mai târziu (după următorul import maib).",
+    cardAlreadyPaid: "Factura e deja legată de o plată — «Corect» doar închide înregistrarea.",
+    cardRow: (day, amount, merchant) => `${day} · ${amount} · ${merchant}`,
+    cardLeft: (left) => `liber ${left}`,
+    cardRemember: "magazinul va fi reținut ca acest furnizor",
+    cardPicked: (sum, invoice) => `Ales: ${sum} (factura ${invoice})`,
+    cardLink: "Leagă și confirmă",
+    cardClose: "Închide",
+    cardLater: "Confirm mai târziu",
+    cardWithout: "Marchează fără extras",
+    cardWithoutWarning:
+      "Metoda veche: factura se marchează «Plătit cu cardul firmei». Dacă suma din extras diferă (de ex. un card pentru două facturi), plata se numără de două ori și apare o supraplată falsă.",
+    cardWithoutConfirm: "Marchează oricum",
+    cardLinked: (day, amount, merchant, cardAmount) => `Legat de plata cu cardul: ${day} · ${amount} din ${cardAmount} · ${merchant}`,
+    cardMarkedWithout: "Marcat fără extras («Plătit cu cardul firmei»)",
+  },
 };
 
 const EN: TelegramBookLabels = {
@@ -542,6 +621,33 @@ const EN: TelegramBookLabels = {
     confirmedBy: (name) => `Confirmed in the group: ${name}`,
     fromAsk: "Answer to the bot's question about a new invoice",
     noPhoto: "no photo",
+  },
+  pay: {
+    inOrderTransfer: (doc) => `The invoice is already in maib payment order no. ${doc}. «Correct» puts no «Transfer requested» mark — the entry closes noted «already in an order».`,
+    inOrderBlocked: (doc) =>
+      `The invoice is already in maib payment order no. ${doc} — a card or cash payment cannot be marked (it would be paid twice). If it really was paid that way, cancel the order on «To pay»; otherwise reject the entry.`,
+    rejectInOrder: "Reject: already in an order",
+    rejectInOrderReason: (doc) => `The invoice is already being paid by maib payment order no. ${doc} — no payment mark needed.`,
+    inOrderDone: (doc) => `Was already in maib payment order no. ${doc} — no «transfer» mark put`,
+    cardTitle: "Which card debit does it go with?",
+    cardText: (invoice, amount, from, to) =>
+      `Invoice ${invoice}, ${amount}. Card debits of the maib statement ${from} – ${to} not linked to invoices yet. Pick one or more — the payment counts once even if the amount differs.`,
+    cardLoading: "Loading the statement…",
+    cardEmpty: "The card debit is not in the statement yet — confirm later (after the next maib import).",
+    cardAlreadyPaid: "The invoice is already linked to a payment — «Correct» just closes the entry.",
+    cardRow: (day, amount, merchant) => `${day} · ${amount} · ${merchant}`,
+    cardLeft: (left) => `${left} free`,
+    cardRemember: "the shop will be remembered as this supplier",
+    cardPicked: (sum, invoice) => `Picked: ${sum} (invoice ${invoice})`,
+    cardLink: "Link and confirm",
+    cardClose: "Close",
+    cardLater: "Confirm later",
+    cardWithout: "Mark without the statement",
+    cardWithoutWarning:
+      "The old way: the invoice is marked «Paid by company card». If the statement amount differs (one card payment for two invoices), the payment counts twice and the supplier shows a false overpayment.",
+    cardWithoutConfirm: "Mark anyway",
+    cardLinked: (day, amount, merchant, cardAmount) => `Linked to the card debit: ${day} · ${amount} of ${cardAmount} · ${merchant}`,
+    cardMarkedWithout: "Marked without the statement («Paid by company card»)",
   },
 };
 

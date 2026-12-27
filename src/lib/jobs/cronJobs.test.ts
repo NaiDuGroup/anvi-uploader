@@ -195,6 +195,16 @@ describe("e-Factura purchases job", () => {
     expect(out.skipped).toBe("efactura_mock");
   });
 
+  it("asksSummary shows refused messages and reopened questions (a silent stop is visible in «Журнал»)", () => {
+    expect(asksSummary({ skipped: null, asked: 0, rest: 0, failed: 3 })).toBe(
+      "; вопросы в Telegram не отправлены: 3 (Telegram отказал — проверьте бота в группе)",
+    );
+    expect(asksSummary({ skipped: null, asked: 2, rest: 1, failed: 1, reopened: 1 })).toBe(
+      "; вопросов в Telegram: 2 (ещё 1 — в следующий запуск); вопросы в Telegram не отправлены: 1 (Telegram отказал — проверьте бота в группе); снова открыто вопросов без ответа 2 ч: 1",
+    );
+    expect(asksSummary({ error: "connection refused" })).toBe("; вопросы в Telegram не отправлены (ошибка: connection refused)");
+  });
+
   it("asksSummary is empty when nothing was asked", () => {
     expect(asksSummary({ skipped: "not_configured", asked: 0, rest: 0, failed: 0 })).toBe("");
     expect(asksSummary({ skipped: "time_budget", asked: 0, rest: 0, failed: 0 })).toBe("; вопросы в Telegram — в следующий запуск");

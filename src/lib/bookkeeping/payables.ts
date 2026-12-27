@@ -111,15 +111,19 @@ export interface PayableTransferRequest {
   at: string;
 }
 
-/** Puts «Попросили перечислить» on the listed invoices that have it (by invoice id). */
+/**
+ * Puts «Попросили перечислить» on the listed invoices that have it (by invoice id) — not on those
+ * already in an active maib payment order (the transfer is under way: no chip, not in the filter count).
+ */
 export function attachTransferRequests(
   suppliers: readonly PayableSupplier[],
   requests: ReadonlyMap<string, PayableTransferRequest>,
 ): PayableSupplier[] {
   if (requests.size === 0) return [...suppliers];
+  const wanted = (i: PayableInvoice) => requests.has(i.id) && !i.order;
   return suppliers.map((s) => {
-    if (!s.invoices.some((i) => requests.has(i.id))) return s;
-    return { ...s, invoices: s.invoices.map((i) => (requests.has(i.id) ? { ...i, transferRequest: requests.get(i.id)! } : i)) };
+    if (!s.invoices.some(wanted)) return s;
+    return { ...s, invoices: s.invoices.map((i) => (wanted(i) ? { ...i, transferRequest: requests.get(i.id)! } : i)) };
   });
 }
 

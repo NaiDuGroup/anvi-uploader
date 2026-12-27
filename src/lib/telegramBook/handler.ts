@@ -441,6 +441,12 @@ export async function handleBookWebhook(
     let draft = await deps.repo.findOpenDraft(user.id, chatKey);
     if (draft && now.getTime() - draft.updatedAt.getTime() > DRAFT_TTL_MS) {
       await deps.repo.saveEntry(draft.id, { ...draft, status: "cancelled" });
+      if (draft.data.askId && deps.asks) {
+        // An abandoned answer to a bot question: the question gets its buttons back.
+        await reopenAsk(draft.data.askId, { repo: deps.asks, client }, { userId: user.id }).catch((e) =>
+          out.error("[telegram-book] ask not reopened:", e),
+        );
+      }
       draft = null;
     }
     if (isGroup && !groupTakes(event, draft)) return { status: 200, body: { ok: true, ignored: "group_noise" } };
@@ -450,7 +456,9 @@ export async function handleBookWebhook(
 
     if (draft?.data.askId && (result.next?.status === "cancelled" || result.replaces) && deps.asks) {
       // The answer to a bot question was dropped: the question gets its buttons back.
-      await reopenAsk(draft.data.askId, { repo: deps.asks, client }).catch((e) => out.error("[telegram-book] ask not reopened:", e));
+      await reopenAsk(draft.data.askId, { repo: deps.asks, client }, { userId: user.id }).catch((e) =>
+        out.error("[telegram-book] ask not reopened:", e),
+      );
     }
     let saved: StoredEntry | null = draft;
     if (result.replaces && draft) {

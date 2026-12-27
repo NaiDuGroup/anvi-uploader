@@ -19,7 +19,8 @@ import {
   type StoredEntry,
 } from "./handler";
 import { TEXT, type FlowLookups } from "./flow";
-import { fakeAskRepo } from "./asks.testkit";
+import { fakeAskRepo, recordingClient } from "./asks.testkit";
+import { ASK_TEXT, runInvoiceAsks } from "./asks";
 import { debtBook, debtRow } from "./debtors.testkit";
 import { DEBTORS_TEXT } from "./debtors";
 
@@ -462,35 +463,48 @@ describe("handleBookWebhook — stage 2", () => {
     expect(tg.sent().some((m) => m.chat === "100")).toBe(false);
   });
 
-  /** A question already posted in the group (message 777). */
+  /** A question already posted in the group (message 777); `clock.now` drives the handler time. */
   async function withAsk() {
     const store = fakeRepo();
     const f = fakeAskRepo();
-    // One table in production: the presser's photo draft must be a draft the webhook finds.
-    f.repo.createPurchaseDraft = async (input) =>
-      (
-        await store.repo.createEntry({
-          kind: "purchase_paid",
-          status: "draft",
-          step: "b_photo",
-          data: input.data,
-          fileIds: [],
-          telegramUserId: input.telegramUserId,
-          senderName: input.senderName,
-          chatId: input.chatId,
-        })
-      ).id;
-    const askId = (await f.repo.createAsk({
-      chatId: String(GROUP),
-      invoice: { id: "22222222-2222-4222-8222-222222222222", supplierIdno: SUP.idno, supplierName: SUP.name, document: "EBP000123", amount: 750, issueDate: "2026-12-26" },
-      noteId: null,
-      text: "🧾 Новая фактура: PRINT SUPPLY SRL",
-    }))!;
-    await f.repo.setAskMessage(askId, 777);
+    const clock = { now: NOW };
+    // One table in production: the presser's photo draft must be a draft the webhook finds, and his
+    // other open drafts in the group are closed (returned, so their questions reopen).
+    f.repo.createPurchaseDraft = async (input) => {
+      const closed: Array<{ id: string; askId: string | null }> = [];
+      for (const e of store.entries) {
+        if (e.telegramUserId === input.telegramUserId && e.chatId === input.chatId && e.status === "draft") {
+          e.status = "cancelled";
+          closed.push({ id: e.id, askId: e.data.askId ?? null });
+        }
+      }
+      const row = await store.repo.createEntry({
+        kind: "purchase_paid",
+        status: "draft",
+        step: "b_photo",
+        data: input.data,
+        fileIds: [],
+        telegramUserId: input.telegramUserId,
+        senderName: input.senderName,
+        chatId: input.chatId,
+      });
+      return { id: row.id, closed };
+    };
+    const mkAsk = async (n: number, messageId: number) => {
+      const id = (await f.repo.createAsk({
+        chatId: String(GROUP),
+        invoice: { id: `22222222-2222-4222-8222-${String(222222222221 + n)}`, supplierIdno: SUP.idno, supplierName: SUP.name, document: `EBP00012${n}`, amount: 750, issueDate: "2026-12-26" },
+        noteId: null,
+        text: `🧾 Новая фактура: PRINT SUPPLY SRL (${n})`,
+      }))!;
+      await f.repo.setAskMessage(id, messageId);
+      return id;
+    };
+    const askId = await mkAsk(1, 777);
     const tg = fakeTelegram();
-    const { d } = deps({ env: GENV, asks: f.repo }, tg, store);
+    const { d } = deps({ env: GENV, asks: f.repo, now: () => clock.now }, tg, store);
     const send = (body: unknown) => handleBookWebhook({ secretHeader: SECRET, body }, d);
-    return { f, tg, store, askId, send, ask: () => f.entries.find((e) => e.id === askId)! };
+    return { f, tg, store, askId, send, clock, mkAsk, ask: () => f.entries.find((e) => e.id === askId)! };
   }
 
   it("group: «Я покупал» → method (bound to him) → photo → «Отправить»: pending purchase, question closed", async () => {
@@ -528,6 +542,131 @@ describe("handleBookWebhook — stage 2", () => {
     const edit = tg.calls.filter((c) => c.method === "editMessageText").at(-1)!;
     const data = (edit.body.reply_markup as { inline_keyboard: Array<Array<{ callback_data: string }>> }).inline_keyboard.flat().map((b) => b.callback_data);
     expect(data).toEqual([`a:b:${askId}`, `a:x:${askId}`, `a:t:${askId}`]);
+  });
+
+  /** The last edit of the question message carries the generic buttons again. */
+  const genericAgain = (tg: ReturnType<typeof fakeTelegram>, askId: string, messageId = 777) => {
+    const edit = tg.calls.filter((c) => c.method === "editMessageText" && c.body.message_id === messageId).at(-1)!;
+    const data = (edit.body.reply_markup as { inline_keyboard: Array<Array<{ callback_data: string }>> }).inline_keyboard.flat().map((b) => b.callback_data);
+    expect(data).toEqual([`a:b:${askId}`, `a:x:${askId}`, `a:t:${askId}`]);
+    expect(String(edit.body.text)).not.toContain("отвечает");
+  };
+
+  it("stuck ask: a menu button mid-answer drops the draft → the question reopens", async () => {
+    const { tg, send, askId, ask } = await withAsk();
+    await send(gpress(GROUP, 300, `a:b:${askId}`));
+    await send(gpress(GROUP, 300, `a:m:${askId}:c~300`));
+    await send(gmsg(GROUP, 300, { text: "📄 Накладная" }));
+    expect(ask()).toMatchObject({ status: "asking", step: "ask_generic" });
+    expect(ask().data.answeringUserId).toBeUndefined();
+    genericAgain(tg, askId);
+  });
+
+  it("stuck ask: /otmena drops the draft → the question reopens", async () => {
+    const { tg, send, askId, ask } = await withAsk();
+    await send(gpress(GROUP, 300, `a:b:${askId}`));
+    await send(gpress(GROUP, 300, `a:m:${askId}:t~300`));
+    await send(gmsg(GROUP, 300, { text: "/otmena" }));
+    expect(ask()).toMatchObject({ status: "asking", step: "ask_generic" });
+    genericAgain(tg, askId);
+  });
+
+  it("stuck ask: the presser's draft is dropped after 24 h (any later message) → the question reopens", async () => {
+    const { tg, send, askId, ask, store, clock } = await withAsk();
+    await send(gpress(GROUP, 300, `a:b:${askId}`));
+    await send(gpress(GROUP, 300, `a:m:${askId}:c~300`));
+    // Another person's question reopening must not depend on the 2 h rule here: 24 h later he writes anything.
+    clock.now = new Date(NOW.getTime() + 25 * 3_600_000);
+    await send(gmsg(GROUP, 300, { text: "привет" }));
+    expect(store.entries[0]!.status).toBe("cancelled");
+    expect(ask()).toMatchObject({ status: "asking", step: "ask_generic" });
+    genericAgain(tg, askId);
+  });
+
+  it("stuck ask: «Я покупал → способ» on a second question drops the first draft → the first question reopens", async () => {
+    const { tg, send, askId, ask, mkAsk, f, store } = await withAsk();
+    const second = await mkAsk(2, 778);
+    await send(gpress(GROUP, 300, `a:b:${askId}`));
+    await send(gpress(GROUP, 300, `a:m:${askId}:c~300`));
+    await send(gpress(GROUP, 300, `a:b:${second}`));
+    await send(gpress(GROUP, 300, `a:m:${second}:t~300`));
+    expect(ask()).toMatchObject({ status: "asking", step: "ask_generic" });
+    genericAgain(tg, askId, 777);
+    expect(f.entries.find((e) => e.id === second)).toMatchObject({ step: "ask_buyer", data: { answeringUserId: "300" } });
+    expect(store.entries.filter((e) => e.status === "draft")).toHaveLength(1);
+    expect(store.entries.find((e) => e.status === "draft")!.data.askId).toBe(second);
+  });
+
+  it("stuck ask: a half-typed entry dropped by an answer is announced («Предыдущая запись отменена.»)", async () => {
+    const { tg, send, askId, store } = await withAsk();
+    await send(gmsg(GROUP, 300, { text: "📄 Накладная" }));
+    expect(store.entries[0]).toMatchObject({ kind: "paper_invoice", status: "draft" });
+    await send(gpress(GROUP, 300, `a:b:${askId}`));
+    await send(gpress(GROUP, 300, `a:m:${askId}:c~300`));
+    expect(store.entries[0]!.status).toBe("cancelled");
+    expect(groupSent(tg).at(-1)!.text).toBe(`Ангелина, ${TEXT.previousCancelled.charAt(0).toLowerCase()}${TEXT.previousCancelled.slice(1)}\nПришлите фото чека. Если чека нет — нажмите «Без фото».`);
+  });
+
+  it("stuck ask: no payment way within 2 h → the next press of anybody reopens it and is taken", async () => {
+    const { tg, send, askId, ask, clock } = await withAsk();
+    await send(gpress(GROUP, 300, `a:b:${askId}`));
+    clock.now = new Date(NOW.getTime() + 60 * 60_000);
+    await send(gpress(GROUP, 200, `a:b:${askId}`));
+    expect(tg.calls.at(-1)).toMatchObject({ method: "answerCallbackQuery", body: { text: "Уже отвечает Ангелина" } });
+
+    clock.now = new Date(NOW.getTime() + 2 * 3_600_000 + 60_000);
+    await send(gpress(GROUP, 200, `a:b:${askId}`));
+    expect(ask()).toMatchObject({ status: "asking", step: "ask_buyer", data: { answeringUserId: "200", answeringName: "Виталий" } });
+    expect(tg.calls.some((c) => c.method === "editMessageText" && Array.isArray((c.body.reply_markup as { inline_keyboard?: unknown[] } | undefined)?.inline_keyboard) && ((c.body.reply_markup as { inline_keyboard: unknown[] }).inline_keyboard.length > 0))).toBe(true);
+    expect(groupSent(tg).at(-1)).toMatchObject({ text: "Виталий, как платили?" });
+
+    // Ангелина's old method button is too late now.
+    await send(gpress(GROUP, 300, `a:m:${askId}:c~300`));
+    expect(tg.calls.filter((c) => c.method === "answerCallbackQuery").at(-1)!.body.text).toBe("Уже ответили");
+  });
+
+  it("stuck ask: the presser's own late method press reopens it and tells him to start again", async () => {
+    const { tg, send, askId, ask, clock, store } = await withAsk();
+    await send(gpress(GROUP, 300, `a:b:${askId}`));
+    clock.now = new Date(NOW.getTime() + 3 * 3_600_000);
+    await send(gpress(GROUP, 300, `a:m:${askId}:c~300`));
+    expect(tg.calls.filter((c) => c.method === "answerCallbackQuery").at(-1)!.body.text).toBe(ASK_TEXT.expired);
+    expect(ask()).toMatchObject({ status: "asking", step: "ask_generic" });
+    expect(store.entries).toHaveLength(0);
+    genericAgain(tg, askId);
+  });
+
+  it("stuck ask: photo not sent within 2 h of the payment way → reopened; someone else answers; a late «Отправить» does not override", async () => {
+    const { tg, send, askId, ask, clock, store } = await withAsk();
+    await send(gpress(GROUP, 300, `a:b:${askId}`));
+    clock.now = new Date(NOW.getTime() + 90 * 60_000);
+    await send(gpress(GROUP, 300, `a:m:${askId}:c~300`)); // the 2 h start again here
+    clock.now = new Date(NOW.getTime() + 3 * 3_600_000); // 1.5 h after the method: still his
+    await send(gpress(GROUP, 200, `a:x:${askId}`));
+    expect(ask().step).toBe("ask_buyer");
+    clock.now = new Date(NOW.getTime() + 4 * 3_600_000);
+    await send(gpress(GROUP, 200, `a:x:${askId}`));
+    expect(ask()).toMatchObject({ status: "answered", data: { answer: "not_purchase", answeredByName: "Виталий" } });
+    await send(gmsg(GROUP, 300, { photo: [{ file_id: "R1" }] }));
+    await send(gpress(GROUP, 300, "go~300"));
+    expect(store.entries[0]).toMatchObject({ status: "pending" });
+    expect(ask()).toMatchObject({ status: "answered", data: { answer: "not_purchase" } });
+    void tg;
+  });
+
+  it("stuck ask: reopened by time but nobody took it → the presser's late «Отправить» still closes it", async () => {
+    const { send, askId, ask, clock, f } = await withAsk();
+    await send(gpress(GROUP, 300, `a:b:${askId}`));
+    await send(gpress(GROUP, 300, `a:m:${askId}:c~300`));
+    await send(gmsg(GROUP, 300, { photo: [{ file_id: "R1" }] }));
+    clock.now = new Date(NOW.getTime() + 3 * 3_600_000);
+    // The nightly run reopens it.
+    const tg2 = recordingClient();
+    const r = await runInvoiceAsks({ env: GENV, repo: f.repo, client: tg2.client, now: () => clock.now });
+    expect(r.reopened).toBe(1);
+    expect(ask().step).toBe("ask_generic");
+    await send(gpress(GROUP, 300, "go~300"));
+    expect(ask()).toMatchObject({ status: "answered", step: "done", data: { answer: "bought", answeredByName: "Ангелина" } });
   });
 
   it("question buttons outside the group are stale", async () => {

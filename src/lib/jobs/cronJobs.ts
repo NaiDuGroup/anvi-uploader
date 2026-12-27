@@ -165,10 +165,14 @@ export type PurchaseAsksOutcome = AskRunResult | { error: string };
 /** «Журнал» tail of the bot questions (empty when nothing to say). */
 export function asksSummary(a: PurchaseAsksOutcome | undefined): string {
   if (!a) return "";
-  if ("error" in a) return "; вопросы в Telegram не отправлены";
+  if ("error" in a) return `; вопросы в Telegram не отправлены (ошибка: ${a.error})`;
   if (a.skipped === "time_budget") return "; вопросы в Telegram — в следующий запуск";
-  if (a.asked === 0 && a.rest === 0) return "";
-  return `; вопросов в Telegram: ${a.asked}${a.rest > 0 ? ` (ещё ${a.rest} — в следующий запуск)` : ""}`;
+  const parts: string[] = [];
+  if (a.asked > 0 || a.rest > 0) parts.push(`вопросов в Telegram: ${a.asked}${a.rest > 0 ? ` (ещё ${a.rest} — в следующий запуск)` : ""}`);
+  // A refused message (bot removed from the group, the group id changed) must be visible in «Журнал».
+  if (a.failed > 0) parts.push(`вопросы в Telegram не отправлены: ${a.failed} (Telegram отказал — проверьте бота в группе)`);
+  if (a.reopened) parts.push(`снова открыто вопросов без ответа 2 ч: ${a.reopened}`);
+  return parts.length ? `; ${parts.join("; ")}` : "";
 }
 
 /**

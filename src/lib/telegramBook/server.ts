@@ -12,6 +12,7 @@ import { openFiscalInvoiceWhere, storeReceiptPhoto } from "@/lib/reconciliation/
 import { dayKeyOf } from "@/lib/shop/report/period";
 import type { FiscalPick, FlowEntry, FlowLookups, PurchasePick, Step } from "./flow";
 import type { BookRepo, PhotoTarget, StoredEntry } from "./handler";
+import { activeOrdersOf } from "./paymentOrders";
 import { isTgKind, TG_STATUSES, type TgData, type TgEntryDto, type TgMuteDto, type TgMuteMode, type TgStatus } from "./types";
 
 const num = (d: Prisma.Decimal | null | undefined): number | null => (d == null ? null : Number(d));
@@ -133,6 +134,17 @@ const UNPAID_PURCHASE_WHERE: Prisma.PurchaseInvoiceWhereInput = {
   paymentAllocations: { none: { status: "confirmed", staleReason: null } },
 };
 
+/** Invoices offered as buttons; a few more are read because those in a maib payment order drop out. */
+const OFFERED_INVOICES = 6;
+const OVERFETCH = 30;
+
+/** Unpaid invoices minus those a maib payment order is paying (`paymentOrders.ts`). */
+async function withoutActiveOrders<T extends { id: string }>(rows: T[]): Promise<T[]> {
+  if (rows.length === 0) return rows;
+  const inOrder = await activeOrdersOf(rows.map((r) => r.id));
+  return inOrder.size === 0 ? rows : rows.filter((r) => !inOrder.has(r.id));
+}
+
 const PURCHASE_SELECT = {
   id: true,
   seria: true,
@@ -214,14 +226,15 @@ export const prismaBookLookups: FlowLookups = {
       where: { supplierIdno: idno, ...UNPAID_PURCHASE_WHERE },
       orderBy: [{ issueDate: "desc" }, { createdAt: "desc" }],
       select: PURCHASE_SELECT,
-      take: 6,
+      take: OFFERED_INVOICES + OVERFETCH,
     });
-    return rows.map(purchasePick);
+    return (await withoutActiveOrders(rows)).slice(0, OFFERED_INVOICES).map(purchasePick);
   },
   async openPurchaseInvoice(id) {
     if (!UUID_RE.test(id)) return null;
     const row = await prisma.purchaseInvoice.findFirst({ where: { id, ...UNPAID_PURCHASE_WHERE }, select: PURCHASE_SELECT });
-    return row ? purchasePick(row) : null;
+    if (!row || (await withoutActiveOrders([row])).length === 0) return null;
+    return purchasePick(row);
   },
   async topSuppliers() {
     return loadTopSuppliers();
@@ -235,9 +248,9 @@ export const prismaBookLookups: FlowLookups = {
       },
       orderBy: [{ issueDate: "desc" }, { createdAt: "desc" }],
       select: PURCHASE_SELECT,
-      take: 6,
+      take: OFFERED_INVOICES + OVERFETCH,
     });
-    return rows.map(purchasePick);
+    return (await withoutActiveOrders(rows)).slice(0, OFFERED_INVOICES).map(purchasePick);
   },
 };
 
@@ -322,8 +335,18 @@ export async function listBookEntries(): Promise<{
     }),
     prisma.telegramBookSupplierMute.findMany({ orderBy: { createdAt: "desc" } }),
   ]);
+  // Pending purchases of invoices a maib payment order is paying meanwhile: the card says so before «Верно».
+  const pendingDtos = pending.map(toEntryDto);
+  const invoiceIds = pendingDtos.flatMap((e) =>
+    e.kind === "purchase_paid" && !e.data.noInvoice && e.data.purchaseInvoiceId ? [e.data.purchaseInvoiceId] : [],
+  );
+  const orders = await activeOrdersOf(invoiceIds);
+  for (const e of pendingDtos) {
+    const o = e.kind === "purchase_paid" && e.data.purchaseInvoiceId ? orders.get(e.data.purchaseInvoiceId) : undefined;
+    if (o) e.paymentOrder = o;
+  }
   return {
-    pending: pending.map(toEntryDto),
+    pending: pendingDtos,
     checked: checked.map(toEntryDto),
     waiting: waiting.map(toEntryDto),
     asks: asks.map(toEntryDto),

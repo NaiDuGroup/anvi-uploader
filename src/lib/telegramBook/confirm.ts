@@ -7,7 +7,14 @@
  *   staff) or «Оплачено картой фирмы» (`markCardPaid`, a receipt mark);
  * - client paid on the spot → `settleFiscalInvoicesPos` (same update as the debtors list);
  * - «Нужно перечисление» (stage 2) → only `purchase_invoices.transfer_requested_*` (no balance
- *   change: the invoice stays unpaid and shows on «К оплате» with «Попросили перечислить»).
+ *   change: the invoice stays unpaid and shows on «К оплате» with «Попросили перечислить»);
+ *   an invoice already in a maib payment order gets no mark: the entry is confirmed with
+ *   «уже в платёжке maib № …» (`data.inPaymentOrder`), the sender is told so;
+ * - «Карта фирмы» on an existing invoice → linked to the card debit(s) of the bank statement
+ *   (`cardLink.ts`, the money counts once); without a chosen debit «Верно» refuses (409
+ *   `card_link_required`), «Отметить без выписки» (`card.withoutStatement`) is the old receipt mark;
+ * - card / cash / own on an invoice in a maib payment order → 409 `in_payment_order` with the
+ *   order number (nothing written; the owner cancels the order or rejects the entry).
  * The entry is claimed (`pending → processing`) so a double click never writes twice; a failure
  * puts it back to pending with the error text. Every decision goes to «Журнал».
  */
@@ -26,6 +33,8 @@ import { getCashPaidLabels } from "@/lib/settlements/cashPaidLabels";
 import { buildManualReceiptRef } from "@/lib/reconciliation/posSettle";
 import { settleFiscalInvoicesPos } from "@/lib/reconciliation/posSettleDb";
 import { toEntryDto } from "./server";
+import { CardLinkError, linkCardDebits } from "./cardLink";
+import { activeOrdersOf, inOrderText } from "./paymentOrders";
 import { addressRu, isGroupChatId, isTgKind, shortSummaryRu, type TgData, type TgEntryDto, type TgKind } from "./types";
 
 export class BookConfirmError extends Error {
@@ -113,31 +122,89 @@ async function enterPaper(row: Row, kind: TgKind, d: TgData, owner: AuditActor, 
   }
 }
 
-async function applyEntry(row: Row, owner: AuditActor, force: boolean, now: Date): Promise<string> {
+/** How «Верно» settles a «Карта фирмы» purchase of an existing invoice. */
+export interface CardChoice {
+  /** Card debits of the bank statement to link the invoice to. */
+  debitIds?: string[];
+  /** «Отметить без выписки»: the old receipt mark (counted twice if the card row's amount differs). */
+  withoutStatement?: boolean;
+}
+
+interface Applied {
+  ref: string;
+  /** Merged into the entry data (what «Верно» did, shown on the card). */
+  patch?: Partial<TgData>;
+  /** Appended to «✅ Проверено: …» for the sender. */
+  notice?: string;
+}
+
+const PAY_WORD: Record<string, string> = { firm_card: "картой фирмы", till: "из кассы", own: "своими деньгами" };
+
+async function applyEntry(row: Row, owner: AuditActor, force: boolean, now: Date, card: CardChoice | undefined): Promise<Applied> {
   const kind = isTgKind(row.kind) ? row.kind : null;
   const d = asData(row.data);
-  if (kind === "paper_invoice") return enterPaper(row, kind, d, owner, force);
+  if (kind === "paper_invoice") return { ref: await enterPaper(row, kind, d, owner, force) };
 
   if (kind === "purchase_paid") {
-    if (d.noInvoice) return enterPaper(row, kind, d, owner, force);
+    if (d.noInvoice) return { ref: await enterPaper(row, kind, d, owner, force) };
     if (!d.purchaseInvoiceId) throw new BookConfirmError("invalid_entry", 400, "В записи не выбрана накладная");
+    const order = (await activeOrdersOf([d.purchaseInvoiceId])).get(d.purchaseInvoiceId) ?? null;
     if (d.paySource === "transfer") {
+      if (order) {
+        // The bank is paying it already: the request is right, but no «Попросили перечислить» mark.
+        const inv = await prisma.purchaseInvoice.findUnique({ where: { id: d.purchaseInvoiceId }, select: { id: true } });
+        if (!inv) throw new BookConfirmError("not_found", 404, "Накладная не найдена");
+        return { ref: d.purchaseInvoiceId, patch: { inPaymentOrder: order.documentNumber }, notice: inOrderText(order) };
+      }
       const r = await prisma.purchaseInvoice.updateMany({
         where: { id: d.purchaseInvoiceId },
         data: { transferRequestedAt: row.submittedAt ?? now, transferRequestedByName: row.senderName },
       });
       if (r.count === 0) throw new BookConfirmError("not_found", 404, "Накладная не найдена");
-      return d.purchaseInvoiceId;
+      return { ref: d.purchaseInvoiceId };
+    }
+    if (order) {
+      throw new BookConfirmError(
+        "in_payment_order",
+        409,
+        `Отметить оплату ${PAY_WORD[d.paySource ?? ""] ?? ""} нельзя: фактура ${inOrderText(order)}. ` +
+          "Если её правда так оплатили — отмените платёжку на «К оплате»; иначе нажмите «Отклонить».",
+      );
     }
     const paidAt = (d.paidDay ? parseCashDay(d.paidDay) : null) ?? now;
     const note = { sender: row.senderName, channel: "telegram", entryId: row.id };
     if (d.paySource === "firm_card") {
+      if (card?.debitIds?.length) {
+        try {
+          const links = await linkCardDebits({ data: d, senderName: row.senderName }, card.debitIds, owner);
+          return { ref: d.purchaseInvoiceId, patch: links.length ? { cardLinks: links } : {} };
+        } catch (error) {
+          if (error instanceof CardLinkError) throw new BookConfirmError(error.code, error.status, error.message);
+          throw error;
+        }
+      }
+      if (!card?.withoutStatement) {
+        // Already linked to a payment meanwhile (auto-match): nothing to write, the entry just closes.
+        const linked = await prisma.supplierPaymentAllocation.aggregate({
+          where: { purchaseInvoiceId: d.purchaseInvoiceId, status: "confirmed", staleReason: null },
+          _sum: { amount: true },
+        });
+        const inv = await prisma.purchaseInvoice.findUnique({ where: { id: d.purchaseInvoiceId }, select: { totalAmount: true } });
+        if (inv && Number(inv.totalAmount ?? 0) > 0 && Number(linked._sum.amount ?? 0) >= Number(inv.totalAmount ?? 0) - 0.005) {
+          return { ref: d.purchaseInvoiceId };
+        }
+        throw new BookConfirmError(
+          "card_link_required",
+          409,
+          "Выберите списание по карте из выписки (или «Отметить без выписки») — так оплата не посчитается дважды",
+        );
+      }
       const r = await markCardPaid(
         { id: d.purchaseInvoiceId, paidAt, ref: `Оплачено картой фирмы (Telegram, ${row.senderName})`, note },
         owner,
       );
       if (!r.done) throw new BookConfirmError("blocked", 409, blockedText(r.block));
-      return d.purchaseInvoiceId;
+      return { ref: d.purchaseInvoiceId, patch: { cardMarkedWithoutStatement: true } };
     }
     const source = d.paySource === "own" ? (d.senderIsOwner ? "owner" : "staff") : "till";
     const cashNote =
@@ -148,7 +215,7 @@ async function applyEntry(row: Row, owner: AuditActor, force: boolean, now: Date
           : `Свои деньги: ${row.senderName} (Telegram)`;
     const r = await markCashPaid({ ids: [d.purchaseInvoiceId], source, paidAt, note: cashNote }, owner);
     if (r.done === 0) throw new BookConfirmError("blocked", 409, blockedText(r.skippedReasons[d.purchaseInvoiceId] ?? null));
-    return d.purchaseInvoiceId;
+    return { ref: d.purchaseInvoiceId };
   }
 
   if (kind === "client_paid") {
@@ -165,7 +232,7 @@ async function applyEntry(row: Row, owner: AuditActor, force: boolean, now: Date
       at,
     });
     if (!r.ok) throw new BookConfirmError("already_paid", 409, "Фактура уже оплачена или закрыта — проверьте её в «Продажах»");
-    return d.fiscalInvoiceId;
+    return { ref: d.fiscalInvoiceId };
   }
   throw new BookConfirmError("invalid_entry", 400, "Запись не заполнена до конца");
 }
@@ -198,7 +265,7 @@ async function notifySafe(deps: BookReviewDeps, row: { chatId: string; senderNam
 export async function confirmBookEntry(
   id: string,
   owner: AuditActor,
-  opts: { force?: boolean } = {},
+  opts: { force?: boolean; card?: CardChoice } = {},
   deps: BookReviewDeps = {},
 ): Promise<TgEntryDto> {
   const now = (deps.now ?? (() => new Date()))();
@@ -206,18 +273,27 @@ export async function confirmBookEntry(
   const claimed = await prisma.telegramBookEntry.updateMany({ where: { id, status: "pending" }, data: { status: "processing" } });
   if (claimed.count === 0) throw new BookConfirmError("busy", 409, "Запись уже проверяется — обновите страницу");
 
-  let resultRef: string;
+  let applied: Applied;
   try {
-    resultRef = await applyEntry(row, owner, opts.force === true, now);
+    applied = await applyEntry(row, owner, opts.force === true, now, opts.card);
   } catch (error) {
+    if (error instanceof BookConfirmError && error.code === "card_link_required") {
+      // Not a failure: the owner still has to pick the card row (no error line on the card).
+      await prisma.telegramBookEntry.update({ where: { id }, data: { status: "pending" } });
+      throw error;
+    }
     const message = error instanceof Error ? error.message.slice(0, 300) : "Не удалось сохранить";
     await prisma.telegramBookEntry.update({ where: { id }, data: { status: "pending", error: message } });
     throw error;
   }
 
+  const resultRef = applied.ref;
   const after = await prisma.telegramBookEntry.update({
     where: { id },
     data: {
+      ...(applied.patch && Object.keys(applied.patch).length
+        ? { data: JSON.parse(JSON.stringify({ ...asData(row.data), ...applied.patch })) }
+        : {}),
       status: "confirmed",
       resultRef,
       error: null,
@@ -234,9 +310,22 @@ export async function confirmBookEntry(
     entityId: id,
     counterpartyIdno: cp.idno,
     amount: cp.amount,
-    details: { channel: "telegram", kind: row.kind, sender: row.senderName, resultRef, force: opts.force === true },
+    details: {
+      channel: "telegram",
+      kind: row.kind,
+      sender: row.senderName,
+      resultRef,
+      force: opts.force === true,
+      ...(applied.patch?.inPaymentOrder ? { inPaymentOrder: applied.patch.inPaymentOrder } : {}),
+      ...(applied.patch?.cardLinks ? { cardLinks: applied.patch.cardLinks.map((l) => ({ bankTransactionId: l.bankTransactionId, amount: l.amount })) } : {}),
+      ...(applied.patch?.cardMarkedWithoutStatement ? { cardMarkedWithoutStatement: true } : {}),
+    },
   });
-  await notifySafe(deps, row, `✅ Проверено: ${shortSummaryRu(isTgKind(row.kind) ? row.kind : null, d)}`);
+  await notifySafe(
+    deps,
+    row,
+    `✅ Проверено: ${shortSummaryRu(isTgKind(row.kind) ? row.kind : null, d)}${applied.notice ? ` — ${applied.notice}` : ""}`,
+  );
   return toEntryDto(after);
 }
 

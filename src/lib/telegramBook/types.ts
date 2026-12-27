@@ -105,9 +105,54 @@ export interface TgData {
   /** invoice_ask: who pressed «🙋 Я покупал» (the following buttons are his). */
   answeringUserId?: string;
   answeringName?: string;
+  /** invoice_ask: ISO time of «🙋 Я покупал» / the payment way picked (2 h later the question reopens). */
+  answeringAt?: string;
   /** invoice_ask: how it was answered. */
   answer?: "note" | "bought" | "not_purchase" | "always_transfer";
   answeredByName?: string;
+
+  // ── «Верно» results ──
+  /** purchase_paid «Нужно перечисление» on an invoice already in a maib payment order: no mark was put. */
+  inPaymentOrder?: string;
+  /** purchase_paid «Карта фирмы»: the card debits of the bank statement the invoice was linked to. */
+  cardLinks?: TgCardLink[];
+  /** purchase_paid «Карта фирмы» confirmed without a statement row («Отметить без выписки»: receipt mark). */
+  cardMarkedWithoutStatement?: boolean;
+}
+
+/** One link «Карта фирмы» → card debit (confirmed supplier payment allocation). */
+export interface TgCardLink {
+  bankTransactionId: string;
+  /** Linked to the invoice, MDL. */
+  amount: number;
+  /** Card date (YYYY-MM-DD). */
+  day: string;
+  merchant: string;
+  /** The whole card debit, MDL. */
+  cardAmount: number;
+}
+
+/** A card debit of the statement offered for a «Карта фирмы» entry. */
+export interface TgCardCandidate {
+  id: string;
+  /** Card date from the purpose (YYYY-MM-DD). */
+  day: string;
+  /** Booking day of the statement row. */
+  bookingDay: string;
+  amount: number;
+  /** Not linked to any invoice yet, MDL. */
+  left: number;
+  merchant: string;
+  /** Not attributed to any supplier yet: picking it remembers the merchant as this supplier. */
+  remember: boolean;
+}
+
+export interface TgCardCandidates {
+  invoice: { id: string; document: string; supplierIdno: string; supplierName: string | null; total: number; left: number };
+  window: { from: string; to: string };
+  /** Already fully linked to payments (e.g. the auto-match did it): «Верно» only closes the entry. */
+  alreadyPaid: boolean;
+  candidates: TgCardCandidate[];
 }
 
 /** Telegram group / supergroup ids are negative; private chat ids are the user's (positive) id. */
@@ -243,6 +288,8 @@ export interface TgEntryDto {
   reviewedByName: string | null;
   reviewedAt: string | null;
   rejectReason: string | null;
+  /** Pending purchase of an invoice that a maib payment order is paying meanwhile. */
+  paymentOrder?: { documentNumber: string; status: string } | null;
 }
 
 export interface TgBotUser {

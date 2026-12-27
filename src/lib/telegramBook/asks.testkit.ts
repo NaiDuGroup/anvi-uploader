@@ -3,7 +3,7 @@
  * (no database, no Telegram). Test-only: imported by *.test.ts files.
  */
 import type { BookTelegramClient } from "./client";
-import type { AskEntryInput, AskInvoice, AskNote, AskRepo, AskRow } from "./asks";
+import { answeringSince, selectAskInvoices, type AskEntryInput, type AskInvoice, type AskNote, type AskRepo, type AskRow, type ClosedDraft } from "./asks";
 import type { Button } from "./flow";
 import type { TgData, TgMuteMode } from "./types";
 
@@ -19,15 +19,21 @@ export interface FakeEntry {
   askInvoiceId: string | null;
   data: TgData;
   submittedAt: Date | null;
+  updatedAt: Date;
 }
 
-export function fakeAskRepo(init: { since?: Date | null; candidates?: AskInvoice[]; muted?: string[] } = {}) {
+/**
+ * `candidates` = the unpaid invoices since the start; the repo applies the same exclusions the
+ * SQL does (muted, asked, reported, `inOrder` = in an active maib payment order) before the limit.
+ */
+export function fakeAskRepo(init: { since?: Date | null; candidates?: AskInvoice[]; muted?: string[]; inOrder?: string[] } = {}) {
   let since = init.since === undefined ? new Date("2026-12-01T00:00:00Z") : init.since;
   const entries: FakeEntry[] = [];
   const mutes = new Map<string, { mode: TgMuteMode; byName: string; name: string | null }>(
     (init.muted ?? []).map((idno) => [idno, { mode: "not_purchase" as TgMuteMode, byName: "x", name: null }]),
   );
   const candidates = [...(init.candidates ?? [])];
+  const inOrder = new Set(init.inOrder ?? []);
   let n = 0;
   const uuid = () => `00000000-0000-4000-8000-${String(++n).padStart(12, "0")}`;
 
@@ -44,6 +50,7 @@ export function fakeAskRepo(init: { since?: Date | null; candidates?: AskInvoice
       askInvoiceId: null,
       data: { bought: true, supplierIdno: note.supplierIdno, supplierName: "SUP", paySource: note.paySource, paidDay: note.day, noInvoiceYet: true },
       submittedAt: new Date(`${note.day}T10:00:00Z`),
+      updatedAt: new Date(),
     };
     entries.push(e);
     return e;
@@ -66,22 +73,23 @@ export function fakeAskRepo(init: { since?: Date | null; candidates?: AskInvoice
       since = now;
       return { since: now, started: true };
     },
-    async candidateInvoices() {
-      return candidates;
-    },
-    async mutedIdnos() {
-      return new Set(mutes.keys());
-    },
-    async askedInvoiceIds(ids) {
-      return new Set(entries.filter((e) => e.askInvoiceId && ids.includes(e.askInvoiceId)).map((e) => e.askInvoiceId!));
-    },
-    async reportedInvoiceIds(ids) {
-      return new Set(
+    async candidateInvoices(_since, limit) {
+      const asked = new Set(entries.filter((e) => e.askInvoiceId).map((e) => e.askInvoiceId!));
+      const reported = new Set(
         entries
           .filter((e) => e.kind === "purchase_paid" && ["pending", "processing", "confirmed"].includes(e.status))
           .map((e) => e.data.purchaseInvoiceId)
-          .filter((v): v is string => !!v && ids.includes(v)),
+          .filter((v): v is string => !!v),
       );
+      const open = candidates.filter((c) => !inOrder.has(c.id));
+      const r = selectAskInvoices(open, { muted: new Set(mutes.keys()), asked, reported }, limit);
+      return { invoices: r.ask, total: r.ask.length + r.rest };
+    },
+    async staleBuyerAsks(before) {
+      return entries
+        .filter((e) => e.kind === "invoice_ask" && e.status === "asking" && e.step === "ask_buyer")
+        .filter((e) => (answeringSince({ data: e.data, updatedAt: e.updatedAt }) ?? Infinity) < before.getTime())
+        .map((e) => ({ id: e.id, status: e.status, step: e.step, chatId: e.chatId, messageId: e.messageId, data: { ...e.data }, updatedAt: e.updatedAt }));
     },
     async waitingNotes(idnos) {
       return entries.filter((e) => e.kind === "purchase_note" && e.status === "waiting_invoice" && idnos.includes(e.data.supplierIdno ?? "")).map(toNote);
@@ -112,6 +120,7 @@ export function fakeAskRepo(init: { since?: Date | null; candidates?: AskInvoice
           askText: text,
         }),
         submittedAt: new Date(),
+        updatedAt: new Date(),
       };
       entries.push(e);
       return e.id;
@@ -126,7 +135,7 @@ export function fakeAskRepo(init: { since?: Date | null; candidates?: AskInvoice
     async findAsk(id) {
       const e = entries.find((x) => x.id === id && x.kind === "invoice_ask");
       if (!e) return null;
-      const row: AskRow = { id: e.id, status: e.status, step: e.step, chatId: e.chatId, messageId: e.messageId, data: { ...e.data } };
+      const row: AskRow = { id: e.id, status: e.status, step: e.step, chatId: e.chatId, messageId: e.messageId, data: { ...e.data }, updatedAt: e.updatedAt };
       return row;
     },
     async claimAsk(id, fromSteps, patch) {
@@ -137,6 +146,7 @@ export function fakeAskRepo(init: { since?: Date | null; candidates?: AskInvoice
       e.step = patch.step;
       if (patch.status) e.status = patch.status;
       if (patch.data) e.data = clean({ ...e.data, ...patch.data });
+      e.updatedAt = new Date();
       return true;
     },
     async noteToPurchase(noteId, patch, at) {
@@ -165,13 +175,18 @@ export function fakeAskRepo(init: { since?: Date | null; candidates?: AskInvoice
         askInvoiceId: null,
         data: clean(input.data),
         submittedAt: at,
+        updatedAt: new Date(),
       };
       entries.push(e);
       return e.id;
     },
     async createPurchaseDraft(input: AskEntryInput) {
+      const closed: ClosedDraft[] = [];
       for (const e of entries) {
-        if (e.telegramUserId === input.telegramUserId && e.chatId === input.chatId && e.status === "draft") e.status = "cancelled";
+        if (e.telegramUserId === input.telegramUserId && e.chatId === input.chatId && e.status === "draft") {
+          e.status = "cancelled";
+          closed.push({ id: e.id, askId: e.data.askId ?? null });
+        }
       }
       const e: FakeEntry = {
         id: uuid(),
@@ -185,15 +200,16 @@ export function fakeAskRepo(init: { since?: Date | null; candidates?: AskInvoice
         askInvoiceId: null,
         data: clean(input.data),
         submittedAt: null,
+        updatedAt: new Date(),
       };
       entries.push(e);
-      return e.id;
+      return { id: e.id, closed };
     },
     async mute({ idno, name, mode, byName }) {
       mutes.set(idno, { mode, byName, name });
     },
   };
-  return { repo, entries, mutes, addNote, candidates };
+  return { repo, entries, mutes, addNote, candidates, inOrder };
 }
 
 export interface ClientCall {

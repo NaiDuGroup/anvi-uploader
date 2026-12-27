@@ -338,6 +338,14 @@ describe("«Попросили перечислить» (Telegram bot, stage 2)"
     expect(bulkSelectableIds(transferRequestedInvoices([s1!, s2!]))).toEqual(["b"]);
   });
 
+  it("an invoice already in an active maib payment order gets no chip and is not counted in the filter", () => {
+    const req = new Map([["b", { byName: "Анатолий", at: "2026-12-26T10:00:00.000Z" }]]);
+    const inOrder = { ...sup, invoices: sup.invoices.map((i) => (i.id === "b" ? { ...i, order: { orderId: "o1", status: "succeeded", documentNumber: "261225006" } } : i)) };
+    const [s1] = attachTransferRequests([inOrder], req);
+    expect(s1!.invoices.find((i) => i.id === "b")!.transferRequest).toBeUndefined();
+    expect(transferRequestedInvoices([s1!])).toEqual([]);
+  });
+
   it("no requests → the same suppliers", () => {
     expect(attachTransferRequests([sup], new Map())).toEqual([sup]);
   });

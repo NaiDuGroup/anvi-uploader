@@ -9,6 +9,11 @@ const db = vi.hoisted(() => {
     entry: null as null | Record<string, unknown>,
     audit: [] as Array<Record<string, unknown>>,
     invoiceUpdates: [] as Array<Record<string, unknown>>,
+    /** invoice id → its active maib payment order. */
+    orders: new Map<string, { documentNumber: string; status: string }>(),
+    /** Confirmed payment links on the invoice (MDL) and its total. */
+    allocated: 0,
+    invoiceTotal: 480.5,
   };
   const prisma = {
     telegramBookEntry: {
@@ -23,7 +28,20 @@ const db = vi.hoisted(() => {
         return { ...state.entry };
       }),
     },
+    supplierPaymentOrderInvoice: {
+      findMany: vi.fn(async ({ where }: { where: { purchaseInvoiceId: { in: string[] } } }) =>
+        where.purchaseInvoiceId.in
+          .filter((id) => state.orders.has(id))
+          .map((id) => ({ purchaseInvoiceId: id, order: { ...state.orders.get(id)!, createdAt: new Date(0) } })),
+      ),
+    },
+    supplierPaymentAllocation: {
+      aggregate: vi.fn(async () => ({ _sum: { amount: state.allocated } })),
+    },
     purchaseInvoice: {
+      findUnique: vi.fn(async ({ where }: { where: { id: string } }) =>
+        where.id === "missing" ? null : { id: where.id, totalAmount: state.invoiceTotal },
+      ),
       update: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
         state.invoiceUpdates.push(data);
         return {};
@@ -61,6 +79,9 @@ const mocks = vi.hoisted(() => {
     markCashPaid: vi.fn(async () => ({ done: 1, skipped: 0, skippedReasons: {}, sum: 100 })),
     markCardPaid: vi.fn(async () => ({ done: true, block: null, sum: 100 })),
     settleFiscalInvoicesPos: vi.fn(async () => ({ ok: true, settled: 1, settledAmount: 1250 })),
+    linkCardDebits: vi.fn(async (_e: unknown, ids: string[]) =>
+      ids.map((id) => ({ bankTransactionId: id, amount: 480.5, day: "2026-12-25", merchant: "PRINT SUPPLY", cardAmount: 1000 })),
+    ),
   };
 });
 
@@ -75,6 +96,18 @@ vi.mock("@/lib/purchasing/paperInvoices", () => ({
   storePaperInvoicePhoto: vi.fn(),
 }));
 vi.mock("@/lib/settlements/cashPaidLoad", () => ({ markCashPaid: mocks.markCashPaid, markCardPaid: mocks.markCardPaid }));
+vi.mock("./cardLink", () => {
+  class CardLinkError extends Error {
+    constructor(
+      public code: string,
+      public status: number,
+      message: string,
+    ) {
+      super(message);
+    }
+  }
+  return { CardLinkError, linkCardDebits: mocks.linkCardDebits };
+});
 vi.mock("@/lib/reconciliation/posSettleDb", () => ({
   settleFiscalInvoicesPos: mocks.settleFiscalInvoicesPos,
   openFiscalInvoiceWhere: () => ({}),
@@ -130,6 +163,9 @@ const deps = { notify, now: () => NOW };
 beforeEach(() => {
   db.state.audit = [];
   db.state.invoiceUpdates = [];
+  db.state.orders = new Map();
+  db.state.allocated = 0;
+  db.state.invoiceTotal = 480.5;
   vi.clearAllMocks();
 });
 
@@ -212,13 +248,55 @@ describe("confirmBookEntry — purchase paid", () => {
     expect((mocks.markCashPaid.mock.calls[1] as unknown as [Record<string, unknown>])[0]).toMatchObject({ source: "owner" });
   });
 
-  it("firm card → receipt mark «Оплачено картой фирмы (Telegram, имя)»", async () => {
+  it("firm card without a chosen card row → 409 card_link_required, nothing written, no error line", async () => {
     entry("purchase_paid", { ...base, paySource: "firm_card" });
-    await confirmBookEntry("e1", OWNER, {}, deps);
+    await expect(confirmBookEntry("e1", OWNER, {}, deps)).rejects.toMatchObject({ status: 409, code: "card_link_required" });
+    expect(mocks.markCardPaid).not.toHaveBeenCalled();
+    expect(mocks.linkCardDebits).not.toHaveBeenCalled();
+    expect(db.state.entry).toMatchObject({ status: "pending", error: null });
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it("firm card + card debits → linked to the statement rows (no receipt mark), links kept on the entry", async () => {
+    entry("purchase_paid", { ...base, paySource: "firm_card" });
+    const dto = await confirmBookEntry("e1", OWNER, { card: { debitIds: ["tx-1"] } }, deps);
+    expect(mocks.linkCardDebits).toHaveBeenCalledWith(expect.objectContaining({ senderName: "Виталий" }), ["tx-1"], OWNER);
+    expect(mocks.markCardPaid).not.toHaveBeenCalled();
+    expect(dto).toMatchObject({ status: "confirmed", resultRef: "inv-1" });
+    expect(dto.data.cardLinks).toEqual([{ bankTransactionId: "tx-1", amount: 480.5, day: "2026-12-25", merchant: "PRINT SUPPLY", cardAmount: 1000 }]);
+    expect(db.state.audit[0]).toMatchObject({ action: "telegram_confirm" });
+    expect(JSON.stringify(db.state.audit[0])).toContain("tx-1");
+  });
+
+  it("firm card already linked to a payment meanwhile (auto-match) → «Верно» just closes the entry", async () => {
+    entry("purchase_paid", { ...base, paySource: "firm_card" });
+    db.state.allocated = 480.5;
+    const dto = await confirmBookEntry("e1", OWNER, {}, deps);
+    expect(dto.status).toBe("confirmed");
+    expect(mocks.markCardPaid).not.toHaveBeenCalled();
+    expect(mocks.linkCardDebits).not.toHaveBeenCalled();
+  });
+
+  it("firm card «Отметить без выписки» → the old receipt mark «Оплачено картой фирмы (Telegram, имя)», flagged", async () => {
+    entry("purchase_paid", { ...base, paySource: "firm_card" });
+    const dto = await confirmBookEntry("e1", OWNER, { card: { withoutStatement: true } }, deps);
     expect(mocks.markCardPaid).toHaveBeenCalledWith(
       expect.objectContaining({ id: "inv-1", paidAt: new Date("2026-12-25T12:00:00.000Z"), ref: "Оплачено картой фирмы (Telegram, Виталий)" }),
       OWNER,
     );
+    expect(dto.data.cardMarkedWithoutStatement).toBe(true);
+  });
+
+  it.each(["till", "own", "firm_card"])("%s on an invoice in a maib payment order → 409 with the order number, nothing written", async (paySource) => {
+    entry("purchase_paid", { ...base, paySource });
+    db.state.orders.set("inv-1", { documentNumber: "261225006", status: "succeeded" });
+    const err = await confirmBookEntry("e1", OWNER, { card: { debitIds: ["tx-1"] } }, deps).catch((e: unknown) => e);
+    expect(err).toMatchObject({ status: 409, code: "in_payment_order" });
+    expect((err as Error).message).toContain("уже в платёжке maib № 261225006");
+    expect(mocks.markCashPaid).not.toHaveBeenCalled();
+    expect(mocks.markCardPaid).not.toHaveBeenCalled();
+    expect(mocks.linkCardDebits).not.toHaveBeenCalled();
+    expect(db.state.entry).toMatchObject({ status: "pending", error: expect.stringContaining("261225006") });
   });
 
   it("an invoice paid meanwhile → 409 with the reason, entry stays pending", async () => {
@@ -316,6 +394,16 @@ describe("confirmBookEntry — «Нужно перечисление» (stage 2)
     expect(mocks.createPaperInvoice).not.toHaveBeenCalled();
     expect(dto).toMatchObject({ status: "confirmed", resultRef: "pi-1" });
     expect(notify).toHaveBeenCalledWith("200", "✅ Проверено: нужно перечисление PRINT SUPPLY SRL · EBP000123 · 750 лей");
+  });
+
+  it("QA X-SERVICE EBP000467385: the invoice is already in a maib payment order → no «Попросили перечислить» mark, confirmed with a note, sender told", async () => {
+    entry("purchase_paid", { ...transfer, purchaseInvoiceId: "pi-maib", invoiceNumber: "EBP000467385", supplierName: "X-SERVICE SRL" }, { photoKeys: [], fileIds: [] });
+    db.state.orders.set("pi-maib", { documentNumber: "261225006", status: "succeeded" });
+    const dto = await confirmBookEntry("e1", OWNER, {}, deps);
+    expect(db.state.invoiceUpdates).toEqual([]);
+    expect(dto).toMatchObject({ status: "confirmed", resultRef: "pi-maib", data: { inPaymentOrder: "261225006" } });
+    expect(notify).toHaveBeenCalledWith("200", expect.stringMatching(/^✅ Проверено: нужно перечисление X-SERVICE SRL · EBP000467385 .* — уже в платёжке maib № 261225006$/));
+    expect(JSON.stringify(db.state.audit[0])).toContain("261225006");
   });
 
   it("a missing invoice → 404, the entry stays pending", async () => {
