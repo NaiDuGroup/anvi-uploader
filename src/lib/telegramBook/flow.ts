@@ -14,6 +14,7 @@ import {
   parsePaperInvoiceNumber,
 } from "@/lib/purchasing/paperInvoiceCore";
 import { parseAmountText, parseDayText, parseIdnoText, shiftDay } from "./parse";
+import { menuHelpLines } from "./menu";
 import {
   dayRu,
   formatLei,
@@ -108,6 +109,8 @@ export interface FlowCtx {
 
 export type FlowEvent =
   | { type: "command"; command: "start" | "cancel" | "help" }
+  /** A menu button / Latin command: start this kind (the kind-button data), an open draft is replaced. */
+  | { type: "begin"; data: string }
   | { type: "text"; text: string }
   | { type: "callback"; data: string }
   | { type: "file"; fileId: string; mediaGroupId?: string | null }
@@ -123,6 +126,8 @@ export interface Button {
 export interface Reply {
   text: string;
   buttons?: Button[][];
+  /** Show the persistent menu keyboard under the input field (only when there are no inline buttons). */
+  keyboard?: boolean;
 }
 
 export interface FlowResult {
@@ -131,23 +136,32 @@ export interface FlowResult {
   replies: Reply[];
   /** «Отправить на проверку» pressed on a complete entry. */
   submit?: boolean;
+  /** `next` is a new entry: the open draft must be cancelled and `next` created (a menu button mid-flow). */
+  replaces?: boolean;
 }
 
 // ── Texts ───────────────────────────────────────────────────────────────────
 
 export const TEXT = {
-  menu: "Что записать?\nМожно сразу прислать фото — я спрошу, что это.",
+  menu: "Что записать? Нажмите кнопку внизу 👇\nМожно сразу прислать фото — я спрошу, что это.",
   whatIsIt: "Что это?",
-  cancelled: "Отменено. Начать заново: /start",
+  cancelled: "Отменено. Новая запись — кнопкой внизу.",
+  nothingToCancel: "Нечего отменять.",
   draftCancelled: "Прежний черновик отменён.",
+  previousCancelled: "Предыдущая запись отменена.",
   staleButton: "Эта кнопка уже не действует.",
   useButtons: "Выберите вариант кнопкой ниже.",
   sendPhoto: "Пришлите фото (можно несколько).",
   other: "Пришлите текст, фото или нажмите кнопку.",
-  help:
-    "Бот для бухгалтерии ANVI: накладные поставщиков, оплаты клиентов на месте и наши покупки.\n" +
-    "/start — начать, /cancel — отменить черновик.\n" +
+  help: [
+    "Бот для бухгалтерии ANVI: накладные поставщиков, оплаты клиентов на месте и наши покупки.",
+    "",
+    "Кнопки внизу экрана (они же — в «Меню» слева от поля ввода):",
+    ...menuHelpLines(),
+    "",
+    "Можно сразу прислать фото — я спрошу, что это. Кнопки пропали — /menu.",
     "Ничего не меняется в сальдо, пока владелец не нажмёт «Верно».",
+  ].join("\n"),
   submitted: "Отправлено владельцу на проверку. Сальдо изменится после проверки.",
   failed: "Не получилось, попробуйте ещё раз.",
   photoAdded: (n: number) => `📎 Фото добавлено (${n}).`,
@@ -208,7 +222,8 @@ const KIND_BY_DATA: Record<string, TgKind> = {
   "k:bought": "purchase_paid",
 };
 
-export const MENU_REPLY: Reply = { text: TEXT.menu, buttons: KIND_BUTTONS };
+/** /start, /menu and «nothing to do»: the persistent keyboard (the kinds are its buttons). */
+export const MENU_REPLY: Reply = { text: TEXT.menu, keyboard: true };
 
 export const PHOTO_STEPS: ReadonlySet<Step> = new Set(["p_photo", "u_photo", "c_bon", "b_photo"]);
 /** Steps that wait for typed text (in the group only these take plain messages). */
@@ -492,7 +507,8 @@ export async function step(entry: FlowEntry | null, event: FlowEvent, ctx: FlowC
       return { next: entry, replies: [{ text: TEXT.help }, entry ? await ask(entry, ctx) : MENU_REPLY] };
     }
     if (event.command === "cancel") {
-      return { next: entry ? { ...entry, status: "cancelled" } : null, replies: [{ text: TEXT.cancelled }] };
+      if (!entry) return { next: null, replies: [{ text: TEXT.nothingToCancel, keyboard: true }] };
+      return { next: { ...entry, status: "cancelled" }, replies: [{ text: TEXT.cancelled, keyboard: true }] };
     }
     // /start: a fresh menu (an open draft is dropped).
     return {
@@ -501,10 +517,12 @@ export async function step(entry: FlowEntry | null, event: FlowEvent, ctx: FlowC
     };
   }
 
+  if (event.type === "begin") return begin(entry, event.data, ctx);
+
   if (!entry) return startWithout(event, ctx);
 
   if (event.type === "callback" && event.data === "x") {
-    return { next: { ...entry, status: "cancelled" }, replies: [{ text: TEXT.cancelled }] };
+    return { next: { ...entry, status: "cancelled" }, replies: [{ text: TEXT.cancelled, keyboard: true }] };
   }
   if (event.type === "file") return addFile(entry, event.fileId, event.mediaGroupId ?? null, ctx);
   if (event.type === "bad_file") {
@@ -513,6 +531,20 @@ export async function step(entry: FlowEntry | null, event: FlowEvent, ctx: FlowC
   if (event.type === "other") return { next: entry, replies: [{ text: TEXT.other }, await ask(entry, ctx)] };
   if (event.type === "callback") return onCallback(entry, event.data, ctx);
   return onText(entry, event.text.trim(), ctx);
+}
+
+/**
+ * A menu button / command: a new entry of that kind. Photos already sent and waiting for «Что это?»
+ * get the kind (nothing is lost); any other open draft is cancelled with a short notice.
+ */
+async function begin(entry: FlowEntry | null, data: string, ctx: FlowCtx): Promise<FlowResult> {
+  const kind = KIND_BY_DATA[data];
+  if (!kind) return { next: entry, replies: [MENU_REPLY] };
+  if (entry && entry.step === "kind" && !entry.data.askId) return onCallback(entry, data, ctx);
+  const fresh = newEntry(ctx, kind, [], null, data === "k:bought");
+  const question = await ask(fresh, ctx);
+  if (!entry) return { next: fresh, replies: [question] };
+  return { next: fresh, replaces: true, replies: [{ text: TEXT.previousCancelled }, question] };
 }
 
 async function startWithout(event: FlowEvent, ctx: FlowCtx): Promise<FlowResult> {

@@ -241,6 +241,12 @@ export function recordingClient(opts: { failSends?: boolean } = {}) {
     async setWebhook() {
       return { ok: true, description: null };
     },
+    async setMyCommands() {
+      return { ok: true, description: null };
+    },
+    async setChatMenuButton() {
+      return { ok: true, description: null };
+    },
   };
   return { client, calls };
 }

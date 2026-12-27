@@ -42,12 +42,12 @@ const photo = (id: string, mediaGroupId?: string): FlowEvent => ({ type: "file",
 const buttons = (r: FlowResult) => r.replies.flatMap((x) => x.buttons ?? []).flat().map((b) => b.data);
 
 describe("menu and drafts", () => {
-  it("/start or text without a draft → menu with three kinds (🛒 Купил); nothing saved", async () => {
+  it("/start or text without a draft → the menu keyboard (no inline buttons); nothing saved", async () => {
     for (const ev of [{ type: "command", command: "start" } as const, text("привет")]) {
       const r = await step(null, ev, ctx());
       expect(r.next).toBeNull();
-      expect(r.replies[0]!.text).toBe(TEXT.menu);
-      expect(buttons(r)).toEqual(["k:paper", "k:client", "k:bought"]);
+      expect(r.replies[0]).toEqual({ text: TEXT.menu, keyboard: true });
+      expect(buttons(r)).toEqual([]);
     }
   });
 

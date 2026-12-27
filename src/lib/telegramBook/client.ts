@@ -32,6 +32,19 @@ export interface TgBotInfo {
 export interface SendOptions {
   /** Sent as a reply to this message of the same chat (still sent if that message is gone). */
   replyTo?: number;
+  /**
+   * Persistent reply keyboard (rows of button texts) under the input field; ignored when the
+   * message has inline buttons (one markup per message). It stays on screen until replaced.
+   */
+  keyboard?: string[][];
+}
+
+/** `setMyCommands` scope: every chat without a narrower list, or one chat (the staff group). */
+export type TgCommandScope = { type: "default" } | { type: "chat"; chat_id: string | number };
+
+export interface TgCallResult {
+  ok: boolean;
+  description: string | null;
 }
 
 export interface BookTelegramClient {
@@ -49,6 +62,10 @@ export interface BookTelegramClient {
   /** getMe: username + whether Group Privacy is off; null when Telegram does not answer. */
   getMe(): Promise<TgBotInfo | null>;
   setWebhook(url: string, secret: string): Promise<{ ok: boolean; description: string | null }>;
+  /** The commands in Telegram's «Menu» for the scope. */
+  setMyCommands(commands: Array<{ command: string; description: string }>, scope: TgCommandScope): Promise<TgCallResult>;
+  /** The «Menu» button of private chats opens the command list. */
+  setChatMenuButton(): Promise<TgCallResult>;
 }
 
 type ApiResult<T> = { ok: boolean; result?: T; description?: string };
@@ -93,6 +110,13 @@ export function createBookClient(deps: BookClientDeps): BookTelegramClient {
   async function send(chatId: string | number, text: string, buttons?: Button[][], opts?: SendOptions): Promise<number | null> {
     const body: Record<string, unknown> = { chat_id: chatId, text: clip(text), disable_web_page_preview: true };
     if (buttons?.length) body.reply_markup = keyboard(buttons);
+    else if (opts?.keyboard?.length) {
+      body.reply_markup = {
+        keyboard: opts.keyboard.map((row) => row.map((text) => ({ text }))),
+        is_persistent: true,
+        resize_keyboard: true,
+      };
+    }
     if (opts?.replyTo) body.reply_parameters = { message_id: opts.replyTo, allow_sending_without_reply: true };
     const r = await call<{ message_id?: number }>("sendMessage", body);
     if (!r.ok) return null;
@@ -170,6 +194,14 @@ export function createBookClient(deps: BookClientDeps): BookTelegramClient {
         // One update at a time: album photos and fast taps are handled in order.
         max_connections: 1,
       });
+      return { ok: r.ok, description: r.ok ? null : r.description ?? null };
+    },
+    async setMyCommands(commands, scope) {
+      const r = await call("setMyCommands", { commands, scope });
+      return { ok: r.ok, description: r.ok ? null : r.description ?? null };
+    },
+    async setChatMenuButton() {
+      const r = await call("setChatMenuButton", { menu_button: { type: "commands" } });
       return { ok: r.ok, description: r.ok ? null : r.description ?? null };
     },
   };

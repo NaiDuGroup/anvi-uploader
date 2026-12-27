@@ -254,14 +254,28 @@ function groupSent(tg: ReturnType<typeof fakeTelegram>) {
   return tg.calls
     .filter((c) => c.method === "sendMessage")
     .map((c) => {
-      const markup = c.body.reply_markup as { inline_keyboard: Array<Array<{ callback_data: string }>> } | undefined;
+      const markup = c.body.reply_markup as { inline_keyboard?: Array<Array<{ callback_data: string }>> } | undefined;
       return {
         chat: c.body.chat_id,
         text: String(c.body.text),
         replyTo: (c.body.reply_parameters as { message_id?: number } | undefined)?.message_id ?? null,
-        data: markup?.inline_keyboard.flat().map((b) => b.callback_data) ?? [],
+        data: markup?.inline_keyboard?.flat().map((b) => b.callback_data) ?? [],
       };
     });
+}
+
+const MENU_ROWS = [
+  ["🛒 Купил", "📄 Накладная"],
+  ["💵 Клиент заплатил", "❌ Отмена"],
+];
+
+/** The persistent reply keyboard of a sendMessage call (button texts), null without one. */
+function replyKeyboard(call: { body: Record<string, unknown> }): string[][] | null {
+  const m = call.body.reply_markup as { keyboard?: Array<Array<{ text: string }>>; is_persistent?: boolean; resize_keyboard?: boolean } | undefined;
+  if (!m?.keyboard) return null;
+  expect(m.is_persistent).toBe(true);
+  expect(m.resize_keyboard).toBe(true);
+  return m.keyboard.map((row) => row.map((b) => b.text));
 }
 
 describe("handleBookWebhook — group", () => {
@@ -298,7 +312,7 @@ describe("handleBookWebhook — group", () => {
     expect(store.entries).toEqual([]);
   });
 
-  it("/start@bot shows the menu addressed by name, as a reply, buttons tagged with the owner", async () => {
+  it("/start@bot shows the menu addressed by name, as a reply, with the persistent keyboard", async () => {
     const { d, tg } = groupDeps();
     const body = gmsg(GROUP, 200, { text: "/start@anvi_buh_bot" });
     await handleBookWebhook({ secretHeader: SECRET, body }, d);
@@ -307,9 +321,10 @@ describe("handleBookWebhook — group", () => {
         chat: GROUP,
         text: `Виталий, ${TEXT.menu.charAt(0).toLowerCase()}${TEXT.menu.slice(1)}`,
         replyTo: body.message.message_id,
-        data: ["k:paper~200", "k:client~200", "k:bought~200"],
+        data: [],
       },
     ]);
+    expect(replyKeyboard(tg.calls.at(-1)!)).toEqual(MENU_ROWS);
   });
 
   it("photo → draft in this chat; text taken only at a text step; another member's press refused", async () => {
@@ -402,7 +417,8 @@ describe("handleBookWebhook — group", () => {
   it("private chats keep their texts: no name prefix, no reply, untagged buttons, owner pinged", async () => {
     const { d, tg } = groupDeps();
     await handleBookWebhook({ secretHeader: SECRET, body: msg(200, { text: "/start@anvi_buh_bot" }) }, d);
-    expect(groupSent(tg)).toEqual([{ chat: 200, text: TEXT.menu, replyTo: null, data: ["k:paper", "k:client", "k:bought"] }]);
+    expect(groupSent(tg)).toEqual([{ chat: 200, text: TEXT.menu, replyTo: null, data: [] }]);
+    expect(replyKeyboard(tg.calls.at(-1)!)).toEqual(MENU_ROWS);
   });
 });
 
@@ -516,5 +532,142 @@ describe("handleBookWebhook — stage 2", () => {
     await send(press(200, `a:b:${askId}`));
     expect(tg.calls.at(-1)).toMatchObject({ method: "answerCallbackQuery", body: { text: TEXT.staleButton } });
     expect(ask().step).toBe("ask_generic");
+  });
+});
+
+// ── Menu buttons ────────────────────────────────────────────────────────────
+
+describe("handleBookWebhook — menu buttons", () => {
+  it("private: button texts and Latin commands start the flows", async () => {
+    const store = fakeRepo();
+    const { d, tg } = deps({}, fakeTelegram(), store);
+    const send = (body: unknown) => handleBookWebhook({ secretHeader: SECRET, body }, d);
+
+    await send(msg(200, { text: "🛒 Купил" }));
+    expect(store.entries.at(-1)).toMatchObject({ kind: "purchase_paid", step: "b_supplier", status: "draft", data: { bought: true } });
+    expect(tg.sent().at(-1)!.text).toBe(TEXT.boughtSupplier);
+
+    await send(msg(200, { text: "/nakladnaya" }));
+    expect(store.entries.at(-1)).toMatchObject({ kind: "paper_invoice", step: "p_supplier", status: "draft" });
+
+    await send(msg(200, { text: "/klient@anvi_buh_bot" }));
+    expect(store.entries.at(-1)).toMatchObject({ kind: "client_paid", step: "c_invoice", status: "draft" });
+    expect(store.entries.map((e) => e.status)).toEqual(["cancelled", "cancelled", "draft"]);
+  });
+
+  it("an open draft is cancelled with a notice and the new flow starts", async () => {
+    const store = fakeRepo();
+    const { d, tg } = deps({}, fakeTelegram(), store);
+    const send = (body: unknown) => handleBookWebhook({ secretHeader: SECRET, body }, d);
+    await send(msg(200, { text: "📄 Накладная" }));
+    await send(msg(200, { text: SUP.idno }));
+    expect(store.entries[0]).toMatchObject({ step: "p_amount" });
+
+    await send(msg(200, { text: "💵 Клиент заплатил" }));
+    expect(store.entries).toHaveLength(2);
+    expect(store.entries[0]!.status).toBe("cancelled");
+    expect(store.entries[1]).toMatchObject({ kind: "client_paid", step: "c_invoice", status: "draft" });
+    expect(tg.sent().slice(-2).map((s) => s.text)).toEqual([TEXT.previousCancelled, TEXT.clientInvoice]);
+  });
+
+  it("«❌ Отмена» cancels (or says there is nothing to cancel) and shows the keyboard", async () => {
+    const store = fakeRepo();
+    const { d, tg } = deps({}, fakeTelegram(), store);
+    const send = (body: unknown) => handleBookWebhook({ secretHeader: SECRET, body }, d);
+    await send(msg(200, { text: "📄 Накладная" }));
+    await send(msg(200, { text: "❌ Отмена" }));
+    expect(store.entries[0]!.status).toBe("cancelled");
+    expect(tg.sent().at(-1)!.text).toBe(TEXT.cancelled);
+    expect(replyKeyboard(tg.calls.at(-1)!)).toEqual(MENU_ROWS);
+
+    await send(msg(200, { text: "/otmena" }));
+    expect(tg.sent().at(-1)!.text).toBe(TEXT.nothingToCancel);
+    expect(replyKeyboard(tg.calls.at(-1)!)).toEqual(MENU_ROWS);
+    expect(store.entries).toHaveLength(1);
+  });
+
+  it("mid-flow questions keep their inline buttons, the final «Записал…» carries the keyboard", async () => {
+    const store = fakeRepo();
+    const { d, tg } = deps({}, fakeTelegram(), store);
+    const send = (body: unknown) => handleBookWebhook({ secretHeader: SECRET, body }, d);
+    await send(msg(200, { text: "🛒 Купил" }));
+    expect(replyKeyboard(tg.calls.filter((c) => c.method === "sendMessage").at(-1)!)).toBeNull();
+    await send(press(200, `s:${SUP.idno}`));
+    await send(press(200, "ps:transfer"));
+    expect(store.entries[0]!.step).toBe("summary");
+    await send(press(200, "go"));
+    expect(store.entries[0]!.status).toBe("waiting_invoice");
+    const last = tg.calls.filter((c) => c.method === "sendMessage").at(-1)!;
+    expect(String(last.body.text)).toContain("Записал: покупка у PRINT SUPPLY SRL");
+    expect(replyKeyboard(last)).toEqual(MENU_ROWS);
+  });
+
+  it("«Отправлено на проверку» carries the keyboard", async () => {
+    const store = fakeRepo();
+    const { d, tg } = deps({}, fakeTelegram(), store);
+    const send = (body: unknown) => handleBookWebhook({ secretHeader: SECRET, body }, d);
+    for (const t of ["/nakladnaya", SUP.idno, "500", "AAX1"]) await send(msg(200, { text: t }));
+    await send(press(200, "d:today"));
+    await send(press(200, "pay:till"));
+    await send(msg(200, { photo: [{ file_id: "P1", file_size: 10 }] }));
+    await send(press(200, "go"));
+    expect(store.entries[0]!.status).toBe("pending");
+    const toVitaly = tg.calls.filter((c) => c.method === "sendMessage" && c.body.chat_id === 200);
+    expect(toVitaly.at(-1)!.body.text).toBe(TEXT.submitted);
+    expect(replyKeyboard(toVitaly.at(-1)!)).toEqual(MENU_ROWS);
+  });
+
+  it("group: menu texts and /kupil@bot from the allow-list start flows; a stranger's are ignored", async () => {
+    const store = fakeRepo();
+    const { d, tg } = groupDeps(store);
+    const send = (body: unknown) => handleBookWebhook({ secretHeader: SECRET, body }, d);
+
+    const r = await send(gmsg(GROUP, 999, { text: "🛒 Купил" }));
+    expect(r.body).toMatchObject({ ignored: "not_allowed" });
+    expect(tg.calls).toEqual([]);
+    expect(store.entries).toEqual([]);
+
+    const m = gmsg(GROUP, 200, { text: "📄 Накладная" });
+    await send(m);
+    expect(store.entries[0]).toMatchObject({ chatId: String(GROUP), telegramUserId: "200", kind: "paper_invoice", step: "p_supplier" });
+    expect(groupSent(tg).at(-1)).toMatchObject({ text: "Виталий, поставщик? Напишите часть названия или IDNO (13 цифр).", replyTo: m.message.message_id, data: ["x~200"] });
+
+    await send(gmsg(GROUP, 300, { text: "/kupil@anvi_buh_bot" }));
+    expect(store.entries[1]).toMatchObject({ telegramUserId: "300", kind: "purchase_paid", step: "b_supplier" });
+    // Angelina's button does not touch Vitaly's draft.
+    expect(store.entries[0]!.status).toBe("draft");
+  });
+
+  it("group: a menu text replaces the sender's draft even at a text step; «Отмена» answers with the keyboard", async () => {
+    const store = fakeRepo();
+    const { d, tg } = groupDeps(store);
+    const send = (body: unknown) => handleBookWebhook({ secretHeader: SECRET, body }, d);
+    await send(gmsg(GROUP, 200, { text: "/nakladnaya" }));
+    await send(gmsg(GROUP, 200, { text: "🛒 Купил" }));
+    expect(store.entries.map((e) => [e.kind, e.status])).toEqual([
+      ["paper_invoice", "cancelled"],
+      ["purchase_paid", "draft"],
+    ]);
+    // Notice and the next question are one message in the group.
+    expect(groupSent(tg).at(-1)!.text).toBe(`Виталий, предыдущая запись отменена.\n${TEXT.boughtSupplier}`);
+
+    await send(gmsg(GROUP, 200, { text: "❌ Отмена" }));
+    expect(store.entries[1]!.status).toBe("cancelled");
+    expect(groupSent(tg).at(-1)!.text).toBe(`Виталий, ${TEXT.cancelled.charAt(0).toLowerCase()}${TEXT.cancelled.slice(1)}`);
+    expect(replyKeyboard(tg.calls.at(-1)!)).toEqual(MENU_ROWS);
+  });
+
+  it("group: the final «Отправлено…» carries the keyboard", async () => {
+    const store = fakeRepo();
+    const { d, tg } = groupDeps(store);
+    const send = (body: unknown) => handleBookWebhook({ secretHeader: SECRET, body }, d);
+    await send(gmsg(GROUP, 200, { text: "🛒 Купил" }));
+    await send(gpress(GROUP, 200, `s:${SUP.idno}~200`));
+    await send(gpress(GROUP, 200, "ps:transfer~200"));
+    await send(gpress(GROUP, 200, "go~200"));
+    expect(store.entries[0]!.status).toBe("waiting_invoice");
+    const last = tg.calls.filter((c) => c.method === "sendMessage").at(-1)!;
+    expect(String(last.body.text)).toContain("Виталий, записал");
+    expect(replyKeyboard(last)).toEqual(MENU_ROWS);
   });
 });

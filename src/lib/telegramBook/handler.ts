@@ -15,6 +15,12 @@
  * Every bot message there starts with the sender's name and replies to his message; buttons
  * carry «~<telegram id>» of their owner, so someone else's press only gets «Это запись …».
  * In any other group an allowed user's /start (or /chatid) gets the group id, nothing else.
+ *
+ * Menu (`menu.ts`): the persistent reply keyboard goes with /start, /menu and the last message of
+ * every flow. A pressed button arrives as its exact text — in private and in the group (there as
+ * an explicit exception to «plain text is ignored», still only from the allow-list) — and so do the
+ * Latin commands /kupil, /nakladnaya, /klient, /otmena: they start the flow (an open draft is
+ * cancelled with «Предыдущая запись отменена») or cancel.
  */
 import { PAPER_MAX_PHOTO_BYTES, paperPhotoContentType } from "@/lib/purchasing/paperInvoiceCore";
 import { bookBotSecret, bookBotToken, bookChatId, bookUsers, secretMatches } from "./config";
@@ -32,6 +38,7 @@ import {
 } from "./flow";
 import { addressRu, shortSummaryRu, type TgBotUser, type TgKind } from "./types";
 import { finishAskFromDraft, handleAskPress, parseAskData, reopenAsk, type AskRepo } from "./asks";
+import { BOT_MENU, menuItemByCommand, menuItemByText, menuKeyboard, MENU_COMMAND, type BotMenuItem } from "./menu";
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -129,7 +136,14 @@ export const NOT_YOURS_TEXT = (name: string) => `Это запись ${name}`;
 
 const GROUP_TYPES: ReadonlySet<string> = new Set(["group", "supergroup"]);
 /** Commands the bot answers in the group; anything else (other bots' commands) is ignored. */
-const GROUP_COMMANDS: ReadonlySet<string> = new Set(["start", "menu", "cancel", "otmena", "help", "chatid"]);
+const GROUP_COMMANDS: ReadonlySet<string> = new Set([
+  "start",
+  MENU_COMMAND.command,
+  "cancel",
+  "help",
+  "chatid",
+  ...BOT_MENU.map((i) => i.command),
+]);
 
 /** «/start@anvi_buh_bot payload» → «start»; not a command → null. */
 export function commandName(text: string | undefined): string | null {
@@ -140,20 +154,36 @@ export function commandName(text: string | undefined): string | null {
 
 export { splitOwner, tagButtons } from "./buttons";
 
-/** Several replies in a row → one message in the group (only the last one may have buttons). */
+/**
+ * Several replies in a row → one message in the group (only the last one may have buttons; the
+ * menu keyboard stays when one of the joined texts asked for it and the message has no buttons).
+ */
 export function mergeReplies(replies: Reply[]): Reply[] {
   const out: Reply[] = [];
   let pending: string[] = [];
+  let keyboard = false;
   for (const r of replies) {
     if (r.buttons?.length) {
       out.push({ text: [...pending, r.text].join("\n"), buttons: r.buttons });
       pending = [];
+      keyboard = false;
     } else {
       pending.push(r.text);
+      keyboard ||= r.keyboard === true;
     }
   }
-  if (pending.length) out.push({ text: pending.join("\n") });
+  if (pending.length) out.push(keyboard ? { text: pending.join("\n"), keyboard: true } : { text: pending.join("\n") });
   return out;
+}
+
+/** A menu item → its conversation event. */
+export function menuEvent(item: BotMenuItem): FlowEvent {
+  switch (item.action.type) {
+    case "flow":
+      return { type: "begin", data: item.action.start };
+    case "cancel":
+      return { type: "command", command: "cancel" };
+  }
 }
 
 /** Message → conversation event (photo: the largest size; document: allowed types and size only). */
@@ -161,10 +191,14 @@ export function messageEvent(m: TgMessage): FlowEvent {
   const text = m.text?.trim();
   if (text && text.startsWith("/")) {
     const cmd = commandName(text);
-    if (cmd === "start" || cmd === "menu") return { type: "command", command: "start" };
-    if (cmd === "cancel" || cmd === "otmena") return { type: "command", command: "cancel" };
+    const item = menuItemByCommand(cmd);
+    if (item) return menuEvent(item);
+    if (cmd === "start" || cmd === MENU_COMMAND.command) return { type: "command", command: "start" };
+    if (cmd === "cancel") return { type: "command", command: "cancel" };
     return { type: "command", command: "help" };
   }
+  const pressed = menuItemByText(text);
+  if (pressed) return menuEvent(pressed);
   if (m.photo?.length) {
     const best = [...m.photo].sort(
       (a, b) => (b.file_size ?? 0) - (a.file_size ?? 0) || (b.width ?? 0) * (b.height ?? 0) - (a.width ?? 0) * (a.height ?? 0),
@@ -182,16 +216,24 @@ export function messageEvent(m: TgMessage): FlowEvent {
   return { type: "other" };
 }
 
+/** The menu keyboard for a reply that asks for it (inline buttons win: one markup per message). */
+const keyboardOf = (r: Reply) => (r.keyboard && !r.buttons?.length ? menuKeyboard() : undefined);
+
 /** Where and how replies go: private chat as is; group — merged, «Имя, …», reply to his message, buttons tagged. */
 function replier(client: BookTelegramClient, chatId: number, group: { user: TgBotUser; replyTo?: number } | null) {
   return async (replies: Reply[]): Promise<void> => {
     if (!group) {
-      for (const r of replies) await client.sendMessage(chatId, r.text, r.buttons);
+      for (const r of replies) {
+        const keyboard = keyboardOf(r);
+        await client.sendMessage(chatId, r.text, r.buttons, keyboard ? { keyboard } : undefined);
+      }
       return;
     }
     for (const r of mergeReplies(replies)) {
+      const keyboard = keyboardOf(r);
       await client.sendMessage(chatId, addressRu(group.user.name, r.text), tagButtons(r.buttons, group.user.id), {
         replyTo: group.replyTo,
+        ...(keyboard ? { keyboard } : {}),
       });
     }
   };
@@ -201,6 +243,7 @@ function replier(client: BookTelegramClient, chatId: number, group: { user: TgBo
 function groupTakes(event: FlowEvent, draft: StoredEntry | null): boolean {
   switch (event.type) {
     case "command":
+    case "begin":
     case "callback":
     case "file":
       return true;
@@ -352,15 +395,20 @@ export async function handleBookWebhook(
     const ctx = { senderName: user.name, senderIsOwner: user.owner, now, lookups: deps.lookups };
     const result = await step(draft, event, ctx);
 
-    if (draft?.data.askId && result.next?.status === "cancelled" && deps.asks) {
+    if (draft?.data.askId && (result.next?.status === "cancelled" || result.replaces) && deps.asks) {
       // The answer to a bot question was dropped: the question gets its buttons back.
       await reopenAsk(draft.data.askId, { repo: deps.asks, client }).catch((e) => out.error("[telegram-book] ask not reopened:", e));
     }
     let saved: StoredEntry | null = draft;
+    if (result.replaces && draft) {
+      // A menu button mid-flow: the open draft is dropped, the new entry starts.
+      await deps.repo.saveEntry(draft.id, { ...draft, status: "cancelled" });
+      saved = null;
+    }
     if (result.next) {
-      if (draft) {
-        await deps.repo.saveEntry(draft.id, result.next);
-        saved = { ...draft, ...result.next };
+      if (saved) {
+        await deps.repo.saveEntry(saved.id, result.next);
+        saved = { ...saved, ...result.next };
       } else {
         saved = await deps.repo.createEntry({ ...result.next, telegramUserId: user.id, senderName: user.name, chatId: chatKey });
       }
@@ -391,13 +439,13 @@ export async function handleBookWebhook(
       const owner = users.find((u) => u.owner);
       if (isNote) {
         // Not on the review list yet: it waits for the invoice (the bot asks in the group then).
-        await say([{ text: TEXT.noteSaved(saved.data.supplierName ?? saved.data.supplierIdno ?? "", saved.data.paySource) }]);
+        await say([{ text: TEXT.noteSaved(saved.data.supplierName ?? saved.data.supplierIdno ?? "", saved.data.paySource), keyboard: true }]);
       } else if (isGroup) {
         // The owner reads the group: no separate private ping, the admin link goes with the notice.
         const link = owner && owner.id !== user.id && deps.adminUrl ? `\n${deps.adminUrl}` : "";
-        await say([{ text: `${TEXT.submitted}${link}` }]);
+        await say([{ text: `${TEXT.submitted}${link}`, keyboard: true }]);
       } else {
-        await say([{ text: TEXT.submitted }]);
+        await say([{ text: TEXT.submitted, keyboard: true }]);
         if (owner && owner.id !== user.id) {
           await client.sendMessage(
             owner.id,

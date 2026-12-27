@@ -70,6 +70,11 @@ export interface TelegramBookLabels {
     webhookError: (text: string) => string;
     connect: string;
     connected: string;
+    /** «Обновить меню бота»: commands again + the keyboard to the group. */
+    refreshMenu: string;
+    menuRefreshed: string;
+    menuRefreshedGroup: string;
+    menuWarning: (text: string) => string;
     stepsTitle: string;
     steps: string[];
     group: string;
@@ -195,6 +200,10 @@ const RU: TelegramBookLabels = {
     webhookError: (t) => `последняя ошибка Telegram: ${t}`,
     connect: "Подключить бота",
     connected: "Бот подключён",
+    refreshMenu: "Обновить меню бота",
+    menuRefreshed: "Меню бота обновлено",
+    menuRefreshedGroup: "Меню бота обновлено, кнопки отправлены в группу",
+    menuWarning: (text) => `Бот подключён, но меню не обновилось: ${text}`,
     stepsTitle: "Как подключить",
     steps: [
       "В Telegram откройте @BotFather → /newbot → имя и username бота (на «bot»). Скопируйте токен.",
@@ -218,7 +227,7 @@ const RU: TelegramBookLabels = {
       "Добавьте бота в группу (если он уже был в ней до выключения приватности — удалите и добавьте снова).",
       "Кто-то из списка TELEGRAM_BOOK_USERS пишет в группе /start (если бот молчит — /start@username_бота). Бот ответит «id этой группы: -100…».",
       "Впишите этот id в Vercel → TELEGRAM_BOOK_CHAT_ID (с минусом) и сделайте Redeploy. «Подключить бота» нажимать заново не нужно.",
-      "В группе: фото или файл начинает запись этого человека; текст бот берёт, только когда сам спросил (поставщик, сумма, номер, дата); кнопки нажимает только тот, чья запись. /start или /menu — меню, /cancel — отменить свой черновик.",
+      "В группе: фото или файл начинает запись этого человека; текст бот берёт, только когда сам спросил (поставщик, сумма, номер, дата); кнопки нажимает только тот, чья запись. Кнопки внизу чата («🛒 Купил», «📄 Накладная», «💵 Клиент заплатил», «❌ Отмена») — для всех троих; если у кого-то их нет — нажмите здесь «Обновить меню бота» или напишите /menu.",
     ],
   },
   todayLine: (n) => `Из Telegram на проверке: ${n}`,
@@ -333,6 +342,10 @@ const RO: TelegramBookLabels = {
     webhookError: (t) => `ultima eroare Telegram: ${t}`,
     connect: "Conectează botul",
     connected: "Botul este conectat",
+    refreshMenu: "Actualizează meniul botului",
+    menuRefreshed: "Meniul botului a fost actualizat",
+    menuRefreshedGroup: "Meniul botului a fost actualizat, butoanele au fost trimise în grup",
+    menuWarning: (text) => `Botul este conectat, dar meniul nu s-a actualizat: ${text}`,
     stepsTitle: "Cum se conectează",
     steps: [
       "În Telegram deschideți @BotFather → /newbot → nume și username (se termină cu «bot»). Copiați tokenul.",
@@ -356,7 +369,7 @@ const RO: TelegramBookLabels = {
       "Adăugați botul în grup (dacă era deja acolo înainte de a opri confidențialitatea — scoateți-l și adăugați-l din nou).",
       "Cineva din lista TELEGRAM_BOOK_USERS scrie în grup /start (dacă botul tace — /start@username_bot). Botul răspunde «id этой группы: -100…».",
       "Puneți acest id în Vercel → TELEGRAM_BOOK_CHAT_ID (cu minus) și faceți Redeploy. Nu e nevoie să apăsați din nou «Conectează botul».",
-      "În grup: o fotografie sau un fișier începe înregistrarea acelei persoane; textul e luat doar când botul l-a cerut; butoanele le apasă doar cel a cărui e înregistrarea. /start sau /menu — meniul, /cancel — anulează ciorna proprie.",
+      "În grup: o fotografie sau un fișier începe înregistrarea acelei persoane; textul e luat doar când botul l-a cerut; butoanele le apasă doar cel a cărui e înregistrarea. Butoanele de sub chat («🛒 Купил», «📄 Накладная», «💵 Клиент заплатил», «❌ Отмена») sunt pentru toți trei; dacă cineva nu le vede — apăsați aici «Actualizează meniul botului» sau scrieți /menu.",
     ],
   },
   todayLine: (n) => `Din Telegram de verificat: ${n}`,
@@ -471,6 +484,10 @@ const EN: TelegramBookLabels = {
     webhookError: (t) => `last Telegram error: ${t}`,
     connect: "Connect the bot",
     connected: "The bot is connected",
+    refreshMenu: "Update the bot menu",
+    menuRefreshed: "The bot menu is updated",
+    menuRefreshedGroup: "The bot menu is updated, the buttons were sent to the group",
+    menuWarning: (text) => `The bot is connected, but the menu was not updated: ${text}`,
     stepsTitle: "How to connect",
     steps: [
       "In Telegram open @BotFather → /newbot → a name and a username ending in «bot». Copy the token.",
@@ -494,7 +511,7 @@ const EN: TelegramBookLabels = {
       "Add the bot to the group (if it was there before privacy was turned off — remove it and add it again).",
       "Someone from TELEGRAM_BOOK_USERS writes /start in the group (if the bot is silent — /start@bot_username). The bot answers «id этой группы: -100…».",
       "Put that id into Vercel → TELEGRAM_BOOK_CHAT_ID (with the minus) and redeploy. No need to press «Connect the bot» again.",
-      "In the group: a photo or file starts that person's entry; text is taken only when the bot asked for it; only the entry's author can press its buttons. /start or /menu — the menu, /cancel — cancel one's own draft.",
+      "In the group: a photo or file starts that person's entry; text is taken only when the bot asked for it; only the entry's author can press its buttons. The buttons under the chat («🛒 Купил», «📄 Накладная», «💵 Клиент заплатил», «❌ Отмена») are shared by all three; if someone does not see them — press «Update the bot menu» here or send /menu.",
     ],
   },
   todayLine: (n) => `From Telegram to check: ${n}`,

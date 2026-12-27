@@ -11,7 +11,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import useSWR from "swr";
 import { toast } from "sonner";
-import { Bot, Check, Landmark, Loader2, Send, X as XIcon } from "lucide-react";
+import { Bot, Check, Landmark, LayoutGrid, Loader2, Send, X as XIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import { fetcher } from "@/lib/swr/fetcher";
@@ -407,6 +407,7 @@ function BotStatusBlock({ status, L }: { status: TgBotStatus; L: TelegramBookLab
     revalidateOnFocus: false,
   });
   const [busy, setBusy] = useState(false);
+  const [menuBusy, setMenuBusy] = useState(false);
   const [open, setOpen] = useState(false);
   useEffect(() => {
     if (!ready || (hook && !hook.connected)) setOpen(true);
@@ -416,17 +417,36 @@ function BotStatusBlock({ status, L }: { status: TgBotStatus; L: TelegramBookLab
     setBusy(true);
     try {
       const res = await fetch(`${TELEGRAM_BOOK_API}/webhook`, { method: "POST", headers: { "x-no-error-toast": "1" } });
-      const body = (await res.json().catch(() => null)) as { error?: string } | null;
+      const body = (await res.json().catch(() => null)) as { error?: string; menuWarnings?: string[] } | null;
       if (!res.ok) {
         toast.error(body?.error || L.offline);
         return;
       }
       toast.success(B.connected);
+      if (body?.menuWarnings?.length) toast.warning(B.menuWarning(body.menuWarnings.join("; ")));
       void mutate();
     } catch {
       toast.error(L.offline);
     } finally {
       setBusy(false);
+    }
+  }
+
+  /** «Обновить меню бота»: commands in Telegram «Menu» + the keyboard posted to the group. */
+  async function refreshMenu() {
+    setMenuBusy(true);
+    try {
+      const res = await fetch(`${TELEGRAM_BOOK_API}/menu`, { method: "POST", headers: { "x-no-error-toast": "1" } });
+      const body = (await res.json().catch(() => null)) as { error?: string; groupPosted?: boolean | null } | null;
+      if (!res.ok) {
+        toast.error(body?.error || L.offline);
+        return;
+      }
+      toast.success(body?.groupPosted ? B.menuRefreshedGroup : B.menuRefreshed);
+    } catch {
+      toast.error(L.offline);
+    } finally {
+      setMenuBusy(false);
     }
   }
 
@@ -439,10 +459,16 @@ function BotStatusBlock({ status, L }: { status: TgBotStatus; L: TelegramBookLab
         <h2 className="text-sm font-semibold text-gray-900">{B.title}</h2>
         {!ready ? <span className="text-sm text-rose-700">{B.notConnected}</span> : null}
         {ready ? (
-          <Button size="sm" variant="outline" className="ml-auto h-10 gap-1.5 md:h-8" disabled={busy} onClick={() => void connect()}>
-            {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Send className="h-4 w-4" aria-hidden />}
-            {B.connect}
-          </Button>
+          <div className="ml-auto flex flex-wrap gap-2">
+            <Button size="sm" variant="outline" className="h-10 gap-1.5 md:h-8" disabled={menuBusy} onClick={() => void refreshMenu()}>
+              {menuBusy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <LayoutGrid className="h-4 w-4" aria-hidden />}
+              {B.refreshMenu}
+            </Button>
+            <Button size="sm" variant="outline" className="h-10 gap-1.5 md:h-8" disabled={busy} onClick={() => void connect()}>
+              {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Send className="h-4 w-4" aria-hidden />}
+              {B.connect}
+            </Button>
+          </div>
         ) : null}
       </div>
       <div className="mt-2 grid gap-1 text-sm sm:grid-cols-2">
