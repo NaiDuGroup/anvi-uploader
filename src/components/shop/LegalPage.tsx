@@ -109,20 +109,13 @@ function Block({ block }: { block: LegalBlock }) {
   }
 }
 
-/** /termeni, /retur, /confidentialitate: the draft text (marked as not yet approved), or a placeholder. */
+/** /termeni, /retur, /confidentialitate: the text from `docs/legal`. */
 export function LegalPage({ doc, lang }: { doc: ShopLegalDoc; lang: ShopLang }) {
   const t = shopT(lang);
   const md: string | null = SHOP_LEGAL_TEXTS[doc]?.[lang] ?? null;
   const blocks: LegalBlock[] = md ? parseLegalMarkdown(md) : [];
   return (
     <main className="mx-auto flex max-w-[860px] flex-col gap-4 px-4 pt-6 pb-12 sm:px-6 sm:pt-10">
-      <p
-        role="note"
-        className="m-0 rounded-xl border-2 border-dashed border-(--warn) bg-(--warn-soft) px-4 py-3 font-extrabold text-(--warn)"
-      >
-        {t("legalDraft")}
-        <span className="block text-sm font-semibold">{t("legalDraftNote")}</span>
-      </p>
       <h1 className="m-0 text-[28px] leading-tight font-extrabold sm:text-4xl">{t(LEGAL_TITLE[doc])}</h1>
       <div className="flex flex-col gap-3 text-base text-(--ink)">
         {blocks.map((b, i) => (

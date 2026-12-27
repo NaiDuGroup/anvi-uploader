@@ -1,11 +1,11 @@
-> **Черновик, подготовлен Claude, требует проверки юристом/владельцем.**
-> Все места с пометкой [DE CONFIRMAT: …] / [ПОДТВЕРДИТЬ: …] нужно проверить или заполнить. Особое внимание: передача данных за границу (Vercel, Cloudflare, Neon) и регистрация/уведомление в CNPDCP.
+> Тексты опубликованы на anvi.md. Юрист их ещё не проверял: вопросы к нему собраны в `README.md`.
+> После правки запустить `node scripts/build-shop-legal.mjs` и обновить дату вступления в силу.
 
 ---
 
 # Politica de confidențialitate
 
-*Versiune în vigoare din: 13.12.2026*
+*Versiune în vigoare din: 28.12.2026*
 
 Această politică explică ce date personale colectăm în magazinul online https://anvi.md, de ce, cât timp le păstrăm și ce drepturi aveți. Prelucrăm datele în conformitate cu **Legea nr. 195/2024 privind protecția datelor cu caracter personal**, în vigoare din 23.08.2026 (a înlocuit Legea nr. 133/2011).
 
@@ -15,7 +15,6 @@ Această politică explică ce date personale colectăm în magazinul online htt
 Sediul juridic: mun. Chișinău, str. Alba Iulia 77/18 bl.5, of. 54
 E-mail: anvi.studio.md@gmail.com
 Telefon: +373 79 545 631
-Număr de înregistrare ca operator de date (dacă e necesar): [DE CONFIRMAT: înregistrare/notificare la CNPDCP]
 
 ## 2. Ce date colectăm și de ce
 
@@ -60,12 +59,12 @@ Transmitem doar datele necesare pentru fiecare serviciu:
 | **Cloudflare Turnstile** (Cloudflare, Inc.) | protecție anti-bot la plasarea comenzii, la intrarea în cont și la trimiterea cererii pentru companii (verificare invizibilă că nu sunteți robot) | adresa IP, date tehnice despre browser și dispozitiv; fără cookie-uri de publicitate |
 | **Vercel** (Vercel Inc.) | găzduirea site-ului | date tehnice, datele care trec prin site |
 | **Neon** (Neon, Inc.) | baza de date | datele comenzilor și ale contului |
-| **Resend** (Resend, Inc., SUA) [DE CONFIRMAT: activarea contului Resend] | trimiterea e-mailurilor (intrare în cont, starea comenzii, confirmarea cererii pentru companii) | e-mail, nume, conținutul mesajului |
-| **Telegram** (Telegram Messenger Inc.) [DE CONFIRMAT: juristul să verifice folosirea Telegram pentru notificări interne] | notificări interne pentru angajați despre comenzi și cereri noi | numărul comenzii sau al cererii, nume, telefon, e-mail, denumirea companiei |
+| **Resend** (Resend, Inc., SUA) | trimiterea e-mailurilor (intrare în cont, starea comenzii, confirmarea cererii pentru companii) | e-mail, nume, conținutul mesajului |
+| **Telegram** (Telegram Messenger Inc.) | notificări interne pentru angajați despre comenzi și cereri noi | numărul comenzii sau al cererii, nume, telefon, e-mail, denumirea companiei |
 
 Nu vindem datele dvs. și nu le transmitem în scop de publicitate. Putem transmite date autorităților doar când legea ne obligă.
 
-**Transfer în străinătate.** Cloudflare, Vercel, Neon, Telegram și, probabil, serviciul de e-mail sunt companii străine. Datele pot fi stocate în Uniunea Europeană sau în SUA [DE CONFIRMAT: regiunile serverelor, de ex. UE (Frankfurt)]. Folosim furnizori care aplică măsuri de protecție: clauze contractuale standard și criptare [DE CONFIRMAT: juristul să verifice condițiile de transfer transfrontalier conform legii și dacă e necesară autorizarea CNPDCP].
+**Transfer în străinătate.** Cloudflare, Vercel, Neon, Resend și Telegram sunt companii străine. Serverele site-ului și baza de date se află în Uniunea Europeană (Frankfurt, Germania). O parte din date poate fi prelucrată de acești furnizori și în afara Uniunii Europene, inclusiv în SUA. Folosim furnizori care aplică măsuri de protecție: clauze contractuale standard și criptare.
 
 ## 5. Cât timp păstrăm datele
 
@@ -73,16 +72,16 @@ Nu vindem datele dvs. și nu le transmitem în scop de publicitate. Putem transm
 |---|---|
 | Fișierele comenzilor **neachitate** | se șterg automat după **6 luni** |
 | Fișierele comenzilor fără cont (comandă fără e-mail) | se șterg automat la **6 luni** de la plasarea comenzii, după ce comanda a fost livrată sau anulată |
-| Fișierele comenzilor achitate | în contul dvs., pentru comenzi repetate, până le ștergeți sau până închideți contul [DE CONFIRMAT: termen maxim, de ex. 3 ani de la ultima comandă] |
-| Contul de client | până cereți ștergerea lui [DE CONFIRMAT: sau ștergere după X ani de inactivitate] |
-| Comenzile și documentele contabile (facturi, plăți) | termenul cerut de legislația contabilă și fiscală [DE CONFIRMAT: de ex. 5 ani conform Legii contabilității nr. 287/2017] |
-| Corespondența despre reclamații | [DE CONFIRMAT: 3 ani, termenul general de prescripție] |
-| Cererile „Pentru companii” (datele de contact, detaliile cererii, fișierele atașate, mesajul) | cât timp sunt necesare pentru ofertă și relația comercială cu compania dvs. [DE CONFIRMAT: termen maxim, de ex. 3 ani de la ultimul contact]; la cererea dvs. le ștergem mai devreme, cu excepția celor pe care legea ne obligă să le păstrăm |
+| Fișierele comenzilor achitate | în contul dvs., pentru comenzi repetate, până le ștergeți sau până închideți contul |
+| Contul de client | până cereți ștergerea lui |
+| Comenzile și documentele contabile (facturi, plăți) | termenul cerut de legislația contabilă și fiscală |
+| Corespondența despre reclamații | cât timp este necesar pentru soluționarea reclamației și pentru apărarea drepturilor, în limita termenului legal de prescripție |
+| Cererile „Pentru companii” (datele de contact, detaliile cererii, fișierele atașate, mesajul) | cât timp sunt necesare pentru ofertă și relația comercială cu compania dvs.; la cererea dvs. le ștergem mai devreme, cu excepția celor pe care legea ne obligă să le păstrăm |
 | Adresa IP și tipul browserului (user agent) din cererile „Pentru companii” | se șterg automat după **12 luni** |
 | „Datele mele” din Studio | în browser — până le ștergeți; în cont — până le ștergeți sau până închideți contul |
 | Fișierele încărcate prin formularul studioului (print.anvi.md) | se șterg automat la **6 luni** de la încărcare |
-| Comenzile din formularul studioului (telefon, notă, denumirile fișierelor, istoricul, momentul și versiunea acordului) | în istoricul comenzilor, pentru contact, comenzi repetate și contabilitate [DE CONFIRMAT: termen maxim] |
-| Jurnalele tehnice ale serverului | [DE CONFIRMAT: până la 30 de zile, conform setărilor furnizorilor] |
+| Comenzile din formularul studioului (telefon, notă, denumirile fișierelor, istoricul, momentul și versiunea acordului) | în istoricul comenzilor, pentru contact, comenzi repetate și contabilitate |
+| Jurnalele tehnice ale serverului | perioadă limitată, conform setărilor furnizorilor de găzduire |
 
 După expirarea termenului, datele se șterg sau se anonimizează.
 
@@ -121,12 +120,12 @@ Fișierele încărcate le puteți șterge singur(ă) din contul de client.
 
 „Datele mele” din Studio le puteți șterge singur(ă): goliți câmpurile și scoateți logoul în panoul „Datele mele”, apoi apăsați „Salvează” (se șterg din browser și, dacă ați intrat în cont, și din cont), sau ștergeți datele site-ului din browser. Ne puteți cere și nouă să le ștergem din cont. Pentru o cerere „Pentru companii” scrieți-ne și o ștergem, cu excepția datelor pe care legea ne obligă să le păstrăm.
 
-**Cum:** scrieți-ne la anvi.studio.md@gmail.com sau veniți la studio, str. Alba-Iulia 77/18, Chișinău. Putem cere confirmarea identității, de exemplu un răspuns de pe e-mailul contului. Răspundem în cel mult [DE CONFIRMAT: 15 zile / 30 de zile, termenul legal].
+**Cum:** scrieți-ne la anvi.studio.md@gmail.com sau veniți la studio, str. Alba-Iulia 77/18, Chișinău. Putem cere confirmarea identității, de exemplu un răspuns de pe e-mailul contului. Răspundem în cel mult **o lună** de la primirea cererii.
 
 ## 8. Autoritatea de supraveghere
 
 **Centrul Național pentru Protecția Datelor cu Caracter Personal (CNPDCP)**
-str. Serghei Lazo 48, Chișinău [DE CONFIRMAT: adresa actuală] · datepersonale.md
+str. Serghei Lazo 48, Chișinău · datepersonale.md
 
 ## 9. Securitatea
 
@@ -134,7 +133,7 @@ Folosim conexiune criptată (HTTPS) și acces la date doar pentru angajații car
 
 ## 10. Copiii
 
-Magazinul nu este destinat persoanelor sub [DE CONFIRMAT: 18 ani / 16 ani]. Nu colectăm intenționat datele copiilor.
+Comenzile pot fi plasate de persoane care au împlinit **18 ani**. Persoanele mai tinere pot comanda numai cu acordul unui părinte sau al tutorelui. Nu colectăm intenționat datele copiilor.
 
 ## 11. Modificări
 
@@ -144,7 +143,7 @@ Putem actualiza această politică. Versiunea nouă se publică pe site cu data 
 
 # Политика конфиденциальности
 
-*Действует с: 13.12.2026*
+*Действует с: 28.12.2026*
 
 Эта политика объясняет:
 - какие персональные данные мы собираем в интернет-магазине https://anvi.md;
@@ -160,7 +159,6 @@ Putem actualiza această politică. Versiunea nouă se publică pe site cu data 
 Юридический адрес: мун. Кишинёв, ул. Алба Юлия 77/18, бл. 5, оф. 54
 E-mail: anvi.studio.md@gmail.com
 Телефон: +373 79 545 631
-Регистрационный номер оператора данных (если требуется): [ПОДТВЕРДИТЬ: регистрация/уведомление в CNPDCP]
 
 ## 2. Какие данные мы собираем и зачем
 
@@ -205,12 +203,12 @@ E-mail: anvi.studio.md@gmail.com
 | **Cloudflare Turnstile** (Cloudflare, Inc.) | защита от ботов при оформлении заказа, входе в кабинет и отправке заявки для компаний (невидимая проверка, что вы не робот) | IP-адрес, технические данные о браузере и устройстве; без рекламных cookie |
 | **Vercel** (Vercel Inc.) | хостинг сайта | технические данные и данные, которые проходят через сайт |
 | **Neon** (Neon, Inc.) | база данных | данные заказов и кабинета |
-| **Resend** (Resend, Inc., США) [ПОДТВЕРДИТЬ: подключение аккаунта Resend] | отправка писем (вход в кабинет, статус заказа, подтверждение заявки для компаний) | e-mail, имя, текст письма |
-| **Telegram** (Telegram Messenger Inc.) [ПОДТВЕРДИТЬ: юристу проверить использование Telegram для внутренних уведомлений] | внутренние уведомления сотрудникам о новых заказах и заявках | номер заказа или заявки, имя, телефон, e-mail, название компании |
+| **Resend** (Resend, Inc., США) | отправка писем (вход в кабинет, статус заказа, подтверждение заявки для компаний) | e-mail, имя, текст письма |
+| **Telegram** (Telegram Messenger Inc.) | внутренние уведомления сотрудникам о новых заказах и заявках | номер заказа или заявки, имя, телефон, e-mail, название компании |
 
 Мы не продаём ваши данные и не передаём их для рекламы. Органам власти данные передаются, только если этого требует закон.
 
-**Передача за границу.** Cloudflare, Vercel, Neon, Telegram и, вероятно, почтовый сервис — иностранные компании. Данные могут храниться в Евросоюзе или в США [ПОДТВЕРДИТЬ: регионы серверов, например ЕС (Франкфурт)]. Наши подрядчики применяют меры защиты: стандартные договорные условия и шифрование [ПОДТВЕРДИТЬ: юристу проверить условия трансграничной передачи по закону и нужно ли разрешение CNPDCP].
+**Передача за границу.** Cloudflare, Vercel, Neon, Resend и Telegram — иностранные компании. Серверы сайта и база данных находятся в Евросоюзе (Франкфурт, Германия). Часть данных эти подрядчики могут обрабатывать и за пределами Евросоюза, в том числе в США. Наши подрядчики применяют меры защиты: стандартные договорные условия и шифрование.
 
 ## 5. Сколько мы храним данные
 
@@ -218,16 +216,16 @@ E-mail: anvi.studio.md@gmail.com
 |---|---|
 | Файлы **неоплаченных** заказов | автоматически удаляются через **6 месяцев** |
 | Файлы заказов без кабинета (заказ без e-mail) | удаляются автоматически через **6 месяцев** после оформления заказа, когда заказ доставлен или отменён |
-| Файлы оплаченных заказов | хранятся в вашем кабинете для повторных заказов, пока вы их не удалите или не закроете кабинет [ПОДТВЕРДИТЬ: максимальный срок, например 3 года после последнего заказа] |
-| Личный кабинет | пока вы не попросите его удалить [ПОДТВЕРДИТЬ: или удаление через X лет неактивности] |
-| Заказы и бухгалтерские документы (счета, платежи) | срок по бухгалтерскому и налоговому законодательству [ПОДТВЕРДИТЬ: например 5 лет по Закону о бухгалтерском учёте № 287/2017] |
-| Переписка по претензиям | [ПОДТВЕРДИТЬ: 3 года, общий срок исковой давности] |
-| Заявки «Для компаний» (контактные данные, детали заявки, приложенные файлы, сообщение) | пока они нужны для предложения и деловых отношений с вашей компанией [ПОДТВЕРДИТЬ: максимальный срок, например 3 года после последнего контакта]; по вашей просьбе удаляем раньше, кроме данных, которые мы обязаны хранить по закону |
+| Файлы оплаченных заказов | хранятся в вашем кабинете для повторных заказов, пока вы их не удалите или не закроете кабинет |
+| Личный кабинет | пока вы не попросите его удалить |
+| Заказы и бухгалтерские документы (счета, платежи) | срок по бухгалтерскому и налоговому законодательству |
+| Переписка по претензиям | сколько нужно, чтобы решить претензию и защитить права сторон, в пределах срока исковой давности по закону |
+| Заявки «Для компаний» (контактные данные, детали заявки, приложенные файлы, сообщение) | пока они нужны для предложения и деловых отношений с вашей компанией; по вашей просьбе удаляем раньше, кроме данных, которые мы обязаны хранить по закону |
 | IP-адрес и тип браузера (user agent) в заявках «Для компаний» | автоматически удаляются через **12 месяцев** |
 | «Мои данные» в Студии | в браузере — пока вы их не удалите; в кабинете — пока вы их не удалите или не закроете кабинет |
 | Файлы, загруженные через форму студии (print.anvi.md) | удаляются автоматически через **6 месяцев** после загрузки |
-| Заказы из формы студии (телефон, примечание, названия файлов, история, момент и версия согласия) | в истории заказов — для связи, повторных заказов и учёта [ПОДТВЕРДИТЬ: максимальный срок] |
-| Технические журналы сервера | [ПОДТВЕРДИТЬ: до 30 дней, по настройкам подрядчиков] |
+| Заказы из формы студии (телефон, примечание, названия файлов, история, момент и версия согласия) | в истории заказов — для связи, повторных заказов и учёта |
+| Технические журналы сервера | ограниченное время, по настройкам хостинг-подрядчиков |
 
 Когда срок истекает, данные удаляются или обезличиваются.
 
@@ -266,12 +264,12 @@ E-mail: anvi.studio.md@gmail.com
 
 «Мои данные» в Студии вы можете удалить сами: очистите поля и уберите логотип в панели «Мои данные», затем нажмите «Сохранить» (данные удалятся из браузера и, если вы вошли, из кабинета), или очистите данные сайта в браузере. Можно также попросить нас удалить их из кабинета. Чтобы удалить заявку «Для компаний», напишите нам — мы удалим её, кроме данных, которые обязаны хранить по закону.
 
-**Как воспользоваться правами:** напишите на anvi.studio.md@gmail.com или приходите в студию по адресу ул. Алба-Юлия 77/18, Кишинёв. Мы можем попросить подтвердить личность, например ответить с e-mail кабинета. Мы ответим не позже чем через [ПОДТВЕРДИТЬ: 15 / 30 дней, законный срок].
+**Как воспользоваться правами:** напишите на anvi.studio.md@gmail.com или приходите в студию по адресу ул. Алба-Юлия 77/18, Кишинёв. Мы можем попросить подтвердить личность, например ответить с e-mail кабинета. Мы ответим не позже чем через **один месяц** после получения запроса.
 
 ## 8. Надзорный орган
 
 **Национальный центр по защите персональных данных (CNPDCP)**
-ул. Сергея Лазо 48, Кишинёв [ПОДТВЕРДИТЬ: актуальный адрес] · datepersonale.md
+ул. Сергея Лазо 48, Кишинёв · datepersonale.md
 
 ## 9. Безопасность
 
@@ -279,7 +277,7 @@ E-mail: anvi.studio.md@gmail.com
 
 ## 10. Дети
 
-Магазин не предназначен для лиц младше [ПОДТВЕРДИТЬ: 18 / 16 лет]. Мы намеренно не собираем данные детей.
+Заказывать в магазине можно с **18 лет**. Младше 18 лет — только с согласия родителя или опекуна. Мы намеренно не собираем данные детей.
 
 ## 11. Изменения
 
@@ -289,7 +287,7 @@ E-mail: anvi.studio.md@gmail.com
 
 # Privacy policy
 
-*In force from: 13 December 2026*
+*In force from: 28 December 2026*
 
 This policy explains what personal data we collect in the online shop https://anvi.md, why, how long we keep it and what rights you have. We process data in accordance with **Law no. 195/2024 on personal data protection**, in force since 23.08.2026 (it replaced Law no. 133/2011).
 
@@ -299,7 +297,6 @@ This policy explains what personal data we collect in the online shop https://an
 Registered office: mun. Chișinău, str. Alba Iulia 77/18 bl.5, of. 54
 Email: anvi.studio.md@gmail.com
 Phone: +373 79 545 631
-Registration number as a data controller (if required): [TO CONFIRM: registration/notification with the CNPDCP]
 
 ## 2. What data we collect and why
 
@@ -344,12 +341,12 @@ We share only the data each service needs:
 | **Cloudflare Turnstile** (Cloudflare, Inc.) | anti-bot protection when placing an order, signing in and sending a company request (an invisible check that you are not a robot) | IP address, technical browser and device data; no advertising cookies |
 | **Vercel** (Vercel Inc.) | site hosting | technical data, data passing through the site |
 | **Neon** (Neon, Inc.) | database | order and account data |
-| **Resend** (Resend, Inc., USA) [TO CONFIRM: Resend account activation] | sending emails (sign-in, order status, company request confirmation) | email, name, message content |
-| **Telegram** (Telegram Messenger Inc.) [TO CONFIRM: the lawyer to check the use of Telegram for internal notifications] | internal notifications to staff about new orders and requests | order or request number, name, phone, email, company name |
+| **Resend** (Resend, Inc., USA) | sending emails (sign-in, order status, company request confirmation) | email, name, message content |
+| **Telegram** (Telegram Messenger Inc.) | internal notifications to staff about new orders and requests | order or request number, name, phone, email, company name |
 
 We do not sell your data or share it for advertising. We may share data with the authorities only when the law requires us to.
 
-**Transfers abroad.** Cloudflare, Vercel, Neon, Telegram and probably the email service are foreign companies. Data may be stored in the European Union or in the USA [TO CONFIRM: server regions, e.g. EU (Frankfurt)]. We use providers that apply safeguards: standard contractual clauses and encryption [TO CONFIRM: the lawyer to check the cross-border transfer conditions under the law and whether CNPDCP authorisation is needed].
+**Transfers abroad.** Cloudflare, Vercel, Neon, Resend and Telegram are foreign companies. The website servers and the database are located in the European Union (Frankfurt, Germany). These providers may also process some of the data outside the European Union, including in the USA. We use providers that apply safeguards: standard contractual clauses and encryption.
 
 ## 5. How long we keep data
 
@@ -357,16 +354,16 @@ We do not sell your data or share it for advertising. We may share data with the
 |---|---|
 | Files of **unpaid** orders | deleted automatically after **6 months** |
 | Files of orders without an account (no email given) | deleted automatically **6 months** after the order was placed, once it has been delivered or cancelled |
-| Files of paid orders | in your account, for repeat orders, until you delete them or close your account [TO CONFIRM: maximum period, e.g. 3 years from the last order] |
-| Customer account | until you ask us to delete it [TO CONFIRM: or deletion after X years of inactivity] |
-| Orders and accounting documents (invoices, payments) | the period required by accounting and tax law [TO CONFIRM: e.g. 5 years under Accounting Law no. 287/2017] |
-| Correspondence about complaints | [TO CONFIRM: 3 years, the general limitation period] |
-| «For companies» requests (contact details, request details, attached files, message) | as long as needed for the quote and the business relationship with your company [TO CONFIRM: maximum period, e.g. 3 years from the last contact]; at your request we delete them earlier, except data the law requires us to keep |
+| Files of paid orders | in your account, for repeat orders, until you delete them or close your account |
+| Customer account | until you ask us to delete it |
+| Orders and accounting documents (invoices, payments) | the period required by accounting and tax law |
+| Correspondence about complaints | as long as needed to resolve the complaint and protect legal rights, within the limitation period set by law |
+| «For companies» requests (contact details, request details, attached files, message) | as long as needed for the quote and the business relationship with your company; at your request we delete them earlier, except data the law requires us to keep |
 | IP address and browser type (user agent) of «For companies» requests | erased automatically after **12 months** |
 | «My details» in the Studio | in the browser, until you delete them; in the account, until you delete them or close the account |
 | Files uploaded through the studio form (print.anvi.md) | deleted automatically **6 months** after upload |
-| Orders from the studio form (phone, note, file names, history, time and version of consent) | in the order history, for contact, repeat orders and accounting [TO CONFIRM: maximum period] |
-| Technical server logs | [TO CONFIRM: up to 30 days, according to the providers' settings] |
+| Orders from the studio form (phone, note, file names, history, time and version of consent) | in the order history, for contact, repeat orders and accounting |
+| Technical server logs | a limited time, according to the hosting providers' settings |
 
 When the period ends, the data is deleted or anonymised.
 
@@ -405,12 +402,12 @@ You can delete uploaded files yourself from your customer account.
 
 You can delete «My details» in the Studio yourself: empty the fields and remove the logo in the «My details» panel, then press «Save» (they are deleted from the browser and, if you are signed in, from the account), or clear the site's data in your browser. You can also ask us to delete them from the account. To have a «For companies» request deleted, write to us and we will delete it, except data the law requires us to keep.
 
-**How:** write to us at anvi.studio.md@gmail.com or come to the studio, str. Alba-Iulia 77/18, Chișinău. We may ask you to confirm your identity, for example with a reply from the account's email. We reply within [TO CONFIRM: 15 days / 30 days, the legal time limit] at the latest.
+**How:** write to us at anvi.studio.md@gmail.com or come to the studio, str. Alba-Iulia 77/18, Chișinău. We may ask you to confirm your identity, for example with a reply from the account's email. We reply within **one month** of receiving your request at the latest.
 
 ## 8. Supervisory authority
 
 **National Center for Personal Data Protection (CNPDCP)**
-str. Serghei Lazo 48, Chișinău [TO CONFIRM: current address] · datepersonale.md
+str. Serghei Lazo 48, Chișinău · datepersonale.md
 
 ## 9. Security
 
@@ -418,7 +415,7 @@ We use an encrypted connection (HTTPS) and give access to data only to staff who
 
 ## 10. Children
 
-The shop is not intended for persons under [TO CONFIRM: 18 / 16 years of age]. We do not knowingly collect children's data.
+You can order from **18 years of age**. Younger persons may order only with the consent of a parent or guardian. We do not knowingly collect children's data.
 
 ## 11. Changes
 

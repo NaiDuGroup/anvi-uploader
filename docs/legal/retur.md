@@ -1,23 +1,23 @@
-> **Черновик, подготовлен Claude, требует проверки юристом/владельцем.**
-> Все места с пометкой [DE CONFIRMAT: …] / [ПОДТВЕРДИТЬ: …] нужно проверить или заполнить.
+> Тексты опубликованы на anvi.md. Юрист их ещё не проверял: вопросы к нему собраны в `README.md`.
+> После правки запустить `node scripts/build-shop-legal.mjs` и обновить дату вступления в силу.
 
 ---
 
 # Politica de retur și reclamații
 
-*Versiune în vigoare din: 13.12.2026*
+*Versiune în vigoare din: 28.12.2026*
 
 Această politică face parte din Termenii și condițiile de vânzare ai magazinului https://anvi.md (ANVI-STUDIO GROUP SRL, IDNO 1023600000396).
 
 ## 1. Produsele personalizate nu pot fi returnate la simpla dorință
 
-Toate produsele noastre (carnete, pixuri, căni, tricouri, chipiuri etc. cu imprimare) sunt **realizate după specificațiile Clientului**: cu imaginea, logoul sau textul trimis de el. De aceea, conform legislației Republicii Moldova privind contractele la distanță (Codul civil și Legea nr. 105/2003 privind protecția consumatorilor), **dreptul de retragere de 14 zile nu se aplică acestor produse** [DE CONFIRMAT: juristul să verifice trimiterea exactă la articolul din Codul civil privind excepțiile de la dreptul de retragere].
+Toate produsele noastre (carnete, pixuri, căni, tricouri, chipiuri etc. cu imprimare) sunt **realizate după specificațiile Clientului**: cu imaginea, logoul sau textul trimis de el. De aceea, conform legislației Republicii Moldova privind contractele la distanță (Codul civil și Legea nr. 105/2003 privind protecția consumatorilor), **dreptul de retragere de 14 zile nu se aplică acestor produse**.
 
 Asta înseamnă că nu putem primi înapoi sau schimba un produs personalizat fără defect, de exemplu dacă v-ați răzgândit, nu vă mai place designul sau ați ales o mărime greșită.
 
 **Drepturile dvs. pentru produsele cu defecte rămân în vigoare** (vezi p. 3–4).
 
-**Anularea înainte de producție.** Dacă vreți să anulați comanda, scrieți-ne cât mai repede. Dacă producția nu a început, restituim integral banii. Dacă producția a început, restituirea nu mai este posibilă [DE CONFIRMAT: dacă se acceptă anularea înainte de producție].
+**Anularea înainte de producție.** Dacă vreți să anulați comanda, scrieți-ne cât mai repede. Dacă producția nu a început, restituim integral banii. Dacă producția a început, restituirea nu mai este posibilă.
 
 ## 2. Produse nepersonalizate
 
@@ -25,13 +25,13 @@ Dacă vom vinde vreodată produse fără imprimare personalizată (de ex. produs
 
 - Anunțați-ne în scris (e-mail sau mesaj) în acest termen.
 - Returnați produsul nefolosit, în ambalajul original, în 14 zile de la anunț.
-- Costul transportului de retur îl suportă Clientul [DE CONFIRMAT: cine suportă costul returului].
+- Costul transportului de retur îl suportă Clientul.
 - Restituim suma plătită, inclusiv livrarea standard inițială, în cel mult 14 zile de la primirea anunțului. Putem amâna restituirea până primim produsul înapoi.
 
 ## 3. Cum faceți o reclamație
 
 **Ce este defect din vina noastră:**
-- imprimare defectuoasă: pete, dungi, culori care diferă vizibil de fișier, imprimare decalată peste toleranță [DE CONFIRMAT: toleranța, de ex. ±3 mm], desprindere;
+- imprimare defectuoasă: pete, dungi, culori care diferă vizibil de fișier, imprimare decalată cu mai mult de 3 mm, desprindere;
 - produs deteriorat (spart, zgâriat, rupt) la primire;
 - alt produs, altă mărime sau altă culoare decât cea comandată;
 - cantitate lipsă;
@@ -69,7 +69,7 @@ Dacă produsul defect trebuie returnat, costul îl suportăm noi.
 
 1. Banii se restituie **prin metoda cu care ați plătit**: la plata online — prin Paynet, pe același card; la plata în numerar — în numerar la studio sau, de comun acord, prin transfer bancar.
 2. Inițiem restituirea în cel mult **14 zile calendaristice** de la depunerea reclamației sau a cererii de anulare.
-3. Timpul până când banii apar pe card depinde de banca dvs. [DE CONFIRMAT: de obicei 3–10 zile lucrătoare, verificați cu Paynet].
+3. Timpul până când banii apar pe card depinde de banca dvs..
 4. Pentru plata făcută online nu restituim bani în numerar.
 
 ## 6. Contact
@@ -82,19 +82,19 @@ Dacă nu suntem de acord cu reclamația dvs., vă puteți adresa **Inspectoratul
 
 # Возврат и претензии
 
-*Действует с: 13.12.2026*
+*Действует с: 28.12.2026*
 
 Эта политика — часть Условий продажи интернет-магазина https://anvi.md (ANVI-STUDIO GROUP SRL, IDNO 1023600000396).
 
 ## 1. Персонализированные товары нельзя вернуть просто так
 
-Все наши товары с печатью (блокноты, ручки, кружки, футболки, кепки и т. п.) **изготавливаются по спецификации Клиента**: с его изображением, логотипом или текстом. Поэтому по законодательству Республики Молдова о дистанционных договорах (Гражданский кодекс и Закон № 105/2003 о защите прав потребителей) **право отказа от покупки в течение 14 дней на эти товары не распространяется** [ПОДТВЕРДИТЬ: юристу проверить точную ссылку на статью ГК об исключениях из права отказа].
+Все наши товары с печатью (блокноты, ручки, кружки, футболки, кепки и т. п.) **изготавливаются по спецификации Клиента**: с его изображением, логотипом или текстом. Поэтому по законодательству Республики Молдова о дистанционных договорах (Гражданский кодекс и Закон № 105/2003 о защите прав потребителей) **право отказа от покупки в течение 14 дней на эти товары не распространяется**.
 
 Поэтому мы не принимаем обратно и не обмениваем персонализированный товар без дефекта. Например, если вы передумали, вам разонравился дизайн или вы выбрали не тот размер.
 
 **Ваши права при дефектах товара сохраняются** (см. п. 3–4).
 
-**Отмена до производства.** Если хотите отменить заказ, напишите нам как можно скорее. Если производство ещё не началось, мы полностью вернём деньги. После начала производства деньги не возвращаются [ПОДТВЕРДИТЬ: принимается ли отмена до начала производства].
+**Отмена до производства.** Если хотите отменить заказ, напишите нам как можно скорее. Если производство ещё не началось, мы полностью вернём деньги. После начала производства деньги не возвращаются.
 
 ## 2. Неперсонализированные товары
 
@@ -102,7 +102,7 @@ Dacă nu suntem de acord cu reclamația dvs., vă puteți adresa **Inspectoratul
 
 - Сообщите нам письменно (e-mail или сообщение) в этот срок.
 - Верните товар неиспользованным, в оригинальной упаковке, в течение 14 дней после сообщения.
-- Обратную доставку оплачивает Клиент [ПОДТВЕРДИТЬ: кто платит за обратную доставку].
+- Обратную доставку оплачивает Клиент.
 - Мы вернём уплаченную сумму, включая первоначальную стандартную доставку, не позже 14 дней после вашего сообщения. Мы можем подождать с возвратом, пока не получим товар обратно.
 
 ## 3. Как подать претензию
@@ -111,7 +111,7 @@ Dacă nu suntem de acord cu reclamația dvs., vă puteți adresa **Inspectoratul
 - брак печати:
   - пятна, полосы;
   - цвета заметно отличаются от файла;
-  - смещение больше допуска [ПОДТВЕРДИТЬ: допуск, например ±3 мм];
+  - смещение больше 3 мм;
   - печать отслаивается;
 - товар повреждён (разбит, поцарапан, порван) при получении;
 - не тот товар, размер или цвет;
@@ -150,7 +150,7 @@ Dacă nu suntem de acord cu reclamația dvs., vă puteți adresa **Inspectoratul
 
 1. Деньги возвращаются **тем же способом, которым вы платили**: при оплате онлайн — через Paynet на ту же карту; при оплате наличными — наличными в студии или, по договорённости, банковским переводом.
 2. Мы оформляем возврат не позже чем через **14 календарных дней** после вашей претензии или просьбы об отмене.
-3. Когда деньги появятся на карте, зависит от вашего банка [ПОДТВЕРДИТЬ: обычно 3–10 рабочих дней, уточнить у Paynet].
+3. Когда деньги появятся на карте, зависит от вашего банка.
 4. Если вы платили онлайн, наличными деньги не возвращаются.
 
 ## 6. Контакты
@@ -163,19 +163,19 @@ ANVI-STUDIO GROUP SRL · ул. Алба-Юлия 77/18, Кишинёв · +373 7
 
 # Returns and complaints policy
 
-*In force from: 13 December 2026*
+*In force from: 28 December 2026*
 
 This policy is part of the Terms and conditions of sale of the shop https://anvi.md (ANVI-STUDIO GROUP SRL, IDNO 1023600000396).
 
 ## 1. Personalised products cannot be returned simply because you changed your mind
 
-All our products (notebooks, pens, mugs, T-shirts, caps etc. with printing) are **made to the Customer's specifications**: with the image, logo or text they sent. That is why, under the law of the Republic of Moldova on distance contracts (the Civil Code and Law no. 105/2003 on consumer protection), **the 14-day right of withdrawal does not apply to these products** [TO CONFIRM: the lawyer to check the exact reference to the Civil Code article on exceptions to the right of withdrawal].
+All our products (notebooks, pens, mugs, T-shirts, caps etc. with printing) are **made to the Customer's specifications**: with the image, logo or text they sent. That is why, under the law of the Republic of Moldova on distance contracts (the Civil Code and Law no. 105/2003 on consumer protection), **the 14-day right of withdrawal does not apply to these products**.
 
 This means we cannot take back or exchange a personalised product that is not defective, for example if you changed your mind, no longer like the design or chose the wrong size.
 
 **Your rights for defective products still apply** (see clauses 3–4).
 
-**Cancelling before production.** If you want to cancel your order, write to us as soon as possible. If production has not started, we refund the full amount. Once production has started, a refund is no longer possible [TO CONFIRM: whether cancellation before production is accepted].
+**Cancelling before production.** If you want to cancel your order, write to us as soon as possible. If production has not started, we refund the full amount. Once production has started, a refund is no longer possible.
 
 ## 2. Non-personalised products
 
@@ -183,13 +183,13 @@ If we ever sell products without personalised printing (e.g. ready-made products
 
 - Notify us in writing (email or message) within this period.
 - Return the product unused, in its original packaging, within 14 days of your notice.
-- The cost of return shipping is paid by the Customer [TO CONFIRM: who pays for the return].
+- The cost of return shipping is paid by the Customer.
 - We refund the amount paid, including the original standard delivery, within 14 days of receiving your notice at the latest. We may delay the refund until we receive the product back.
 
 ## 3. How to make a complaint
 
 **What counts as a defect on our side:**
-- faulty printing: stains, streaks, colours visibly different from the file, print offset beyond the tolerance [TO CONFIRM: tolerance, e.g. ±3 mm], peeling;
+- faulty printing: stains, streaks, colours visibly different from the file, print offset by more than 3 mm, peeling;
 - product damaged (broken, scratched, torn) on receipt;
 - a different product, size or colour from the one ordered;
 - missing quantity;
@@ -227,7 +227,7 @@ If the defective product has to be returned, we pay for it.
 
 1. Money is refunded **by the method you paid with**: for online payment, through Paynet to the same card; for cash, in cash at the studio or, if agreed, by bank transfer.
 2. We start the refund within **14 calendar days** at the latest of your complaint or cancellation request.
-3. How long it takes for the money to appear on your card depends on your bank [TO CONFIRM: usually 3–10 working days, check with Paynet].
+3. How long it takes for the money to appear on your card depends on your bank.
 4. Online payments are not refunded in cash.
 
 ## 6. Contact

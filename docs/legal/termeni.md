@@ -1,11 +1,11 @@
-> **Черновик, подготовлен Claude, требует проверки юристом/владельцем.**
-> Все места с пометкой [DE CONFIRMAT: …] / [ПОДТВЕРДИТЬ: …] нужно проверить или заполнить. Номера статей законов указаны «в духе закона» и требуют проверки юристом.
+> Тексты опубликованы на anvi.md. Юрист их ещё не проверял: вопросы к нему собраны в `README.md`.
+> После правки запустить `node scripts/build-shop-legal.mjs` и обновить дату вступления в силу.
 
 ---
 
 # Termeni și condiții de vânzare
 
-*Versiune în vigoare din: 13.12.2026*
+*Versiune în vigoare din: 28.12.2026*
 
 ## 1. Vânzătorul
 
@@ -55,7 +55,7 @@ Aveți dreptul să returnați sau să reclamați produsele în condițiile [Poli
 
 1. Termenul de producție este de obicei **1–2 zile lucrătoare** de la confirmarea plății online sau, la plata la primire, de la plasarea comenzii. Pentru unele produse sau cantități mari termenul poate fi mai lung și îl indicăm la comandă.
 2. Dacă fișierul are probleme tehnice (rezoluție mică, proporții greșite, dimensiune nepotrivită), vă putem contacta înainte de imprimare. Timpul de așteptare a răspunsului dvs. nu intră în termenul de producție.
-3. Nu trimitem o machetă spre aprobare pentru fiecare comandă, decât dacă este indicat la produs [DE CONFIRMAT: dacă se trimite machetă/previzualizare spre aprobare].
+3. Nu trimitem o machetă spre aprobare pentru fiecare comandă, decât dacă este indicat la produs.
 
 ## 7. Livrarea și transferul riscului
 
@@ -63,13 +63,13 @@ Aveți dreptul să returnați sau să reclamați produsele în condițiile [Poli
 |---|---|---|
 | Ridicare de la studio, str. Alba-Iulia 77/18, Chișinău | gratuit | când comanda e gata. Vă anunțăm. |
 | Curier în Chișinău (EVS) | 45 lei | de obicei următoarea zi lucrătoare după producție |
-| Livrare în toată Moldova (EVS) | 60 lei (70 lei în sezonul aglomerat [DE CONFIRMAT: perioada sezonului]) | [DE CONFIRMAT: 1–3 zile lucrătoare] |
+| Livrare în toată Moldova (EVS) | 60 lei | de obicei 1–3 zile lucrătoare după producție |
 
 1. În Chișinău comanda poate fi livrată uneori de angajații noștri, la același preț.
 2. Termenele de livrare sunt orientative. Nu răspundem de întârzierile serviciului de curierat, dar vă ajutăm să le rezolvați.
 3. Clientul indică o adresă și un telefon corecte. Dacă livrarea eșuează din cauza datelor greșite sau a lipsei Clientului, o nouă livrare se poate achita separat.
 4. **Riscul pierderii sau deteriorării produselor trece la Client în momentul în care Clientul (sau persoana indicată de el) primește coletul.** Până atunci riscul este al nostru.
-5. Comenzile gata și neridicate de la studio sunt păstrate [DE CONFIRMAT: 30 de zile]. După acest termen vă contactăm.
+5. Comenzile gata și neridicate de la studio sunt păstrate **30 de zile**. După acest termen vă contactăm.
 
 ## 8. Recepția comenzii și reclamațiile
 
@@ -91,7 +91,7 @@ Aveți dreptul să returnați sau să reclamați produsele în condițiile [Poli
 
 1. Răspundem pentru calitatea imprimării și a produsului conform legii.
 2. Răspunderea noastră pentru o comandă se limitează la refacerea produsului sau restituirea sumei plătite pentru produsul respectiv, inclusiv livrarea, în măsura permisă de lege.
-3. Nu răspundem pentru: greșelile din fișierul Clientului, mici diferențe de culoare față de ecran, mici abateri de poziție a imprimării în limitele tehnologiei [DE CONFIRMAT: toleranța de poziționare, de ex. ±3 mm], uzura normală, folosirea greșită (de ex. spălare contrar instrucțiunilor de îngrijire, cuptor cu microunde pentru căni nepotrivite), întârzieri cauzate de forță majoră.
+3. Nu răspundem pentru: greșelile din fișierul Clientului, mici diferențe de culoare față de ecran, mici abateri de poziție a imprimării în limitele tehnologiei (până la ±3 mm), uzura normală, folosirea greșită (de ex. spălare contrar instrucțiunilor de îngrijire, cuptor cu microunde pentru căni nepotrivite), întârzieri cauzate de forță majoră.
 4. Aceste limitări nu se aplică dacă legea le interzice, de exemplu în caz de intenție sau culpă gravă, și nu reduc drepturile consumatorului prevăzute de Legea nr. 105/2003.
 
 ## 11. Soluționarea litigiilor
@@ -109,7 +109,7 @@ Putem modifica acești Termeni. Versiunea nouă se publică pe site cu data intr
 
 # Условия продажи
 
-*Действуют с: 13.12.2026*
+*Действуют с: 28.12.2026*
 
 ## 1. Продавец
 
@@ -165,7 +165,7 @@ Putem modifica acești Termeni. Versiunea nouă se publică pe site cu data intr
 
 1. Обычный срок производства **1–2 рабочих дня** с момента подтверждения онлайн-оплаты или, при оплате при получении, с момента оформления заказа. Для некоторых товаров и больших тиражей срок может быть больше. Мы укажем его при заказе.
 2. Если с файлом есть технические проблемы (низкое разрешение, неверные пропорции, неподходящий размер), мы можем связаться с вами до печати. Пока мы ждём вашего ответа, срок производства не идёт.
-3. Макет на согласование для каждого заказа не отправляется, если это не указано у товара [ПОДТВЕРДИТЬ: отправляется ли макет/превью на согласование].
+3. Макет на согласование для каждого заказа не отправляется, если это не указано у товара.
 
 ## 7. Доставка и переход риска
 
@@ -173,13 +173,13 @@ Putem modifica acești Termeni. Versiunea nouă se publică pe site cu data intr
 |---|---|---|
 | Самовывоз из студии, ул. Алба-Юлия 77/18, Кишинёв | бесплатно | когда заказ готов. Мы сообщим. |
 | Курьер по Кишинёву (EVS) | 45 лей | обычно на следующий рабочий день после производства |
-| Доставка по всей Молдове (EVS) | 60 лей (70 лей в высокий сезон [ПОДТВЕРДИТЬ: период сезона]) | [ПОДТВЕРДИТЬ: 1–3 рабочих дня] |
+| Доставка по всей Молдове (EVS) | 60 лей | обычно 1–3 рабочих дня после производства |
 
 1. По Кишинёву заказ иногда привозят наши сотрудники. Цена доставки та же.
 2. Сроки доставки ориентировочные. За задержки курьерской службы мы не отвечаем, но поможем их решить.
 3. Клиент указывает правильный адрес и телефон. Если доставка не удалась из-за неверных данных или отсутствия Клиента, повторную доставку может понадобиться оплатить отдельно.
 4. **Риск потери или повреждения товара переходит к Клиенту, когда Клиент (или указанный им человек) получает посылку.** До этого момента риск несём мы.
-5. Готовые заказы для самовывоза хранятся в студии [ПОДТВЕРДИТЬ: 30 дней]. После этого мы свяжемся с вами.
+5. Готовые заказы для самовывоза хранятся в студии **30 дней**. После этого мы свяжемся с вами.
 
 ## 8. Приёмка заказа и претензии
 
@@ -211,7 +211,7 @@ Putem modifica acești Termeni. Versiunea nouă se publică pe site cu data intr
 3. Мы не отвечаем за:
    - ошибки в файле Клиента;
    - небольшую разницу цвета с экраном;
-   - небольшое смещение печати в пределах технологии [ПОДТВЕРДИТЬ: допуск по положению, например ±3 мм];
+   - небольшое смещение печати в пределах технологии (до ±3 мм);
    - обычный износ;
    - неправильное использование, например стирку не по инструкции или микроволновку для неподходящих кружек;
    - задержки из-за форс-мажора.
@@ -232,7 +232,7 @@ Putem modifica acești Termeni. Versiunea nouă se publică pe site cu data intr
 
 # Terms and conditions of sale
 
-*In force from: 13 December 2026*
+*In force from: 28 December 2026*
 
 ## 1. The seller
 
@@ -282,7 +282,7 @@ You may return or claim products under the [Returns and complaints policy](https
 
 1. Production usually takes **1–2 working days** from confirmation of the online payment or, with payment on receipt, from placing the order. For some products or large quantities it may take longer, and we state this when you order.
 2. If the file has technical problems (low resolution, wrong proportions, unsuitable size), we may contact you before printing. The time spent waiting for your reply is not counted in the production time.
-3. We do not send a layout for approval for every order, unless the product page says so [TO CONFIRM: whether a layout/preview is sent for approval].
+3. We do not send a layout for approval for every order, unless the product page says so.
 
 ## 7. Delivery and transfer of risk
 
@@ -290,13 +290,13 @@ You may return or claim products under the [Returns and complaints policy](https
 |---|---|---|
 | Pickup from the studio, str. Alba-Iulia 77/18, Chișinău | free | when the order is ready. We will let you know. |
 | Courier in Chișinău (EVS) | 45 lei | usually the next working day after production |
-| Delivery anywhere in Moldova (EVS) | 60 lei (70 lei in the busy season [TO CONFIRM: season period]) | [TO CONFIRM: 1–3 working days] |
+| Delivery anywhere in Moldova (EVS) | 60 lei | usually 1–3 working days after production |
 
 1. In Chișinău, an order may sometimes be delivered by our own staff, at the same price.
 2. Delivery times are indicative. We are not liable for delays by the courier service, but we will help you sort them out.
 3. The Customer gives a correct address and phone number. If delivery fails because of wrong details or because the Customer is absent, a new delivery may be charged separately.
 4. **The risk of loss of or damage to the products passes to the Customer when the Customer (or a person they name) receives the parcel.** Until then the risk is ours.
-5. Finished orders not collected from the studio are kept for [TO CONFIRM: 30 days]. After that we will contact you.
+5. Finished orders not collected from the studio are kept for **30 days**. After that we will contact you.
 
 ## 8. Receiving the order and complaints
 
@@ -318,7 +318,7 @@ You may return or claim products under the [Returns and complaints policy](https
 
 1. We are liable for the quality of the printing and of the product as provided by law.
 2. Our liability for an order is limited to remaking the product or refunding the amount paid for that product, including delivery, to the extent permitted by law.
-3. We are not liable for: mistakes in the Customer's file, small colour differences compared with the screen, small deviations in print position within the limits of the technology [TO CONFIRM: positioning tolerance, e.g. ±3 mm], normal wear, misuse (e.g. washing contrary to the care instructions, using unsuitable mugs in a microwave), delays caused by force majeure.
+3. We are not liable for: mistakes in the Customer's file, small colour differences compared with the screen, small deviations in print position within the limits of the technology (up to ±3 mm), normal wear, misuse (e.g. washing contrary to the care instructions, using unsuitable mugs in a microwave), delays caused by force majeure.
 4. These limitations do not apply where the law prohibits them, for example in the case of intent or gross negligence, and they do not reduce the consumer rights provided by Law no. 105/2003.
 
 ## 11. Dispute resolution

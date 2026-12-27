@@ -104,25 +104,25 @@ describe("English metadata", () => {
 describe("English legal pages", () => {
   const DOCS: ShopLegalDoc[] = ["termeni", "retur", "confidentialitate"];
 
-  it("have their own English text with [TO CONFIRM: …] placeholders", () => {
+  it("have their own English text and no unfinished marks in any language", () => {
     for (const doc of DOCS) {
       const t = SHOP_LEGAL_TEXTS[doc]!;
       expect(t.en, doc).not.toBe(t.ro);
       expect(t.en, doc).toMatch(/^# /);
-      expect(t.en, doc).toContain("[TO CONFIRM:");
-      expect(t.en, doc).not.toContain("DE CONFIRMAT");
-      expect(t.en, doc).not.toContain("ПОДТВЕРДИТЬ");
+      for (const lang of ["ro", "ru", "en"] as const) {
+        expect(t[lang], `${doc} ${lang}`).not.toMatch(/DE CONFIRMAT|ПОДТВЕРДИТЬ|TO CONFIRM/);
+      }
       // Same number of sections as the Romanian original.
       const h2 = (s: string) => s.split("\n").filter((l) => l.startsWith("## ")).length;
       expect(h2(t.en), doc).toBe(h2(t.ro));
     }
   });
 
-  it("render with the translated draft banner", () => {
+  it("render the English text without a draft banner", () => {
     const html = renderToStaticMarkup(createElement(LegalPage, { doc: "termeni", lang: "en" }));
-    expect(html).toContain("Text pending approval");
+    expect(html).not.toContain('role="note"');
     expect(html).toContain("Terms and conditions of sale");
-    expect(html).toContain("In force from: 13 December 2026");
+    expect(html).toContain("In force from:");
     expect(html).not.toContain("Termeni și condiții");
   });
 });
