@@ -1710,6 +1710,9 @@ model AccountingSettings {
   /// «До начала учёта склада»: open purchase invoices issued before this day are set aside
   /// (lines ignored with `auto_ignored_by = cutoff`, restorable). null = not set.
   stockStartDate          DateTime? @map("stock_start_date") @db.Date
+  /// «Из Telegram»: questions about new purchase invoices start here (set on the first configured
+  /// run, so older invoices are never asked). null = not started yet.
+  telegramAsksSince       DateTime? @map("telegram_asks_since")
   createdAt               DateTime  @default(now()) @map("created_at")
   updatedAt               DateTime  @updatedAt @map("updated_at")
 
@@ -2057,47 +2060,47 @@ model ReconciliationAuditLog {
 /// Incoming fiscal invoice from e-Factura where ANVI is the buyer (supplier purchases).
 /// Kept apart from `FiscalInvoice` (our receivables) so reconciliation is unaffected.
 model PurchaseInvoice {
-  id                    String    @id @default(uuid())
-  seria                 String
-  number                String
-  eFacturaStatus        Int       @map("efactura_status")
-  supplierIdno          String?   @map("supplier_idno")
-  supplierName          String?   @map("supplier_name")
-  issueDate             DateTime? @map("issue_date")
-  deliveryDate          DateTime? @map("delivery_date")
-  totalExVat            Decimal?  @map("total_ex_vat") @db.Decimal(14, 2)
-  vatAmount             Decimal?  @map("vat_amount") @db.Decimal(14, 2)
-  totalAmount           Decimal?  @map("total_amount") @db.Decimal(14, 2)
+  id                      String    @id @default(uuid())
+  seria                   String
+  number                  String
+  eFacturaStatus          Int       @map("efactura_status")
+  supplierIdno            String?   @map("supplier_idno")
+  supplierName            String?   @map("supplier_name")
+  issueDate               DateTime? @map("issue_date")
+  deliveryDate            DateTime? @map("delivery_date")
+  totalExVat              Decimal?  @map("total_ex_vat") @db.Decimal(14, 2)
+  vatAmount               Decimal?  @map("vat_amount") @db.Decimal(14, 2)
+  totalAmount             Decimal?  @map("total_amount") @db.Decimal(14, 2)
   /// new | needs_review | partially_posted | posted | ignored
-  status                String    @default("new")
+  status                  String    @default("new")
   /// Imported by the history backfill (issued before the normal sync window).
   /// Totals only: no lines, never enters the stock review / auto-post flow.
-  historical            Boolean   @default(false)
-  rawXml                String?   @map("raw_xml") @db.Text
-  detailsFetchedAt      DateTime? @map("details_fetched_at")
+  historical              Boolean   @default(false)
+  rawXml                  String?   @map("raw_xml") @db.Text
+  detailsFetchedAt        DateTime? @map("details_fetched_at")
   /// Fiscal receipt reference from the XML ("B/f 0013 din 09.07.2026 (card)"):
   /// we paid at the counter, so no bank transfer exists.
-  receiptRef            String?   @map("receipt_ref")
+  receiptRef              String?   @map("receipt_ref")
   /// "card" | "cash" | null (receipt without a method marker).
-  receiptMethod         String?   @map("receipt_method")
+  receiptMethod           String?   @map("receipt_method")
   /// Set when the invoice was settled by a fiscal receipt (B/f).
-  receiptSettledAt      DateTime? @map("receipt_settled_at")
+  receiptSettledAt        DateTime? @map("receipt_settled_at")
   /// When the stored XML was last checked for a receipt reference.
-  receiptCheckedAt      DateTime? @map("receipt_checked_at")
+  receiptCheckedAt        DateTime? @map("receipt_checked_at")
   /// «Оплачено наличными» (set by hand): paid in cash at the supplier — from the till or the
   /// owner's pocket. Counts as fully paid everywhere in «Взаиморасчёты»; null = not marked.
-  cashPaidAt            DateTime? @map("cash_paid_at")
+  cashPaidAt              DateTime? @map("cash_paid_at")
   /// till | owner | unknown (the accountant clarifies).
-  cashSource            String?   @map("cash_source")
-  cashNote              String?   @map("cash_note")
-  cashMarkedById        String?   @map("cash_marked_by_id")
-  cashMarkedByName      String?   @map("cash_marked_by_name")
-  cashMarkedAt          DateTime? @map("cash_marked_at")
+  cashSource              String?   @map("cash_source")
+  cashNote                String?   @map("cash_note")
+  cashMarkedById          String?   @map("cash_marked_by_id")
+  cashMarkedByName        String?   @map("cash_marked_by_name")
+  cashMarkedAt            DateTime? @map("cash_marked_at")
   /// Expense category key (`src/lib/purchasing/expenseCategories.ts`); null = not set
   /// (an invoice with lines posted to stock then counts as «materials»).
-  expenseCategory       String?   @map("expense_category")
+  expenseCategory         String?   @map("expense_category")
   /// rule | manual: who set `expenseCategory` (a supplier rule only rewrites its own).
-  expenseCategorySource String?   @map("expense_category_source")
+  expenseCategorySource   String?   @map("expense_category_source")
   /// efactura (default: discovered by the e-Factura sync) | paper («Бумажная накладная»: entered by
   /// hand from photos of a paper invoice, `src/lib/purchasing/paperInvoices.ts`).
   /// A paper row is stored with `eFacturaStatus = 3` (ACCEPTED_BUYER, see PAPER_EFACTURA_STATUS) so
@@ -2107,23 +2110,27 @@ model PurchaseInvoice {
   /// totals only, like `historical` ones: `historical = true`, `detailsFetchedAt` set, no rawXml,
   /// no lines (never fetched, never in the stock review). The e-Factura sync / backfill never
   /// update, overwrite or delete them.
-  source                String    @default("efactura")
+  source                  String    @default("efactura")
   /// Paper: storage keys of the photos / scans (uploads bucket, `paper-invoices/<idno>/…`, never expires).
-  paperPhotoKeys        String[]  @default([]) @map("paper_photo_keys")
-  paperNote             String?   @map("paper_note")
+  paperPhotoKeys          String[]  @default([]) @map("paper_photo_keys")
+  paperNote               String?   @map("paper_note")
   /// Paper: how VAT was entered — "20" | "8" | "0" | "none" (без НДС) | "amount" (typed sum).
-  paperVatMode          String?   @map("paper_vat_mode")
-  enteredById           String?   @map("entered_by_id")
-  enteredByName         String?   @map("entered_by_name")
-  enteredAt             DateTime? @map("entered_at")
+  paperVatMode            String?   @map("paper_vat_mode")
+  enteredById             String?   @map("entered_by_id")
+  enteredByName           String?   @map("entered_by_name")
+  enteredAt               DateTime? @map("entered_at")
   /// Paper: checked by a person. Staff entry in the admin sets it at once; a future Telegram bot
   /// entry leaves it null («на проверке») until a super admin presses «Верно».
-  reviewedAt            DateTime? @map("reviewed_at")
-  reviewedById          String?   @map("reviewed_by_id")
-  reviewedByName        String?   @map("reviewed_by_name")
-  lastSyncedAt          DateTime  @default(now()) @map("last_synced_at")
-  createdAt             DateTime  @default(now()) @map("created_at")
-  updatedAt             DateTime  @updatedAt @map("updated_at")
+  reviewedAt              DateTime? @map("reviewed_at")
+  reviewedById            String?   @map("reviewed_by_id")
+  reviewedByName          String?   @map("reviewed_by_name")
+  /// «Нужно перечисление» (Telegram bot, after «Верно»): chip «Попросили перечислить» on «К оплате»
+  /// while the invoice is unpaid (derived from the paid state; never cleared).
+  transferRequestedAt     DateTime? @map("transfer_requested_at")
+  transferRequestedByName String?   @map("transfer_requested_by_name")
+  lastSyncedAt            DateTime  @default(now()) @map("last_synced_at")
+  createdAt               DateTime  @default(now()) @map("created_at")
+  updatedAt               DateTime  @updatedAt @map("updated_at")
 
   lines               PurchaseInvoiceLine[]
   paymentAllocations  SupplierPaymentAllocation[]
@@ -3022,10 +3029,26 @@ model TelegramBookEntry {
   createdAt      DateTime  @default(now()) @map("created_at")
   updatedAt      DateTime  @updatedAt @map("updated_at")
   submittedAt    DateTime? @map("submitted_at")
+  /// Bot question (`invoice_ask`): its Telegram message id in the group (edited after the answer).
+  messageId      Int?      @map("message_id")
+  /// Bot question: the purchase invoice asked about (unique — never asked twice; null otherwise).
+  askInvoiceId   String?   @unique @map("ask_invoice_id")
 
   @@index([status, createdAt])
   @@index([telegramUserId, status])
   @@map("telegram_book_entries")
+}
+
+/// «Не спрашивать про поставщиков»: the bot asks no questions about new invoices of these suppliers.
+model TelegramBookSupplierMute {
+  supplierIdno  String   @id @map("supplier_idno")
+  supplierName  String?  @map("supplier_name")
+  /// not_purchase («Это не покупка») | always_transfer («Всегда перечислением»)
+  mode          String
+  createdByName String?  @map("created_by_name")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  @@map("telegram_book_supplier_mutes")
 }
 
 /// Bookkeeping bot webhook dedupe: Telegram `update_id`s already handled (pruned after 7 days).

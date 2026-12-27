@@ -19,18 +19,19 @@
 import { PAPER_MAX_PHOTO_BYTES, paperPhotoContentType } from "@/lib/purchasing/paperInvoiceCore";
 import { bookBotSecret, bookBotToken, bookChatId, bookUsers, secretMatches } from "./config";
 import type { BookTelegramClient } from "./client";
+import { splitOwner, tagButtons } from "./buttons";
 import {
   PHOTO_STEPS,
   step,
   TEXT,
   TEXT_STEPS,
-  type Button,
   type FlowEntry,
   type FlowEvent,
   type FlowLookups,
   type Reply,
 } from "./flow";
 import { addressRu, shortSummaryRu, type TgBotUser, type TgKind } from "./types";
+import { finishAskFromDraft, handleAskPress, parseAskData, reopenAsk, type AskRepo } from "./asks";
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -53,8 +54,8 @@ export interface BookRepo {
   findOpenDraft(telegramUserId: string, chatId: string): Promise<StoredEntry | null>;
   createEntry(e: FlowEntry & { telegramUserId: string; senderName: string; chatId: string }): Promise<StoredEntry>;
   saveEntry(id: string, e: FlowEntry): Promise<void>;
-  /** Draft → pending with the stored photo keys. */
-  submitEntry(id: string, photoKeys: string[], at: Date): Promise<void>;
+  /** Draft → pending (a «🛒 Купил» note: waiting_invoice) with the stored photo keys. */
+  submitEntry(id: string, photoKeys: string[], at: Date, status?: "pending" | "waiting_invoice"): Promise<void>;
 }
 
 export type PhotoTarget = "paper" | "receipt";
@@ -71,6 +72,8 @@ export interface BookHandlerDeps {
   console?: Pick<Console, "error">;
   /** Admin page link for the owner notification. */
   adminUrl?: string;
+  /** The bot questions about new invoices (stage 2); without it their buttons are stale. */
+  asks?: AskRepo;
 }
 
 export interface WebhookResult {
@@ -135,18 +138,7 @@ export function commandName(text: string | undefined): string | null {
   return t.slice(1).split(/[\s@]/)[0]!.toLowerCase() || null;
 }
 
-/** Callback data in the group carries its owner: «k:paper~200». */
-const OWNER_SEP = "~";
-
-export function tagButtons(rows: Button[][] | undefined, ownerId: string): Button[][] | undefined {
-  return rows?.map((row) => row.map((b) => ({ ...b, data: `${b.data}${OWNER_SEP}${ownerId}` })));
-}
-
-export function splitOwner(data: string): { data: string; owner: string | null } {
-  const i = data.lastIndexOf(OWNER_SEP);
-  if (i < 0 || !/^\d{1,20}$/.test(data.slice(i + 1))) return { data, owner: null };
-  return { data: data.slice(0, i), owner: data.slice(i + 1) };
-}
+export { splitOwner, tagButtons } from "./buttons";
 
 /** Several replies in a row → one message in the group (only the last one may have buttons). */
 export function mergeReplies(replies: Reply[]): Reply[] {
@@ -329,6 +321,19 @@ export async function handleBookWebhook(
         }
         data = tagged.data;
       }
+      const askPress = parseAskData(data);
+      if (askPress) {
+        // A bot question about a new invoice: any allowed user of the group may answer.
+        if (!isGroup || !deps.asks) {
+          await client.answerCallback(cb.id, TEXT.staleButton);
+          return { status: 200, body: { ok: true, ignored: "stale_ask" } };
+        }
+        await handleAskPress(
+          { ...askPress, user, chatId: chat.id, messageId: cb.message?.message_id ?? null, callbackId: cb.id },
+          { repo: deps.asks, client, lookups: deps.lookups, now, console: out },
+        );
+        return { status: 200, body: { ok: true } };
+      }
       await client.answerCallback(cb.id);
       if (cb.message) await client.clearButtons(chat.id, cb.message.message_id);
       event = { type: "callback", data };
@@ -347,6 +352,10 @@ export async function handleBookWebhook(
     const ctx = { senderName: user.name, senderIsOwner: user.owner, now, lookups: deps.lookups };
     const result = await step(draft, event, ctx);
 
+    if (draft?.data.askId && result.next?.status === "cancelled" && deps.asks) {
+      // The answer to a bot question was dropped: the question gets its buttons back.
+      await reopenAsk(draft.data.askId, { repo: deps.asks, client }).catch((e) => out.error("[telegram-book] ask not reopened:", e));
+    }
     let saved: StoredEntry | null = draft;
     if (result.next) {
       if (draft) {
@@ -372,9 +381,18 @@ export async function handleBookWebhook(
         ]);
         return { status: 200, body: { ok: false } };
       }
-      await deps.repo.submitEntry(saved.id, keys, now);
+      const isNote = saved.kind === "purchase_note";
+      await deps.repo.submitEntry(saved.id, keys, now, isNote ? "waiting_invoice" : "pending");
+      if (saved.data.askId && deps.asks) {
+        await finishAskFromDraft(saved.data.askId, user, saved.data.paySource, { repo: deps.asks, client }).catch((e) =>
+          out.error("[telegram-book] ask not closed:", e),
+        );
+      }
       const owner = users.find((u) => u.owner);
-      if (isGroup) {
+      if (isNote) {
+        // Not on the review list yet: it waits for the invoice (the bot asks in the group then).
+        await say([{ text: TEXT.noteSaved(saved.data.supplierName ?? saved.data.supplierIdno ?? "", saved.data.paySource) }]);
+      } else if (isGroup) {
         // The owner reads the group: no separate private ping, the admin link goes with the notice.
         const link = owner && owner.id !== user.id && deps.adminUrl ? `\n${deps.adminUrl}` : "";
         await say([{ text: `${TEXT.submitted}${link}` }]);

@@ -1,6 +1,6 @@
 /** «Из Telegram» admin page texts (ru / ro / en). The bot itself talks Russian (`flow.ts`). */
 import type { Locale } from "@/lib/i18n/types";
-import type { TgKind, TgPaySource } from "./types";
+import type { TgKind, TgMuteMode, TgPaySource } from "./types";
 
 export interface TelegramBookLabels {
   title: string;
@@ -83,6 +83,35 @@ export interface TelegramBookLabels {
     groupSteps: string[];
   };
   todayLine: (n: number) => string;
+  /** Stage 2: «🛒 Купил» notes, bot questions, muted suppliers, «Нужно перечисление». */
+  s2: {
+    waitingTitle: string;
+    waitingHint: string;
+    noteLine: (sender: string, when: string) => string;
+    cancelNote: string;
+    cancelNoteTitle: string;
+    cancelNoteText: string;
+    noteCancelled: string;
+    noteLinked: string;
+    asksTitle: string;
+    asksHint: string;
+    askNote: string;
+    askAnswering: (name: string) => string;
+    closeAsk: string;
+    closeAskTitle: string;
+    closeAskText: string;
+    askClosed: string;
+    mutesTitle: string;
+    mutesHint: string;
+    muteMode: Record<TgMuteMode, string>;
+    mutedBy: (name: string | null, when: string) => string;
+    unmute: string;
+    unmuted: string;
+    toPay: string;
+    confirmedBy: (name: string) => string;
+    fromAsk: string;
+    noPhoto: string;
+  };
 }
 
 const RU: TelegramBookLabels = {
@@ -92,7 +121,14 @@ const RU: TelegramBookLabels = {
   pendingEmpty: "Новых записей нет.",
   checkedTitle: "Проверенные (последние 50)",
   checkedEmpty: "Пока ничего не проверено.",
-  kinds: { paper_invoice: "Накладная поставщика", client_paid: "Клиент заплатил", purchase_paid: "Мы оплатили покупку", none: "Запись" },
+  kinds: {
+    paper_invoice: "Накладная поставщика",
+    client_paid: "Клиент заплатил",
+    purchase_paid: "Мы оплатили покупку",
+    purchase_note: "Купил — ждёт фактуру",
+    invoice_ask: "Вопрос бота",
+    none: "Запись",
+  },
   from: (name, when) => `${name} · ${when}`,
   statusConfirmed: (name, when) => `Проверено${name ? `: ${name}` : ""} · ${when}`,
   statusRejected: (name, when) => `Отклонено${name ? `: ${name}` : ""} · ${when}`,
@@ -118,7 +154,7 @@ const RU: TelegramBookLabels = {
     staff: (n) => `своими деньгами: ${n} (фирма должна ему)`,
     card: "картой фирмы",
   },
-  paySource: { firm_card: "карта фирмы", own: "свои деньги", till: "касса" },
+  paySource: { firm_card: "карта фирмы", own: "свои деньги", till: "касса", transfer: "нужно перечисление" },
   method: { cash: "наличными", card: "картой" },
   bonPhoto: "есть фото",
   noBon: "без бона",
@@ -186,6 +222,34 @@ const RU: TelegramBookLabels = {
     ],
   },
   todayLine: (n) => `Из Telegram на проверке: ${n}`,
+  s2: {
+    waitingTitle: "Ждут фактуру",
+    waitingHint: "«🛒 Купил» без фактуры. Когда придёт e-Factura этого поставщика, бот спросит в группе, та ли это покупка.",
+    noteLine: (sender, when) => `${sender} · ${when}`,
+    cancelNote: "Отменить",
+    cancelNoteTitle: "Отменить запись о покупке?",
+    cancelNoteText: "Бот больше не будет предлагать её к новым фактурам. В учёте ничего не меняется.",
+    noteCancelled: "Запись отменена",
+    noteLinked: "Накладная внесена — запись ждёт «Верно»",
+    asksTitle: "Вопросы бота по новым фактурам",
+    asksHint: "Бот спросил в группе и ещё не получил ответа (последние 20).",
+    askNote: "Предложена запись «Купил»",
+    askAnswering: (name) => `Отвечает: ${name}`,
+    closeAsk: "Закрыть",
+    closeAskTitle: "Закрыть вопрос?",
+    closeAskText: "Кнопки в группе пропадут. Фактура останется неоплаченной, как есть.",
+    askClosed: "Вопрос закрыт",
+    mutesTitle: "Не спрашивать про поставщиков",
+    mutesHint: "Про новые фактуры этих поставщиков бот не спрашивает.",
+    muteMode: { not_purchase: "это не покупка", always_transfer: "всегда перечислением" },
+    mutedBy: (name, when) => `${name ?? "—"} · ${when}`,
+    unmute: "Снова спрашивать",
+    unmuted: "Бот снова будет спрашивать",
+    toPay: "К оплате",
+    confirmedBy: (name) => `Подтвердил в группе: ${name}`,
+    fromAsk: "Ответ на вопрос бота о новой фактуре",
+    noPhoto: "без фото",
+  },
 };
 
 const RO: TelegramBookLabels = {
@@ -195,7 +259,14 @@ const RO: TelegramBookLabels = {
   pendingEmpty: "Nu sunt înregistrări noi.",
   checkedTitle: "Verificate (ultimele 50)",
   checkedEmpty: "Încă nimic verificat.",
-  kinds: { paper_invoice: "Factura furnizorului", client_paid: "Clientul a plătit", purchase_paid: "Am plătit o achiziție", none: "Înregistrare" },
+  kinds: {
+    paper_invoice: "Factura furnizorului",
+    client_paid: "Clientul a plătit",
+    purchase_paid: "Am plătit o achiziție",
+    purchase_note: "Am cumpărat — așteaptă factura",
+    invoice_ask: "Întrebarea botului",
+    none: "Înregistrare",
+  },
   from: (name, when) => `${name} · ${when}`,
   statusConfirmed: (name, when) => `Verificat${name ? `: ${name}` : ""} · ${when}`,
   statusRejected: (name, when) => `Respins${name ? `: ${name}` : ""} · ${when}`,
@@ -221,7 +292,7 @@ const RO: TelegramBookLabels = {
     staff: (n) => `banii proprii: ${n} (firma îi datorează)`,
     card: "cu cardul firmei",
   },
-  paySource: { firm_card: "cardul firmei", own: "banii proprii", till: "casa" },
+  paySource: { firm_card: "cardul firmei", own: "banii proprii", till: "casa", transfer: "e nevoie de transfer" },
   method: { cash: "numerar", card: "card" },
   bonPhoto: "are poză",
   noBon: "fără bon",
@@ -289,6 +360,34 @@ const RO: TelegramBookLabels = {
     ],
   },
   todayLine: (n) => `Din Telegram de verificat: ${n}`,
+  s2: {
+    waitingTitle: "Așteaptă factura",
+    waitingHint: "«🛒 Am cumpărat» fără factură. Când vine e-Factura acestui furnizor, botul întreabă în grup dacă e aceeași achiziție.",
+    noteLine: (sender, when) => `${sender} · ${when}`,
+    cancelNote: "Anulează",
+    cancelNoteTitle: "Anulați înregistrarea achiziției?",
+    cancelNoteText: "Botul nu o va mai propune la facturile noi. În evidență nu se schimbă nimic.",
+    noteCancelled: "Înregistrare anulată",
+    noteLinked: "Factura e introdusă — înregistrarea așteaptă «Corect»",
+    asksTitle: "Întrebările botului despre facturi noi",
+    asksHint: "Botul a întrebat în grup și încă nu a primit răspuns (ultimele 20).",
+    askNote: "Propusă înregistrarea «Am cumpărat»",
+    askAnswering: (name) => `Răspunde: ${name}`,
+    closeAsk: "Închide",
+    closeAskTitle: "Închideți întrebarea?",
+    closeAskText: "Butoanele din grup dispar. Factura rămâne neachitată, ca acum.",
+    askClosed: "Întrebare închisă",
+    mutesTitle: "Nu întreba despre furnizori",
+    mutesHint: "Botul nu întreabă despre facturile noi ale acestor furnizori.",
+    muteMode: { not_purchase: "nu e achiziție", always_transfer: "mereu prin transfer" },
+    mutedBy: (name, when) => `${name ?? "—"} · ${when}`,
+    unmute: "Întreabă din nou",
+    unmuted: "Botul va întreba din nou",
+    toPay: "De plătit",
+    confirmedBy: (name) => `Confirmat în grup: ${name}`,
+    fromAsk: "Răspuns la întrebarea botului despre o factură nouă",
+    noPhoto: "fără poză",
+  },
 };
 
 const EN: TelegramBookLabels = {
@@ -298,7 +397,14 @@ const EN: TelegramBookLabels = {
   pendingEmpty: "No new entries.",
   checkedTitle: "Checked (last 50)",
   checkedEmpty: "Nothing checked yet.",
-  kinds: { paper_invoice: "Supplier invoice", client_paid: "Client paid", purchase_paid: "We paid a purchase", none: "Entry" },
+  kinds: {
+    paper_invoice: "Supplier invoice",
+    client_paid: "Client paid",
+    purchase_paid: "We paid a purchase",
+    purchase_note: "Bought — waiting for the invoice",
+    invoice_ask: "Bot question",
+    none: "Entry",
+  },
   from: (name, when) => `${name} · ${when}`,
   statusConfirmed: (name, when) => `Checked${name ? `: ${name}` : ""} · ${when}`,
   statusRejected: (name, when) => `Turned down${name ? `: ${name}` : ""} · ${when}`,
@@ -324,7 +430,7 @@ const EN: TelegramBookLabels = {
     staff: (n) => `own money: ${n} (the company owes them)`,
     card: "company card",
   },
-  paySource: { firm_card: "company card", own: "own money", till: "till" },
+  paySource: { firm_card: "company card", own: "own money", till: "till", transfer: "bank transfer needed" },
   method: { cash: "cash", card: "card" },
   bonPhoto: "photo attached",
   noBon: "no receipt",
@@ -392,6 +498,34 @@ const EN: TelegramBookLabels = {
     ],
   },
   todayLine: (n) => `From Telegram to check: ${n}`,
+  s2: {
+    waitingTitle: "Waiting for the invoice",
+    waitingHint: "«🛒 Bought» without an invoice. When this supplier's e-Factura arrives, the bot asks in the group whether it is this purchase.",
+    noteLine: (sender, when) => `${sender} · ${when}`,
+    cancelNote: "Cancel",
+    cancelNoteTitle: "Cancel the purchase note?",
+    cancelNoteText: "The bot will no longer offer it for new invoices. Nothing changes in the books.",
+    noteCancelled: "Note cancelled",
+    noteLinked: "Invoice entered — the note waits for «Correct»",
+    asksTitle: "Bot questions about new invoices",
+    asksHint: "The bot asked in the group and has no answer yet (last 20).",
+    askNote: "A «Bought» note is offered",
+    askAnswering: (name) => `Answering: ${name}`,
+    closeAsk: "Close",
+    closeAskTitle: "Close the question?",
+    closeAskText: "The buttons in the group disappear. The invoice stays unpaid, as it is.",
+    askClosed: "Question closed",
+    mutesTitle: "Do not ask about suppliers",
+    mutesHint: "The bot does not ask about new invoices of these suppliers.",
+    muteMode: { not_purchase: "not a purchase", always_transfer: "always by transfer" },
+    mutedBy: (name, when) => `${name ?? "—"} · ${when}`,
+    unmute: "Ask again",
+    unmuted: "The bot will ask again",
+    toPay: "To pay",
+    confirmedBy: (name) => `Confirmed in the group: ${name}`,
+    fromAsk: "Answer to the bot's question about a new invoice",
+    noPhoto: "no photo",
+  },
 };
 
 export const TELEGRAM_BOOK_LABELS: Record<Locale, TelegramBookLabels> = { ru: RU, ro: RO, en: EN };

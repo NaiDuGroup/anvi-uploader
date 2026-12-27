@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  attachTransferRequests,
+  transferRequestedInvoices,
   buildPayableSupplier,
   bulkSelectableIds,
   buildPrepaidSupplier,
@@ -298,5 +300,45 @@ describe("bulkSelectableIds (supplier checkbox)", () => {
     // Debt numbers unchanged by the flag.
     expect(s.owed).toBe(50);
     expect(s.invoices.find((i) => i.id === "new")!.toPay).toBe(50);
+  });
+});
+
+describe("«Попросили перечислить» (Telegram bot, stage 2)", () => {
+  const sup = buildPayableSupplier({
+    idno: "1003600012345",
+    name: "RECLAMSERVICE SRL",
+    owed: 1000,
+    open: [
+      { id: "a", document: "EBP1", issueDate: day("2026-12-20"), total: 750, left: 750, noPayments: true },
+      { id: "b", document: "EBP2", issueDate: day("2026-12-22"), total: 250, left: 250, noPayments: true },
+    ],
+    now: NOW,
+    termDays: 30,
+  });
+  const other = buildPayableSupplier({
+    idno: "1002",
+    name: "OTHER",
+    owed: 100,
+    open: [{ id: "c", document: "X1", issueDate: day("2026-12-10"), total: 100, left: 100, noPayments: true }],
+    now: NOW,
+    termDays: 30,
+  });
+
+  it("puts the chip on listed (unpaid) invoices only; a paid one is not listed, so no chip", () => {
+    const req = new Map([
+      ["b", { byName: "Виталий", at: "2026-12-26T10:00:00.000Z" }],
+      ["paid-elsewhere", { byName: "Ангелина", at: "2026-12-20T10:00:00.000Z" }],
+    ]);
+    const [s1, s2] = attachTransferRequests([sup, other], req);
+    expect(s1!.invoices.find((i) => i.id === "b")!.transferRequest).toEqual({ byName: "Виталий", at: "2026-12-26T10:00:00.000Z" });
+    expect(s1!.invoices.find((i) => i.id === "a")!.transferRequest).toBeUndefined();
+    expect(s2).toBe(other);
+    expect(transferRequestedInvoices([s1!, s2!]).map((i) => i.id)).toEqual(["b"]);
+    // Pre-selection uses the supplier-checkbox rule.
+    expect(bulkSelectableIds(transferRequestedInvoices([s1!, s2!]))).toEqual(["b"]);
+  });
+
+  it("no requests → the same suppliers", () => {
+    expect(attachTransferRequests([sup], new Map())).toEqual([sup]);
   });
 });

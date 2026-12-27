@@ -18,8 +18,9 @@ vi.mock("@/lib/reconciliation/autoMatch", () => ({ runAutoMatch: m.runAutoMatch 
 vi.mock("@/lib/purchasing/syncPurchaseInvoices", () => ({ syncPurchaseInvoices: m.syncPurchaseInvoices }));
 vi.mock("@/lib/maibApi/importStatements", () => ({ importFromMaibApi: vi.fn(), recentImportWindow: vi.fn() }));
 vi.mock("@/lib/bookkeeping/supplierPaymentsLoad", () => ({ refreshSupplierPaymentStates: vi.fn() }));
+vi.mock("@/lib/telegramBook/asksServer", () => ({ askAboutNewPurchaseInvoices: vi.fn(async () => ({ skipped: "not_configured", asked: 0, rest: 0, failed: 0 })) }));
 
-import { JOB_TIME_BUDGET_MS, purchasesSummary, runEfacturaPurchasesJob, runEfacturaSalesJob, salesSummary } from "./cronJobs";
+import { asksSummary, JOB_TIME_BUDGET_MS, purchasesSummary, runEfacturaPurchasesJob, runEfacturaSalesJob, salesSummary } from "./cronJobs";
 import type { PurchaseSyncResult } from "@/lib/purchasing/dto";
 
 const syncResult = (stoppedByTime = false) => ({
@@ -165,5 +166,37 @@ describe("e-Factura purchases job", () => {
     c.advance(1000);
     expect(shouldStop()).toBe(true);
     expect(out.summary).toContain("фактур к разбору: 555");
+  });
+
+  it("asks the Telegram group after the sync, inside the same budget; their failure never fails the job", async () => {
+    m.syncPurchaseInvoices.mockResolvedValue(base);
+    const c = clock();
+    const ask = vi.fn(async (shouldStop: () => boolean) => {
+      expect(shouldStop()).toBe(false);
+      c.advance(1000);
+      expect(shouldStop()).toBe(true);
+      return { skipped: null, asked: 3, rest: 2, failed: 0 } as const;
+    });
+    const out = await runEfacturaPurchasesJob({ now: c.now, budgetMs: 1000, askNewInvoices: ask });
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(out.summary).toMatch(/; вопросов в Telegram: 3 \(ещё 2 — в следующий запуск\)$/);
+    expect(out.value.telegramAsks).toMatchObject({ asked: 3 });
+
+    const failing = await runEfacturaPurchasesJob({ askNewInvoices: async () => Promise.reject(new Error("boom")) });
+    expect(failing.value.telegramAsks).toEqual({ error: "boom" });
+    expect(failing.summary).toContain("вопросы в Telegram не отправлены");
+  });
+
+  it("skipped sync (mock mode) → no questions", async () => {
+    m.syncPurchaseInvoices.mockResolvedValue({ ...base, skipped: "efactura_mock" });
+    const ask = vi.fn();
+    const out = await runEfacturaPurchasesJob({ askNewInvoices: ask });
+    expect(ask).not.toHaveBeenCalled();
+    expect(out.skipped).toBe("efactura_mock");
+  });
+
+  it("asksSummary is empty when nothing was asked", () => {
+    expect(asksSummary({ skipped: "not_configured", asked: 0, rest: 0, failed: 0 })).toBe("");
+    expect(asksSummary({ skipped: "time_budget", asked: 0, rest: 0, failed: 0 })).toBe("; вопросы в Telegram — в следующий запуск");
   });
 });

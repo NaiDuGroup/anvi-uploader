@@ -2,14 +2,16 @@
 
 /**
  * «Документы → Из Telegram»: what staff sent to the bookkeeping bot. Pending entries first
- * («Верно» / «Отклонить», super admin only), then the last 50 checked; the bot status block
- * (super admin). Texts ru / ro / en (`telegramBook/labels`). Modals close by their buttons only.
+ * («Верно» / «Отклонить», super admin only), then (stage 2) «Ждут фактуру» («🛒 Купил» notes),
+ * the bot's open questions about new invoices, the last 50 checked and «Не спрашивать про
+ * поставщиков»; the bot status block (super admin). Texts ru / ro / en (`telegramBook/labels`).
+ * Modals close by their buttons only.
  */
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import useSWR from "swr";
 import { toast } from "sonner";
-import { Bot, Check, Loader2, Send, X as XIcon } from "lucide-react";
+import { Bot, Check, Landmark, Loader2, Send, X as XIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import { fetcher } from "@/lib/swr/fetcher";
@@ -18,10 +20,10 @@ import { BOOKKEEPING_ROUTES as R, firmCardHref } from "@/lib/bookkeeping/nav";
 import { isSuperAdmin } from "@/lib/roles";
 import type { DuplicateWarning } from "@/lib/purchasing/paperInvoiceCore";
 import { getTelegramBookLabels, type TelegramBookLabels } from "@/lib/telegramBook/labels";
-import type { TgBotStatus, TgEntryDto, TgListResponse } from "@/lib/telegramBook/types";
+import type { TgBotStatus, TgEntryDto, TgListResponse, TgMuteDto } from "@/lib/telegramBook/types";
 import { cn } from "@/lib/utils";
 import { AdminConfirmDialog } from "../AdminConfirmDialog";
-import { PaperPhotoStrip } from "./PaperInvoice";
+import { AddPaperInvoiceButton, PaperPhotoStrip } from "./PaperInvoice";
 import { ErrorLine, LoadingBlock } from "./ui";
 
 export const TELEGRAM_BOOK_API = "/api/admin/bookkeeping/telegram";
@@ -30,8 +32,33 @@ const KIND_CHIP: Record<string, string> = {
   paper_invoice: "bg-amber-50 text-amber-900 ring-amber-200",
   client_paid: "bg-emerald-50 text-emerald-800 ring-emerald-200",
   purchase_paid: "bg-sky-50 text-sky-800 ring-sky-200",
+  purchase_note: "bg-violet-50 text-violet-800 ring-violet-200",
+  invoice_ask: "bg-gray-50 text-gray-700 ring-gray-200",
   none: "bg-gray-50 text-gray-700 ring-gray-200",
 };
+
+/** «К оплате» with the «Попросили перечислить» invoices pre-selected. */
+const TO_PAY_TRANSFER = `${R.suppliers}?transfer=1`;
+
+/** POST / DELETE without a body that answers `{ error }` on failure; true = done. */
+async function act(url: string, method: "POST" | "DELETE", body: unknown, offline: string): Promise<boolean> {
+  try {
+    const res = await fetch(url, {
+      method,
+      headers: { "Content-Type": "application/json", "x-no-error-toast": "1" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    if (!res.ok) {
+      const err = (await res.json().catch(() => null)) as { error?: string } | null;
+      toast.error(err?.error || offline);
+      return false;
+    }
+    return true;
+  } catch {
+    toast.error(offline);
+    return false;
+  }
+}
 
 const when = (iso: string | null) =>
   iso
@@ -72,6 +99,30 @@ export default function TelegramBookPageClient({ role }: { role: string }) {
         )}
       </section>
 
+      {data.waiting?.length ? (
+        <section className="space-y-2" data-testid="tg-waiting">
+          <h2 className="text-sm font-semibold uppercase tracking-wider text-gray-500">
+            {L.s2.waitingTitle} <span className="text-gray-900">· {data.waiting.length}</span>
+          </h2>
+          <p className="text-xs text-gray-500">{L.s2.waitingHint}</p>
+          {data.waiting.map((e) => (
+            <NoteCard key={e.id} e={e} L={L} canReview={canReview} onChanged={() => void mutate()} />
+          ))}
+        </section>
+      ) : null}
+
+      {data.asks?.length ? (
+        <section className="space-y-2" data-testid="tg-asks">
+          <h2 className="text-sm font-semibold uppercase tracking-wider text-gray-500">
+            {L.s2.asksTitle} <span className="text-gray-900">· {data.asks.length}</span>
+          </h2>
+          <p className="text-xs text-gray-500">{L.s2.asksHint}</p>
+          {data.asks.map((e) => (
+            <AskCard key={e.id} e={e} L={L} money={money} canReview={canReview} onChanged={() => void mutate()} />
+          ))}
+        </section>
+      ) : null}
+
       <section className="space-y-2">
         <h2 className="text-sm font-semibold uppercase tracking-wider text-gray-500">{L.checkedTitle}</h2>
         {data.checked.length === 0 ? (
@@ -80,6 +131,8 @@ export default function TelegramBookPageClient({ role }: { role: string }) {
           data.checked.map((e) => <EntryCard key={e.id} e={e} L={L} money={money} canReview={false} onChanged={() => void mutate()} />)
         )}
       </section>
+
+      {data.mutes?.length ? <MutesBlock mutes={data.mutes} L={L} canReview={canReview} onChanged={() => void mutate()} /> : null}
     </div>
   );
 }
@@ -232,7 +285,9 @@ function EntryCard({
               <Row label={L.f.invoice}>{`${d.invoiceNumber ?? "—"}${d.issueDate ? ` · ${day(d.issueDate)}` : ""}`}</Row>
             )}
             <Row label={L.f.amount}>{money(d.amount)}</Row>
-            <Row label={L.f.paidOn}>{day(d.paidDay)}</Row>
+            {d.paySource !== "transfer" ? <Row label={L.f.paidOn}>{day(d.paidDay)}</Row> : null}
+            {d.askId ? <Row label="">{L.s2.fromAsk}</Row> : null}
+            {d.confirmedByName ? <Row label="">{L.s2.confirmedBy(d.confirmedByName)}</Row> : null}
           </>
         ) : null}
       </div>
@@ -262,6 +317,12 @@ function EntryCard({
         {invoiceId ? (
           <Link href={`${R.suppliersReview}/${encodeURIComponent(invoiceId)}`} className="text-xs text-teal-700 underline-offset-2 hover:underline">
             {L.openInvoice}
+          </Link>
+        ) : null}
+        {e.kind === "purchase_paid" && d.paySource === "transfer" && e.status === "confirmed" ? (
+          <Link href={TO_PAY_TRANSFER} className="inline-flex items-center gap-1 text-xs font-medium text-teal-700 underline-offset-2 hover:underline">
+            <Landmark className="h-3.5 w-3.5" aria-hidden />
+            {L.s2.toPay}
           </Link>
         ) : null}
         {canReview && e.status === "pending" ? (
@@ -469,6 +530,212 @@ function BotStatusBlock({ status, L }: { status: TgBotStatus; L: TelegramBookLab
           ))}
         </ol>
       </details>
+    </section>
+  );
+}
+
+/** «Ждут фактуру»: a «🛒 Купил» note (who, supplier, how paid, day, photos) + «Отменить» / paper invoice. */
+function NoteCard({ e, L, canReview, onChanged }: { e: TgEntryDto; L: TelegramBookLabels; canReview: boolean; onChanged: () => void }) {
+  const d = e.data;
+  const [busy, setBusy] = useState(false);
+  const [ask, setAsk] = useState(false);
+
+  async function cancel() {
+    setBusy(true);
+    const ok = await act(`${TELEGRAM_BOOK_API}/${encodeURIComponent(e.id)}/cancel`, "POST", undefined, L.offline);
+    setBusy(false);
+    if (!ok) return onChanged();
+    setAsk(false);
+    toast.success(L.s2.noteCancelled);
+    onChanged();
+  }
+
+  async function linked(invoiceId: string) {
+    const ok = await act(`${TELEGRAM_BOOK_API}/${encodeURIComponent(e.id)}/link`, "POST", { purchaseInvoiceId: invoiceId }, L.offline);
+    if (ok) toast.success(L.s2.noteLinked);
+    onChanged();
+  }
+
+  return (
+    <article className="rounded-xl border border-violet-200 bg-white p-3 shadow-sm sm:p-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className={cn("inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ring-1", KIND_CHIP.purchase_note)}>
+          {L.kinds.purchase_note}
+        </span>
+        <span className="text-xs text-gray-500">{L.s2.noteLine(e.senderName, when(e.submittedAt ?? e.createdAt))}</span>
+      </div>
+      <div className="mt-2 space-y-0.5">
+        <Row label={L.f.supplier}>{`${d.supplierName ?? "—"}${d.supplierIdno ? ` · ${d.supplierIdno}` : ""}`}</Row>
+        <Row label={L.f.paidWith}>
+          {d.paySource ? L.paySource[d.paySource] : "—"}
+          {d.paySource === "own" ? ` (${e.senderName})` : ""}
+        </Row>
+        <Row label={L.f.paidOn}>{day(d.paidDay)}</Row>
+        {e.photoKeys.length === 0 && d.paySource !== "transfer" ? <Row label={L.f.photos}>{L.s2.noPhoto}</Row> : null}
+      </div>
+      {e.photoKeys.length > 0 ? (
+        <div className="mt-2">
+          <PaperPhotoStrip keys={e.photoKeys} />
+        </div>
+      ) : null}
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        {d.supplierIdno ? (
+          <Link href={firmCardHref(d.supplierIdno, "suppliers")} className="text-xs text-teal-700 underline-offset-2 hover:underline">
+            {L.openSupplier}
+          </Link>
+        ) : null}
+        {canReview ? (
+          <span className="ml-auto flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-10 gap-1.5 text-rose-700 hover:text-rose-800 md:h-9"
+              disabled={busy}
+              onClick={() => setAsk(true)}
+            >
+              <XIcon className="h-4 w-4" aria-hidden />
+              {L.s2.cancelNote}
+            </Button>
+            {d.supplierIdno ? (
+              <AddPaperInvoiceButton
+                supplier={{ idno: d.supplierIdno, name: d.supplierName ?? d.supplierIdno }}
+                onSaved={(inv) => void linked(inv.id)}
+              />
+            ) : null}
+          </span>
+        ) : null}
+      </div>
+      <AdminConfirmDialog
+        open={ask}
+        title={L.s2.cancelNoteTitle}
+        description={L.s2.cancelNoteText}
+        confirmLabel={L.s2.cancelNote}
+        cancelLabel={L.cancel}
+        busy={busy}
+        initialFocus="cancel"
+        onConfirm={() => void cancel()}
+        onClose={() => setAsk(false)}
+      />
+    </article>
+  );
+}
+
+/** «Вопросы бота по новым фактурам»: an open question (read-only) + «Закрыть» (super admin). */
+function AskCard({
+  e,
+  L,
+  money,
+  canReview,
+  onChanged,
+}: {
+  e: TgEntryDto;
+  L: TelegramBookLabels;
+  money: (n: number | null | undefined) => string;
+  canReview: boolean;
+  onChanged: () => void;
+}) {
+  const d = e.data;
+  const [busy, setBusy] = useState(false);
+  const [ask, setAsk] = useState(false);
+
+  async function close() {
+    setBusy(true);
+    const ok = await act(`${TELEGRAM_BOOK_API}/${encodeURIComponent(e.id)}/cancel`, "POST", undefined, L.offline);
+    setBusy(false);
+    if (!ok) return onChanged();
+    setAsk(false);
+    toast.success(L.s2.askClosed);
+    onChanged();
+  }
+
+  return (
+    <article className="rounded-xl border border-gray-200 bg-white p-3 shadow-sm sm:p-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className={cn("inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ring-1", KIND_CHIP.invoice_ask)}>
+          {L.kinds.invoice_ask}
+        </span>
+        <span className="text-xs text-gray-500">{when(e.submittedAt ?? e.createdAt)}</span>
+        {d.answeringName ? <span className="text-xs font-medium text-amber-700">{L.s2.askAnswering(d.answeringName)}</span> : null}
+      </div>
+      <div className="mt-2 space-y-0.5">
+        <Row label={L.f.supplier}>{`${d.supplierName ?? "—"}${d.supplierIdno ? ` · ${d.supplierIdno}` : ""}`}</Row>
+        <Row label={L.f.invoice}>{`${d.invoiceNumber ?? "—"}${d.issueDate ? ` · ${day(d.issueDate)}` : ""}`}</Row>
+        <Row label={L.f.amount}>{money(d.amount)}</Row>
+        {d.noteId && !d.noteRejected ? <Row label="">{L.s2.askNote}</Row> : null}
+      </div>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        {d.purchaseInvoiceId ? (
+          <Link
+            href={`${R.suppliersReview}/${encodeURIComponent(d.purchaseInvoiceId)}`}
+            className="text-xs text-teal-700 underline-offset-2 hover:underline"
+          >
+            {L.openInvoice}
+          </Link>
+        ) : null}
+        {canReview ? (
+          <Button size="sm" variant="outline" className="ml-auto h-10 gap-1.5 md:h-9" disabled={busy} onClick={() => setAsk(true)}>
+            <XIcon className="h-4 w-4" aria-hidden />
+            {L.s2.closeAsk}
+          </Button>
+        ) : null}
+      </div>
+      <AdminConfirmDialog
+        open={ask}
+        title={L.s2.closeAskTitle}
+        description={L.s2.closeAskText}
+        confirmLabel={L.s2.closeAsk}
+        cancelLabel={L.cancel}
+        busy={busy}
+        initialFocus="cancel"
+        onConfirm={() => void close()}
+        onClose={() => setAsk(false)}
+      />
+    </article>
+  );
+}
+
+/** «Не спрашивать про поставщиков» + «Снова спрашивать» (super admin). */
+function MutesBlock({ mutes, L, canReview, onChanged }: { mutes: TgMuteDto[]; L: TelegramBookLabels; canReview: boolean; onChanged: () => void }) {
+  const [busy, setBusy] = useState<string | null>(null);
+  async function unmute(idno: string) {
+    setBusy(idno);
+    const ok = await act(`${TELEGRAM_BOOK_API}/mutes/${encodeURIComponent(idno)}`, "DELETE", undefined, L.offline);
+    setBusy(null);
+    if (ok) toast.success(L.s2.unmuted);
+    onChanged();
+  }
+  return (
+    <section className="space-y-2" data-testid="tg-mutes">
+      <h2 className="text-sm font-semibold uppercase tracking-wider text-gray-500">
+        {L.s2.mutesTitle} <span className="text-gray-900">· {mutes.length}</span>
+      </h2>
+      <p className="text-xs text-gray-500">{L.s2.mutesHint}</p>
+      <ul className="divide-y divide-gray-100 rounded-xl border border-gray-200 bg-white">
+        {mutes.map((m) => (
+          <li key={m.supplierIdno} className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm">
+            <span className="min-w-0 flex-1">
+              <Link href={firmCardHref(m.supplierIdno, "suppliers")} className="font-medium text-gray-900 hover:underline">
+                {m.supplierName ?? m.supplierIdno}
+              </Link>
+              <span className="block text-xs text-gray-500">
+                {m.supplierIdno} · {L.s2.muteMode[m.mode]} · {L.s2.mutedBy(m.createdByName, when(m.createdAt))}
+              </span>
+            </span>
+            {canReview ? (
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-10 md:h-8"
+                disabled={busy !== null}
+                onClick={() => void unmute(m.supplierIdno)}
+              >
+                {busy === m.supplierIdno ? <Loader2 className="mr-1 h-4 w-4 animate-spin" aria-hidden /> : null}
+                {L.s2.unmute}
+              </Button>
+            ) : null}
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

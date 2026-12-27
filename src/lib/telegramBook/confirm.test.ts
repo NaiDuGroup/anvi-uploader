@@ -28,6 +28,11 @@ const db = vi.hoisted(() => {
         state.invoiceUpdates.push(data);
         return {};
       }),
+      updateMany: vi.fn(async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
+        if (where.id === "missing") return { count: 0 };
+        state.invoiceUpdates.push({ id: where.id, ...data });
+        return { count: 1 };
+      }),
     },
     reconciliationAuditLog: {
       createMany: vi.fn(async ({ data }: { data: Array<Record<string, unknown>> }) => {
@@ -288,5 +293,34 @@ describe("review guards and «Отклонить»", () => {
     entry("paper_invoice", paperData, { chatId: "-1001234567890" });
     await rejectBookEntry("e1", OWNER, "Нет фото", deps);
     expect(notify).toHaveBeenCalledWith("-1001234567890", expect.stringMatching(/^Виталий, ❌ Отклонено: /));
+  });
+});
+
+describe("confirmBookEntry — «Нужно перечисление» (stage 2)", () => {
+  const transfer = {
+    bought: true,
+    paySource: "transfer",
+    supplierIdno: IDNO,
+    supplierName: "PRINT SUPPLY SRL",
+    purchaseInvoiceId: "pi-1",
+    invoiceNumber: "EBP000123",
+    amount: 750,
+  };
+
+  it("only marks the invoice (transfer_requested_*), no payment written, sender told", async () => {
+    entry("purchase_paid", transfer, { photoKeys: [], fileIds: [] });
+    const dto = await confirmBookEntry("e1", OWNER, {}, deps);
+    expect(db.state.invoiceUpdates).toEqual([{ id: "pi-1", transferRequestedAt: SUBMITTED, transferRequestedByName: "Виталий" }]);
+    expect(mocks.markCashPaid).not.toHaveBeenCalled();
+    expect(mocks.markCardPaid).not.toHaveBeenCalled();
+    expect(mocks.createPaperInvoice).not.toHaveBeenCalled();
+    expect(dto).toMatchObject({ status: "confirmed", resultRef: "pi-1" });
+    expect(notify).toHaveBeenCalledWith("200", "✅ Проверено: нужно перечисление PRINT SUPPLY SRL · EBP000123 · 750 лей");
+  });
+
+  it("a missing invoice → 404, the entry stays pending", async () => {
+    entry("purchase_paid", { ...transfer, purchaseInvoiceId: "missing" });
+    await expect(confirmBookEntry("e1", OWNER, {}, deps)).rejects.toMatchObject({ code: "not_found", status: 404 });
+    expect(db.state.entry!.status).toBe("pending");
   });
 });

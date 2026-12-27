@@ -12,7 +12,7 @@ import { openFiscalInvoiceWhere, storeReceiptPhoto } from "@/lib/reconciliation/
 import { dayKeyOf } from "@/lib/shop/report/period";
 import type { FiscalPick, FlowEntry, FlowLookups, PurchasePick, Step } from "./flow";
 import type { BookRepo, PhotoTarget, StoredEntry } from "./handler";
-import { isTgKind, TG_STATUSES, type TgData, type TgEntryDto, type TgStatus } from "./types";
+import { isTgKind, TG_STATUSES, type TgData, type TgEntryDto, type TgMuteDto, type TgMuteMode, type TgStatus } from "./types";
 
 const num = (d: Prisma.Decimal | null | undefined): number | null => (d == null ? null : Number(d));
 
@@ -85,10 +85,10 @@ export const prismaBookRepo: BookRepo = {
   async saveEntry(id, e) {
     await prisma.telegramBookEntry.update({ where: { id }, data: flowFields(e) });
   },
-  async submitEntry(id, photoKeys, at) {
+  async submitEntry(id, photoKeys, at, status = "pending") {
     await prisma.telegramBookEntry.update({
       where: { id },
-      data: { status: "pending", step: "summary", photoKeys, submittedAt: at, error: null },
+      data: { status, step: "summary", photoKeys, submittedAt: at, error: null },
     });
   },
 };
@@ -153,6 +153,40 @@ function purchasePick(r: Prisma.PurchaseInvoiceGetPayload<{ select: typeof PURCH
 }
 
 const UUID_RE = /^[0-9a-f-]{36}$/i;
+const DAY_MS = 86_400_000;
+/** «🛒 Купил»: top suppliers by invoices of the last 90 days; invoices offered from the last 14 days. */
+export const TOP_SUPPLIER_DAYS = 90;
+export const TOP_SUPPLIER_COUNT = 8;
+export const RECENT_INVOICE_DAYS = 14;
+
+/** Top suppliers by the number of live purchase invoices since `since` (muted «не покупка» left out). */
+export async function loadTopSuppliers(now: Date = new Date()): Promise<Array<{ idno: string; name: string }>> {
+  const since = new Date(now.getTime() - TOP_SUPPLIER_DAYS * DAY_MS);
+  const [groups, mutes] = await Promise.all([
+    prisma.purchaseInvoice.groupBy({
+      by: ["supplierIdno"],
+      where: { supplierIdno: { not: null }, issueDate: { gte: since }, eFacturaStatus: { in: [...PURCHASE_BALANCE_STATUSES] } },
+      _count: { _all: true },
+      orderBy: { _count: { supplierIdno: "desc" } },
+      take: TOP_SUPPLIER_COUNT + 12,
+    }),
+    prisma.telegramBookSupplierMute.findMany({ where: { mode: "not_purchase" }, select: { supplierIdno: true } }),
+  ]);
+  const muted = new Set(mutes.map((m) => m.supplierIdno));
+  const idnos = groups
+    .map((g) => g.supplierIdno)
+    .filter((idno): idno is string => !!idno && !muted.has(idno))
+    .slice(0, TOP_SUPPLIER_COUNT);
+  if (idnos.length === 0) return [];
+  const named = await prisma.purchaseInvoice.findMany({
+    where: { supplierIdno: { in: idnos }, supplierName: { not: null } },
+    distinct: ["supplierIdno"],
+    orderBy: [{ supplierIdno: "asc" }, { issueDate: "desc" }],
+    select: { supplierIdno: true, supplierName: true },
+  });
+  const names = new Map(named.map((r) => [r.supplierIdno!, r.supplierName!.trim()]));
+  return idnos.map((idno) => ({ idno, name: names.get(idno) || idno }));
+}
 
 export const prismaBookLookups: FlowLookups = {
   async searchSuppliers(q) {
@@ -188,6 +222,22 @@ export const prismaBookLookups: FlowLookups = {
     if (!UUID_RE.test(id)) return null;
     const row = await prisma.purchaseInvoice.findFirst({ where: { id, ...UNPAID_PURCHASE_WHERE }, select: PURCHASE_SELECT });
     return row ? purchasePick(row) : null;
+  },
+  async topSuppliers() {
+    return loadTopSuppliers();
+  },
+  async recentPurchaseInvoices(idno) {
+    const rows = await prisma.purchaseInvoice.findMany({
+      where: {
+        supplierIdno: idno,
+        ...UNPAID_PURCHASE_WHERE,
+        issueDate: { gte: new Date(Date.now() - RECENT_INVOICE_DAYS * DAY_MS) },
+      },
+      orderBy: [{ issueDate: "desc" }, { createdAt: "desc" }],
+      select: PURCHASE_SELECT,
+      take: 6,
+    });
+    return rows.map(purchasePick);
   },
 };
 
@@ -228,9 +278,28 @@ export function toEntryDto(r: EntryRow): TgEntryDto {
   };
 }
 
-/** Waiting for «Верно» (oldest first) + the last 50 checked / turned down. */
-export async function listBookEntries(): Promise<{ pending: TgEntryDto[]; checked: TgEntryDto[] }> {
-  const [pending, checked] = await Promise.all([
+function toMuteDto(r: { supplierIdno: string; supplierName: string | null; mode: string; createdByName: string | null; createdAt: Date }): TgMuteDto {
+  return {
+    supplierIdno: r.supplierIdno,
+    supplierName: r.supplierName,
+    mode: (r.mode === "always_transfer" ? "always_transfer" : "not_purchase") as TgMuteMode,
+    createdByName: r.createdByName,
+    createdAt: r.createdAt.toISOString(),
+  };
+}
+
+/**
+ * Waiting for «Верно» (oldest first) + the last 50 checked / turned down + (stage 2) the «🛒 Купил»
+ * notes waiting for an invoice, the bot questions still open (last 20) and the muted suppliers.
+ */
+export async function listBookEntries(): Promise<{
+  pending: TgEntryDto[];
+  checked: TgEntryDto[];
+  waiting: TgEntryDto[];
+  asks: TgEntryDto[];
+  mutes: TgMuteDto[];
+}> {
+  const [pending, checked, waiting, asks, mutes] = await Promise.all([
     prisma.telegramBookEntry.findMany({
       where: { status: { in: ["pending", "processing"] } },
       orderBy: { submittedAt: "asc" },
@@ -241,8 +310,25 @@ export async function listBookEntries(): Promise<{ pending: TgEntryDto[]; checke
       orderBy: { reviewedAt: "desc" },
       take: 50,
     }),
+    prisma.telegramBookEntry.findMany({
+      where: { kind: "purchase_note", status: "waiting_invoice" },
+      orderBy: { submittedAt: "desc" },
+      take: 100,
+    }),
+    prisma.telegramBookEntry.findMany({
+      where: { kind: "invoice_ask", status: "asking" },
+      orderBy: { createdAt: "desc" },
+      take: 20,
+    }),
+    prisma.telegramBookSupplierMute.findMany({ orderBy: { createdAt: "desc" } }),
   ]);
-  return { pending: pending.map(toEntryDto), checked: checked.map(toEntryDto) };
+  return {
+    pending: pending.map(toEntryDto),
+    checked: checked.map(toEntryDto),
+    waiting: waiting.map(toEntryDto),
+    asks: asks.map(toEntryDto),
+    mutes: mutes.map(toMuteDto),
+  };
 }
 
 export function countPendingBookEntries(): Promise<number> {

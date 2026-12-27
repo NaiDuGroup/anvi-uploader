@@ -5,7 +5,9 @@
  *   sender (reviewed: false, channel telegram) + `confirmPaperInvoice` by the owner;
  * - purchase of an existing invoice → «Оплачено наличными» (`markCashPaid`: till / owner /
  *   staff) or «Оплачено картой фирмы» (`markCardPaid`, a receipt mark);
- * - client paid on the spot → `settleFiscalInvoicesPos` (same update as the debtors list).
+ * - client paid on the spot → `settleFiscalInvoicesPos` (same update as the debtors list);
+ * - «Нужно перечисление» (stage 2) → only `purchase_invoices.transfer_requested_*` (no balance
+ *   change: the invoice stays unpaid and shows on «К оплате» with «Попросили перечислить»).
  * The entry is claimed (`pending → processing`) so a double click never writes twice; a failure
  * puts it back to pending with the error text. Every decision goes to «Журнал».
  */
@@ -119,6 +121,14 @@ async function applyEntry(row: Row, owner: AuditActor, force: boolean, now: Date
   if (kind === "purchase_paid") {
     if (d.noInvoice) return enterPaper(row, kind, d, owner, force);
     if (!d.purchaseInvoiceId) throw new BookConfirmError("invalid_entry", 400, "В записи не выбрана накладная");
+    if (d.paySource === "transfer") {
+      const r = await prisma.purchaseInvoice.updateMany({
+        where: { id: d.purchaseInvoiceId },
+        data: { transferRequestedAt: row.submittedAt ?? now, transferRequestedByName: row.senderName },
+      });
+      if (r.count === 0) throw new BookConfirmError("not_found", 404, "Накладная не найдена");
+      return d.purchaseInvoiceId;
+    }
     const paidAt = (d.paidDay ? parseCashDay(d.paidDay) : null) ?? now;
     const note = { sender: row.senderName, channel: "telegram", entryId: row.id };
     if (d.paySource === "firm_card") {

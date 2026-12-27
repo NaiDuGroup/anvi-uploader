@@ -381,7 +381,7 @@ function makeDetails(w: DetailsDict): SettlementExtraLabels["journal"]["details"
       if (name) parts.push(name);
       parts.push(str(d.bic) ?? "—");
     }
-    if (action === "telegram_confirm" || action === "telegram_reject" || action === "card_paid_marked") {
+    if (action === "telegram_confirm" || action === "telegram_reject" || action === "telegram_cancel" || action === "card_paid_marked") {
       const sender = str(d.sender);
       if (sender) parts.push(`Telegram · ${sender}`);
       const why = str(d.rejectReason);
@@ -655,6 +655,8 @@ const RU: SettlementExtraLabels = {
       card_paid_marked: "Оплачено картой фирмы",
       telegram_confirm: "Запись из Telegram проверена («Верно»)",
       telegram_reject: "Запись из Telegram отклонена",
+      telegram_cancel: "Запись из Telegram закрыта",
+      telegram_unmute: "Бот снова спрашивает про поставщика",
     },
     colAt: "Когда",
     colUser: "Кто",
@@ -973,6 +975,8 @@ const RO: SettlementExtraLabels = {
       card_paid_marked: "Achitat cu cardul firmei",
       telegram_confirm: "Înregistrare din Telegram verificată",
       telegram_reject: "Înregistrare din Telegram respinsă",
+      telegram_cancel: "Înregistrare din Telegram închisă",
+      telegram_unmute: "Botul întreabă din nou despre furnizor",
     },
     colAt: "Când",
     colUser: "Cine",
@@ -1291,6 +1295,8 @@ const EN: SettlementExtraLabels = {
       card_paid_marked: "Paid by company card",
       telegram_confirm: "Telegram entry checked",
       telegram_reject: "Telegram entry turned down",
+      telegram_cancel: "Telegram entry closed",
+      telegram_unmute: "The bot asks about the supplier again",
     },
     colAt: "When",
     colUser: "Who",

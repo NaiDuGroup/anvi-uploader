@@ -14,7 +14,16 @@ import {
   parsePaperInvoiceNumber,
 } from "@/lib/purchasing/paperInvoiceCore";
 import { parseAmountText, parseDayText, parseIdnoText, shiftDay } from "./parse";
-import { dayRu, formatLei, summaryLinesRu, type TgData, type TgKind } from "./types";
+import {
+  dayRu,
+  formatLei,
+  isTgPaySource,
+  PAY_SOURCE_LOWER_RU,
+  summaryLinesRu,
+  type TgData,
+  type TgKind,
+  type TgPaySource,
+} from "./types";
 
 export type Step =
   | "menu"
@@ -37,9 +46,17 @@ export type Step =
   | "u_number"
   | "u_date"
   | "u_photo"
+  // «🛒 Купил» (stage 2)
+  | "b_supplier"
+  | "b_supplier_search"
+  | "b_supplier_name"
+  | "b_invoice"
+  | "b_source"
+  | "b_photo"
   | "summary";
 
 export interface FlowEntry {
+  /** Only the kinds a conversation makes (never `invoice_ask`). */
   kind: TgKind | null;
   /** The flow only produces drafts and cancellations; «pending» is set by the handler on submit. */
   status: "draft" | "cancelled";
@@ -76,6 +93,10 @@ export interface FlowLookups {
   openPurchaseInvoices(idno: string): Promise<PurchasePick[]>;
   /** One purchase invoice if it is still unpaid, else null. */
   openPurchaseInvoice(id: string): Promise<PurchasePick | null>;
+  /** «🛒 Купил»: top 8 suppliers by purchase invoices in the last 90 days (muted «не покупка» left out). */
+  topSuppliers(): Promise<Array<{ idno: string; name: string }>>;
+  /** «🛒 Купил»: unpaid live invoices of the supplier issued in the last 14 days, newest first, up to 6. */
+  recentPurchaseInvoices(idno: string): Promise<PurchasePick[]>;
 }
 
 export interface FlowCtx {
@@ -161,6 +182,14 @@ export const TEXT = {
   invoiceNone: (name: string) => `Неоплаченных накладных ${name} в программе нет.`,
   invoiceGone: "Эта накладная уже оплачена или не найдена. Выберите другую.",
   summary: "Проверьте и отправьте на проверку (можно добавить ещё фото):",
+  boughtSupplier: "У кого купили? Выберите или нажмите «🔎 Другой».",
+  boughtSupplierType: "У кого купили? Напишите часть названия или IDNO (13 цифр).",
+  boughtInvoice: (name: string) => `Фактура ${name} уже есть? Выберите её или нажмите «Фактуры ещё нет».`,
+  boughtSource: "Как платили?",
+  boughtPhoto: "Пришлите фото чека. Если чека нет — нажмите «Без фото».",
+  boughtSummary: "Проверьте и отправьте:",
+  noteSaved: (supplier: string, source: TgPaySource | undefined) =>
+    `Записал: покупка у ${supplier}${source ? `, ${PAY_SOURCE_LOWER_RU[source]}` : ""}. Когда придёт фактура, спрошу в группе.`,
 } as const;
 
 const CANCEL_ROW: Button[] = [{ text: "Отмена", data: "x" }];
@@ -168,14 +197,20 @@ const CANCEL_ROW: Button[] = [{ text: "Отмена", data: "x" }];
 const KIND_BUTTONS: Button[][] = [
   [{ text: "📄 Накладная поставщика", data: "k:paper" }],
   [{ text: "💵 Клиент заплатил", data: "k:client" }],
-  [{ text: "🛒 Мы оплатили покупку", data: "k:purchase" }],
+  [{ text: "🛒 Купил", data: "k:bought" }],
 ];
 
-const KIND_BY_DATA: Record<string, TgKind> = { "k:paper": "paper_invoice", "k:client": "client_paid", "k:purchase": "purchase_paid" };
+/** «k:purchase» = the stage-1 «Мы оплатили покупку» (old buttons still in chats keep working). */
+const KIND_BY_DATA: Record<string, TgKind> = {
+  "k:paper": "paper_invoice",
+  "k:client": "client_paid",
+  "k:purchase": "purchase_paid",
+  "k:bought": "purchase_paid",
+};
 
 export const MENU_REPLY: Reply = { text: TEXT.menu, buttons: KIND_BUTTONS };
 
-export const PHOTO_STEPS: ReadonlySet<Step> = new Set(["p_photo", "u_photo", "c_bon"]);
+export const PHOTO_STEPS: ReadonlySet<Step> = new Set(["p_photo", "u_photo", "c_bon", "b_photo"]);
 /** Steps that wait for typed text (in the group only these take plain messages). */
 export const TEXT_STEPS: ReadonlySet<Step> = new Set([
   "p_supplier",
@@ -189,15 +224,67 @@ export const TEXT_STEPS: ReadonlySet<Step> = new Set([
   "p_date",
   "u_date",
   "c_invoice",
+  // «🛒 Купил»: the supplier buttons step takes a typed name too.
+  "b_supplier",
+  "b_supplier_search",
+  "b_supplier_name",
 ]);
-const BUTTON_STEPS: ReadonlySet<Step> = new Set(["kind", "p_paid", "c_method", "u_source", "u_invoice", "summary"]);
+const BUTTON_STEPS: ReadonlySet<Step> = new Set([
+  "kind",
+  "p_paid",
+  "c_method",
+  "u_source",
+  "u_invoice",
+  "b_invoice",
+  "b_source",
+  "summary",
+]);
 
 const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+
+/** «750,00» (no currency, for a button). */
+function amountShort(n: number | null): string {
+  if (n == null || !Number.isFinite(n)) return "—";
+  return new Intl.NumberFormat("ru-RU", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    .format(n)
+    .replace(/[\u00a0\u202f]/g, " ");
+}
+
+/** «2026-12-26» → «26.12». */
+const dayShort = (day: string | null) => {
+  const m = /^\d{4}-(\d{2})-(\d{2})/.exec(day ?? "");
+  return m ? `${m[2]}.${m[1]}` : "—";
+};
+
+/** «🛒 Купил» invoice button: «EBP000123 · 750,00 · 26.12». */
+export function boughtInvoiceButton(p: PurchasePick): Button {
+  return { text: cut(`${p.document} · ${amountShort(p.amount)} · ${dayShort(p.issueDate)}`, 60), data: `pi:${p.id}` };
+}
+
+/** The «🛒 Купил» flow: a stage-2 purchase draft or a note. */
+const isBought = (kind: TgKind | null, d: TgData) => (kind === "purchase_paid" || kind === "purchase_note") && d.bought === true;
+
+/** Buttons «Как платили?» (shared with the bot questions about new invoices). */
+export const PAY_SOURCE_BUTTON_TEXT: Record<TgPaySource, string> = {
+  firm_card: "💳 Карта фирмы",
+  till: "💵 Наличные из кассы",
+  own: "👛 Свои деньги",
+  transfer: "🏦 Нужно перечисление",
+};
 
 // ── Next question ───────────────────────────────────────────────────────────
 
 /** The first field still missing → the step that asks for it («summary» = complete). */
 export function nextStep(kind: TgKind | null, d: TgData, files: number): Step {
+  if (isBought(kind, d)) {
+    if (!d.supplierIdno) return d.supplierSearch ? "b_supplier_search" : "b_supplier";
+    if (!d.supplierName) return "b_supplier_name";
+    if (!d.purchaseInvoiceId && !d.noInvoiceYet) return "b_invoice";
+    if (!d.paySource) return "b_source";
+    // «Нужно перечисление»: nothing was paid, no receipt to photograph.
+    if (d.paySource !== "transfer" && files < 1 && !d.noPhoto) return "b_photo";
+    return "summary";
+  }
   if (kind === "paper_invoice") {
     if (!d.supplierIdno) return "p_supplier";
     if (!d.supplierName) return "p_supplier_name";
@@ -311,12 +398,71 @@ export async function ask(entry: FlowEntry, ctx: FlowCtx): Promise<Reply> {
       rows.push([{ text: "Накладной в программе нет", data: "ni" }], CANCEL_ROW);
       return { text: list.length ? TEXT.invoicePick(name) : TEXT.invoiceNone(name), buttons: rows };
     }
+    case "b_supplier": {
+      const top = await ctx.lookups.topSuppliers();
+      if (top.length === 0) return { text: TEXT.boughtSupplierType, buttons: [CANCEL_ROW] };
+      return {
+        text: TEXT.boughtSupplier,
+        buttons: [
+          ...top.slice(0, 8).map((t) => [{ text: cut(t.name, 60), data: `s:${t.idno}` }]),
+          [{ text: "🔎 Другой", data: "so" }],
+          CANCEL_ROW,
+        ],
+      };
+    }
+    case "b_supplier_search":
+      return { text: TEXT.boughtSupplierType, buttons: [CANCEL_ROW] };
+    case "b_supplier_name":
+      return { text: TEXT.supplierName(d.supplierIdno ?? ""), buttons: [CANCEL_ROW] };
+    case "b_invoice": {
+      const name = d.supplierName ?? d.supplierIdno ?? "";
+      const list = d.supplierIdno ? await ctx.lookups.recentPurchaseInvoices(d.supplierIdno) : [];
+      return {
+        text: TEXT.boughtInvoice(name),
+        buttons: [...list.map((p) => [boughtInvoiceButton(p)]), [{ text: "Фактуры ещё нет", data: "nf" }], CANCEL_ROW],
+      };
+    }
+    case "b_source":
+      return {
+        text: TEXT.boughtSource,
+        buttons: [
+          ...(["firm_card", "till", "own", "transfer"] as const).map((v) => [{ text: PAY_SOURCE_BUTTON_TEXT[v], data: `ps:${v}` }]),
+          CANCEL_ROW,
+        ],
+      };
+    case "b_photo":
+      return { text: TEXT.boughtPhoto, buttons: [[{ text: "Без фото", data: "np" }], CANCEL_ROW] };
     case "summary":
+      if (isBought(entry.kind, d)) {
+        return {
+          text: [TEXT.boughtSummary, "", ...summaryLinesRu(entry.kind, d, ctx.senderName, entry.fileIds.length)].join("\n"),
+          buttons: [[{ text: "✅ Отправить", data: "go" }], CANCEL_ROW],
+        };
+      }
       return {
         text: [TEXT.summary, "", ...summaryLinesRu(entry.kind, d, ctx.senderName, entry.fileIds.length)].join("\n"),
         buttons: [[{ text: "✅ Отправить на проверку", data: "go" }], CANCEL_ROW],
       };
   }
+}
+
+/**
+ * «🛒 Купил»: the supplier is known → if it has no unpaid invoice of the last 14 days the entry
+ * becomes a note at once («Фактуры ещё нет» without asking).
+ */
+async function setBoughtSupplier(entry: FlowEntry, idno: string, name: string | null, ctx: FlowCtx): Promise<FlowResult> {
+  const data: TgData = { ...entry.data, supplierIdno: idno, supplierName: name ?? undefined };
+  delete data.supplierSearch;
+  let kind = entry.kind;
+  if (name && !data.purchaseInvoiceId) {
+    const recent = await ctx.lookups.recentPurchaseInvoices(idno);
+    if (recent.length === 0) {
+      data.noInvoiceYet = true;
+      data.paidDay = chisinauToday(ctx.now);
+      kind = "purchase_note";
+    }
+  }
+  return advance({ ...entry, kind, data }, ctx);
 }
 
 /** Sets the next step and returns its question. */
@@ -325,9 +471,16 @@ async function advance(entry: FlowEntry, ctx: FlowCtx, before: Reply[] = []): Pr
   return { next, replies: [...before, await ask(next, ctx)] };
 }
 
-function newEntry(ctx: FlowCtx, kind: TgKind | null, fileIds: string[] = [], mediaGroupId?: string | null): FlowEntry {
+function newEntry(
+  ctx: FlowCtx,
+  kind: TgKind | null,
+  fileIds: string[] = [],
+  mediaGroupId?: string | null,
+  bought = false,
+): FlowEntry {
   const data: TgData = { senderIsOwner: ctx.senderIsOwner };
   if (mediaGroupId) data.mediaGroupId = mediaGroupId;
+  if (bought) data.bought = true;
   return { kind, status: "draft", step: kind ? nextStep(kind, data, fileIds.length) : "kind", data, fileIds };
 }
 
@@ -370,7 +523,7 @@ async function startWithout(event: FlowEvent, ctx: FlowCtx): Promise<FlowResult>
   if (event.type === "callback") {
     const kind = KIND_BY_DATA[event.data];
     if (kind) {
-      const entry = newEntry(ctx, kind);
+      const entry = newEntry(ctx, kind, [], null, event.data === "k:bought");
       return { next: entry, replies: [await ask(entry, ctx)] };
     }
     return { next: null, replies: [{ text: TEXT.staleButton }, MENU_REPLY] };
@@ -409,13 +562,39 @@ async function onCallback(entry: FlowEntry, data: string, ctx: FlowCtx): Promise
   if (data.startsWith("k:")) {
     const kind = KIND_BY_DATA[data];
     if (!kind || s !== "kind") return stale();
-    return set({}, kind);
+    return set(data === "k:bought" ? { bought: true } : {}, kind);
   }
   if (data.startsWith("s:")) {
     const idno = data.slice(2);
-    if ((s !== "p_supplier" && s !== "u_supplier") || !/^\d{13}$/.test(idno)) return stale();
+    const boughtStep = s === "b_supplier" || s === "b_supplier_search";
+    if ((s !== "p_supplier" && s !== "u_supplier" && !boughtStep) || !/^\d{13}$/.test(idno)) return stale();
     const name = await ctx.lookups.supplierName(idno);
+    if (boughtStep) return setBoughtSupplier(entry, idno, name, ctx);
     return set({ supplierIdno: idno, supplierName: name ?? undefined });
+  }
+  if (data === "so") {
+    if (s !== "b_supplier") return stale();
+    return set({ supplierSearch: true });
+  }
+  if (data === "nf") {
+    if (s !== "b_invoice") return stale();
+    return advance(
+      {
+        ...entry,
+        kind: "purchase_note",
+        data: { ...entry.data, noInvoiceYet: true, purchaseInvoiceId: undefined, paidDay: today },
+      },
+      ctx,
+    );
+  }
+  if (data === "np") {
+    if (s !== "b_photo") return stale();
+    const next: FlowEntry = { ...entry, data: { ...entry.data, noPhoto: true } };
+    // An answer to a bot question: «Без фото» sends it at once (no summary step).
+    if (entry.data.askId && nextStep(next.kind, next.data, next.fileIds.length) === "summary") {
+      return { next: { ...next, step: "summary" }, replies: [], submit: true };
+    }
+    return advance(next, ctx);
   }
   if (data === "d:today" || data === "d:yest") {
     if (s !== "p_date" && s !== "u_date") return stale();
@@ -452,8 +631,31 @@ async function onCallback(entry: FlowEntry, data: string, ctx: FlowCtx): Promise
   }
   if (data.startsWith("ps:")) {
     const v = data.slice(3);
+    if (s === "b_source" && isTgPaySource(v)) return set({ paySource: v });
     if (s !== "u_source" || (v !== "firm_card" && v !== "own" && v !== "till")) return stale();
     return set({ paySource: v });
+  }
+  if (data.startsWith("pi:") && s === "b_invoice") {
+    const inv = await ctx.lookups.openPurchaseInvoice(data.slice(3));
+    if (!inv || inv.supplierIdno !== entry.data.supplierIdno) {
+      return { next: entry, replies: [{ text: TEXT.invoiceGone }, await ask(entry, ctx)] };
+    }
+    return advance(
+      {
+        ...entry,
+        kind: "purchase_paid",
+        data: {
+          ...entry.data,
+          purchaseInvoiceId: inv.id,
+          invoiceNumber: inv.document,
+          issueDate: inv.issueDate ?? undefined,
+          amount: inv.amount ?? undefined,
+          noInvoiceYet: undefined,
+          paidDay: today,
+        },
+      },
+      ctx,
+    );
   }
   if (data.startsWith("pi:")) {
     if (s !== "u_invoice") return stale();
@@ -493,10 +695,14 @@ async function onText(entry: FlowEntry, text: string, ctx: FlowCtx): Promise<Flo
     case "menu":
       return { next: entry, replies: [MENU_REPLY] };
     case "p_supplier":
-    case "u_supplier": {
+    case "u_supplier":
+    case "b_supplier":
+    case "b_supplier_search": {
+      const bought = s === "b_supplier" || s === "b_supplier_search";
       const idno = parseIdnoText(text);
       if (idno) {
         const name = await ctx.lookups.supplierName(idno);
+        if (bought) return setBoughtSupplier(entry, idno, name, ctx);
         return set({ supplierIdno: idno, supplierName: name ?? undefined });
       }
       if (text.length < 2) return { next: entry, replies: [{ text: TEXT.supplierShort, buttons: [CANCEL_ROW] }] };
@@ -513,9 +719,11 @@ async function onText(entry: FlowEntry, text: string, ctx: FlowCtx): Promise<Flo
       };
     }
     case "p_supplier_name":
-    case "u_supplier_name": {
+    case "u_supplier_name":
+    case "b_supplier_name": {
       const name = text.replace(/\s+/g, " ").trim();
       if (name.length < 2 || name.length > 200) return again(TEXT.supplierNameBad);
+      if (s === "b_supplier_name") return setBoughtSupplier(entry, entry.data.supplierIdno ?? "", name, ctx);
       return set({ supplierName: name });
     }
     case "p_amount":

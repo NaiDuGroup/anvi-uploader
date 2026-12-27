@@ -18,6 +18,8 @@ const lookups: FlowLookups = {
   openFiscalInvoice: async (id) => (id === FISCAL.id ? FISCAL : null),
   openPurchaseInvoices: async (idno) => (idno === SUP.idno ? [PURCHASE] : []),
   openPurchaseInvoice: async (id) => (id === PURCHASE.id ? PURCHASE : null),
+  topSuppliers: async () => [SUP],
+  recentPurchaseInvoices: async (idno) => (idno === SUP.idno ? [PURCHASE] : []),
 };
 
 const NOW = new Date("2026-12-26T08:00:00.000Z");
@@ -40,12 +42,12 @@ const photo = (id: string, mediaGroupId?: string): FlowEvent => ({ type: "file",
 const buttons = (r: FlowResult) => r.replies.flatMap((x) => x.buttons ?? []).flat().map((b) => b.data);
 
 describe("menu and drafts", () => {
-  it("/start or text without a draft → menu with three kinds; nothing saved", async () => {
+  it("/start or text without a draft → menu with three kinds (🛒 Купил); nothing saved", async () => {
     for (const ev of [{ type: "command", command: "start" } as const, text("привет")]) {
       const r = await step(null, ev, ctx());
       expect(r.next).toBeNull();
       expect(r.replies[0]!.text).toBe(TEXT.menu);
-      expect(buttons(r)).toEqual(["k:paper", "k:client", "k:purchase"]);
+      expect(buttons(r)).toEqual(["k:paper", "k:client", "k:bought"]);
     }
   });
 
@@ -53,7 +55,7 @@ describe("menu and drafts", () => {
     const r = await step(null, photo("F1"), ctx());
     expect(r.next).toMatchObject({ kind: null, step: "kind", fileIds: ["F1"], status: "draft" });
     expect(r.replies[0]!.text).toBe(TEXT.whatIsIt);
-    expect(buttons(r)).toEqual(["k:paper", "k:client", "k:purchase", "x"]);
+    expect(buttons(r)).toEqual(["k:paper", "k:client", "k:bought", "x"]);
   });
 
   it("album photos join silently; a 4th photo outside the album is announced", async () => {
@@ -208,5 +210,79 @@ describe("purchase paid", () => {
     const { last } = await run([cb("k:purchase"), cb("ps:till"), text("1003600099999"), text("Магазин SRL")]);
     expect(last.replies[0]!.text).toBe(TEXT.invoiceNone("Магазин SRL"));
     expect(buttons(last)).toEqual(["ni", "x"]);
+  });
+});
+
+describe("«🛒 Купил» (stage 2)", () => {
+  it("menu → top suppliers as buttons + «🔎 Другой»; typed text works as a search too", async () => {
+    const r = await step(null, cb("k:bought"), ctx());
+    expect(r.next).toMatchObject({ kind: "purchase_paid", step: "b_supplier", data: { bought: true } });
+    expect(r.replies[0]!.text).toBe(TEXT.boughtSupplier);
+    expect(buttons(r)).toEqual([`s:${SUP.idno}`, "so", "x"]);
+    const typed = await step(r.next, text("print"), ctx());
+    expect(buttons(typed)).toEqual([`s:${SUP.idno}`, "x"]);
+  });
+
+  it("«🔎 Другой» → search → supplier with a recent invoice → offered «EAA… · 480,50 · 20.12» + «Фактуры ещё нет»", async () => {
+    const { entry, last } = await run([cb("k:bought"), cb("so"), text("print"), cb(`s:${SUP.idno}`)]);
+    expect(entry!.step).toBe("b_invoice");
+    expect(buttons(last)).toEqual([`pi:${PURCHASE.id}`, "nf", "x"]);
+    expect(last.replies[0]!.buttons![0]![0]!.text).toBe("EAA000555666 · 480,50 · 20.12");
+  });
+
+  it("invoice picked → how paid → photo → summary «Отправить» (no number / sum / date questions)", async () => {
+    const { entry, last } = await run([cb("k:bought"), cb(`s:${SUP.idno}`), cb(`pi:${PURCHASE.id}`), cb("ps:firm_card")]);
+    expect(entry!.step).toBe("b_photo");
+    expect(buttons(last)).toEqual(["np", "x"]);
+    const done = await step(entry, photo("C1"), ctx());
+    expect(done.next).toMatchObject({
+      kind: "purchase_paid",
+      step: "summary",
+      data: { purchaseInvoiceId: PURCHASE.id, paySource: "firm_card", invoiceNumber: "EAA000555666", amount: 480.5, paidDay: "2026-12-26" },
+    });
+    expect(buttons(done)).toEqual(["go", "x"]);
+    expect(done.replies[0]!.text).toContain("Фактура: EAA000555666 от 20.12.2026");
+    expect((await step(done.next, cb("go"), ctx())).submit).toBe(true);
+  });
+
+  it("«Фактуры ещё нет» → a note; «Нужно перечисление» skips the photo", async () => {
+    const { entry, last } = await run([cb("k:bought"), cb(`s:${SUP.idno}`), cb("nf"), cb("ps:transfer")]);
+    expect(entry).toMatchObject({ kind: "purchase_note", step: "summary", data: { noInvoiceYet: true, paySource: "transfer", paidDay: "2026-12-26" } });
+    expect(last.replies[0]!.text).toContain("Фактуры ещё нет");
+    expect(last.replies[0]!.text).toContain("Как платили: Нужно перечисление");
+  });
+
+  it("a supplier without recent invoices becomes a note at once (no invoice question)", async () => {
+    const { entry, last } = await run([cb("k:bought"), text("1003600099999"), text("Магазин SRL")]);
+    expect(entry).toMatchObject({ kind: "purchase_note", step: "b_source", data: { supplierName: "Магазин SRL", noInvoiceYet: true } });
+    expect(buttons(last)).toEqual(["ps:firm_card", "ps:till", "ps:own", "ps:transfer", "x"]);
+  });
+
+  it("«Без фото» → summary; a photo sent earlier counts (photo step skipped)", async () => {
+    const noPhoto = await run([cb("k:bought"), cb(`s:${SUP.idno}`), cb("nf"), cb("ps:till"), cb("np")]);
+    expect(noPhoto.entry).toMatchObject({ step: "summary", data: { noPhoto: true } });
+    expect(noPhoto.last.submit).toBeUndefined();
+    const early = await run([photo("P1"), cb("k:bought"), cb(`s:${SUP.idno}`), cb("nf"), cb("ps:own")]);
+    expect(early.entry).toMatchObject({ step: "summary", fileIds: ["P1"] });
+  });
+
+  it("answer to a bot question: «Без фото» sends at once", async () => {
+    const start: FlowEntry = {
+      kind: "purchase_paid",
+      status: "draft",
+      step: "b_photo",
+      fileIds: [],
+      data: { bought: true, supplierIdno: SUP.idno, supplierName: SUP.name, purchaseInvoiceId: PURCHASE.id, paySource: "own", askId: "q1" },
+    };
+    const r = await step(start, cb("np"), ctx());
+    expect(r.submit).toBe(true);
+    expect(r.replies).toEqual([]);
+    expect(r.next).toMatchObject({ step: "summary", data: { noPhoto: true } });
+  });
+
+  it("an old «Мы оплатили покупку» button still starts the stage-1 flow", async () => {
+    const r = await step(null, cb("k:purchase"), ctx());
+    expect(r.next).toMatchObject({ kind: "purchase_paid", step: "u_source" });
+    expect(r.next!.data.bought).toBeUndefined();
   });
 });

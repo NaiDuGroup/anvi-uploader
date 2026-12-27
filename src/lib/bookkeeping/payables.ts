@@ -98,6 +98,34 @@ export interface PayableInvoice {
   coveredByAdvance?: boolean;
   /** «Похоже, уже оплачена: платёж … — подтвердите»; not picked by the supplier checkbox, paid again only on purpose. */
   seemsPaid?: PayableSeemsPaid | null;
+  /**
+   * «Попросили перечислить» (Telegram bot «Нужно перечисление», after «Верно»). Only listed
+   * (= still unpaid) invoices carry it, so it disappears once the invoice is paid.
+   */
+  transferRequest?: PayableTransferRequest | null;
+}
+
+export interface PayableTransferRequest {
+  byName: string | null;
+  /** ISO time of the request. */
+  at: string;
+}
+
+/** Puts «Попросили перечислить» on the listed invoices that have it (by invoice id). */
+export function attachTransferRequests(
+  suppliers: readonly PayableSupplier[],
+  requests: ReadonlyMap<string, PayableTransferRequest>,
+): PayableSupplier[] {
+  if (requests.size === 0) return [...suppliers];
+  return suppliers.map((s) => {
+    if (!s.invoices.some((i) => requests.has(i.id))) return s;
+    return { ...s, invoices: s.invoices.map((i) => (requests.has(i.id) ? { ...i, transferRequest: requests.get(i.id)! } : i)) };
+  });
+}
+
+/** Invoices with «Попросили перечислить» (filter «Попросили перечислить (N)», pre-selection from «Из Telegram»). */
+export function transferRequestedInvoices(suppliers: readonly PayableSupplier[]): PayableInvoice[] {
+  return suppliers.flatMap((s) => s.invoices.filter((i) => i.transferRequest));
 }
 
 /** Active payment order an invoice is in. */

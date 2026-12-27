@@ -24,6 +24,7 @@ import { isMaibApiConfigured } from "@/lib/maibApi/config";
 import { sideOf } from "./debtBook";
 import { loadActiveOrderInvoices, loadWaitingOrdersSummary } from "./supplierPaymentsRepo";
 import {
+  attachTransferRequests,
   buildPayableSupplier,
   buildPrepaidSupplier,
   groupPendingLinks,
@@ -32,6 +33,7 @@ import {
   type PayableOrderRef,
   type PayableSeemsPaid,
   type PayableSupplier,
+  type PayableTransferRequest,
   type PayablesSummary,
   type PendingLinkInput,
   type PendingPayment,
@@ -352,9 +354,18 @@ export async function loadPayables(now: Date = new Date()): Promise<PayablesResp
     const latest = ctx?.invoices.reduce<Date | null>((m, i) => (i.issueDate && i.source !== "paper" && (!m || i.issueDate > m) ? i.issueDate : m), null) ?? null;
     newest.set(s.idno, latest);
   }
-  const banks = await loadSupplierBankAccounts([...newest.keys()], newest);
-  const suppliers = built.suppliers.map((s) => ({ ...s, bank: banks.get(s.idno) ?? null }));
-  const prepaid = built.prepaid.map((s) => ({ ...s, bank: banks.get(s.idno) ?? null }));
+  const [banks, transfers] = await Promise.all([
+    loadSupplierBankAccounts([...newest.keys()], newest),
+    loadTransferRequests([...built.suppliers, ...built.prepaid].flatMap((s) => s.invoices.map((i) => i.id))),
+  ]);
+  const suppliers = attachTransferRequests(
+    built.suppliers.map((s) => ({ ...s, bank: banks.get(s.idno) ?? null })),
+    transfers,
+  );
+  const prepaid = attachTransferRequests(
+    built.prepaid.map((s) => ({ ...s, bank: banks.get(s.idno) ?? null })),
+    transfers,
+  );
 
   return {
     generatedAt: now.toISOString(),
@@ -366,6 +377,16 @@ export async function loadPayables(now: Date = new Date()): Promise<PayablesResp
     cutoverStart: report.cutover?.startDate ?? null,
     maibPayments: { configured: isMaibApiConfigured(), waiting },
   };
+}
+
+/** «Попросили перечислить» of these (listed = unpaid) invoices. */
+async function loadTransferRequests(ids: readonly string[]): Promise<Map<string, PayableTransferRequest>> {
+  if (ids.length === 0) return new Map();
+  const rows = await prisma.purchaseInvoice.findMany({
+    where: { id: { in: [...ids] }, transferRequestedAt: { not: null } },
+    select: { id: true, transferRequestedAt: true, transferRequestedByName: true },
+  });
+  return new Map(rows.map((r) => [r.id, { byName: r.transferRequestedByName, at: r.transferRequestedAt!.toISOString() }]));
 }
 
 /** «Сегодня»: suppliers with invoices past the term + pending payment links, from contexts already built. */

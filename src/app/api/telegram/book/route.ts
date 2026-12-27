@@ -3,6 +3,7 @@ import { bookBotToken, bookAdminOrigin } from "@/lib/telegramBook/config";
 import { createBookClient } from "@/lib/telegramBook/client";
 import { handleBookWebhook } from "@/lib/telegramBook/handler";
 import { prismaBookLookups, prismaBookRepo, storeBookPhoto } from "@/lib/telegramBook/server";
+import { prismaAskRepo } from "@/lib/telegramBook/asksServer";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -27,6 +28,7 @@ export async function POST(request: NextRequest) {
       lookups: prismaBookLookups,
       storePhoto: storeBookPhoto,
       adminUrl: `${bookAdminOrigin()}/admin/bookkeeping/documents/telegram`,
+      asks: prismaAskRepo,
     },
   );
   return NextResponse.json(result.body, { status: result.status });

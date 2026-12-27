@@ -22,6 +22,7 @@ import {
   selectedInvoicesAmount,
   selectionTotal,
   sortPayables,
+  transferRequestedInvoices,
   type PayableInvoice,
   type PayableSupplier,
   type PayablesSort,
@@ -41,7 +42,8 @@ import { supplierReasonText } from "@/lib/settlements/supplierReasonText";
 export const PAYABLES_API = "/api/admin/bookkeeping/payables";
 const PAGE = 40;
 const THRESHOLDS = [95, 90, 80, 70, 60, 50] as const;
-type Filter = "all" | "due";
+/** «transfer» = «Попросили перечислить» (Telegram bot, `?transfer=1` from «Из Telegram»). */
+type Filter = "all" | "due" | "transfer";
 
 function confidenceTone(n: number): string {
   if (n >= 90) return "bg-emerald-50 text-emerald-800 ring-emerald-200";
@@ -66,7 +68,9 @@ export default function SupplierPayablesPageClient({ role }: { role: string }) {
     revalidateOnFocus: false,
     keepPreviousData: true,
   });
-  const [filter, setFilter] = useState<Filter>(() => (params?.get("filter") === "due" ? "due" : "all"));
+  const [filter, setFilter] = useState<Filter>(() =>
+    params?.get("transfer") === "1" ? "transfer" : params?.get("filter") === "due" ? "due" : "all",
+  );
   const [sort, setSort] = useState<PayablesSort>("days");
   const [query, setQuery] = useState(() => params?.get("q") ?? "");
   const debounced = useDebounce(query, 200);
@@ -85,13 +89,17 @@ export default function SupplierPayablesPageClient({ role }: { role: string }) {
   // Not in our debt (advance / zero) but with invoices unpaid by links: folded block, not in the totals.
   const prepaid = useMemo(() => data?.prepaid ?? [], [data]);
   const selectable = useMemo(() => [...suppliers, ...prepaid], [suppliers, prepaid]);
+  const transferIds = useMemo(() => transferRequestedInvoices(selectable).map((i) => i.id), [selectable]);
   const filtered = useMemo(() => {
     const q = debounced.trim().toLowerCase();
-    const list = suppliers.filter(
-      (s) => (filter === "all" || s.dueCount > 0) && (!q || s.name.toLowerCase().includes(q) || s.idno.includes(q)),
-    );
+    const match = (s: PayableSupplier) => !q || s.name.toLowerCase().includes(q) || s.idno.includes(q);
+    if (filter === "transfer") {
+      // Suppliers in our debt and those with an advance alike: the request is per invoice.
+      return sortPayables(selectable.filter((s) => s.invoices.some((i) => i.transferRequest) && match(s)), sort);
+    }
+    const list = suppliers.filter((s) => (filter === "all" || s.dueCount > 0) && match(s));
     return sortPayables(list, sort);
-  }, [suppliers, filter, sort, debounced]);
+  }, [suppliers, selectable, filter, sort, debounced]);
   const prepaidFiltered = useMemo(() => {
     const q = debounced.trim().toLowerCase();
     return sortPayables(
@@ -105,6 +113,16 @@ export default function SupplierPayablesPageClient({ role }: { role: string }) {
     () => selectable.flatMap((s) => s.invoices.filter((i) => selected.has(i.id) && !i.order).map((i) => i.id)),
     [selectable, selected],
   );
+
+  // «?transfer=1» (from «Из Telegram»): the requested invoices are pre-selected once (not those in
+  // an order, closed by an advance or «похоже, уже оплачена» — the same rule as the supplier checkbox).
+  const preselected = useRef(false);
+  useEffect(() => {
+    if (!data || preselected.current || params?.get("transfer") !== "1") return;
+    preselected.current = true;
+    const ids = bulkSelectableIds(transferRequestedInvoices([...data.suppliers, ...data.prepaid]));
+    if (ids.length > 0) setSelected(new Set(ids));
+  }, [data, params]);
 
   // «#pending» (from «Сегодня»): scroll once loaded.
   const scrolled = useRef(false);
@@ -238,7 +256,7 @@ export default function SupplierPayablesPageClient({ role }: { role: string }) {
 
       <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
         <div className="-mx-1 flex gap-1 overflow-x-auto pb-1 md:pb-0">
-          {(["all", "due"] as const).map((f) => (
+          {(transferIds.length > 0 || filter === "transfer" ? (["all", "due", "transfer"] as const) : (["all", "due"] as const)).map((f) => (
             <button
               key={f}
               type="button"
@@ -252,7 +270,8 @@ export default function SupplierPayablesPageClient({ role }: { role: string }) {
                 filter === f ? "bg-gray-900 text-white ring-gray-900" : "bg-white text-gray-600 ring-gray-200 hover:text-gray-900",
               )}
             >
-              {P.chips[f]} <span className="opacity-60">{f === "all" ? s.owedCount : s.dueCount}</span>
+              {f === "transfer" ? P.transfer.filter : P.chips[f]}{" "}
+              <span className="opacity-60">{f === "all" ? s.owedCount : f === "due" ? s.dueCount : transferIds.length}</span>
             </button>
           ))}
         </div>
@@ -291,7 +310,7 @@ export default function SupplierPayablesPageClient({ role }: { role: string }) {
 
       {filtered.length === 0 ? (
         <p className="rounded-xl border border-gray-200 bg-white py-10 text-center text-sm text-gray-500">
-          {filter === "due" ? P.emptyDue : P.empty}
+          {filter === "due" ? P.emptyDue : filter === "transfer" ? P.transfer.empty : P.empty}
         </p>
       ) : (
         <ul className="space-y-3">
@@ -304,6 +323,7 @@ export default function SupplierPayablesPageClient({ role }: { role: string }) {
               selected={selected}
               onToggle={toggle}
               onlyDue={filter === "due"}
+              onlyTransfer={filter === "transfer"}
               SP={SP}
               seems={seemsActions}
             />
@@ -318,7 +338,7 @@ export default function SupplierPayablesPageClient({ role }: { role: string }) {
         </div>
       ) : null}
 
-      {prepaidFiltered.length > 0 ? (
+      {prepaidFiltered.length > 0 && filter !== "transfer" ? (
         <details
           className="rounded-xl border border-violet-200 bg-violet-50/30"
           data-testid="prepaid-invoices"
@@ -463,6 +483,7 @@ function SupplierCard({
   selected,
   onToggle,
   onlyDue,
+  onlyTransfer = false,
   SP,
   seems,
 }: {
@@ -472,10 +493,12 @@ function SupplierCard({
   selected: ReadonlySet<string>;
   onToggle: (ids: string[], on: boolean) => void;
   onlyDue: boolean;
+  /** «Попросили перечислить» filter: only the requested invoices. */
+  onlyTransfer?: boolean;
   SP: SupplierPaymentLabels;
   seems: SeemsActions;
 }) {
-  const invoices = onlyDue ? s.invoices.filter((i) => i.due) : s.invoices;
+  const invoices = onlyDue ? s.invoices.filter((i) => i.due) : onlyTransfer ? s.invoices.filter((i) => i.transferRequest) : s.invoices;
   // Invoices in an active maib payment order cannot be selected again.
   // The supplier checkbox picks only the invoices the balance still owes: a row the
   // balance closes with our advance («закрыта авансом») is picked by hand, one by one,
@@ -600,6 +623,16 @@ function SupplierCard({
                       {P.beforeStartChip}
                     </span>
                   ) : null}{" "}
+                  {i.transferRequest ? (
+                    <span
+                      className="ml-1 inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-sky-50 px-1.5 py-0.5 text-[11px] font-medium text-sky-800 ring-1 ring-sky-200"
+                      title={P.transfer.hint}
+                      data-testid="transfer-chip"
+                    >
+                      <Landmark className="h-3 w-3" aria-hidden />
+                      {P.transfer.chip(i.transferRequest.byName, docDate(i.transferRequest.at))}
+                    </span>
+                  ) : null}{" "}
                   {i.days !== null ? (
                     <span className={cn("ml-1.5 whitespace-nowrap text-xs", i.due ? "font-medium text-amber-700" : "text-gray-500")}>
                       {P.days(i.days)}
@@ -633,7 +666,7 @@ function SupplierCard({
           })}
         </ul>
       ) : null}
-      {s.withoutInvoice > 0.005 && !onlyDue ? (
+      {s.withoutInvoice > 0.005 && !onlyDue && !onlyTransfer ? (
         <p className="border-t border-gray-50 px-3 py-2 text-xs text-gray-500">{P.withoutInvoice(money(s.withoutInvoice))}</p>
       ) : null}
     </li>

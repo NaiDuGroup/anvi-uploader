@@ -4,18 +4,44 @@
  */
 import type { PaperVatMode } from "@/lib/purchasing/paperInvoiceCore";
 
-export const TG_KINDS = ["paper_invoice", "client_paid", "purchase_paid"] as const;
+/**
+ * Kinds: the three of stage 1 + `purchase_note` («🛒 Купил» before the invoice exists; waits for
+ * it, never reviewed itself) + `invoice_ask` (the bot's question about a new supplier invoice).
+ */
+export const TG_KINDS = ["paper_invoice", "client_paid", "purchase_paid", "purchase_note", "invoice_ask"] as const;
 export type TgKind = (typeof TG_KINDS)[number];
 
-export const TG_STATUSES = ["draft", "pending", "processing", "confirmed", "rejected", "cancelled"] as const;
+/** + `waiting_invoice` (a note), `asking` / `answered` (a bot question). */
+export const TG_STATUSES = [
+  "draft",
+  "pending",
+  "processing",
+  "confirmed",
+  "rejected",
+  "cancelled",
+  "waiting_invoice",
+  "asking",
+  "answered",
+] as const;
 export type TgStatus = (typeof TG_STATUSES)[number];
 
 export function isTgKind(v: unknown): v is TgKind {
   return typeof v === "string" && (TG_KINDS as readonly string[]).includes(v);
 }
 
-/** Where the money for a purchase came from (asked on every purchase). */
-export type TgPaySource = "firm_card" | "own" | "till";
+/**
+ * Where the money for a purchase came from (asked on every purchase). `transfer` = «Нужно
+ * перечисление»: nothing is paid yet, «Верно» only marks the invoice for «К оплате».
+ */
+export type TgPaySource = "firm_card" | "own" | "till" | "transfer";
+export const TG_PAY_SOURCES: readonly TgPaySource[] = ["firm_card", "till", "own", "transfer"];
+
+export function isTgPaySource(v: unknown): v is TgPaySource {
+  return typeof v === "string" && (TG_PAY_SOURCES as readonly string[]).includes(v);
+}
+
+/** «Не спрашивать про поставщика»: not a purchase at all, or always paid by a bank transfer. */
+export type TgMuteMode = "not_purchase" | "always_transfer";
 /** Cash source of a paper invoice paid in cash (CASH_SOURCES minus «unknown»). */
 export type TgCashSource = "till" | "owner" | "staff";
 
@@ -55,6 +81,33 @@ export interface TgData {
   senderIsOwner?: boolean;
   /** Telegram album id of the last photo (album photos join silently). */
   mediaGroupId?: string;
+
+  // ── Stage 2 ──
+  /** «🛒 Купил» flow (supplier → invoice → how paid → photo); stage-1 purchase drafts lack it. */
+  bought?: boolean;
+  /** «🔎 Другой» pressed: the supplier is typed. */
+  supplierSearch?: boolean;
+  /** «Фактуры ещё нет»: the entry is a `purchase_note` waiting for the invoice. */
+  noInvoiceYet?: boolean;
+  /** «Без фото». */
+  noPhoto?: boolean;
+  /** Bot question this entry answers (`invoice_ask` id). */
+  askId?: string;
+  /** Who pressed «✅ Да» on «Похоже, это покупка …» (a note became this purchase). */
+  confirmedByName?: string;
+
+  /** invoice_ask: the matched note (`purchase_note` waiting for this invoice), if any. */
+  noteId?: string;
+  /** invoice_ask: «Нет, другое» pressed on the note match. */
+  noteRejected?: boolean;
+  /** invoice_ask: the text of the question (the answer is appended to it). */
+  askText?: string;
+  /** invoice_ask: who pressed «🙋 Я покупал» (the following buttons are his). */
+  answeringUserId?: string;
+  answeringName?: string;
+  /** invoice_ask: how it was answered. */
+  answer?: "note" | "bought" | "not_purchase" | "always_transfer";
+  answeredByName?: string;
 }
 
 /** Telegram group / supergroup ids are negative; private chat ids are the user's (positive) id. */
@@ -90,12 +143,23 @@ export const KIND_TITLE_RU: Record<TgKind, string> = {
   paper_invoice: "Накладная поставщика",
   client_paid: "Клиент заплатил",
   purchase_paid: "Мы оплатили покупку",
+  purchase_note: "Купил (фактуры ещё нет)",
+  invoice_ask: "Вопрос бота о фактуре",
 };
 
 export const PAY_SOURCE_RU: Record<TgPaySource, string> = {
   firm_card: "Карта фирмы",
   own: "Свои деньги",
   till: "Касса",
+  transfer: "Нужно перечисление",
+};
+
+/** «как платили» inside a sentence: «покупка у X, картой фирмы». */
+export const PAY_SOURCE_LOWER_RU: Record<TgPaySource, string> = {
+  firm_card: "картой фирмы",
+  own: "своими деньгами",
+  till: "наличными из кассы",
+  transfer: "нужно перечисление",
 };
 
 export function paperPaymentRu(d: TgData, senderName: string): string {
@@ -123,6 +187,12 @@ export function summaryLinesRu(kind: TgKind | null, d: TgData, senderName: strin
     out.push(`Сумма: ${formatLei(d.amount)}`);
     out.push(`Оплата: ${d.method === "card" ? "картой" : d.method === "cash" ? "наличными" : "—"}`);
     out.push(`Бон фискальный: ${d.noBon ? "без бона" : "есть фото"}`);
+  } else if ((kind === "purchase_paid" && d.bought) || kind === "purchase_note") {
+    // «🛒 Купил»: no number / sum / date questions — the invoice comes later (or was picked).
+    out.push(`Поставщик: ${d.supplierName ?? "—"}${d.supplierIdno ? ` (IDNO ${d.supplierIdno})` : ""}`);
+    if (kind === "purchase_note" || d.noInvoiceYet) out.push("Фактуры ещё нет — спрошу в группе, когда придёт");
+    else out.push(`Фактура: ${d.invoiceNumber ?? "—"}${d.issueDate ? ` от ${dayRu(d.issueDate)}` : ""} · ${formatLei(d.amount)}`);
+    out.push(`Как платили: ${d.paySource ? PAY_SOURCE_RU[d.paySource] : "—"}${d.paySource === "own" ? ` (${senderName})` : ""}`);
   } else if (kind === "purchase_paid") {
     out.push(`Чем платили: ${d.paySource ? PAY_SOURCE_RU[d.paySource] : "—"}${d.paySource === "own" ? ` (${senderName})` : ""}`);
     out.push(`Поставщик: ${d.supplierName ?? "—"}${d.supplierIdno ? ` (IDNO ${d.supplierIdno})` : ""}`);
@@ -144,9 +214,16 @@ export function summaryLinesRu(kind: TgKind | null, d: TgData, senderName: strin
 export function shortSummaryRu(kind: TgKind | null, d: TgData): string {
   if (kind === "paper_invoice") return `накладная ${d.number ?? ""} · ${d.supplierName ?? ""} · ${formatLei(d.totalAmount)}`;
   if (kind === "client_paid") return `${d.invoiceNumber ?? "фактура"} · ${d.buyerName ?? ""} · ${formatLei(d.amount)}`;
+  if (kind === "purchase_paid" && d.paySource === "transfer") {
+    return `нужно перечисление ${d.supplierName ?? ""} · ${d.invoiceNumber ?? ""} · ${formatLei(d.amount)}`;
+  }
   if (kind === "purchase_paid") {
     return `оплата ${d.supplierName ?? ""} · ${d.noInvoice ? d.number ?? "" : d.invoiceNumber ?? ""} · ${formatLei(d.amount)}`;
   }
+  if (kind === "purchase_note") {
+    return `покупка ${d.supplierName ?? ""} · ${d.paySource ? PAY_SOURCE_LOWER_RU[d.paySource] : ""}`;
+  }
+  if (kind === "invoice_ask") return `вопрос: ${d.supplierName ?? ""} · ${d.invoiceNumber ?? ""} · ${formatLei(d.amount)}`;
   return "запись";
 }
 
@@ -184,10 +261,24 @@ export interface TgBotStatus {
   webhookUrl: string;
 }
 
+export interface TgMuteDto {
+  supplierIdno: string;
+  supplierName: string | null;
+  mode: TgMuteMode;
+  createdByName: string | null;
+  createdAt: string;
+}
+
 export interface TgListResponse {
   pending: TgEntryDto[];
   checked: TgEntryDto[];
   pendingCount: number;
+  /** «Ждут фактуру»: «🛒 Купил» notes (purchase_note, waiting_invoice), newest first. */
+  waiting: TgEntryDto[];
+  /** «Вопросы бота по новым фактурам»: questions still unanswered (last 20). */
+  asks: TgEntryDto[];
+  /** «Не спрашивать про поставщиков». */
+  mutes: TgMuteDto[];
   /** Super admin only. */
   status?: TgBotStatus;
 }

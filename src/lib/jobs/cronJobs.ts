@@ -13,6 +13,8 @@ import { MaibApiError, maibErrorTextRu } from "@/lib/maibApi/errors";
 import { importFromMaibApi, recentImportWindow } from "@/lib/maibApi/importStatements";
 import { refreshSupplierPaymentStates } from "@/lib/bookkeeping/supplierPaymentsLoad";
 import type { PurchaseSyncResult } from "@/lib/purchasing/dto";
+import { askAboutNewPurchaseInvoices } from "@/lib/telegramBook/asksServer";
+import type { AskRunResult } from "@/lib/telegramBook/asks";
 import { runJobsWatchdog, trackJob, type JobOutcome, type JobSlot } from "./jobRun";
 
 /** Vercel Cron sends `Authorization: Bearer <CRON_SECRET>`; without the env var the check is off (local dev). */
@@ -157,14 +159,39 @@ export function purchasesSummary(r: PurchaseSyncResult): string {
   );
 }
 
+/** Result of the bot questions after the sync (`{ error }` = they failed, the sync did not). */
+export type PurchaseAsksOutcome = AskRunResult | { error: string };
+
+/** «Журнал» tail of the bot questions (empty when nothing to say). */
+export function asksSummary(a: PurchaseAsksOutcome | undefined): string {
+  if (!a) return "";
+  if ("error" in a) return "; вопросы в Telegram не отправлены";
+  if (a.skipped === "time_budget") return "; вопросы в Telegram — в следующий запуск";
+  if (a.asked === 0 && a.rest === 0) return "";
+  return `; вопросов в Telegram: ${a.asked}${a.rest > 0 ? ` (ещё ${a.rest} — в следующий запуск)` : ""}`;
+}
+
 /**
  * Incoming supplier invoices (we are the buyer): import new e-Factura invoices
  * and auto-post lines covered by trusted supplier mappings (same time budget).
+ * Then (stage 2 of the bookkeeping bot) the staff group is asked about the new
+ * invoices — inside the same budget (no message once it is spent; those are
+ * asked next run) and never failing the job.
  */
-export async function runEfacturaPurchasesJob(deps: JobBudgetDeps = {}): Promise<JobOutcome<PurchaseSyncResult>> {
-  const result = await syncPurchaseInvoices({ shouldStop: makeShouldStop(deps) });
+export async function runEfacturaPurchasesJob(
+  deps: JobBudgetDeps & { askNewInvoices?: (shouldStop: () => boolean) => Promise<PurchaseAsksOutcome> } = {},
+): Promise<JobOutcome<PurchaseSyncResult & { telegramAsks?: PurchaseAsksOutcome }>> {
+  const shouldStop = makeShouldStop(deps);
+  const result = await syncPurchaseInvoices({ shouldStop });
   if (result.skipped) return { value: result, skipped: result.skipped };
-  return { value: result, summary: purchasesSummary(result) };
+  let telegramAsks: PurchaseAsksOutcome;
+  try {
+    telegramAsks = await (deps.askNewInvoices ?? askAboutNewPurchaseInvoices)(shouldStop);
+  } catch (error) {
+    console.error("purchases job: telegram questions failed:", error);
+    telegramAsks = { error: error instanceof Error ? error.message.slice(0, 200) : String(error).slice(0, 200) };
+  }
+  return { value: { ...result, telegramAsks }, summary: purchasesSummary(result) + asksSummary(telegramAsks) };
 }
 
 export async function handleEfacturaPurchasesCron(request: NextRequest, slot: JobSlot): Promise<NextResponse> {

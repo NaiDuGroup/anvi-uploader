@@ -8,7 +8,8 @@ import type { TgListResponse } from "@/lib/telegramBook/types";
 export const runtime = "nodejs";
 
 /**
- * «Из Telegram»: entries waiting for «Верно» + the last 50 checked (super admin + accountant read).
+ * «Из Telegram»: entries waiting for «Верно» + the last 50 checked + «Ждут фактуру», open bot
+ * questions and muted suppliers (super admin + accountant read).
  * `?count=1` → `{ pendingCount }` only («Сегодня»). The bot status (never the token) is super admin only.
  */
 export async function GET(request: NextRequest) {
@@ -18,8 +19,8 @@ export async function GET(request: NextRequest) {
     if (request.nextUrl.searchParams.get("count") === "1") {
       return NextResponse.json({ pendingCount: await countPendingBookEntries() });
     }
-    const { pending, checked } = await listBookEntries();
-    const body: TgListResponse = { pending, checked, pendingCount: pending.length };
+    const { pending, checked, waiting, asks, mutes } = await listBookEntries();
+    const body: TgListResponse = { pending, checked, pendingCount: pending.length, waiting, asks, mutes };
     if (isSuperAdmin(g.user.role)) body.status = bookBotStatus();
     return NextResponse.json(body);
   } catch (error) {

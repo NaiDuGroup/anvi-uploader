@@ -108,6 +108,8 @@ export interface PayablesLabels {
   oldest: (days: number) => string;
   days: (n: number) => string;
   dueBadge: string;
+  /** «Нужно перечисление» from the Telegram bot (after «Верно»): chip, filter, empty list. */
+  transfer: { chip: (name: string | null, date: string) => string; hint: string; filter: string; empty: string };
   /** Invoice before «Дата начала учёта» (part of the opening balance). */
   beforeStartChip: string;
   beforeStartHint: string;
@@ -287,6 +289,12 @@ const ru: { review: SupplierReviewLabels; pay: PayablesLabels } = {
     oldest: (d) => `ждёт ${d} ${ruPlural(d, "день", "дня", "дней")}`,
     days: (n) => `${n} ${ruPlural(n, "день", "дня", "дней")}`,
     dueBadge: "пора платить",
+    transfer: {
+      chip: (name, date) => `Попросили перечислить${name ? ` · ${name}` : ""} · ${date}`,
+      hint: "Сотрудник ответил боту «Нужно перечисление», владелец проверил. Пропадёт, когда фактура будет оплачена.",
+      filter: "Попросили перечислить",
+      empty: "Нет фактур, которые попросили перечислить.",
+    },
     beforeStartChip: "до учёта",
     beforeStartHint: "Фактура до даты начала учёта: её неоплаченная часть вошла во входящее сальдо",
     partOf: (p, t) => `${p} из ${t}`,
@@ -470,6 +478,12 @@ const ro: typeof ru = {
     oldest: (d) => `așteaptă ${d} zile`,
     days: (n) => `${n} zile`,
     dueBadge: "de plătit",
+    transfer: {
+      chip: (name, date) => `Cerut transfer${name ? ` · ${name}` : ""} · ${date}`,
+      hint: "Un angajat a răspuns botului «E nevoie de transfer», proprietarul a verificat. Dispare când factura e achitată.",
+      filter: "Cerut transfer",
+      empty: "Nu sunt facturi pentru care s-a cerut transfer.",
+    },
     beforeStartChip: "înainte de evidență",
     beforeStartHint: "Factură dinaintea începutului evidenței: partea neachitată a intrat în soldul inițial",
     partOf: (p, t) => `${p} din ${t}`,
@@ -653,6 +667,12 @@ const en: typeof ru = {
     oldest: (d) => `waiting ${d} days`,
     days: (n) => `${n} ${enPl(n, "day", "days")}`,
     dueBadge: "time to pay",
+    transfer: {
+      chip: (name, date) => `Transfer requested${name ? ` · ${name}` : ""} · ${date}`,
+      hint: "A staff member told the bot «Bank transfer needed», the owner checked it. Disappears once the invoice is paid.",
+      filter: "Transfer requested",
+      empty: "No invoices with a transfer request.",
+    },
     beforeStartChip: "before start",
     beforeStartHint: "Invoice before the accounting start: its unpaid part is in the opening balance",
     partOf: (p, t) => `${p} of ${t}`,

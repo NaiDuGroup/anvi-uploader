@@ -36,6 +36,10 @@ export interface SendOptions {
 
 export interface BookTelegramClient {
   sendMessage(chatId: string | number, text: string, buttons?: Button[][], opts?: SendOptions): Promise<boolean>;
+  /** Like {@link sendMessage}, returns the new message id (null when Telegram refused). */
+  sendMessageId(chatId: string | number, text: string, buttons?: Button[][], opts?: SendOptions): Promise<number | null>;
+  /** Replaces the text (and the buttons: none when omitted) of a bot message. */
+  editMessage(chatId: string | number, messageId: number, text: string, buttons?: Button[][]): Promise<boolean>;
   answerCallback(callbackId: string, text?: string): Promise<void>;
   /** Removes the inline keyboard of a message whose button was pressed. */
   clearButtons(chatId: string | number, messageId: number): Promise<void>;
@@ -81,18 +85,34 @@ export function createBookClient(deps: BookClientDeps): BookTelegramClient {
     }
   }
 
+  const keyboard = (buttons: Button[][] | undefined) => ({
+    inline_keyboard: (buttons ?? []).map((row) => row.map((b) => ({ text: b.text, callback_data: b.data }))),
+  });
+  const clip = (text: string) => (text.length > MAX_LENGTH ? `${text.slice(0, MAX_LENGTH)}…` : text);
+
+  async function send(chatId: string | number, text: string, buttons?: Button[][], opts?: SendOptions): Promise<number | null> {
+    const body: Record<string, unknown> = { chat_id: chatId, text: clip(text), disable_web_page_preview: true };
+    if (buttons?.length) body.reply_markup = keyboard(buttons);
+    if (opts?.replyTo) body.reply_parameters = { message_id: opts.replyTo, allow_sending_without_reply: true };
+    const r = await call<{ message_id?: number }>("sendMessage", body);
+    if (!r.ok) return null;
+    return typeof r.result?.message_id === "number" ? r.result.message_id : 0;
+  }
+
   return {
     async sendMessage(chatId, text, buttons, opts) {
-      const body: Record<string, unknown> = {
+      return (await send(chatId, text, buttons, opts)) !== null;
+    },
+    sendMessageId: send,
+    async editMessage(chatId, messageId, text, buttons) {
+      const r = await call("editMessageText", {
         chat_id: chatId,
-        text: text.length > MAX_LENGTH ? `${text.slice(0, MAX_LENGTH)}…` : text,
+        message_id: messageId,
+        text: clip(text),
         disable_web_page_preview: true,
-      };
-      if (buttons?.length) {
-        body.reply_markup = { inline_keyboard: buttons.map((row) => row.map((b) => ({ text: b.text, callback_data: b.data }))) };
-      }
-      if (opts?.replyTo) body.reply_parameters = { message_id: opts.replyTo, allow_sending_without_reply: true };
-      return (await call("sendMessage", body)).ok;
+        reply_markup: keyboard(buttons),
+      });
+      return r.ok;
     },
     async answerCallback(callbackId, text) {
       await call("answerCallbackQuery", { callback_query_id: callbackId, ...(text ? { text } : {}) });

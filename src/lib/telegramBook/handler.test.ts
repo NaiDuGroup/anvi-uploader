@@ -19,6 +19,7 @@ import {
   type StoredEntry,
 } from "./handler";
 import { TEXT, type FlowLookups } from "./flow";
+import { fakeAskRepo } from "./asks.testkit";
 
 const SECRET = "s3cret_s3cret_s3cret_s3cret_s3cret_42";
 const TOKEN = "123:TEST";
@@ -37,6 +38,8 @@ const lookups: FlowLookups = {
   openFiscalInvoice: async () => null,
   openPurchaseInvoices: async () => [],
   openPurchaseInvoice: async () => null,
+  topSuppliers: async () => [SUP],
+  recentPurchaseInvoices: async () => [],
 };
 
 function fakeRepo() {
@@ -60,8 +63,8 @@ function fakeRepo() {
     saveEntry: async (id, e) => {
       Object.assign(entries.find((x) => x.id === id)!, e, { updatedAt: NOW });
     },
-    submitEntry: async (id, photoKeys, at) => {
-      Object.assign(entries.find((x) => x.id === id)!, { status: "pending", photoKeys, submittedAt: at });
+    submitEntry: async (id, photoKeys, at, status = "pending") => {
+      Object.assign(entries.find((x) => x.id === id)!, { status, photoKeys, submittedAt: at });
     },
   };
   return { repo, entries };
@@ -304,7 +307,7 @@ describe("handleBookWebhook — group", () => {
         chat: GROUP,
         text: `Виталий, ${TEXT.menu.charAt(0).toLowerCase()}${TEXT.menu.slice(1)}`,
         replyTo: body.message.message_id,
-        data: ["k:paper~200", "k:client~200", "k:purchase~200"],
+        data: ["k:paper~200", "k:client~200", "k:bought~200"],
       },
     ]);
   });
@@ -399,7 +402,7 @@ describe("handleBookWebhook — group", () => {
   it("private chats keep their texts: no name prefix, no reply, untagged buttons, owner pinged", async () => {
     const { d, tg } = groupDeps();
     await handleBookWebhook({ secretHeader: SECRET, body: msg(200, { text: "/start@anvi_buh_bot" }) }, d);
-    expect(groupSent(tg)).toEqual([{ chat: 200, text: TEXT.menu, replyTo: null, data: ["k:paper", "k:client", "k:purchase"] }]);
+    expect(groupSent(tg)).toEqual([{ chat: 200, text: TEXT.menu, replyTo: null, data: ["k:paper", "k:client", "k:bought"] }]);
   });
 });
 
@@ -423,5 +426,95 @@ describe("group helpers", () => {
       { text: "a\nb", buttons: [[{ text: "B", data: "b" }]] },
       { text: "c" },
     ]);
+  });
+});
+
+// ── Stage 2: «🛒 Купил» notes and the bot questions ─────────────────────────
+
+describe("handleBookWebhook — stage 2", () => {
+  it("«🛒 Купил» without an invoice → saved as waiting_invoice, «Записал…», no owner ping", async () => {
+    const { d, tg, store } = deps();
+    const send = (body: unknown) => handleBookWebhook({ secretHeader: SECRET, body }, d);
+    for (const ev of [press(200, "k:bought"), press(200, `s:${SUP.idno}`), press(200, "ps:till"), press(200, "np"), press(200, "go")]) {
+      await send(ev);
+    }
+    expect(store.entries[0]).toMatchObject({ kind: "purchase_note", status: "waiting_invoice", photoKeys: [] });
+    expect(tg.sent().at(-1)!.text).toBe("Записал: покупка у PRINT SUPPLY SRL, наличными из кассы. Когда придёт фактура, спрошу в группе.");
+    expect(tg.sent().some((m) => m.chat === "100")).toBe(false);
+  });
+
+  /** A question already posted in the group (message 777). */
+  async function withAsk() {
+    const store = fakeRepo();
+    const f = fakeAskRepo();
+    // One table in production: the presser's photo draft must be a draft the webhook finds.
+    f.repo.createPurchaseDraft = async (input) =>
+      (
+        await store.repo.createEntry({
+          kind: "purchase_paid",
+          status: "draft",
+          step: "b_photo",
+          data: input.data,
+          fileIds: [],
+          telegramUserId: input.telegramUserId,
+          senderName: input.senderName,
+          chatId: input.chatId,
+        })
+      ).id;
+    const askId = (await f.repo.createAsk({
+      chatId: String(GROUP),
+      invoice: { id: "22222222-2222-4222-8222-222222222222", supplierIdno: SUP.idno, supplierName: SUP.name, document: "EBP000123", amount: 750, issueDate: "2026-12-26" },
+      noteId: null,
+      text: "🧾 Новая фактура: PRINT SUPPLY SRL",
+    }))!;
+    await f.repo.setAskMessage(askId, 777);
+    const tg = fakeTelegram();
+    const { d } = deps({ env: GENV, asks: f.repo }, tg, store);
+    const send = (body: unknown) => handleBookWebhook({ secretHeader: SECRET, body }, d);
+    return { f, tg, store, askId, send, ask: () => f.entries.find((e) => e.id === askId)! };
+  }
+
+  it("group: «Я покупал» → method (bound to him) → photo → «Отправить»: pending purchase, question closed", async () => {
+    const { tg, store, askId, send, ask } = await withAsk();
+    await send(gpress(GROUP, 300, `a:b:${askId}`));
+    expect(ask().step).toBe("ask_buyer");
+    expect(groupSent(tg).at(-1)).toMatchObject({ text: "Ангелина, как платили?", replyTo: 777 });
+    expect(groupSent(tg).at(-1)!.data).toContain(`a:m:${askId}:c~300`);
+
+    // Виталий presses Ангелина's button: refused by the tag.
+    await send(gpress(GROUP, 200, `a:m:${askId}:c~300`));
+    expect(tg.calls.at(-1)).toMatchObject({ method: "answerCallbackQuery", body: { text: "Это запись Ангелина" } });
+
+    await send(gpress(GROUP, 300, `a:m:${askId}:c~300`));
+    expect(store.entries[0]).toMatchObject({ status: "draft", step: "b_photo", telegramUserId: "300" });
+    expect(groupSent(tg).at(-1)!.text).toBe("Ангелина, пришлите фото чека. Если чека нет — нажмите «Без фото».");
+
+    await send(gmsg(GROUP, 300, { photo: [{ file_id: "R1" }] }));
+    expect(store.entries[0]!.step).toBe("summary");
+    await send(gpress(GROUP, 300, "go~300"));
+    expect(store.entries[0]).toMatchObject({ status: "pending", kind: "purchase_paid" });
+    expect(store.entries[0]!.data).toMatchObject({ paySource: "firm_card", askId, purchaseInvoiceId: "22222222-2222-4222-8222-222222222222" });
+    expect(ask()).toMatchObject({ status: "answered", step: "done" });
+    const edit = tg.calls.filter((c) => c.method === "editMessageText").at(-1)!;
+    expect(edit.body).toMatchObject({ chat_id: String(GROUP), message_id: 777, reply_markup: { inline_keyboard: [] } });
+    expect(String(edit.body.text)).toMatch(/— ответил Ангелина: картой фирмы$/);
+  });
+
+  it("group: the presser cancels his photo draft → the question gets its buttons back", async () => {
+    const { tg, send, askId, ask } = await withAsk();
+    await send(gpress(GROUP, 300, `a:b:${askId}`));
+    await send(gpress(GROUP, 300, `a:m:${askId}:o~300`));
+    await send(gpress(GROUP, 300, "x~300"));
+    expect(ask()).toMatchObject({ status: "asking", step: "ask_generic" });
+    const edit = tg.calls.filter((c) => c.method === "editMessageText").at(-1)!;
+    const data = (edit.body.reply_markup as { inline_keyboard: Array<Array<{ callback_data: string }>> }).inline_keyboard.flat().map((b) => b.callback_data);
+    expect(data).toEqual([`a:b:${askId}`, `a:x:${askId}`, `a:t:${askId}`]);
+  });
+
+  it("question buttons outside the group are stale", async () => {
+    const { tg, send, askId, ask } = await withAsk();
+    await send(press(200, `a:b:${askId}`));
+    expect(tg.calls.at(-1)).toMatchObject({ method: "answerCallbackQuery", body: { text: TEXT.staleButton } });
+    expect(ask().step).toBe("ask_generic");
   });
 });

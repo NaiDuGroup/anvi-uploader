@@ -13,3 +13,9 @@ export function bookNotifier(
   const client = createBookClient({ token, fetch: deps.fetch });
   return (chatId, text) => client.sendMessage(chatId, text);
 }
+
+/** The bookkeeping bot client from env, null without a token (admin actions that edit a bot message). */
+export function bookClientFromEnv(env: Readonly<Record<string, string | undefined>> = process.env) {
+  const token = bookBotToken(env);
+  return token ? createBookClient({ token }) : null;
+}
