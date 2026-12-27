@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /** In-memory «Журнал» rows + the two fallback aggregates. */
 const db = vi.hoisted(() => {
@@ -233,7 +233,13 @@ describe("job status", () => {
 
 describe("watchdog", () => {
   const now = new Date("2026-12-25T11:00:00Z");
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("one alert listing stale jobs, then nothing more that day", async () => {
+    // The fake DB stamps alert rows with the clock: keep it on the day of the fixtures.
+    vi.useFakeTimers({ toFake: ["Date"], now });
     db.add({ at: new Date("2026-12-25T04:00:00Z"), action: "job_run", entityType: "job", entityId: "efactura_sales", details: { ok: true } });
     db.add({ at: new Date("2026-12-19T05:30:00Z"), action: "job_run", entityType: "job", entityId: "efactura_purchases", details: { ok: true } });
     db.add({ at: new Date("2026-12-25T05:00:00Z"), action: "job_run", entityType: "job", entityId: "maib_statements", details: { ok: false, error: "x" } });
@@ -250,8 +256,8 @@ describe("watchdog", () => {
       "maib_statements",
     ]);
 
-    // The alert rows are stamped «now» by the fake DB: run again the same day → no second alert.
-    const again = await runJobsWatchdog({ now: new Date() });
+    // Two hours later the same day → no second alert.
+    const again = await runJobsWatchdog({ now: new Date("2026-12-25T13:00:00Z") });
     expect(again.alerted).toEqual([]);
     expect(tg.sendTelegram).toHaveBeenCalledTimes(1);
   });
