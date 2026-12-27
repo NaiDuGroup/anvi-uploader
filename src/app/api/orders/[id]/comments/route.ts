@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getSessionUser } from "@/lib/auth";
 import { z } from "zod";
+import { assertNotMergedAwayInTx, OrderMergedAwayError } from "@/lib/orderMerge/orderMergeServer";
+import { mergedAwayResponse } from "@/lib/orderMerge/orderMergeErrors";
 import { COMMENT_DTO_INCLUDE, toCommentDto } from "@/lib/comments/commentDto";
 import { resolveMentionUserIds } from "@/lib/comments/mentions";
 import {
@@ -244,6 +246,7 @@ export async function POST(
     });
 
     const comment = await prisma.$transaction(async (tx) => {
+      await assertNotMergedAwayInTx(tx, orderId, "read");
       if (threadLineId) {
         // Same lock as «Отметить решённой»: the auto-reopen below cannot race a press.
         await lockLineThread(tx, threadLineId);
@@ -269,6 +272,7 @@ export async function POST(
     if (error instanceof PhotoAlreadySentError) {
       return NextResponse.json({ error: "photo_already_sent" }, { status: 409 });
     }
+    if (error instanceof OrderMergedAwayError) return mergedAwayResponse();
     if (error instanceof LineGoneError) {
       return NextResponse.json({ error: "Line not found" }, { status: 400 });
     }

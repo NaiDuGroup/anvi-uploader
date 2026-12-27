@@ -28,6 +28,24 @@ const e = (over: Partial<HistoryEntry>): HistoryEntry => ({
 });
 
 describe("describeHistoryEntry", () => {
+  it("merged orders: who came in, which positions they took, the new sum", () => {
+    const orders = [
+      { orderNumber: 12322, lines: [{ lineCode: "#12322.1/3" }] },
+      { orderNumber: 12323, lines: [{ lineCode: "#12322.2/3" }, { lineCode: "#12322.3/3" }] },
+    ];
+    const row = e({ action: "orders_merged", field: "price", oldValue: "189", newValue: "378", metadata: { orders } });
+    expect(describeHistoryEntry(row, ru)).toMatchObject({
+      kind: "merged",
+      text: "присоединил(а) к заказу: #12323",
+      details: ["#12323 → #12322.2/3, #12322.3/3", "Сумма: 189 лей → 378 лей"],
+    });
+    // A role without money: no sum line.
+    expect(describeHistoryEntry({ ...row, oldValue: null, newValue: null }, ru).details).toHaveLength(1);
+    const absorbed = e({ action: "merged_into", metadata: { orderId: "x", orderNumber: 12322 } });
+    expect(describeHistoryEntry(absorbed, ru)).toMatchObject({ kind: "merged", text: "объединил(а) этот заказ с заказом #12322" });
+    for (const dict of [ro, en]) expect(describeHistoryEntry(row, dict).text).toContain("#12323");
+  });
+
   it("workshop cut of a postcard line («Рез»)", () => {
     const row = e({ action: "line_workshop_cut", field: "workshopCut", oldValue: "guillotine", newValue: "purcell", metadata: { lineCode: "#120.2" } });
     expect(describeHistoryEntry(row, ru)).toMatchObject({ kind: "edit", text: "сменил(а) рез в позиции #120.2: Purcell" });

@@ -88,6 +88,7 @@ export async function findSubmittedOrder(submitId: string, by: OrderSubmitter | 
       customerEmail: true,
       deletedAt: true,
       cancelledAt: true,
+      mergedIntoId: true,
     },
   });
   if (rows.some((o) => !isOwn(o, by))) return "conflict";
@@ -96,6 +97,10 @@ export async function findSubmittedOrder(submitId: string, by: OrderSubmitter | 
   const live = made.find((o) => !o.deletedAt && !o.cancelledAt);
   const order = live && (await prisma.order.findUnique({ where: { id: live.id }, include: REPLAY_INCLUDE }));
   if (order) return { order };
+  // Staff merged it into another order: the submission was made, its lines are there.
+  const mergedInto = made.find((o) => o.mergedIntoId)?.mergedIntoId;
+  const kept = mergedInto && (await prisma.order.findUnique({ where: { id: mergedInto }, include: REPLAY_INCLUDE }));
+  if (kept && !kept.deletedAt) return { order: kept };
   // After the last one, not into a gap: a permanently deleted order leaves its attempt empty, a later one may still be live.
   const token: string | undefined = tokens[(made[0]?.attempt ?? -1) + 1];
   if (!token) throw new Error("order submission: too many attempts");

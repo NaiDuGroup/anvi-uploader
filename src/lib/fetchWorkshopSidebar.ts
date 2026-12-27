@@ -6,7 +6,7 @@ import { chisinauDayEndExclusive, chisinauDayStart } from "@/lib/chisinauDay";
 import { adminDealerUrgencyView } from "@/lib/dealerUrgency";
 import { uniqueByInvoice } from "@/lib/invoice/invoiceLinks";
 import { prisma } from "./prisma";
-import { orderSearchSql } from "./orderSearchSql";
+import { mergedIntoByNumberSql, orderSearchSql } from "./orderSearchSql";
 import { orderOwnerFilterSql } from "./orderOwnerFilterSql";
 import { orderExtraFilterSql } from "./orderExtraFilterSql";
 import { orderNumberPinFromSearch } from "./orderSearchScope";
@@ -204,7 +204,7 @@ export async function fetchWorkshopSidebarData(
       wsStatusList.length > 0
         ? Prisma.sql`(status = ANY(${wsStatusList}) ${searchFilter} ${ownerFilter} ${dateFromFilter} ${dateToFilter} ${needsProcurementFilter} ${extraFilter})`
         : Prisma.sql`false`;
-    searchFilter = Prisma.sql`AND (order_number = ${pin} OR ${filtered})`;
+    searchFilter = Prisma.sql`AND (order_number = ${pin} OR id IN (${mergedIntoByNumberSql(pin)}) OR ${filtered})`;
     ownerFilter = dateFromFilter = dateToFilter = needsProcurementFilter = extraFilter = Prisma.empty;
     queryStatuses = WORKSHOP_SIDEBAR_STATUSES;
   }

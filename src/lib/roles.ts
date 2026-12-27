@@ -5,6 +5,11 @@ export function isAdmin(role: string): boolean {
   return ADMIN_ROLES.has(role);
 }
 
+/** «Объединить в один заказ»: studio admin + super admin; not the workshop login, never customers. */
+export function canMergeOrders(role: string): boolean {
+  return role === "admin" || role === "superadmin";
+}
+
 export function isSuperAdmin(role: string): boolean {
   return role === "superadmin";
 }

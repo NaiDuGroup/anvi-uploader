@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getSessionUser } from "@/lib/auth";
 import { isAdmin } from "@/lib/roles";
+import { orderMergeRu } from "@/lib/i18n/orderMerge/ru";
 
 export async function DELETE(
   _request: NextRequest,
@@ -21,7 +22,7 @@ export async function DELETE(
 
     const order = await prisma.order.findUnique({
       where: { id },
-      select: { id: true, deletedAt: true },
+      select: { id: true, deletedAt: true, mergedIntoId: true },
     });
 
     if (!order) {
@@ -32,6 +33,10 @@ export async function DELETE(
         { error: "Order must be in trash before permanent deletion" },
         { status: 409 },
       );
+    }
+
+    if (order.mergedIntoId) {
+      return NextResponse.json({ error: orderMergeRu.cannotPurge, code: "order_merged" }, { status: 409 });
     }
 
     // Chat photos are permanent objects (`discussions/`): remove them with the order.

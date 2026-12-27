@@ -133,6 +133,8 @@ interface Order {
   hasUnseenMention?: boolean;
   /** Staff discussion per order line: «Ветка · 3» / «Решено» chips on line cards. */
   lineThreads?: Record<string, { count: number; resolved: boolean }>;
+  /** Other open orders of the same phone that could be merged with this one (admins only). */
+  samePhoneOrders?: Array<{ id: string; orderNumber: number }>;
   /** Total messages in the separate client-facing channel. */
   clientMessageCount: number;
   /** Unread messages of the client FOR the reader (same rule). */

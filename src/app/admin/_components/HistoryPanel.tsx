@@ -11,6 +11,7 @@ import {
   FileMinus,
   FilePlus,
   Flame,
+  Merge,
   Pencil,
   Plus,
   RefreshCw,
@@ -35,6 +36,7 @@ import {
   type HistoryEntry,
   type HistoryIconKind,
 } from "@/lib/orderHistoryFormat";
+import { orderHash } from "@/lib/orderMerge/orderHash";
 import type { HistoryChangeBlock } from "@/lib/orderHistoryChanges";
 import { STATUS_VARIANT_MAP, TRIGGER_COLORS } from "@/app/admin/_lib/orderStatus";
 import { LINE_STATUS_BADGE_CLASS } from "./OrderLineStatusBadges";
@@ -61,6 +63,7 @@ const ICONS: Record<HistoryIconKind, { icon: LucideIcon; className: string }> = 
   shipping: { icon: Truck, className: "bg-indigo-100 text-indigo-700" },
   client: { icon: UserRound, className: "bg-slate-100 text-slate-600" },
   edit: { icon: Pencil, className: "bg-gray-100 text-gray-600" },
+  merged: { icon: Merge, className: "bg-teal-100 text-teal-700" },
   deleted: { icon: Trash2, className: "bg-red-100 text-red-600" },
   restored: { icon: Undo2, className: "bg-emerald-100 text-emerald-700" },
   cancelled: { icon: CircleX, className: "bg-red-100 text-red-600" },
@@ -220,6 +223,9 @@ export function HistoryRow({ entry, locale, t }: { entry: HistoryEntry; locale: 
             {historyTime(entry.createdAt, locale)}
           </time>
         </div>
+        {entry.fromOrder != null ? (
+          <p className="mt-0.5 text-xs text-gray-500">{t.orderMerge.historyFrom(orderHash(entry.fromOrder))}</p>
+        ) : null}
         {hasChips && d.status ? (
           <div className="mt-1 flex flex-wrap items-center gap-1.5">
             <StatusChip code={d.status.from} scope={d.status.scope} t={t} />

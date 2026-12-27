@@ -2,6 +2,8 @@ import "server-only";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { clientMessageUserInclude } from "@/lib/clientMessages";
+import { orderMergeRu } from "@/lib/i18n/orderMerge/ru";
+import { assertNotMergedAwayInTx, OrderMergedAwayError } from "@/lib/orderMerge/orderMergeServer";
 import { deleteLocalFile, listLocalFiles, statLocalFile } from "@/lib/local-storage";
 import { deleteObjects, getObjectMeta, isLocalObjectStorage, listObjectsPage } from "@/lib/r2";
 import {
@@ -199,6 +201,7 @@ export async function createClientMessageWithPhotos(input: {
   if (!check.ok) return check;
   try {
     const message = await prisma.$transaction(async (tx) => {
+      await assertNotMergedAwayInTx(tx, input.orderId, "read");
       const created = await tx.clientMessage.create({
         data: { orderId: input.orderId, userId: input.userId, text: input.text.trim() },
       });
@@ -208,6 +211,7 @@ export async function createClientMessageWithPhotos(input: {
     return { ok: true as const, message };
   } catch (error) {
     if (error instanceof PhotoAlreadySentError) return { ok: false as const, status: 409 as const, error: "photo_already_sent" };
+    if (error instanceof OrderMergedAwayError) return { ok: false as const, status: 409 as const, error: orderMergeRu.orderGone };
     throw error;
   }
 }

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getSessionUser } from "@/lib/auth";
+import { orderLogsWithMerged } from "@/lib/orderMerge/orderMergeLookup";
 
 export async function GET(
   _request: NextRequest,
@@ -22,11 +23,7 @@ export async function GET(
       return NextResponse.json({ error: "Order not found" }, { status: 404 });
     }
 
-    const logs = await prisma.orderLog.findMany({
-      where: { orderId: id },
-      orderBy: { createdAt: "desc" },
-      take: 200,
-    });
+    const logs = await orderLogsWithMerged(id, 200);
 
     const userIds = [...new Set(logs.map((l) => l.userId).filter((uid) => uid !== "client"))];
 
@@ -64,6 +61,7 @@ export async function GET(
         newValue: log.newValue,
         metadata: log.metadata,
         createdAt: log.createdAt.toISOString(),
+        fromOrder: log.fromOrder,
         userName: u ? nameOf(u) : (log.userId === "client" ? "Client" : "Unknown"),
         userRole: u ? roleOf(u) : (log.userId === "client" ? "client" : "unknown"),
       };

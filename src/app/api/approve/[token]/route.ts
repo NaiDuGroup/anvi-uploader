@@ -3,6 +3,7 @@ import { parseMugShape } from "@/lib/mug/mugShape";
 import { parseNotebookLook } from "@/lib/notebook/notebookLook";
 import { parseMugSurface } from "@/lib/mug/mugSurface";
 import { prisma } from "@/lib/prisma";
+import { mergedIntoOrder } from "@/lib/orderMerge/orderMergeLookup";
 import { orderLinesStatusSyncWrite } from "@/lib/orderLineStatusSync";
 import { z } from "zod";
 import { parseMugProductSnapshot } from "@/lib/mug/mugProductSnapshot";
@@ -48,6 +49,9 @@ export async function GET(
     });
 
     if (!order || order.deletedAt) {
+      // Merged into another order: there is no single design to approve any more, the page shows that order's status.
+      const kept = order ? await mergedIntoOrder({ publicToken: token }) : null;
+      if (kept) return NextResponse.json({ error: "merged", trackToken: kept.publicToken }, { status: 410 });
       return NextResponse.json({ error: "not_found" }, { status: 404 });
     }
 
@@ -180,6 +184,9 @@ export async function POST(
     });
 
     if (!order || order.deletedAt) {
+      // Merged into another order: there is no single design to approve any more, the page shows that order's status.
+      const kept = order ? await mergedIntoOrder({ publicToken: token }) : null;
+      if (kept) return NextResponse.json({ error: "merged", trackToken: kept.publicToken }, { status: 410 });
       return NextResponse.json({ error: "not_found" }, { status: 404 });
     }
 

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { mergedIntoOrder } from "@/lib/orderMerge/orderMergeLookup";
 import { getClientVisibleStatus } from "@/lib/validations";
 import { getStudioPickupAddress } from "@/lib/studioInfo/studioPickupAddress";
 
@@ -9,8 +10,10 @@ export async function GET(
 ) {
   try {
     const { token } = await params;
+    // The link of an order merged into another one shows that one.
+    const kept = await mergedIntoOrder({ publicToken: token });
     const order = await prisma.order.findUnique({
-      where: { publicToken: token },
+      where: { publicToken: kept?.publicToken ?? token },
       select: {
         id: true,
         orderNumber: true,

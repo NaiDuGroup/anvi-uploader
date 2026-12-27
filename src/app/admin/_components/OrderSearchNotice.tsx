@@ -2,6 +2,8 @@
 
 import { Info } from "lucide-react";
 import type { useLanguageStore } from "@/stores/useLanguageStore";
+import { orderHash } from "@/lib/orderMerge/orderHash";
+import { orderNumberPinFromSearch } from "@/lib/orderNumberPin";
 import { searchHiddenCountQuery, useOrdersStore } from "@/stores/useOrdersStore";
 
 type T = ReturnType<typeof useLanguageStore.getState>["t"];
@@ -29,11 +31,20 @@ export function OrderSearchNotice({ t }: { t: T }) {
   if (!search.trim()) return null;
   // Only worth saying when a filter is on (it would have hidden the order otherwise).
   const showPinned = pinnedOrderId != null && pinnedOrderNumber != null && filtersOn;
+  // The number typed is of an order merged into the one shown.
+  const typedNumber = orderNumberPinFromSearch(search);
+  const showMerged = typedNumber != null && pinnedOrderNumber != null && pinnedOrderNumber !== typedNumber;
   const showHidden = hiddenByFilters > 0;
-  if (!showPinned && !showHidden) return null;
+  if (!showPinned && !showHidden && !showMerged) return null;
 
   return (
     <div className="mb-2 space-y-1 text-xs text-gray-500" data-testid="orders-search-notice">
+      {showMerged ? (
+        <p className="flex items-start gap-1.5" data-testid="orders-search-merged-note">
+          <Info className="mt-px h-3.5 w-3.5 shrink-0 text-teal-700" aria-hidden />
+          <span>{t.orderMerge.searchMerged(orderHash(typedNumber), orderHash(pinnedOrderNumber))}</span>
+        </p>
+      ) : null}
       {showPinned ? (
         <p className="flex items-start gap-1.5" data-testid="orders-search-pinned-note">
           <Info className="mt-px h-3.5 w-3.5 shrink-0 text-gray-400" aria-hidden />

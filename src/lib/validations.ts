@@ -1316,6 +1316,8 @@ export const updateAdminOrderSchema = z
     price: mdlPriceSchema.nullable().optional(),
     /** The staff typed `price` in this edit: it stays even when a dealer line has no price (`keepOrClearDealerPrice`). */
     priceTyped: z.boolean().optional(),
+    /** Line ids the form was opened with (`assertEditKnowsMergedLinesInTx`). */
+    baseLineIds: z.array(z.string().uuid()).max(1000).optional(),
     lines: z.array(adminOrderUpdateLineSchema).min(1),
   })
   .superRefine((data, ctx) => {
@@ -1361,6 +1363,8 @@ export const dealerOrderUpdateSchema = z
     dryRun: z.boolean().optional(),
     /** «Срочно» on / off; omitted = unchanged. Staff urgency is never removed by the dealer. */
     urgent: z.boolean().optional(),
+    /** Line ids the form was opened with (`assertEditKnowsMergedLinesInTx`). */
+    baseLineIds: z.array(z.string().uuid()).max(1000).optional(),
     lines: z
       // «Резка по контуру» open to dealers like on create; `null` turns a stored cut off.
       .array(adminOrderUpdateLineSchema.omit({ customerType: true, designId: true, manualLineTotalMdl: true, manualUnitPriceMdl: true, shopTotalMdl: true, lfFileBatch: true }))

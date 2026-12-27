@@ -32,6 +32,9 @@ import { staffPriceToStored } from "@/lib/dealerUrgency";
 import { priceGuardFactsOf, priceGuardViolation, PriceRequiredError, priceRequiredBody } from "@/lib/orderPriceGuard";
 import { notifyDealerPriceSetInTx } from "@/lib/dealerPriceSetNotice";
 
+import { assertNotMergedAwayInTx, OrderMergedAwayError } from "@/lib/orderMerge/orderMergeServer";
+import { mergedAwayResponse } from "@/lib/orderMerge/orderMergeErrors";
+
 class NoProductLinesError extends Error {}
 
 export async function PATCH(
@@ -352,6 +355,7 @@ export async function PATCH(
     // read and the status planned against them (`planOrderStatusWrite`), then
     // files, order + lines and the log are written. A refused status writes nothing.
     const { order, keptLineCodes } = await prisma.$transaction(async (tx) => {
+      await assertNotMergedAwayInTx(tx, id, "write");
       let keptLineCodes: string[] = [];
       // Lines follow the REQUESTED status (WORKSHOP_READY → DONE) even when the
       // stored one is derived differently (a kept «Нужен макет» line → WORKSHOP_PRINTING).
@@ -554,6 +558,7 @@ export async function PATCH(
     return response;
   } catch (error) {
     if (error instanceof ArtworkSizeError) return artworkResponse(error.problem);
+    if (error instanceof OrderMergedAwayError) return mergedAwayResponse();
     if (error instanceof LinesNeedLayoutError) {
       return NextResponse.json({ error: "lines_need_layout", lines: error.lineCodes }, { status: 409 });
     }
@@ -614,6 +619,7 @@ export async function DELETE(
     }
 
     await prisma.$transaction(async (tx) => {
+      await assertNotMergedAwayInTx(tx, id, "write");
       await tx.order.update({
         where: { id },
         data: { deletedAt: new Date() },
@@ -675,6 +681,7 @@ export async function DELETE(
 
     return NextResponse.json({ ok: true });
   } catch (error) {
+    if (error instanceof OrderMergedAwayError) return mergedAwayResponse();
     console.error("Failed to delete order:", error);
     return NextResponse.json(
       { error: "Failed to delete order" },

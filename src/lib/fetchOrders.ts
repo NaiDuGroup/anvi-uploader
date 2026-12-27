@@ -24,6 +24,8 @@ import {
 import { getStaffUsersMap } from "./staffUsersCache";
 import { getProcurementTodayCount } from "./procurementTodayCache";
 import { fetchWorkshopSidebarData } from "./fetchWorkshopSidebar";
+import { samePhoneOrders, type SamePhoneOrder } from "./orderMerge/orderMergeLookup";
+import { canMergeOrders } from "./roles";
 import { orderCountCap, orderListPagePlan } from "./orderListPagePlan";
 import type { OrderStatus } from "./validations";
 import { LAYOUT_ISSUE_LINE_SELECT } from "./layoutIssue";
@@ -411,6 +413,7 @@ export async function fetchOrdersData(
     sidebarResult,
     unseenMentionOrderIds,
     lineThreadsByOrder,
+    samePhoneByOrder,
   ] =
     await Promise.all([
       measure("ordersFindMany", () =>
@@ -460,6 +463,9 @@ export async function fetchOrdersData(
         : Promise.resolve(null as { workshopOrders: Record<string, unknown>[] } | null),
       measure("unseenMentions", () => getUnseenMentionOrderIds(orderedIds, user.id)),
       measure("lineThreads", () => lineThreadInfoForOrders(orderedIds)),
+      canMergeOrders(user.role)
+        ? measure("samePhoneOrders", () => samePhoneOrders(orderedIds))
+        : Promise.resolve(new Map<string, SamePhoneOrder[]>()),
     ]);
   timings.batchTotal = Date.now() - batchStartedAt;
 
@@ -541,6 +547,8 @@ export async function fetchOrdersData(
       unreadCommentCount: unreadForMe.get(o.id)?.comments ?? 0,
       hasUnseenMention: unseenMentionOrderIds.has(o.id),
       lineThreads: lineThreadsByOrder.get(o.id),
+      /** «Ещё 3 заказа с этого номера» (admins only). */
+      samePhoneOrders: samePhoneByOrder.get(o.id),
       clientMessageCount: clientMessageTotalMap.get(o.id) ?? 0,
       unreadClientMessageCount: unreadForMe.get(o.id)?.client ?? 0,
       comments: [],

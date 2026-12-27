@@ -45,25 +45,27 @@ describe("orderNumberPinFromSearch", () => {
   });
 });
 
+/** «Объединить в один заказ»: the order that number was merged into. */
+const MERGED_INTO = "SELECT m.merged_into_id FROM orders m WHERE m.order_number = ? AND m.merged_into_id IS NOT NULL";
+
 describe("pin SQL", () => {
   it("excludes the pinned order from the filtered rows", () => {
     const sql = orderPinExclusionSql(10389);
-    expect(sql.sql).toBe("AND order_number <> ?");
-    expect(sql.values).toEqual([10389]);
+    expect(sql.sql).toBe(`AND order_number <> ? AND id NOT IN (${MERGED_INTO})`);
+    expect(sql.values).toEqual([10389, 10389]);
   });
 
-  it("looks the pinned order up by its unique number, live orders only", () => {
+  it("looks the pinned order up by its unique number or the order it was merged into, live orders only", () => {
     const sql = orderPinLookupSql(10389);
-    expect(sql.sql).toContain("order_number = ?");
-    expect(sql.sql).toContain("deleted_at IS NULL");
-    expect(sql.values).toEqual([10389]);
+    expect(sql.sql).toContain(`(order_number = ? OR id IN (${MERGED_INTO})) AND deleted_at IS NULL`);
+    expect(sql.values).toEqual([10389, 10389]);
   });
 
   it("list search: unchanged without a pin, + exclusion with one", () => {
     expect(orderListSearchSql("069000101", null).sql).toBe(orderSearchSql("069000101").sql);
     const pinned = orderListSearchSql("10389", 10389);
-    expect(pinned.sql).toBe(`${orderSearchSql("10389").sql} AND order_number <> ?`);
-    expect(pinned.values).toEqual([...orderSearchSql("10389").values, 10389]);
+    expect(pinned.sql).toBe(`${orderSearchSql("10389").sql} AND order_number <> ? AND id NOT IN (${MERGED_INTO})`);
+    expect(pinned.values).toEqual([...orderSearchSql("10389").values, 10389, 10389]);
   });
 });
 

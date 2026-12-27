@@ -19,6 +19,7 @@ import { parseLargeFormatLineData } from "@/lib/largeFormat/parseLargeFormatLine
 import { findArtworkLargerThanOrdered } from "@/lib/files/serverArtworkCheck";
 import { assertArtworkOfEdit } from "@/lib/files/lineArtworkServer";
 import { resolveOrderLines } from "@/lib/orderCreate/orderLines";
+import { assertEditKnowsMergedLinesInTx } from "@/lib/orderMerge/orderMergeServer";
 import { storedGiftSetPrices } from "@/lib/giftSet/giftSet";
 import { dealerFreeLines, dealerLineTotalsMdl, dealerOrderTotalMdl } from "@/lib/orderCreate/dealerLinePrices";
 import { serializeOrderPrice } from "@/lib/orderPriceDecimal";
@@ -318,6 +319,7 @@ export async function dealerEditOrder(params: {
     await params.hooks?.beforeLock?.();
     const locked = await lockOwnModifiableOrder(tx, orderId, actor);
     await params.hooks?.afterLock?.();
+    await assertEditKnowsMergedLinesInTx(tx, orderId, input.baseLineIds ?? input.lines.map((l) => l.orderLineId));
     // Urgency planned again on the locked row (staff may have changed 🔥 meanwhile).
     const offer = await loadDealerUrgencyOffer(tx, actor.studioCustomerId);
     const lockedUrgency = {

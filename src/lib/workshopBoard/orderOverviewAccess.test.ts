@@ -62,6 +62,20 @@ describe("order overview access", () => {
 });
 
 describe("historyForRole", () => {
+  it("merged orders: the workshop sees the numbers and positions, not the sums", () => {
+    const row = entry({
+      action: "orders_merged",
+      field: "price",
+      oldValue: "189",
+      newValue: "378",
+      metadata: { orders: [{ orderNumber: 12322, price: 189, lines: [{ lineCode: "#12322.1/2" }] }] },
+    });
+    const [seen] = historyForRole([row], "workshop");
+    expect(seen).toMatchObject({ oldValue: null, newValue: null });
+    expect(JSON.stringify(seen!.metadata)).toBe('{"orders":[{"orderNumber":12322,"lines":[{"lineCode":"#12322.1/2"}]}]}');
+    expect(historyForRole([row], "superadmin")).toEqual([row]);
+  });
+
   const entries: HistoryEntry[] = [
     entry({ action: "field_updated", field: "price", oldValue: "100", newValue: "120" }),
     entry({ action: "field_updated", field: "isPaid", oldValue: "false", newValue: "true" }),

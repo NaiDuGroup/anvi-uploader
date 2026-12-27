@@ -3,6 +3,7 @@ import type { DtfDictionary } from "./dtf/types";
 import type { FileMetaText } from "@/lib/files/fileMetaFormat";
 import type { UvDictionary } from "./uv/types";
 import type { LayoutIssueDictionary } from "./layoutIssue/types";
+import type { OrderMergeDictionary } from "./orderMerge/types";
 import type { OrderPanelDictionary } from "./orderPanel/types";
 import type { DealerUrgencyDictionary } from "./dealerUrgency/types";
 import type { OrderHistoryDictionary } from "./orderHistory/types";
@@ -3597,6 +3598,7 @@ export interface TranslationDictionary {
     saveFailed: string;
   };
   orderPanel: OrderPanelDictionary;
+  orderMerge: OrderMergeDictionary;
   dealerUrgency: DealerUrgencyDictionary;
   orderHistory: OrderHistoryDictionary;
   /** «Сублимация» order lines. */

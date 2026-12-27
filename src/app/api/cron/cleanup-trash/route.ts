@@ -19,6 +19,8 @@ export async function POST(request: NextRequest) {
       deletedAt: { not: null, lt: cutoff },
       // Dealer-cancelled orders stay: the dealer's cabinet keeps showing them as «Отменён».
       cancelledAt: null,
+      // Absorbed orders stay: their number and public link lead to the merged order (they go with it).
+      mergedIntoId: null,
     };
     // Chat photos are permanent objects (`discussions/`): remove them with the orders.
     const doomed = await prisma.order.findMany({ where, select: { id: true } });

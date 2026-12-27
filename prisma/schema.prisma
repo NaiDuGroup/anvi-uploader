@@ -99,6 +99,13 @@ model Order {
   cancelledAt              DateTime?                 @map("cancelled_at")
   cancelReason             String?                   @map("cancel_reason")
   cancelledById            String?                   @map("cancelled_by_id")
+  /// «Объединить в один заказ» (`src/lib/orderMerge/`): this order was absorbed by that one. Its lines, files,
+  /// comments and stock movements moved there; the empty row stays soft-deleted (`deletedAt`) so its number
+  /// and public link lead to the kept order. Never points at an absorbed order (chains are flattened).
+  mergedIntoId             String?                   @map("merged_into_id")
+  mergedAt                 DateTime?                 @map("merged_at")
+  /// Staff user who merged it.
+  mergedById               String?                   @map("merged_by_id")
   /// Dealer «Срочно» surcharge in MDL, already included in `price` (price = goods + urgencyFee).
   /// Set by the server from the dealer's card / the global setting when the dealer turns urgency on;
   /// later rate changes never touch it. 0 = free or waived by staff; null = no dealer urgency.
@@ -110,6 +117,9 @@ model Order {
   /// Staff waived the dealer's urgency fee (fee set to 0 and taken off `price`).
   urgencyFeeWaivedAt       DateTime?                 @map("urgency_fee_waived_at")
   urgencyFeeWaivedById     String?                   @map("urgency_fee_waived_by_id")
+  /// Cascade: an absorbed order is an empty shell of the kept one and goes with it.
+  mergedInto               Order?                    @relation("mergedOrders", fields: [mergedIntoId], references: [id], onDelete: Cascade)
+  mergedOrders             Order[]                   @relation("mergedOrders")
   files                    File[]
   archivedFiles            OrderFileArchive[]
   orderLines               OrderLine[]
@@ -153,6 +163,7 @@ model Order {
   @@index([source, createdAt(sort: Desc)])
   @@index([shopCustomerId, createdAt(sort: Desc)])
   @@index([promoCodeId])
+  @@index([mergedIntoId])
   /// Search box: plain `phone LIKE '%q%'` (pg_trgm, migration 20261212120000_orders_list_perf).
   @@index([phone(ops: raw("gin_trgm_ops"))], type: Gin, map: "orders_phone_trgm_idx")
   // Not expressible in Prisma (partial / expression indexes), created by the

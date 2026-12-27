@@ -6,6 +6,8 @@
  */
 import type { TranslationDictionary } from "@/lib/i18n/types";
 import type { Locale } from "@/lib/i18n";
+import { MERGE_LOG_ACTIONS } from "@/lib/orderMerge/orderMergeLog";
+import { orderHash } from "@/lib/orderMerge/orderHash";
 import { layoutIssueReasonLabel } from "@/lib/layoutIssueClient";
 import { lineTypeKey, lineTypeLabel } from "@/lib/productTypeIcons";
 import { notesDelta, parseOrderEditChanges, type OrderEditChange } from "@/lib/orderEditDiff";
@@ -22,6 +24,8 @@ export interface HistoryEntry {
   createdAt: string;
   userName: string;
   userRole: string;
+  /** Number of the order the entry belongs to, when that one was merged into the shown order. */
+  fromOrder?: number | null;
 }
 
 /** Round icon of an entry (colour + lucide icon picked by the panel). */
@@ -40,6 +44,7 @@ export type HistoryIconKind =
   | "shipping"
   | "client"
   | "edit"
+  | "merged"
   | "deleted"
   | "restored"
   | "cancelled";
@@ -227,6 +232,12 @@ export function describeHistoryEntry(entry: HistoryEntry, t: T): DescribedHistor
       return plain("file_removed", h.fileRemoved(str(entry.metadata?.fileName) ?? h.empty));
     case "file_updated":
       return plain("file_replaced", h.fileUpdated(str(entry.metadata?.fileName) ?? h.empty));
+    case MERGE_LOG_ACTIONS.kept:
+      return plain("merged", t.orderMerge.historyKept(absorbedNumbers(entry)), mergeDetails(entry, t));
+    case MERGE_LOG_ACTIONS.absorbed: {
+      const n = num(entry.metadata?.orderNumber);
+      return plain("merged", t.orderMerge.historyAbsorbed(n == null ? "?" : orderHash(n)));
+    }
     case "deleted":
       return plain("deleted", h.deleted);
     case "restored":
@@ -288,6 +299,38 @@ export function describeHistoryEntry(entry: HistoryEntry, t: T): DescribedHistor
     default:
       return plain("edit", h.edited);
   }
+}
+
+interface MergedOrderMeta {
+  orderNumber: number;
+  lineCodes: string[];
+}
+
+/** Orders of a merge as its log entry holds them, the kept one first. */
+function mergedOrdersOf(entry: HistoryEntry): MergedOrderMeta[] {
+  const raw = entry.metadata?.orders;
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((o: unknown) => {
+    const row = o as { orderNumber?: unknown; lines?: unknown } | null;
+    const n = num(row?.orderNumber);
+    if (n == null) return [];
+    const lines = Array.isArray(row?.lines) ? row.lines : [];
+    return [{ orderNumber: n, lineCodes: lines.flatMap((l: { lineCode?: unknown } | null) => str(l?.lineCode) ?? []) }];
+  });
+}
+
+function absorbedNumbers(entry: HistoryEntry): string {
+  return mergedOrdersOf(entry).slice(1).map((o) => orderHash(o.orderNumber)).join(", ") || "?";
+}
+
+/** «#12323 → #12322.2/4» per absorbed order, then the sum when it changed. */
+function mergeDetails(entry: HistoryEntry, t: T): string[] {
+  const rows = mergedOrdersOf(entry)
+    .slice(1)
+    .map((o) => t.orderMerge.historyOrder(orderHash(o.orderNumber), o.lineCodes.join(", ")));
+  // Both empty: no price, or a reader who may not see money.
+  const priced = entry.oldValue !== entry.newValue;
+  return priced ? [...rows, t.orderMerge.historyPrice(money(entry.oldValue, t), money(entry.newValue, t))] : rows;
 }
 
 /** Small lines under «оставил(а) 1 шт…»: one per file for quantities, one per suggested type. */

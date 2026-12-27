@@ -36,6 +36,8 @@ export async function GET(request: NextRequest) {
         include: {
           files: true,
           studioClient: { select: STUDIO_CLIENT_SELECT },
+          /** «Объединён с заказом №…». */
+          mergedInto: { select: { orderNumber: true } },
         },
         orderBy: { deletedAt: "desc" },
         skip: offset,
@@ -59,7 +61,7 @@ export async function GET(request: NextRequest) {
       ...new Set([
         ...deleteLogs.map((l) => l.userId),
         // Dealer cancels: the dealer's portal account.
-        ...orders.map((o) => o.cancelledById).filter((id): id is string => id != null),
+        ...orders.flatMap((o) => [o.cancelledById, o.mergedById]).filter((id): id is string => id != null),
       ]),
     ];
     const deleteUsers = deleteUserIds.length > 0
@@ -77,14 +79,15 @@ export async function GET(request: NextRequest) {
     const enriched = orders.map((o) => {
       const deletedMs = o.deletedAt!.getTime();
       const daysSinceDeletion = Math.floor((now - deletedMs) / 86_400_000);
-      // Dealer-cancelled orders are kept for the dealer's cabinet: never purged (-1).
-      const daysRemaining = o.cancelledAt
+      // Dealer-cancelled orders are kept for the dealer's cabinet, absorbed ones lead to the merged order: never purged (-1).
+      const daysRemaining = o.cancelledAt || o.mergedIntoId
         ? -1
         : Math.max(0, TRASH_RETENTION_DAYS - daysSinceDeletion);
-      const deletedByName = o.cancelledById
-        ? (userNameMap.get(o.cancelledById) ?? null)
+      const removedById = o.mergedIntoId ? o.mergedById : o.cancelledById;
+      const deletedByName = removedById
+        ? (userNameMap.get(removedById) ?? null)
         : (deletedByMap.get(o.id) ?? null);
-      return { ...o, daysRemaining, deletedByName };
+      return { ...o, mergedInto: undefined, mergedIntoNumber: o.mergedInto?.orderNumber ?? null, daysRemaining, deletedByName };
     });
 
     return NextResponse.json({

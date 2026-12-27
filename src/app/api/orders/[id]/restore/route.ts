@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getSessionUser } from "@/lib/auth";
 import { isAdmin } from "@/lib/roles";
+import { orderMergeRu } from "@/lib/i18n/orderMerge/ru";
 import { mugOrderStockQuantityFromFiles } from "@/lib/mug/mugOrderStockQuantity";
 import { consumeMugLineStock, returnMugStockForOrder } from "@/lib/mug/mugOrderStock";
 import { notebookOrderStockQuantityFromFiles } from "@/lib/notebook/notebookOrderStockQuantity";
@@ -75,6 +76,10 @@ export async function POST(
     }
     if (!order.deletedAt) {
       return NextResponse.json({ error: "Order is not in trash" }, { status: 409 });
+    }
+
+    if (order.mergedIntoId) {
+      return NextResponse.json({ error: orderMergeRu.cannotRestore, code: "order_merged" }, { status: 409 });
     }
 
     await prisma.$transaction(async (tx) => {

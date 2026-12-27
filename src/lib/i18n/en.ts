@@ -4,6 +4,7 @@ import { enFilesCount } from "./filesCount";
 import { dtfEn } from "./dtf/en";
 import { uvEn } from "./uv/en";
 import { layoutIssueEn } from "./layoutIssue/en";
+import { orderMergeEn } from "./orderMerge/en";
 import { orderPanelEn } from "./orderPanel/en";
 import { dealerUrgencyEn } from "./dealerUrgency/en";
 import { orderHistoryEn } from "./orderHistory/en";
@@ -3226,6 +3227,7 @@ export const en: TranslationDictionary = {
     saveFailed: "Could not save the canvas edge",
   },
   orderPanel: orderPanelEn,
+  orderMerge: orderMergeEn,
   dealerUrgency: dealerUrgencyEn,
   orderHistory: orderHistoryEn,
   sublimation: sublimationEn,

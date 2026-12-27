@@ -38,6 +38,8 @@ interface TrashOrder {
   /** Dealer cancelled it from the cabinet (with the reason); null for staff deletes. */
   cancelledAt?: string | null;
   cancelReason?: string | null;
+  /** Number of the order this one was merged into: kept for its old number and link, nothing to restore. */
+  mergedIntoNumber?: number | null;
   files: TrashOrderFile[];
 }
 

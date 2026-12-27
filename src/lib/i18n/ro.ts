@@ -4,6 +4,7 @@ import { roFilesCount } from "./filesCount";
 import { dtfRo } from "./dtf/ro";
 import { uvRo } from "./uv/ro";
 import { layoutIssueRo } from "./layoutIssue/ro";
+import { orderMergeRo } from "./orderMerge/ro";
 import { orderPanelRo } from "./orderPanel/ro";
 import { dealerUrgencyRo } from "./dealerUrgency/ro";
 import { orderHistoryRo } from "./orderHistory/ro";
@@ -3253,6 +3254,7 @@ export const ro: TranslationDictionary = {
     saveFailed: "Marginea pânzei nu a putut fi salvată",
   },
   orderPanel: orderPanelRo,
+  orderMerge: orderMergeRo,
   dealerUrgency: dealerUrgencyRo,
   orderHistory: orderHistoryRo,
   sublimation: sublimationRo,

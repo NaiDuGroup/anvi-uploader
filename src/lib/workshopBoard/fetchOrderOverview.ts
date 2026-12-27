@@ -9,6 +9,7 @@ import { loadPuzzleSheetFormats, sublimationLineVariantId } from "@/lib/sublimat
 import { fillStockLinePhotoKeys, stockLinePhotoKeyOf } from "@/lib/orders/stockLinePhoto";
 import { lineStatusForOrderStatus } from "@/lib/orderLineProductionStatus";
 import type { HistoryEntry } from "@/lib/orderHistoryFormat";
+import { orderLogsWithMerged } from "@/lib/orderMerge/orderMergeLookup";
 import { serializeOrderPrice } from "@/lib/orderPriceDecimal";
 import { buildActorNameResolver } from "@/lib/resolveActorNames";
 import { getStaffUsersMap } from "@/lib/staffUsersCache";
@@ -95,13 +96,9 @@ export async function fetchOrderOverview(
     getStaffUsersMap(),
     loadDtfSettings(),
     inbox
-      ? Promise.resolve([] as Awaited<ReturnType<typeof prisma.orderLog.findMany>>)
-      : prisma.orderLog.findMany({
-          where: { orderId: o.id },
-          orderBy: { createdAt: "desc" },
-          // Money entries are dropped for the workshop: read a few more first.
-          take: OVERVIEW_HISTORY_LIMIT * 3,
-        }),
+      ? Promise.resolve([] as Awaited<ReturnType<typeof orderLogsWithMerged>>)
+      : // Money entries are dropped for the workshop: read a few more first.
+        orderLogsWithMerged(o.id, OVERVIEW_HISTORY_LIMIT * 3),
     // Product name per line (stock card / snapshot / custom item), as in the discussion labels.
     inbox ? loadThreadLines(o.id) : Promise.resolve([]),
     inbox && o.sentToWorkshopBy
@@ -269,6 +266,7 @@ export async function fetchOrderOverview(
     newValue: log.newValue,
     metadata: (log.metadata as Record<string, unknown> | null) ?? null,
     createdAt: log.createdAt.toISOString(),
+    fromOrder: log.fromOrder,
     userName: log.userId === "client" ? "Client" : (actorName(log.userId) ?? "Unknown"),
     userRole: log.userId === "client" ? "client" : (roleById.get(log.userId) ?? "unknown"),
   }));

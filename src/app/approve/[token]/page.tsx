@@ -116,6 +116,11 @@ export default function ApprovePage({
       const res = await fetch(`/api/approve/${token}`);
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
+        // Merged into another order: its status page instead.
+        if (err.error === "merged" && typeof err.trackToken === "string") {
+          window.location.replace(`/track/${encodeURIComponent(err.trackToken)}`);
+          return;
+        }
         throw new Error(err.error || "Failed to fetch");
       }
       setData(await res.json());
@@ -149,6 +154,10 @@ export default function ApprovePage({
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
+        if (err.error === "merged") {
+          await fetchData();
+          return;
+        }
         throw new Error(err.error || "Failed");
       }
       setResult("approved");
@@ -169,6 +178,10 @@ export default function ApprovePage({
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
+        if (err.error === "merged") {
+          await fetchData();
+          return;
+        }
         throw new Error(err.error || "Failed");
       }
       setResult("changes_requested");

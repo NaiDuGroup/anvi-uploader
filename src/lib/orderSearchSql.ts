@@ -15,6 +15,11 @@ export function orderNumberFromSearch(search: string): number | null {
   return n <= MAX_ORDER_NUMBER ? n : null;
 }
 
+/** Id of the order that number was merged into («Объединить в один заказ»); no row for any other number. */
+export function mergedIntoByNumberSql(orderNumber: number): Prisma.Sql {
+  return Prisma.sql`SELECT m.merged_into_id FROM orders m WHERE m.order_number = ${orderNumber} AND m.merged_into_id IS NOT NULL`;
+}
+
 /** `orders.phone` with every non-digit removed. */
 const PHONE_DIGITS = Prisma.sql`regexp_replace(phone, '[^0-9]', '', 'g')`;
 /** …and without a leading Moldova `373` / `0` (see `stripMoldovaPrefix`). */
@@ -27,7 +32,7 @@ const PHONE_LOCAL = Prisma.sql`regexp_replace(${PHONE_DIGITS}, ${PHONE_LOCAL_SQL
  *   matched format-insensitively: digits vs the phone's digits, and the local
  *   part vs the phone's local part, so «+373 68 900999», «068900999» and
  *   «900999» all find «+373 68 900 999»;
- * - «10300» / «#10300» also matches the order number.
+ * - «10300» / «#10300» also matches the order number, and the order that number was merged into.
  * Empty SQL for an empty query.
  *
  * Indexes (migration `20261212120000_orders_list_perf`): a trigram GIN on
@@ -47,7 +52,10 @@ export function orderSearchSql(rawSearch: string): Prisma.Sql {
 
   const plain = Prisma.sql`phone LIKE ${"%" + search + "%"}`;
   const orderNumber = orderNumberFromSearch(search);
-  const numberCond = orderNumber != null ? Prisma.sql`order_number = ${orderNumber}` : null;
+  const numberCond =
+    orderNumber != null
+      ? Prisma.sql`order_number = ${orderNumber} OR id IN (${mergedIntoByNumberSql(orderNumber)})`
+      : null;
   const digits = phoneQueryDigits(search);
   if (!digits) {
     const conds = numberCond ? [plain, numberCond] : [plain];

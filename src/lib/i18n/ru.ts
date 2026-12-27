@@ -4,6 +4,7 @@ import { ruFilesCount } from "./filesCount";
 import { dtfRu } from "./dtf/ru";
 import { uvRu } from "./uv/ru";
 import { layoutIssueRu } from "./layoutIssue/ru";
+import { orderMergeRu } from "./orderMerge/ru";
 import { orderPanelRu } from "./orderPanel/ru";
 import { dealerUrgencyRu } from "./dealerUrgency/ru";
 import { orderHistoryRu } from "./orderHistory/ru";
@@ -3464,6 +3465,7 @@ export const ru: TranslationDictionary = {
     saveFailed: "Не удалось сохранить край холста",
   },
   orderPanel: orderPanelRu,
+  orderMerge: orderMergeRu,
   dealerUrgency: dealerUrgencyRu,
   orderHistory: orderHistoryRu,
   sublimation: sublimationRu,

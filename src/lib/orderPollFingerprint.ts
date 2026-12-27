@@ -21,6 +21,8 @@ export interface PollFingerprintOrder {
   hasUnseenMention?: boolean | null;
   /** «Ветка · N» / «Решено» chips on line cards. */
   lineThreads?: Record<string, { count: number; resolved: boolean }> | null;
+  /** «Ещё 3 заказа с этого номера». */
+  samePhoneOrders?: Array<{ id: string }> | null;
   notes?: string | null;
   issueReason?: string | null;
   price?: number | string | null;
@@ -70,7 +72,7 @@ export function orderPollFingerprint(list: readonly PollFingerprintOrder[]): str
   return list
     .map(
       (o) =>
-        `${o.id}:${o.status}:${o.isPrio}:${o.assignedTo}:${o.isWorkshop}:${o.needsProcurement ? 1 : 0}:${o.commentCount}:${o.unreadCommentCount}${o.hasUnseenMention ? "@" : ""}:${o.clientMessageCount ?? ""}/${o.unreadClientMessageCount ?? ""}:${o.notes}:${o.issueReason}:${o.price}:${o.isPaid}:${o.clientId ?? ""}:${dealerPart(o)}:${linesPart(o)}:${threadsPart(o)}`,
+        `${o.id}:${o.status}:${o.isPrio}:${o.assignedTo}:${o.isWorkshop}:${o.needsProcurement ? 1 : 0}:${o.commentCount}:${o.unreadCommentCount}${o.hasUnseenMention ? "@" : ""}:${o.clientMessageCount ?? ""}/${o.unreadClientMessageCount ?? ""}:${o.notes}:${o.issueReason}:${o.price}:${o.isPaid}:${o.clientId ?? ""}:${dealerPart(o)}:${linesPart(o)}:${threadsPart(o)}:${(o.samePhoneOrders ?? []).map((x) => x.id).join(",")}`,
     )
     .join("|");
 }

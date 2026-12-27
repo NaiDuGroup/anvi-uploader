@@ -13,6 +13,8 @@ import {
   ChevronRight,
   AlertTriangle,
 } from "lucide-react";
+import Link from "next/link";
+import { orderHash } from "@/lib/orderMerge/orderHash";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 
 function PermanentDeleteModal({
@@ -205,6 +207,11 @@ export default function TrashPageClient() {
                       <span className="inline-block rounded-full bg-gray-100 px-2.5 py-0.5 text-xs font-medium text-gray-700">
                         {statusLabel(order.status)}
                       </span>
+                      {order.mergedIntoNumber != null ? (
+                        <p className="mt-1 text-xs font-medium text-teal-800">
+                          {t.orderMerge.mergedInto(orderHash(order.mergedIntoNumber))}
+                        </p>
+                      ) : null}
                       {order.cancelledAt ? (
                         <div className="mt-1 max-w-xs text-xs text-red-700">
                           <p className="font-semibold">
@@ -235,6 +242,16 @@ export default function TrashPageClient() {
                       )}
                     </td>
                     <td className="px-4 py-3">
+                      {order.mergedIntoNumber != null ? (
+                        <div className="flex justify-end">
+                          <Link
+                            href={`/admin/orders?q=${order.mergedIntoNumber}`}
+                            className="inline-flex h-7 items-center rounded-md border border-gray-200 px-2 text-xs font-medium text-gray-700 hover:bg-gray-50"
+                          >
+                            {t.orderMerge.open} {orderHash(order.mergedIntoNumber)}
+                          </Link>
+                        </div>
+                      ) : (
                       <div className="flex items-center justify-end gap-1">
                         <Button
                           variant="outline"
@@ -267,6 +284,7 @@ export default function TrashPageClient() {
                           <Trash2 className="h-3.5 w-3.5" />
                         </Button>
                       </div>
+                      )}
                     </td>
                   </tr>
                 ))}

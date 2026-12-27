@@ -94,7 +94,7 @@ function lineDetail(c: { name: string | null; type: string }, t: T): string | nu
 }
 
 /** «Печать на бумаге, A4». */
-function lineInWords(c: { name: string | null; type: string }, t: T): string {
+export function lineInWords(c: { name: string | null; type: string }, t: T): string {
   return [typeTitle(c.name, c.type, t), lineDetail(c, t)].filter(Boolean).join(", ");
 }
 

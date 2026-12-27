@@ -9,6 +9,8 @@ import { round2 } from "@/lib/money";
 import { fillDealerOrderPrice, keepOrClearDealerPrice } from "@/lib/orderCreate/dealerPriceFill";
 import { notifyDealerPriceSetInTx } from "@/lib/dealerPriceSetNotice";
 import { HEAVY_TX_OPTIONS, prisma } from "@/lib/prisma";
+import { assertEditKnowsMergedLinesInTx, OrderEditStaleError } from "@/lib/orderMerge/orderMergeServer";
+import { editStaleResponse } from "@/lib/orderMerge/orderMergeErrors";
 import { shopOrderEditBlock, shopOrderPriceExtrasMdl, shopOrderPriceFromLines } from "@/lib/shop/orderFlags";
 import { applyShopLineViewsInTx } from "@/lib/shop/shopOrderEdit";
 import {
@@ -320,6 +322,7 @@ export async function PATCH(
         include: { files: true, orderLines: { orderBy: { sortOrder: "asc" }, include: { files: true } } },
       });
       if (!locked) throw new AdminOrderUpdateError("Order not found");
+      await assertEditKnowsMergedLinesInTx(tx, id, validated.baseLineIds ?? validated.lines.map((l) => l.orderLineId));
       // Sent to the workshop or paid while the staff edited: not saved over.
       const lockedShopBlock = shopOrderEditBlock(locked);
       if (lockedShopBlock) throw new AdminOrderUpdateError(lockedShopBlock.message);
@@ -374,6 +377,7 @@ export async function PATCH(
     if (error instanceof AdminOrderResolveError) {
       return NextResponse.json({ error: error.message }, { status: 400 });
     }
+    if (error instanceof OrderEditStaleError) return editStaleResponse();
     if (error instanceof AdminOrderUpdateError) {
       return NextResponse.json({ error: error.message }, { status: 400 });
     }

@@ -1875,6 +1875,8 @@ function toDealerLine(line: AdminOrderLineInput): Omit<AdminOrderLineInput, "cus
  */
 /** Server code of a dealer edit refused because the order can no longer be changed. */
 const DEALER_ORDER_LOCKED_CODE = "order_locked";
+/** Other orders were merged into this one while the form was open (`ORDER_EDIT_STALE_CODE`). */
+const ORDER_MERGED_CODE = "order_merged";
 
 /** «Срочно» as the server quotes it: the offer (fee from the dealer's card) and the order's state. */
 interface DealerUrgencyQuote {
@@ -1924,6 +1926,7 @@ async function putDealerOrderEdit(
   notes: string,
   dryRun: boolean,
   urgent?: boolean,
+  baseLineIds?: string[],
 ): Promise<DealerQuoteResponse> {
   const res = await fetch(`/api/cabinet/orders/${orderId}`, {
     method: "PUT",
@@ -1932,6 +1935,7 @@ async function putDealerOrderEdit(
       notes: notes.trim() || null,
       dryRun: dryRun || undefined,
       urgent,
+      baseLineIds,
       lines: lines.map((line) => {
         const out: AdminOrderUpdateLineInput = { ...line };
         delete out.customerType;
@@ -3825,6 +3829,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
   }, [giftSetTemplates, giftSetTemplateImages, giftSetCatalogs]);
   /** Edit: product type of each stored line (a ready-set row keeps its line id only on a line of its type). */
   const storedLineTypesRef = useRef<Map<string, string>>(new Map());
+  /** Lines the edited order had when this form was opened: the server refuses to save over lines merged in since. */
+  const editBaseLineIdsRef = useRef<string[] | undefined>(undefined);
   /** «Набор»: stored box line id by set group (edit: the box line is not a row; it keeps its id on save). */
   const setBoxLineIdsRef = useRef<Map<string, string>>(new Map());
   /** «Набор»: stock unit the saved order already holds per set group (box / set item SKU × N): the stock row counts it as available. */
@@ -4297,6 +4303,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
           setEditLoading(false);
           return;
         }
+
+        editBaseLineIdsRef.current = editOrderId ? order.orderLines.map((l) => l.id) : undefined;
 
         const mugs = mugProductItemsRef.current;
         const nbs = notebookProductItemsRef.current;
@@ -8297,6 +8305,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
           clientName: customer.clientName.trim() || undefined,
           clientId: customer.selectedClient?.id ?? null,
           notes: customer.notes.trim() || null,
+          baseLineIds: editBaseLineIdsRef.current,
           lines,
         };
         if (trimmedPrice === "") {
@@ -8311,7 +8320,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
           }
         }
         if (dealerMode) {
-          await putDealerOrderEdit(editOrderId, lines, customer.notes, false, dealerUrgentForSubmit());
+          await putDealerOrderEdit(editOrderId, lines, customer.notes, false, dealerUrgentForSubmit(), editBaseLineIdsRef.current);
           router.push(backHref);
           router.refresh();
           navigated = true;
@@ -8325,8 +8334,10 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         if (!res.ok) {
           const body = (await res.json().catch(() => ({}))) as {
             error?: string;
+            code?: string;
             detail?: string;
           };
+          if (body.code === ORDER_MERGED_CODE) throw new Error(ORDER_MERGED_CODE);
           const artwork = artworkProblemOf(body);
           if (artwork) throw new ArtworkSizeError(artwork);
           if (body.detail || body.error) {
@@ -8394,6 +8405,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         artworkErrorText(err, t.fileMeta, locale) ??
         (err instanceof Error && err.message === "artwork_larger_than_ordered"
           ? t.fileMeta.check.blocked
+          : err instanceof Error && err.message === ORDER_MERGED_CODE
+            ? t.orderMerge.editStale
           : err instanceof Error && err.message === DEALER_ORDER_LOCKED_CODE
             ? t.dealerOrder.lockedNow
             : err instanceof Error && err.message === "urgency_unavailable"

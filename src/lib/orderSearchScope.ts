@@ -1,40 +1,19 @@
 import { Prisma } from "@prisma/client";
-import { orderSearchSql } from "./orderSearchSql";
+import { mergedIntoByNumberSql, orderSearchSql } from "./orderSearchSql";
 
-/**
- * «Search by exact order number always finds the order» (Заказы list + ЦЕХ panel).
- *
- * A search box text that is an order number («10389», «#10389», «10 389») pins
- * that order: it is shown first, whatever the list filters say (owner, «Ещё
- * фильтры», status, dates, «В работе», …). Board / invoice links
- * (`?q=<number>`, `?search=<number>`) therefore never land on an empty list.
- * Other matches of the same text (phones containing the digits) still respect
- * the filters.
- */
+export { orderNumberPinFromSearch } from "./orderNumberPin";
 
-/** Largest value of the int4 `orders.order_number` column. */
-const MAX_ORDER_NUMBER = 2_147_483_647;
-
-/**
- * Order number the search text names, or null. Trimmed, one leading «#» and
- * all spaces dropped, then 1–10 digits. A leading 0 is a phone («069…»), not
- * an order number.
- */
-export function orderNumberPinFromSearch(search: string): number | null {
-  const s = search.trim().replace(/^#/, "").replace(/\s+/g, "");
-  if (!/^[1-9]\d{0,9}$/.test(s)) return null;
-  const n = Number(s);
-  return n <= MAX_ORDER_NUMBER ? n : null;
-}
-
-/** `AND order_number <> N`: the pinned order is not repeated among the filtered rows. */
+/** The pinned order is not repeated among the filtered rows: the one with that number, or the one it was merged into. */
 export function orderPinExclusionSql(pin: number): Prisma.Sql {
-  return Prisma.sql`AND order_number <> ${pin}`;
+  return Prisma.sql`AND order_number <> ${pin} AND id NOT IN (${mergedIntoByNumberSql(pin)})`;
 }
 
-/** Id of the live order with that number (unique index, one row at most). */
+/**
+ * Id of the live order that number leads to (unique index, one row at most):
+ * the order itself, or the one it was merged into (`mergedIntoId`).
+ */
 export function orderPinLookupSql(pin: number): Prisma.Sql {
-  return Prisma.sql`SELECT id FROM orders WHERE order_number = ${pin} AND deleted_at IS NULL LIMIT 1`;
+  return Prisma.sql`SELECT id FROM orders WHERE (order_number = ${pin} OR id IN (${mergedIntoByNumberSql(pin)})) AND deleted_at IS NULL LIMIT 1`;
 }
 
 /** Any list filter (`AND …` fragment) is on. */

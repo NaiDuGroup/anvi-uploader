@@ -1,4 +1,5 @@
 import type { HistoryEntry } from "@/lib/orderHistoryFormat";
+import { MERGE_LOG_ACTIONS } from "@/lib/orderMerge/orderMergeLog";
 import { isAdmin } from "@/lib/roles";
 import type { WorkshopBoardSection } from "./types";
 
@@ -52,6 +53,11 @@ function stripMoneyMeta(meta: Record<string, unknown>): Record<string, unknown> 
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(meta)) {
     if (MONEY_META_KEY.test(key)) continue;
+    // «Объединил заказы»: which lines came from which order, without their prices.
+    if (key === "orders" && Array.isArray(value)) {
+      out.orders = value.map((o) => (o && typeof o === "object" ? { ...o, price: undefined } : o));
+      continue;
+    }
     if (key === "changes" && Array.isArray(value)) {
       out.changes = value.filter(
         (c) => !(c && typeof c === "object" && (c as { kind?: unknown }).kind === "price"),
@@ -74,7 +80,7 @@ export function historyForRole(entries: readonly HistoryEntry[], role: string): 
   for (const e of entries) {
     if (MONEY_ACTIONS.has(e.action)) continue;
     if (e.action === "field_updated" && e.field && MONEY_FIELDS.has(e.field)) continue;
-    const priceInValues = e.action === "dealer_edited";
+    const priceInValues = e.action === "dealer_edited" || e.action === MERGE_LOG_ACTIONS.kept;
     out.push({
       ...e,
       oldValue: priceInValues ? null : e.oldValue,

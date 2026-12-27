@@ -22,6 +22,8 @@ import { DtfNoFileBadge } from "@/app/admin/_components/dtf/DtfNoFileBadge";
 import { UvLineSummary } from "@/app/admin/_components/uv/UvLineSummary";
 import { SublimationLineSummary } from "@/app/admin/_components/sublimation/SublimationLineSummary";
 import { CustomItemLineSummary } from "@/components/orders/CustomItemLineSummary";
+import { canMergeOrders } from "@/lib/roles";
+import { OrderMergeCheckbox, OrderMergeEnabledContext, OrderMergeLayer, SamePhoneOrdersHint } from "./orderMerge/OrderMergeControls";
 import { useOrdersStore, FetchOrdersError } from "@/stores/useOrdersStore";
 import { ordersFiltersFromUrl, ordersFiltersToQuery } from "@/lib/ordersFilterUrl";
 import { ClientFilter, CreatedByFilter } from "./OrderOwnerFilters";
@@ -752,6 +754,11 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
     [router],
   );
 
+  const refreshAfterMerge = useCallback(() => {
+    fetchOrders(true).catch(() => {});
+    fetchWorkshopSidebar().catch(() => {});
+  }, [fetchOrders, fetchWorkshopSidebar]);
+
   // «Нужен макет» on one line from the list: modal → POST, «Снять отметку» → DELETE.
   const [layoutIssueRef, setLayoutIssueRef] = useState<AdminLayoutIssueLineRef | null>(null);
   const [layoutIssueSaving, setLayoutIssueSaving] = useState(false);
@@ -845,6 +852,7 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
 
   return (
     <DealerUrgencyWaiveContext.Provider value={urgencyWaiveContext}>
+    <OrderMergeEnabledContext.Provider value={canMergeOrders(currentUser.role)}>
     <AdminLayoutIssueContext.Provider value={layoutIssueContext}>
       <main ref={tableTopRef} className="mx-auto max-w-[1600px] scroll-mt-[72px] px-4 py-6">
         <div className="mb-4 flex items-center justify-between gap-3 sm:mb-6 sm:items-start sm:gap-4">
@@ -1279,6 +1287,8 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
         />
       )}
 
+      <OrderMergeLayer onMerged={refreshAfterMerge} />
+
       <StatusWriteNotice notice={statusNotice} onClose={hideStatusNotice} />
       {libraryHint ? (
         <LibraryCompletionHint key={libraryHint.orderId} order={libraryHint} onClose={closeLibraryHint} />
@@ -1310,6 +1320,7 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
         />
       )}
     </AdminLayoutIssueContext.Provider>
+    </OrderMergeEnabledContext.Provider>
     </DealerUrgencyWaiveContext.Provider>
   );
 }
@@ -2154,6 +2165,7 @@ function AdminOrderCard({
               {t.admin.prio}
             </span>
           )}
+          <OrderMergeCheckbox order={order} className="-my-2.5 -ml-3 h-10 w-10" />
           <span className="font-mono text-base font-semibold">
             #{String(order.orderNumber).padStart(4, "0")}
           </span>
@@ -2299,6 +2311,7 @@ function AdminOrderCard({
             </span>
           )}
         </div>
+        <SamePhoneOrdersHint order={order} className="mt-2 min-h-9 items-center text-xs" />
         {order.assignedToName && (
           <p className="mt-0.5 flex items-start gap-1 text-xs leading-snug text-gray-500">
             <UserCheck className="mt-0.5 h-3 w-3 flex-shrink-0" />
@@ -2588,6 +2601,7 @@ const OrderTable = memo(function OrderTable({
                         {t.admin.prio}
                       </span>
                     )}
+                    <OrderMergeCheckbox order={order} className="-m-1 p-1" />
                     <span className="font-mono text-sm font-semibold">
                       #{String(order.orderNumber).padStart(4, "0")}
                     </span>
@@ -2666,6 +2680,7 @@ const OrderTable = memo(function OrderTable({
                   <p className="text-xs text-gray-400 mt-1 tabular-nums">
                     {new Date(order.createdAt).toLocaleString()}
                   </p>
+                  <SamePhoneOrdersHint order={order} className="my-1" />
                   {!isWorkshop ? (
                     <OrderPaidToggle
                       order={order}

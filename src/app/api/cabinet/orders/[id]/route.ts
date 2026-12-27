@@ -24,6 +24,8 @@ import { dealerModifyErrorResponse } from "@/lib/orderCreate/dealerOrderModifyHt
 import { AdminOrderResolveError, OrderLineLimitError } from "@/lib/adminOrderCreateHelpers";
 import { AdminOrderUpdateError } from "@/lib/adminOrderUpdateHelpers";
 import { ZodError } from "zod";
+import { OrderEditStaleError } from "@/lib/orderMerge/orderMergeServer";
+import { editStaleResponse } from "@/lib/orderMerge/orderMergeErrors";
 import { uvErrorCodeFromZodIssues } from "@/lib/uv/uvErrors";
 import { chargedUrgencyFeeMdl, orderUrgencyState } from "@/lib/dealerUrgency";
 
@@ -270,6 +272,7 @@ export async function PUT(
     if (error instanceof AdminOrderResolveError) {
       return NextResponse.json({ error: error.message, code: error.message }, { status: 400 });
     }
+    if (error instanceof OrderEditStaleError) return editStaleResponse();
     if (error instanceof AdminOrderUpdateError) {
       return NextResponse.json({ error: error.message, code: "invalid_lines" }, { status: 400 });
     }
