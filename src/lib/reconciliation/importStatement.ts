@@ -57,6 +57,8 @@ export interface SaveParsedStatementResult {
   enrichedCount: number;
   /** Outgoing rows saved or filled in by this import (the supplier matching runs for their suppliers). */
   debitIds: string[];
+  /** Incoming rows saved or filled in by this import («Оплаты от должников» notice after an API import). */
+  creditIds: string[];
 }
 
 export async function saveParsedStatement(input: SaveParsedStatementInput): Promise<SaveParsedStatementResult> {
@@ -133,18 +135,22 @@ export async function saveParsedStatement(input: SaveParsedStatementInput): Prom
     });
   }
 
-  // Outgoing rows this import added or filled in: the caller runs the supplier matching for them.
-  const insertedDebits =
+  // Rows this import added or filled in: the caller runs the supplier matching for the
+  // outgoing ones and may tell about the incoming ones.
+  const insertedRows =
     inserted.count > 0
-      ? await prisma.bankTransaction.findMany({ where: { statementId: statement.id, direction: "DEBIT" }, select: { id: true } })
+      ? await prisma.bankTransaction.findMany({ where: { statementId: statement.id }, select: { id: true, direction: true } })
       : [];
-  const debitIds = [
-    ...insertedDebits.map((r) => r.id),
-    ...[...twins.enrich].filter(([tx]) => tx.direction === "DEBIT").map(([, id]) => id),
+  const idsOf = (direction: "DEBIT" | "CREDIT") => [
+    ...insertedRows.filter((r) => r.direction === direction).map((r) => r.id),
+    ...[...twins.enrich].filter(([tx]) => tx.direction === direction).map(([, id]) => id),
   ];
+  const debitIds = idsOf("DEBIT");
+  const creditIds = idsOf("CREDIT");
 
   const counts = {
     debitIds,
+    creditIds,
     insertedCount: inserted.count,
     parsedCount: parsed.transactions.length,
     duplicateCount: toInsert.length - inserted.count,

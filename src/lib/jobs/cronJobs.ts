@@ -206,12 +206,14 @@ export async function handleEfacturaPurchasesCron(request: NextRequest, slot: Jo
 // ── MAIB statements ─────────────────────────────────────────────────────────
 
 /**
- * Daily MAIB statement pull: the last 7 days through today, read only.
+ * MAIB statement pull: the last 7 days through today, read only. Runs at 05:00
+ * UTC every day («main») and again at 11:00 / 16:00 UTC on weekdays («midday» /
+ * «evening»), so payments of the day reach the debt book the same day.
  * Idempotent — rows already in «Сверка» are skipped by their dedupe key; new
  * rows are auto-matched. Does nothing until the keys are set AND
  * MAIB_API_AUTO_IMPORT=1 (recorded as a skipped run).
  */
-export async function handleMaibStatementsCron(request: NextRequest): Promise<NextResponse> {
+export async function handleMaibStatementsCron(request: NextRequest, slot: JobSlot = "main"): Promise<NextResponse> {
   const denied = cronUnauthorized(request);
   if (denied) return denied;
 
@@ -258,7 +260,10 @@ export async function handleMaibStatementsCron(request: NextRequest): Promise<Ne
           (result.enrichedTotal ? `, дополнено плательщиком: ${result.enrichedTotal}` : ""),
       };
     },
-    { errorText: (e) => (e instanceof MaibApiError ? maibErrorTextRu(e) : e instanceof Error ? e.message : String(e)) },
+    {
+      slot,
+      errorText: (e) => (e instanceof MaibApiError ? maibErrorTextRu(e) : e instanceof Error ? e.message : String(e)),
+    },
   );
   if (!run.ok) return NextResponse.json({ ok: false, error: "maib_import_failed", message: run.error }, { status: 500 });
   return NextResponse.json(run.value);

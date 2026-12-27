@@ -42,6 +42,14 @@
       "schedule": "0 5 * * *"
     },
     {
+      "path": "/api/cron/maib-statements-midday",
+      "schedule": "0 11 * * 1-5"
+    },
+    {
+      "path": "/api/cron/maib-statements-evening",
+      "schedule": "0 16 * * 1-5"
+    },
+    {
       "path": "/api/cron/jobs-watchdog",
       "schedule": "0 11 * * *"
     }

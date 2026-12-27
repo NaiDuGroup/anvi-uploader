@@ -30,6 +30,7 @@ import { saveParsedStatement } from "@/lib/reconciliation/importStatement";
 import { runAutoMatch, type AutoMatchResult } from "@/lib/reconciliation/autoMatch";
 import { runSupplierAutoMatchFor, type SupplierAutoRunResult } from "@/lib/settlements/supplierMatchLoad";
 import { writeAudit, type AuditActor } from "@/lib/settlements/audit";
+import { notifyDebtorPayments } from "@/lib/bookkeeping/debtorPaidNoticeServer";
 import { getMaibApiConfig, type MaibApiConfig } from "./config";
 import {
   fetchMaibStatements,
@@ -173,6 +174,8 @@ export interface MaibImportOptions {
    * months loaded from the MAIB TXT, whose rows carry other document numbers.
    */
   history?: boolean;
+  /** Overrides the «Оплаты от должников» notice for tests (default: the real one). */
+  notifyDebtors?: (creditIds: readonly string[]) => Promise<unknown>;
 }
 
 // ── Last run («Последняя загрузка») ────────────────────────────────────────
@@ -266,7 +269,7 @@ function toSample(tx: ParsedApiAccountStatement["statement"]["transactions"][num
 
 export async function importFromMaibApi(opts: MaibImportOptions): Promise<MaibImportResult> {
   try {
-    const result = await runImport(opts);
+    const { result, creditIds } = await runImport(opts);
     if (!opts.dryRun) {
       await writeAudit(opts.triggeredBy, {
         action: MAIB_IMPORT_AUDIT_ACTION,
@@ -287,6 +290,8 @@ export async function importFromMaibApi(opts: MaibImportOptions): Promise<MaibIm
           })),
         },
       });
+      // «💰 Оплаты от должников» (cron and the manual button; not for «Старый период»). Never throws.
+      if (!result.history && creditIds.length > 0) await (opts.notifyDebtors ?? notifyDebtorPayments)(creditIds);
     }
     return result;
   } catch (error) {
@@ -310,7 +315,7 @@ export async function importFromMaibApi(opts: MaibImportOptions): Promise<MaibIm
   }
 }
 
-async function runImport(opts: MaibImportOptions): Promise<MaibImportResult> {
+async function runImport(opts: MaibImportOptions): Promise<{ result: MaibImportResult; creditIds: string[] }> {
   const config = opts.config === undefined ? getMaibApiConfig() : opts.config;
   if (!config) throw new MaibApiError("not_configured", "MAIB API keys are not set");
   const client: MaibClientOptions = { config, fetchImpl: opts.fetchImpl };
@@ -365,6 +370,7 @@ async function runImport(opts: MaibImportOptions): Promise<MaibImportResult> {
   const freshKeys = new Set<string>();
   const saved = new Set<string>();
   const debitIds: string[] = [];
+  const creditIds: string[] = [];
   for (const account of accounts) {
     const key = accountKey(account);
     const parsed = merged.get(key) ?? null;
@@ -413,6 +419,7 @@ async function runImport(opts: MaibImportOptions): Promise<MaibImportResult> {
       row.enriched = savedStatement.enrichedCount;
       row.statementId = savedStatement.statement?.id ?? null;
       debitIds.push(...(savedStatement.debitIds ?? []));
+      creditIds.push(...(savedStatement.creditIds ?? []));
     }
     results.push(row);
   }
@@ -433,7 +440,7 @@ async function runImport(opts: MaibImportOptions): Promise<MaibImportResult> {
       ? await runSupplierAutoMatchFor({ paymentIds: debitIds }, "bank_import")
       : null;
 
-  return {
+  const result: MaibImportResult = {
     dryRun: opts.dryRun,
     history,
     from,
@@ -448,4 +455,5 @@ async function runImport(opts: MaibImportOptions): Promise<MaibImportResult> {
     match,
     supplierMatch,
   };
+  return { result, creditIds };
 }

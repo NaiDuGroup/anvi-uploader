@@ -160,6 +160,10 @@ interface DetailsDict {
   jobNames: Record<string, string>;
   /** Nightly job run: «повтор» slot, failure prefix. */
   jobRetry: string;
+  /** Extra weekday MAIB statement pulls (11:00 / 16:00 UTC). */
+  jobSlots: { midday: string; evening: string };
+  /** «Оплаты от должников» notice: where it went (bookkeeping group / staff chat), not sent. */
+  debtorPaid: { book: string; staff: string; failed: string };
   jobFailed: (error: string) => string;
   /** Run still going (its «started» row, younger than 10 min). */
   jobRunning: string;
@@ -294,6 +298,7 @@ function makeDetails(w: DetailsDict): SettlementExtraLabels["journal"]["details"
     }
     if (action === "job_run") {
       if (d.slot === "retry") parts.push(w.jobRetry);
+      if (d.slot === "midday" || d.slot === "evening") parts.push(w.jobSlots[d.slot]);
       const state = jobRunState(d, null);
       if (state === "ok") {
         const summary = str(d.summary);
@@ -308,6 +313,16 @@ function makeDetails(w: DetailsDict): SettlementExtraLabels["journal"]["details"
       }
     }
     if (action === "job_stale_alert") parts.push(w.jobStale(str(d.lastOkAt)));
+    if (action === "debtor_paid_notice") {
+      const items = Array.isArray(d.items) ? d.items : [];
+      const list = items.flatMap((x) => {
+        const it = x && typeof x === "object" ? (x as Record<string, unknown>) : {};
+        const name = str(it.name) ?? str(it.idno);
+        return name && typeof it.paid === "number" ? [`${name} ${w.money(it.paid)}`] : [];
+      });
+      if (list.length) parts.push(list.length > 5 ? `${list.slice(0, 5).join(", ")} +${list.length - 5}` : list.join(", "));
+      parts.push(d.telegram === "failed" ? w.debtorPaid.failed : d.sentTo === "book" ? w.debtorPaid.book : w.debtorPaid.staff);
+    }
     if (action === "payment_ignored" || action === "payment_unignored") {
       const payer = str(d.payer);
       if (payer) parts.push(payer);
@@ -657,6 +672,7 @@ const RU: SettlementExtraLabels = {
       telegram_reject: "Запись из Telegram отклонена",
       telegram_cancel: "Запись из Telegram закрыта",
       telegram_unmute: "Бот снова спрашивает про поставщика",
+      debtor_paid_notice: "Должники оплатили (сообщение в Telegram)",
     },
     colAt: "Когда",
     colUser: "Кто",
@@ -708,6 +724,8 @@ const RU: SettlementExtraLabels = {
             }`,
       jobNames: { efactura_sales: "e-Factura продажи", efactura_purchases: "e-Factura закупки", maib_statements: "Банк maib" },
       jobRetry: "повтор",
+      jobSlots: { midday: "дневная (13:00)", evening: "вечерняя (18:00)" },
+      debtorPaid: { book: "в группу бухгалтерии", staff: "в чат сотрудников", failed: "сообщение не ушло" },
       bankApiHistory: "старый период (по дате и сумме)",
       jobFailed: (e) => `не прошла: ${e}`,
       jobRunning: "идёт…",
@@ -977,6 +995,7 @@ const RO: SettlementExtraLabels = {
       telegram_reject: "Înregistrare din Telegram respinsă",
       telegram_cancel: "Înregistrare din Telegram închisă",
       telegram_unmute: "Botul întreabă din nou despre furnizor",
+      debtor_paid_notice: "Datornicii au plătit (mesaj în Telegram)",
     },
     colAt: "Când",
     colUser: "Cine",
@@ -1028,6 +1047,8 @@ const RO: SettlementExtraLabels = {
             }`,
       jobNames: { efactura_sales: "e-Factura vânzări", efactura_purchases: "e-Factura achiziții", maib_statements: "Banca maib" },
       jobRetry: "reîncercare",
+      jobSlots: { midday: "de zi (13:00)", evening: "de seară (18:00)" },
+      debtorPaid: { book: "în grupul contabilității", staff: "în chatul angajaților", failed: "mesajul nu a plecat" },
       bankApiHistory: "perioadă veche (după dată și sumă)",
       jobFailed: (e) => `eșuat: ${e}`,
       jobRunning: "în curs…",
@@ -1297,6 +1318,7 @@ const EN: SettlementExtraLabels = {
       telegram_reject: "Telegram entry turned down",
       telegram_cancel: "Telegram entry closed",
       telegram_unmute: "The bot asks about the supplier again",
+      debtor_paid_notice: "Debtors paid (Telegram message)",
     },
     colAt: "When",
     colUser: "Who",
@@ -1348,6 +1370,8 @@ const EN: SettlementExtraLabels = {
             }`,
       jobNames: { efactura_sales: "e-Factura sales", efactura_purchases: "e-Factura purchases", maib_statements: "maib bank" },
       jobRetry: "retry",
+      jobSlots: { midday: "midday (13:00)", evening: "evening (18:00)" },
+      debtorPaid: { book: "to the bookkeeping group", staff: "to the staff chat", failed: "message not sent" },
       bankApiHistory: "old period (by date and amount)",
       jobFailed: (e) => `failed: ${e}`,
       jobRunning: "running…",

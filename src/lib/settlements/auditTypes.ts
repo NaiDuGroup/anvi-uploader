@@ -79,6 +79,8 @@ export const AUDIT_ACTIONS = [
   /** «Из Telegram» (stage 2): a «Купил» note / a bot question closed on the admin page; a supplier asked about again. */
   "telegram_cancel",
   "telegram_unmute",
+  /** After a real bank import: payments from clients who owed us, told in Telegram (one entry per run). */
+  "debtor_paid_notice",
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];

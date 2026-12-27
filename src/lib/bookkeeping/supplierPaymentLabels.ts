@@ -280,7 +280,7 @@ const RU: SupplierPaymentLabels = {
   },
   list: {
     title: "Платёжки в maib",
-    intro: "Платёжки, созданные отсюда. Подписываете вы в maib business; статус обновляется после утренней выписки или по кнопке.",
+    intro: "Платёжки, созданные отсюда. Подписываете вы в maib business; статус обновляется после каждой загрузки выписки (07:00, по будням ещё 13:00 и 18:00) или по кнопке.",
     empty: "Платёжек ещё нет.",
     colDate: "Создана",
     colSupplier: "Поставщик",
@@ -399,7 +399,7 @@ const RO: SupplierPaymentLabels = {
   list: {
     ...RU.list,
     title: "Ordine de plată în maib",
-    intro: "Ordinele create de aici. Semnați în maib business; starea se actualizează după extrasul de dimineață sau la buton.",
+    intro: "Ordinele create de aici. Semnați în maib business; starea se actualizează după fiecare încărcare a extrasului (07:00, în zilele lucrătoare și 13:00, 18:00) sau la buton.",
     empty: "Încă nu sunt ordine.",
     colDate: "Creat",
     colSupplier: "Furnizor",
@@ -516,7 +516,7 @@ const EN: SupplierPaymentLabels = {
   list: {
     ...RU.list,
     title: "Payment orders in maib",
-    intro: "Orders created from here. You sign them in maib business; the status refreshes after the morning statement or on the button.",
+    intro: "Orders created from here. You sign them in maib business; the status refreshes after each statement load (07:00, on weekdays also 13:00 and 18:00) or on the button.",
     empty: "No payment orders yet.",
     colDate: "Created",
     colSupplier: "Supplier",

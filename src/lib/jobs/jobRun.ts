@@ -35,7 +35,12 @@ export * from "./jobStatus";
 /** The bank import's own «Журнал» action (manual «Обновить из банка» counts as fresh data too). */
 const BANK_IMPORT_ACTION = "bank_api_import";
 
-export type JobSlot = "main" | "retry";
+/**
+ * Which cron entry started the run: the nightly «main», the e-Factura «retry», or the
+ * MAIB statements' extra weekday pulls «midday» / «evening». The watchdog looks at any
+ * successful run of a job, whatever its slot.
+ */
+export type JobSlot = "main" | "retry" | "midday" | "evening";
 
 export interface JobRunRecord {
   job: JobKey;
