@@ -6,12 +6,18 @@
  * - a Latin /command in Telegram's «Menu» (`setMyCommands`: a-z, 0-9, _ only);
  * - a line of /help.
  *
- * Adding «📋 Должники» later = one entry here (plus, for a new kind of action, one branch in
- * `menuEvent` of `handler.ts`). The keyboard is two buttons per row in this order.
+ * A new button = one entry here (plus, for a new kind of action, one branch in `menuEvent` of
+ * `handler.ts`). The keyboard is two buttons per row in this order.
  */
 
-/** What a menu item does: start a flow (the kind-button data the conversation already knows) or cancel. */
-export type MenuAction = { type: "flow"; start: "k:bought" | "k:paper" | "k:client" } | { type: "cancel" };
+/**
+ * What a menu item does: start a flow (the kind-button data the conversation already knows),
+ * show a read-only report (answered by the webhook handler; an open draft stays), or cancel.
+ */
+export type MenuAction =
+  | { type: "flow"; start: "k:bought" | "k:paper" | "k:client" }
+  | { type: "report"; report: "debtors" }
+  | { type: "cancel" };
 
 export interface BotMenuItem {
   id: string;
@@ -47,6 +53,13 @@ export const BOT_MENU: readonly BotMenuItem[] = [
     action: { type: "flow", start: "k:client" },
   },
   {
+    id: "debtors",
+    text: "📋 Должники",
+    command: "dolzhniki",
+    description: "Кто нам должен",
+    action: { type: "report", report: "debtors" },
+  },
+  {
     id: "cancel",
     text: "❌ Отмена",
     command: "otmena",
@@ -63,17 +76,20 @@ export interface BotCommand {
   description: string;
 }
 
-/** `setMyCommands` list: the flows, /menu, then «Отмена». */
+/** `setMyCommands` list: the flows and reports, /menu, then «Отмена». */
 export function botCommands(): BotCommand[] {
   const flows = BOT_MENU.filter((i) => i.action.type !== "cancel");
   const rest = BOT_MENU.filter((i) => i.action.type === "cancel");
   return [...flows, MENU_COMMAND, ...rest].map((i) => ({ command: i.command, description: i.description }));
 }
 
-/** Reply-keyboard rows: two buttons per row. */
+/** Reply-keyboard rows: two buttons per row; «Отмена» always alone on the last row. */
 export function menuKeyboard(): string[][] {
+  const items = BOT_MENU.filter((i) => i.action.type !== "cancel");
   const rows: string[][] = [];
-  for (let i = 0; i < BOT_MENU.length; i += 2) rows.push(BOT_MENU.slice(i, i + 2).map((b) => b.text));
+  for (let i = 0; i < items.length; i += 2) rows.push(items.slice(i, i + 2).map((b) => b.text));
+  const cancel = BOT_MENU.filter((i) => i.action.type === "cancel").map((i) => i.text);
+  if (cancel.length) rows.push(cancel);
   return rows;
 }
 

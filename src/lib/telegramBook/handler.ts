@@ -21,9 +21,14 @@
  * an explicit exception to «plain text is ignored», still only from the allow-list) — and so do the
  * Latin commands /kupil, /nakladnaya, /klient, /otmena: they start the flow (an open draft is
  * cancelled with «Предыдущая запись отменена») or cancel.
+ *
+ * «📋 Должники» (/dolzhniki) is a read-only report (`debtors.ts`, data from the injected
+ * `debtors` loader = the admin debt book): answered before the draft is looked at, so an open
+ * draft stays as it was. Its view buttons («dbt:sum|old|over») carry no owner: any allowed user
+ * may switch, the same message is edited.
  */
 import { PAPER_MAX_PHOTO_BYTES, paperPhotoContentType } from "@/lib/purchasing/paperInvoiceCore";
-import { bookBotSecret, bookBotToken, bookChatId, bookUsers, secretMatches } from "./config";
+import { bookAdminOrigin, bookBotSecret, bookBotToken, bookChatId, bookUsers, secretMatches } from "./config";
 import type { BookTelegramClient } from "./client";
 import { splitOwner, tagButtons } from "./buttons";
 import {
@@ -39,6 +44,7 @@ import {
 import { addressRu, shortSummaryRu, type TgBotUser, type TgKind } from "./types";
 import { finishAskFromDraft, handleAskPress, parseAskData, reopenAsk, type AskRepo } from "./asks";
 import { BOT_MENU, menuItemByCommand, menuItemByText, menuKeyboard, MENU_COMMAND, type BotMenuItem } from "./menu";
+import { DEBTORS_TEXT, debtorsMessage, parseDebtorsData, type DebtorsBook, type DebtorsView } from "./debtors";
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -81,7 +87,12 @@ export interface BookHandlerDeps {
   adminUrl?: string;
   /** The bot questions about new invoices (stage 2); without it their buttons are stale. */
   asks?: AskRepo;
+  /** «📋 Должники»: the admin debt book (`loadDebtBook`); without it the report says «Не получилось…». */
+  debtors?: () => Promise<DebtorsBook>;
 }
+
+/** A conversation event, or a read-only report the handler answers itself (the draft is not touched). */
+export type BotEvent = FlowEvent | { type: "report"; report: "debtors" };
 
 export interface WebhookResult {
   status: number;
@@ -176,18 +187,20 @@ export function mergeReplies(replies: Reply[]): Reply[] {
   return out;
 }
 
-/** A menu item → its conversation event. */
-export function menuEvent(item: BotMenuItem): FlowEvent {
+/** A menu item → its conversation event (a report: handled before the conversation). */
+export function menuEvent(item: BotMenuItem): BotEvent {
   switch (item.action.type) {
     case "flow":
       return { type: "begin", data: item.action.start };
+    case "report":
+      return { type: "report", report: item.action.report };
     case "cancel":
       return { type: "command", command: "cancel" };
   }
 }
 
 /** Message → conversation event (photo: the largest size; document: allowed types and size only). */
-export function messageEvent(m: TgMessage): FlowEvent {
+export function messageEvent(m: TgMessage): BotEvent {
   const text = m.text?.trim();
   if (text && text.startsWith("/")) {
     const cmd = commandName(text);
@@ -280,6 +293,33 @@ export async function storeEntryPhotos(
   return keys;
 }
 
+/**
+ * «📋 Должники»: loads the debt book and sends the report (as a reply in the group), or edits
+ * the report message in place when a view button was pressed. A failed load → «Не получилось…».
+ */
+async function showDebtors(
+  view: DebtorsView,
+  target: { chatId: number; replyTo?: number; editId?: number },
+  deps: BookHandlerDeps,
+  now: Date,
+  out: Pick<Console, "error">,
+): Promise<void> {
+  let book: DebtorsBook | null = null;
+  try {
+    book = deps.debtors ? await deps.debtors() : null;
+    if (!book) out.error("[telegram-book] debtors: no loader");
+  } catch (error) {
+    out.error("[telegram-book] debtors not loaded:", error);
+  }
+  if (!book) {
+    await deps.client.sendMessage(target.chatId, DEBTORS_TEXT.failed, undefined, target.replyTo ? { replyTo: target.replyTo } : undefined);
+    return;
+  }
+  const { text, buttons } = debtorsMessage(book, view, { now, adminOrigin: bookAdminOrigin(deps.env) });
+  if (target.editId) await deps.client.editMessage(target.chatId, target.editId, text, buttons, { html: true });
+  else await deps.client.sendMessage(target.chatId, text, buttons, { html: true, ...(target.replyTo ? { replyTo: target.replyTo } : {}) });
+}
+
 export async function handleBookWebhook(
   input: { secretHeader: string | null; body: unknown },
   deps: BookHandlerDeps,
@@ -364,6 +404,13 @@ export async function handleBookWebhook(
         }
         data = tagged.data;
       }
+      const debtorsView = parseDebtorsData(data);
+      if (debtorsView) {
+        // Read-only report: any allowed user may switch the view; the same message is edited.
+        await client.answerCallback(cb.id);
+        await showDebtors(debtorsView, { chatId: chat.id, editId: cb.message?.message_id }, deps, now, out);
+        return { status: 200, body: { ok: true } };
+      }
       const askPress = parseAskData(data);
       if (askPress) {
         // A bot question about a new invoice: any allowed user of the group may answer.
@@ -381,7 +428,13 @@ export async function handleBookWebhook(
       if (cb.message) await client.clearButtons(chat.id, cb.message.message_id);
       event = { type: "callback", data };
     } else {
-      event = messageEvent(msg!);
+      const e = messageEvent(msg!);
+      if (e.type === "report") {
+        // Before the draft lookup: an open draft is neither cancelled nor touched.
+        await showDebtors("sum", { chatId: chat.id, replyTo: isGroup ? msg!.message_id : undefined }, deps, now, out);
+        return { status: 200, body: { ok: true } };
+      }
+      event = e;
       if (isGroup && event.type === "other") return { status: 200, body: { ok: true, ignored: "group_noise" } };
     }
 

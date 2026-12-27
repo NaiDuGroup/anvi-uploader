@@ -4,6 +4,7 @@ import { createBookClient } from "@/lib/telegramBook/client";
 import { handleBookWebhook } from "@/lib/telegramBook/handler";
 import { prismaBookLookups, prismaBookRepo, storeBookPhoto } from "@/lib/telegramBook/server";
 import { prismaAskRepo } from "@/lib/telegramBook/asksServer";
+import { loadDebtBook } from "@/lib/bookkeeping/debtBookLoad";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -29,6 +30,8 @@ export async function POST(request: NextRequest) {
       storePhoto: storeBookPhoto,
       adminUrl: `${bookAdminOrigin()}/admin/bookkeeping/documents/telegram`,
       asks: prismaAskRepo,
+      // «📋 Должники»: the same debt book as «Бухгалтерия → Клиенты».
+      debtors: loadDebtBook,
     },
   );
   return NextResponse.json(result.body, { status: result.status });

@@ -20,6 +20,8 @@ import {
 } from "./handler";
 import { TEXT, type FlowLookups } from "./flow";
 import { fakeAskRepo } from "./asks.testkit";
+import { debtBook, debtRow } from "./debtors.testkit";
+import { DEBTORS_TEXT } from "./debtors";
 
 const SECRET = "s3cret_s3cret_s3cret_s3cret_s3cret_42";
 const TOKEN = "123:TEST";
@@ -266,7 +268,8 @@ function groupSent(tg: ReturnType<typeof fakeTelegram>) {
 
 const MENU_ROWS = [
   ["🛒 Купил", "📄 Накладная"],
-  ["💵 Клиент заплатил", "❌ Отмена"],
+  ["💵 Клиент заплатил", "📋 Должники"],
+  ["❌ Отмена"],
 ];
 
 /** The persistent reply keyboard of a sendMessage call (button texts), null without one. */
@@ -669,5 +672,116 @@ describe("handleBookWebhook — menu buttons", () => {
     const last = tg.calls.filter((c) => c.method === "sendMessage").at(-1)!;
     expect(String(last.body.text)).toContain("Виталий, записал");
     expect(replyKeyboard(last)).toEqual(MENU_ROWS);
+  });
+});
+
+// ── «📋 Должники» ───────────────────────────────────────────────────────────
+
+describe("handleBookWebhook — «📋 Должники»", () => {
+  const BOOK = debtBook([
+    debtRow("1", { name: "PRUT SRL", balance: 12345, debtDays: 45, overdue: 12345 }),
+    debtRow("2", { name: "Big & Co", balance: 50000, debtDays: 5 }),
+    debtRow("3", { name: "Old Firm", balance: 800, debtDays: 120, overdue: 800 }),
+  ]);
+  const loader = () => vi.fn(async () => BOOK);
+  const sends = (tg: ReturnType<typeof fakeTelegram>) => tg.calls.filter((c) => c.method === "sendMessage");
+  const inlineData = (call: { body: Record<string, unknown> }) =>
+    (call.body.reply_markup as { inline_keyboard?: Array<Array<{ callback_data: string }>> } | undefined)?.inline_keyboard
+      ?.flat()
+      .map((b) => b.callback_data) ?? [];
+
+  it("private: the button and /dolzhniki send the HTML report with the three views", async () => {
+    const debtors = loader();
+    const { d, tg } = deps({ debtors });
+    await handleBookWebhook({ secretHeader: SECRET, body: msg(200, { text: "📋 Должники" }) }, d);
+    await handleBookWebhook({ secretHeader: SECRET, body: msg(200, { text: "/dolzhniki" }) }, d);
+    expect(debtors).toHaveBeenCalledTimes(2);
+    const [a, b] = sends(tg);
+    for (const c of [a!, b!]) {
+      expect(c.body.parse_mode).toBe("HTML");
+      expect(String(c.body.text)).toMatch(/^📋 <b>Нам должны: 63 145,00 лей · 3 фирмы<\/b>/);
+      expect(String(c.body.text)).toContain("1. Big &amp; Co — 50 000,00 · 5 дн.");
+      expect(String(c.body.text)).toContain('<a href="https://print.anvi.md/admin/bookkeeping/clients">Все должники</a>');
+      expect(inlineData(c)).toEqual(["dbt:sum", "dbt:old", "dbt:over"]);
+      expect(c.body.reply_parameters).toBeUndefined();
+    }
+  });
+
+  it("an open draft is kept: not cancelled, not answered for", async () => {
+    const store = fakeRepo();
+    const { d, tg } = deps({ debtors: loader() }, fakeTelegram(), store);
+    const send = (body: unknown) => handleBookWebhook({ secretHeader: SECRET, body }, d);
+    await send(msg(200, { text: "📄 Накладная" }));
+    await send(msg(200, { text: SUP.idno }));
+    expect(store.entries[0]).toMatchObject({ step: "p_amount", status: "draft" });
+    await send(msg(200, { text: "📋 Должники" }));
+    expect(store.entries).toHaveLength(1);
+    expect(store.entries[0]).toMatchObject({ step: "p_amount", status: "draft" });
+    expect(tg.sent().at(-1)!.text).toContain("Нам должны");
+    // The draft goes on.
+    await send(msg(200, { text: "500" }));
+    expect(store.entries[0]!.step).not.toBe("p_amount");
+  });
+
+  it("a view button edits the same message (no new message, buttons kept, nothing cleared)", async () => {
+    const { d, tg } = deps({ debtors: loader() });
+    await handleBookWebhook({ secretHeader: SECRET, body: press(200, "dbt:old") }, d);
+    expect(tg.calls.map((c) => c.method)).toEqual(["answerCallbackQuery", "editMessageText"]);
+    const edit = tg.calls[1]!.body;
+    expect(edit).toMatchObject({ chat_id: 200, message_id: 1, parse_mode: "HTML" });
+    expect(String(edit.text)).toContain("<b>Самые старые долги:</b>\n1. Old Firm — 800,00 · 120 дн. ⚠️");
+    expect(inlineData({ body: edit })).toEqual(["dbt:sum", "dbt:old", "dbt:over"]);
+
+    await handleBookWebhook({ secretHeader: SECRET, body: press(200, "dbt:over") }, d);
+    const over = String(tg.calls.at(-1)!.body.text);
+    expect(over).toContain("<b>Только просроченные:</b>\n1. PRUT SRL");
+    expect(over).not.toContain("Big &amp; Co —");
+  });
+
+  it("group: from the allow-list (button or /dolzhniki@bot) as a reply with untagged buttons; a stranger is ignored", async () => {
+    const store = fakeRepo();
+    const { d, tg } = deps({ env: GENV, debtors: loader() }, fakeTelegram(), store);
+    const send = (body: unknown) => handleBookWebhook({ secretHeader: SECRET, body }, d);
+
+    const r = await send(gmsg(GROUP, 999, { text: "📋 Должники" }));
+    expect(r.body).toMatchObject({ ignored: "not_allowed" });
+    expect(tg.calls).toEqual([]);
+
+    const m = gmsg(GROUP, 300, { text: "📋 Должники" });
+    await send(m);
+    const first = sends(tg).at(-1)!;
+    expect(first.body).toMatchObject({ chat_id: GROUP, parse_mode: "HTML", reply_parameters: { message_id: m.message.message_id } });
+    expect(inlineData(first)).toEqual(["dbt:sum", "dbt:old", "dbt:over"]);
+
+    await send(gmsg(GROUP, 200, { text: "/dolzhniki@anvi_buh_bot" }));
+    expect(sends(tg)).toHaveLength(2);
+    expect(store.entries).toEqual([]);
+
+    // Anyone allowed may switch the view of someone else's report; a stranger's press gets nothing.
+    await send(gpress(GROUP, 200, "dbt:over"));
+    expect(tg.calls.at(-1)).toMatchObject({ method: "editMessageText", body: { chat_id: GROUP } });
+    const before = tg.calls.length;
+    await send(gpress(GROUP, 999, "dbt:sum"));
+    expect(tg.calls.slice(before).map((c) => c.method)).toEqual(["answerCallbackQuery"]);
+  });
+
+  it("group: the report does not touch the sender's draft waiting for text", async () => {
+    const store = fakeRepo();
+    const { d } = deps({ env: GENV, debtors: loader() }, fakeTelegram(), store);
+    const send = (body: unknown) => handleBookWebhook({ secretHeader: SECRET, body }, d);
+    await send(gmsg(GROUP, 200, { text: "/nakladnaya" }));
+    await send(gmsg(GROUP, 200, { text: "📋 Должники" }));
+    expect(store.entries.map((e) => [e.kind, e.status, e.step])).toEqual([["paper_invoice", "draft", "p_supplier"]]);
+  });
+
+  it("a failed or missing loader → «Не получилось загрузить долги…», still 200", async () => {
+    const failing = deps({ debtors: async () => Promise.reject(new Error("db down")) });
+    const r = await handleBookWebhook({ secretHeader: SECRET, body: msg(200, { text: "/dolzhniki" }) }, failing.d);
+    expect(r.status).toBe(200);
+    expect(failing.tg.sent().at(-1)!.text).toBe(DEBTORS_TEXT.failed);
+
+    const none = deps();
+    await handleBookWebhook({ secretHeader: SECRET, body: msg(200, { text: "📋 Должники" }) }, none.d);
+    expect(none.tg.sent().at(-1)!.text).toBe(DEBTORS_TEXT.failed);
   });
 });

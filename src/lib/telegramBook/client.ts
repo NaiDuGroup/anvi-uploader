@@ -1,7 +1,8 @@
 /**
  * Bookkeeping bot → Telegram Bot API (plain `fetch`, injectable for tests; same timeout /
  * no-URL-in-logs style as the staff alerts in `src/lib/notify/telegram.ts`).
- * Plain text messages (no parse mode): names with «<», «&» need no escaping.
+ * Plain text messages by default (no parse mode): names with «<», «&» need no escaping. A message
+ * sent with `html: true` (the «📋 Должники» report) is Telegram HTML: its author escapes the text.
  */
 import type { Button } from "./flow";
 
@@ -37,6 +38,8 @@ export interface SendOptions {
    * message has inline buttons (one markup per message). It stays on screen until replaced.
    */
   keyboard?: string[][];
+  /** Telegram HTML (`parse_mode: "HTML"`): the text must already be escaped. */
+  html?: boolean;
 }
 
 /** `setMyCommands` scope: every chat without a narrower list, or one chat (the staff group). */
@@ -52,7 +55,7 @@ export interface BookTelegramClient {
   /** Like {@link sendMessage}, returns the new message id (null when Telegram refused). */
   sendMessageId(chatId: string | number, text: string, buttons?: Button[][], opts?: SendOptions): Promise<number | null>;
   /** Replaces the text (and the buttons: none when omitted) of a bot message. */
-  editMessage(chatId: string | number, messageId: number, text: string, buttons?: Button[][]): Promise<boolean>;
+  editMessage(chatId: string | number, messageId: number, text: string, buttons?: Button[][], opts?: { html?: boolean }): Promise<boolean>;
   answerCallback(callbackId: string, text?: string): Promise<void>;
   /** Removes the inline keyboard of a message whose button was pressed. */
   clearButtons(chatId: string | number, messageId: number): Promise<void>;
@@ -109,6 +112,7 @@ export function createBookClient(deps: BookClientDeps): BookTelegramClient {
 
   async function send(chatId: string | number, text: string, buttons?: Button[][], opts?: SendOptions): Promise<number | null> {
     const body: Record<string, unknown> = { chat_id: chatId, text: clip(text), disable_web_page_preview: true };
+    if (opts?.html) body.parse_mode = "HTML";
     if (buttons?.length) body.reply_markup = keyboard(buttons);
     else if (opts?.keyboard?.length) {
       body.reply_markup = {
@@ -128,13 +132,14 @@ export function createBookClient(deps: BookClientDeps): BookTelegramClient {
       return (await send(chatId, text, buttons, opts)) !== null;
     },
     sendMessageId: send,
-    async editMessage(chatId, messageId, text, buttons) {
+    async editMessage(chatId, messageId, text, buttons, opts) {
       const r = await call("editMessageText", {
         chat_id: chatId,
         message_id: messageId,
         text: clip(text),
         disable_web_page_preview: true,
         reply_markup: keyboard(buttons),
+        ...(opts?.html ? { parse_mode: "HTML" } : {}),
       });
       return r.ok;
     },

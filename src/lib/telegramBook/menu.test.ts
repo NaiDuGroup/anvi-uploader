@@ -28,7 +28,8 @@ function fakeTelegram(fail: ReadonlySet<string> = new Set()) {
 describe("menu list", () => {
   it("commands are Latin lowercase (Telegram rule) with Russian descriptions, /menu included", () => {
     const cmds = botCommands();
-    expect(cmds.map((c) => c.command)).toEqual(["kupil", "nakladnaya", "klient", "menu", "otmena"]);
+    expect(cmds.map((c) => c.command)).toEqual(["kupil", "nakladnaya", "klient", "dolzhniki", "menu", "otmena"]);
+    expect(cmds.find((c) => c.command === "dolzhniki")!.description).toBe("Кто нам должен");
     for (const c of cmds) {
       expect(c.command).toMatch(/^[a-z0-9_]{1,32}$/);
       expect(c.description).toMatch(/[А-Яа-я]/);
@@ -36,10 +37,11 @@ describe("menu list", () => {
     }
   });
 
-  it("keyboard: two rows, two buttons each, in the list order", () => {
+  it("keyboard: two buttons per row in the list order, «Отмена» alone at the bottom", () => {
     expect(menuKeyboard()).toEqual([
       ["🛒 Купил", "📄 Накладная"],
-      ["💵 Клиент заплатил", "❌ Отмена"],
+      ["💵 Клиент заплатил", "📋 Должники"],
+      ["❌ Отмена"],
     ]);
     expect(menuKeyboard().flat()).toEqual(BOT_MENU.map((i) => i.text));
   });
@@ -49,6 +51,7 @@ describe("menu list", () => {
     expect(menuItemByText("  📄  накладная ")?.id).toBe("paper");
     expect(menuItemByText("💵 Клиент заплатил")?.id).toBe("client");
     expect(menuItemByText("❌\uFE0F Отмена")?.id).toBe("cancel");
+    expect(menuItemByText("📋 Должники")?.id).toBe("debtors");
     expect(menuItemByText("Купил")).toBeNull();
     expect(menuItemByText("Купил скотч у PRINT SUPPLY")).toBeNull();
     expect(menuItemByText("")).toBeNull();
@@ -60,6 +63,7 @@ describe("menu list", () => {
     expect(menuEvent(menuItemByCommand("nakladnaya")!)).toEqual({ type: "begin", data: "k:paper" });
     expect(menuEvent(menuItemByCommand("klient")!)).toEqual({ type: "begin", data: "k:client" });
     expect(menuEvent(menuItemByCommand("otmena")!)).toEqual({ type: "command", command: "cancel" });
+    expect(menuEvent(menuItemByCommand("dolzhniki")!)).toEqual({ type: "report", report: "debtors" });
     expect(menuItemByCommand("start")).toBeNull();
     expect(menuItemByCommand(null)).toBeNull();
   });
