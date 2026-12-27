@@ -507,7 +507,9 @@ function CardLinkDialog({
     <AdminConfirmDialog
       open
       title={P.cardTitle}
-      description={data ? P.cardText(data.invoice.document, money(data.invoice.left), day(data.window.from), day(data.window.to)) : ""}
+      description={
+        data && !data.alreadyPaid ? P.cardText(data.invoice.document, money(data.invoice.left), day(data.window.from), day(data.window.to)) : ""
+      }
       confirmLabel={empty ? P.cardLater : data?.alreadyPaid ? L.confirm : P.cardLink}
       cancelLabel={P.cardClose}
       confirmVariant="default"
