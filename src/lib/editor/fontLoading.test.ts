@@ -1,3 +1,4 @@
+import { STUDIO_ART_FONTS, STUDIO_PARTNER_FONTS } from "@/lib/studio/artFonts";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -167,8 +168,9 @@ describe("editorNextFonts registrations", () => {
   const calls = src.split(/= localFont\(\{/).slice(1);
 
   it("registers every catalog font", () => {
-    expect(calls).toHaveLength(FONT_OPTIONS.length);
-    for (const f of FONT_OPTIONS) {
+    const all = [...FONT_OPTIONS, ...STUDIO_ART_FONTS, ...STUDIO_PARTNER_FONTS];
+    expect(calls).toHaveLength(all.length);
+    for (const f of all) {
       expect(src).toContain(`variable: "${f.cssVar.slice("var(".length, -1)}"`);
     }
   });
