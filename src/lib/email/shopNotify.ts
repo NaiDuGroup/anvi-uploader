@@ -40,8 +40,8 @@ export function shopOrderUrl(publicToken: string, env: Env = process.env): strin
   return `${shopPublicOrigin(env)}/comanda/${encodeURIComponent(publicToken)}`;
 }
 
-/** Login e-mail with the link + code. */
-export async function sendShopLoginEmail(opts: { email: string; token: string; code: string; lang: ShopLang; customerId?: string | null }) {
+/** Login e-mail with the link + code; false when it could not be sent. Never throws. */
+export async function sendShopLoginEmail(opts: { email: string; token: string; code: string; lang: ShopLang; customerId?: string | null }): Promise<boolean> {
   try {
     const r = renderShopEmail("login", opts.lang, {
       origin: shopPublicOrigin(),
@@ -49,9 +49,11 @@ export async function sendShopLoginEmail(opts: { email: string; token: string; c
       code: opts.code,
       ttlMinutes: Math.round(SHOP_LOGIN_TTL_MS / 60000),
     });
-    await sendEmail({ to: opts.email, ...r, template: "login", lang: opts.lang, shopCustomerId: opts.customerId ?? null });
+    const sent = await sendEmail({ to: opts.email, ...r, template: "login", lang: opts.lang, shopCustomerId: opts.customerId ?? null });
+    return sent.status !== "failed";
   } catch (e) {
     console.error("[shop-notify] login e-mail failed:", e);
+    return false;
   }
 }
 

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { newLineId } from "@/lib/storefront/cart";
 import { forgetAccountDraft } from "@/lib/storefront/checkoutDraft";
 import { dispatchCart } from "@/lib/storefront/cartStore";
@@ -26,7 +26,10 @@ async function postJson(
   return { status: res.status, body: (await res.json().catch(() => null)) as Record<string, unknown> | null };
 }
 
-/** «Intră în cont»: e-mail → link + 6-digit code; the code can be typed here. */
+/** Pause before «Trimite din nou» can be pressed. */
+const RESEND_WAIT_SEC = 60;
+
+/** «Intră în cont»: e-mail → link + 6-digit code; the code can be typed here or asked for again. */
 export function AccountLogin({ next = null }: { next?: string | null }) {
   const { t, lang, href } = useShopLang();
   const [email, setEmail] = useState("");
@@ -34,17 +37,47 @@ export function AccountLogin({ next = null }: { next?: string | null }) {
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [resendIn, setResendIn] = useState(0);
+  const [resent, setResent] = useState(false);
 
-  const errorText = (status: number, body: Record<string, unknown> | null): string =>
-    status === 429
-      ? t("accRateLimited")
-      : body?.error === "invalid_email"
-        ? t("errEmail")
-        : body?.error === "accounts_unavailable"
-          ? t("accUnavailable")
-          : body?.error === TURNSTILE_ERROR
-            ? turnstileText(lang, "failed")
-            : t("accError");
+  useEffect(() => {
+    if (resendIn <= 0) return;
+    const timer = setTimeout(() => setResendIn((s) => s - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [resendIn]);
+
+  const errorText = (status: number, body: Record<string, unknown> | null): string => {
+    const code = body?.error;
+    if (code === "email_rate_limited") return t("accEmailLimit", { n: Math.max(1, Math.ceil(Number(body?.retryAfterSec ?? 0) / 60)) });
+    if (code === "email_failed") return t("accEmailFailed");
+    if (status === 429) return t("accRateLimited");
+    if (code === "invalid_email") return t("errEmail");
+    if (code === "accounts_unavailable") return t("accUnavailable");
+    if (code === TURNSTILE_ERROR) return turnstileText(lang, "failed");
+    return t("accError");
+  };
+
+  /** Ask for an e-mail; on success (or when the address already got its limit) the code field is shown. */
+  const request = async (again: boolean) => {
+    setError(null);
+    setResent(false);
+    setBusy(true);
+    try {
+      const r = await postJson("/api/shop/account/login", { email: email.trim(), lang }, "POST", await turnstileHeaders());
+      if (r.status === 200) {
+        setStep("code");
+        setResendIn(RESEND_WAIT_SEC);
+        setResent(again);
+      } else {
+        if (r.body?.error === TURNSTILE_ERROR) turnstileRejected();
+        if (r.body?.error === "email_rate_limited") setStep("code");
+        setError(errorText(r.status, r.body));
+      }
+    } catch {
+      setError(t("errNetwork"));
+    }
+    setBusy(false);
+  };
 
   const send = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -57,23 +90,13 @@ export function AccountLogin({ next = null }: { next?: string | null }) {
       setError(t("errEmail"));
       return;
     }
-    setBusy(true);
-    try {
-      const r = await postJson("/api/shop/account/login", { email: email.trim(), lang }, "POST", await turnstileHeaders());
-      if (r.status === 200) setStep("code");
-      else {
-        if (r.body?.error === TURNSTILE_ERROR) turnstileRejected();
-        setError(errorText(r.status, r.body));
-      }
-    } catch {
-      setError(t("errNetwork"));
-    }
-    setBusy(false);
+    await request(false);
   };
 
   const verify = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setResent(false);
     setBusy(true);
     try {
       const r = await postJson("/api/shop/account/verify", { email: email.trim(), code, next });
@@ -116,7 +139,7 @@ export function AccountLogin({ next = null }: { next?: string | null }) {
         <form onSubmit={verify} noValidate className="flex flex-col gap-3.5">
           <h2 className="m-0 text-xl font-extrabold">{t("accSentTitle")}</h2>
           <p role="status" className="m-0 leading-relaxed text-(--muted)">
-            {t("accSentText", { email: email.trim() })}
+            {t("accSentText", { email: email.trim() })} {t("accSpamHint")}
           </p>
           <label htmlFor="acc-code" className="text-sm font-semibold">
             {t("accCodeLabel")}
@@ -134,17 +157,34 @@ export function AccountLogin({ next = null }: { next?: string | null }) {
           <button type="submit" disabled={busy || code.length !== 6} className={btnDark}>
             {t("accCodeSubmit")}
           </button>
-          <button
-            type="button"
-            onClick={() => {
-              setStep("email");
-              setCode("");
-              setError(null);
-            }}
-            className="inline-flex min-h-10 items-center self-start font-semibold underline"
-          >
-            {t("accOtherEmail")}
-          </button>
+          <div className="flex flex-wrap gap-x-6 gap-y-1">
+            <button
+              type="button"
+              disabled={busy || resendIn > 0}
+              onClick={() => void request(true)}
+              className="inline-flex min-h-10 items-center font-semibold tabular-nums underline disabled:text-(--muted) disabled:no-underline"
+            >
+              {resendIn > 0 ? t("accResendIn", { n: resendIn }) : t("accResend")}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setStep("email");
+                setCode("");
+                setError(null);
+                setResent(false);
+              }}
+              className="inline-flex min-h-10 items-center font-semibold underline"
+            >
+              {t("accOtherEmail")}
+            </button>
+          </div>
+          {resent ? (
+            <p role="status" className="m-0 text-sm font-semibold">
+              {t("accResent")}
+            </p>
+          ) : null}
         </form>
       )}
       {error ? (

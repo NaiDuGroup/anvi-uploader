@@ -23,8 +23,7 @@ const db = vi.hoisted(() => {
   };
 });
 vi.mock("@/lib/prisma", () => ({ prisma: db }));
-vi.mock("@/lib/runAfter", () => ({ runAfter: (task: () => Promise<unknown>) => void task() }));
-const mail = vi.hoisted(() => ({ sendShopLoginEmail: vi.fn(async (opts: unknown) => void opts) }));
+const mail = vi.hoisted(() => ({ sendShopLoginEmail: vi.fn(async (opts: unknown) => Boolean(opts)) }));
 vi.mock("@/lib/email/shopNotify", () => mail);
 const customers = vi.hoisted(() => ({ issueShopLoginToken: vi.fn(async () => ({ token: "tok", code: "123456" })) }));
 vi.mock("@/lib/shop/account/customers", () => customers);
@@ -54,14 +53,18 @@ beforeEach(() => {
 });
 
 describe("POST /api/shop/account/login — rate limits", () => {
-  it("per address: 3 e-mails per 10 min; the 4th+ answer the same 200 but send nothing", async () => {
+  it("per address: 3 e-mails per 10 min; the 4th+ say so (429) and send nothing", async () => {
     const statuses: number[] = [];
     for (let i = 0; i < 5; i++) {
       const res = await login("Ana@Example.md");
       statuses.push(res.status);
-      expect(await res.json()).toEqual({ ok: true });
+      if (res.status === 200) expect(await res.json()).toEqual({ ok: true });
+      else {
+        expect(await res.json()).toEqual({ error: "email_rate_limited", retryAfterSec: expect.any(Number) });
+        expect(Number(res.headers.get("Retry-After"))).toBeGreaterThan(0);
+      }
     }
-    expect(statuses).toEqual([200, 200, 200, 200, 200]);
+    expect(statuses).toEqual([200, 200, 200, 429, 429]);
     expect(customers.issueShopLoginToken).toHaveBeenCalledTimes(3);
     expect(mail.sendShopLoginEmail).toHaveBeenCalledTimes(3);
     // Case and spaces do not make a new address.
@@ -77,6 +80,13 @@ describe("POST /api/shop/account/login — rate limits", () => {
     expect(mail.sendShopLoginEmail).toHaveBeenCalledTimes(10);
     // Another client is not affected.
     expect((await login("u11@example.md", "198.51.100.2")).status).toBe(200);
+  });
+
+  it("a failed send is not reported as sent", async () => {
+    mail.sendShopLoginEmail.mockResolvedValueOnce(false);
+    const res = await login("ana@example.md");
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual({ error: "email_failed" });
   });
 
   it("fails open when the counter table is unreachable", async () => {

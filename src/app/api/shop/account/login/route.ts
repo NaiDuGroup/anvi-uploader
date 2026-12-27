@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { runAfter } from "@/lib/runAfter";
 import { sendShopLoginEmail } from "@/lib/email/shopNotify";
 import { RATE_LIMITS, clientIpFromHeaders, hitRateLimit, rateLimitResponseInit } from "@/lib/rateLimit";
 import { issueShopLoginToken } from "@/lib/shop/account/customers";
@@ -12,9 +11,11 @@ const NO_STORE = { "Cache-Control": "no-store" };
 
 /**
  * `POST /api/shop/account/login` `{ email, lang }` — e-mails a one-time
- * login link + 6-digit code (15 min). Always answers `{ ok: true }` for a
- * well-formed address, whether or not an account exists (the account is
- * created when the link / code is used). Rate-limited per IP and per address.
+ * login link + 6-digit code (15 min). The answer never tells whether an
+ * account exists (it is created when the link / code is used). `{ ok: true }`
+ * means the e-mail was handed to the provider: a failed send is 502
+ * `email_failed`, too many e-mails to one address 429 `email_rate_limited`.
+ * Rate-limited per IP and per address.
  */
 export async function POST(request: NextRequest) {
   const ip = clientIpFromHeaders(request.headers);
@@ -40,8 +41,13 @@ export async function POST(request: NextRequest) {
 
   const emailKey = createHash("sha256").update(email).digest("hex").slice(0, 32);
   const byEmail = await hitRateLimit(RATE_LIMITS.shopLoginEmail, emailKey);
-  // Too many for this address: same answer as success (nothing is sent), so the limit reveals nothing.
-  if (!byEmail.allowed) return NextResponse.json({ ok: true }, { headers: NO_STORE });
+  // Nothing is sent, and the page says so (the limit is the same with and without an account).
+  if (!byEmail.allowed) {
+    return NextResponse.json(
+      { error: "email_rate_limited", retryAfterSec: byEmail.retryAfterSec },
+      { status: 429, headers: { ...NO_STORE, "Retry-After": String(byEmail.retryAfterSec) } },
+    );
+  }
 
   const lang = parseShopLang(typeof raw?.lang === "string" ? raw.lang : null);
   try {
@@ -50,7 +56,8 @@ export async function POST(request: NextRequest) {
       ip,
       userAgent: request.headers.get("user-agent"),
     });
-    runAfter(() => sendShopLoginEmail({ email, token: issued.token, code: issued.code!, lang }));
+    const sent = await sendShopLoginEmail({ email, token: issued.token, code: issued.code!, lang });
+    if (!sent) return NextResponse.json({ error: "email_failed" }, { status: 502, headers: NO_STORE });
   } catch (e) {
     console.error("[shop-login] failed:", e);
     return NextResponse.json({ error: "login_failed" }, { status: 500, headers: NO_STORE });

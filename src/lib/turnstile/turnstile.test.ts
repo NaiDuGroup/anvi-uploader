@@ -20,7 +20,7 @@ vi.mock("next/headers", () => ({
 const checkout = vi.hoisted(() => ({ runShopCheckout: vi.fn() }));
 vi.mock("@/lib/shop/checkout", () => checkout);
 vi.mock("@/lib/shop/account/session", () => ({ getShopCustomer: vi.fn(async () => null) }));
-vi.mock("@/lib/email/shopNotify", () => ({ notifyShopOrder: vi.fn(async () => {}), sendShopLoginEmail: vi.fn(async () => {}) }));
+vi.mock("@/lib/email/shopNotify", () => ({ notifyShopOrder: vi.fn(async () => {}), sendShopLoginEmail: vi.fn(async () => true) }));
 vi.mock("@/lib/runAfter", () => ({ runAfter: vi.fn() }));
 vi.mock("@/lib/shop/account/customers", () => ({
   issueShopLoginToken: vi.fn(async () => ({ token: "tok", code: "123456" })),

@@ -24,7 +24,7 @@ vi.mock("@/lib/rateLimit", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/rateLimit")>()),
   hitRateLimit: vi.fn(async (rule: { limit: number }) => ({ allowed: rl.allowed, count: 1, limit: rule.limit, retryAfterSec: 60 })),
 }));
-const mail = vi.hoisted(() => ({ sendShopLoginEmail: vi.fn(async (opts: unknown) => void opts) }));
+const mail = vi.hoisted(() => ({ sendShopLoginEmail: vi.fn(async (opts: unknown) => Boolean(opts)) }));
 vi.mock("@/lib/email/shopNotify", () => mail);
 
 import { ADMIN_SESSION_COOKIE, CUSTOMER_SESSION_COOKIE, getCustomerSessionUser, getSessionUser } from "@/lib/auth";
@@ -169,9 +169,21 @@ describe("find-or-create + login tokens", () => {
 
   it("a wrong code counts an attempt on the e-mail's open tokens", async () => {
     db.shopLoginToken.findMany.mockResolvedValue([{ id: "t1", codeHash: hashLoginCode(SECRET, "a@b.md", "111111") }]);
+    db.shopLoginToken.updateMany.mockResolvedValue({ count: 1 });
     expect(await consumeShopLoginCode("a@b.md", "222222", SECRET)).toBeNull();
-    expect(db.shopLoginToken.updateMany).toHaveBeenCalledWith({ where: { id: { in: ["t1"] } }, data: { attempts: { increment: 1 } } });
+    expect(db.shopLoginToken.updateMany).toHaveBeenCalledWith({
+      where: { id: "t1", usedAt: null, attempts: { lt: SHOP_LOGIN_MAX_ATTEMPTS } },
+      data: { attempts: { increment: 1 } },
+    });
     expect(db.shopLoginToken.findMany.mock.calls[0]![0].where).toMatchObject({ email: "a@b.md", usedAt: null, attempts: { lt: SHOP_LOGIN_MAX_ATTEMPTS } });
+  });
+
+  it("the right code is refused when requests at the same time used up the attempts", async () => {
+    db.shopLoginToken.findMany.mockResolvedValue([{ id: "t1", codeHash: hashLoginCode(SECRET, "a@b.md", "111111") }]);
+    db.shopLoginToken.updateMany.mockResolvedValue({ count: 0 });
+    expect(await consumeShopLoginCode("a@b.md", "111111", SECRET)).toBeNull();
+    // Only the attempt was asked for; the token was not marked used.
+    expect(db.shopLoginToken.updateMany).toHaveBeenCalledTimes(1);
   });
 });
 

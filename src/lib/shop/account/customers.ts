@@ -128,8 +128,9 @@ export async function consumeShopLoginToken(token: unknown, now: number = Date.n
 
 /**
  * Trade an e-mail + 6-digit code for the account. Only the newest usable
- * login tokens of that e-mail are tried; each wrong code counts an attempt on
- * them (burnt after {@link SHOP_LOGIN_MAX_ATTEMPTS}).
+ * login tokens of that e-mail are tried. The attempt is counted BEFORE the
+ * code is compared, one conditional update per token, so requests sent at the
+ * same time cannot try more than {@link SHOP_LOGIN_MAX_ATTEMPTS} codes.
  */
 export async function consumeShopLoginCode(rawEmail: unknown, code: string, secret: string, now: number = Date.now()) {
   const email = normalizeShopEmail(rawEmail);
@@ -145,15 +146,17 @@ export async function consumeShopLoginCode(rawEmail: unknown, code: string, secr
     orderBy: { createdAt: "desc" },
     take: 5,
   });
+  const claims = await Promise.all(
+    rows.map((r) =>
+      prisma.shopLoginToken.updateMany({
+        where: { id: r.id, usedAt: null, attempts: { lt: SHOP_LOGIN_MAX_ATTEMPTS } },
+        data: { attempts: { increment: 1 } },
+      }),
+    ),
+  );
   const want = hashLoginCode(secret, email, code);
-  const hit = rows.find((r) => r.codeHash === want);
-  if (!hit) {
-    if (rows.length) {
-      await prisma.shopLoginToken.updateMany({ where: { id: { in: rows.map((r) => r.id) } }, data: { attempts: { increment: 1 } } });
-    }
-    return null;
-  }
-  return finishLogin(hit.id, email);
+  const hit = rows.find((r, i) => claims[i]!.count === 1 && r.codeHash === want);
+  return hit ? finishLogin(hit.id, email) : null;
 }
 
 /** Housekeeping: drop tokens expired more than a day ago. */
