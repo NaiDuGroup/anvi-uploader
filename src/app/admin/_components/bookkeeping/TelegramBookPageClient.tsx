@@ -11,7 +11,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import useSWR from "swr";
 import { toast } from "sonner";
-import { Bot, Check, Landmark, LayoutGrid, Loader2, Send, X as XIcon } from "lucide-react";
+import { Bot, Check, CreditCard, Landmark, LayoutGrid, Loader2, Send, X as XIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import { fetcher } from "@/lib/swr/fetcher";
@@ -329,7 +329,7 @@ function EntryCard({
       ) : null}
 
       {e.rejectReason ? <p className="mt-2 text-sm text-rose-700">{L.rejectReason(e.rejectReason)}</p> : null}
-      {e.error && e.status !== "confirmed" ? (
+      {e.error && e.status === "pending" && !order ? (
         <p className="mt-2 rounded-lg bg-amber-50 px-2.5 py-1.5 text-sm text-amber-900 ring-1 ring-amber-200">{L.lastError(e.error)}</p>
       ) : null}
 
@@ -507,10 +507,12 @@ function CardLinkDialog({
     <AdminConfirmDialog
       open
       title={P.cardTitle}
-      description={data ? P.cardText(data.invoice.document, money(data.invoice.left), day(data.window.from), day(data.window.to)) : P.cardLoading}
+      description={data ? P.cardText(data.invoice.document, money(data.invoice.left), day(data.window.from), day(data.window.to)) : ""}
       confirmLabel={empty ? P.cardLater : data?.alreadyPaid ? L.confirm : P.cardLink}
       cancelLabel={P.cardClose}
       confirmVariant="default"
+      tone="neutral"
+      icon={<CreditCard className="h-5 w-5" aria-hidden />}
       initialFocus="cancel"
       busy={busy}
       error={error ? L.offline : pickError}
