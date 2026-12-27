@@ -24,7 +24,7 @@ import { getCashPaidLabels } from "@/lib/settlements/cashPaidLabels";
 import { buildManualReceiptRef } from "@/lib/reconciliation/posSettle";
 import { settleFiscalInvoicesPos } from "@/lib/reconciliation/posSettleDb";
 import { toEntryDto } from "./server";
-import { isTgKind, shortSummaryRu, type TgData, type TgEntryDto, type TgKind } from "./types";
+import { addressRu, isGroupChatId, isTgKind, shortSummaryRu, type TgData, type TgEntryDto, type TgKind } from "./types";
 
 export class BookConfirmError extends Error {
   constructor(
@@ -174,10 +174,11 @@ function counterparty(kind: string | null, d: TgData): { idno: string | null; am
   return { idno: d.supplierIdno ?? null, amount: d.amount ?? null };
 }
 
-async function notifySafe(deps: BookReviewDeps, chatId: string, text: string): Promise<void> {
+/** To the chat the entry came from; in the group the notice starts with the sender's name. */
+async function notifySafe(deps: BookReviewDeps, row: { chatId: string; senderName: string }, text: string): Promise<void> {
   if (!deps.notify) return;
   try {
-    await deps.notify(chatId, text);
+    await deps.notify(row.chatId, isGroupChatId(row.chatId) ? addressRu(row.senderName, text) : text);
   } catch (error) {
     console.error("[telegram-book] notify failed:", error);
   }
@@ -225,7 +226,7 @@ export async function confirmBookEntry(
     amount: cp.amount,
     details: { channel: "telegram", kind: row.kind, sender: row.senderName, resultRef, force: opts.force === true },
   });
-  await notifySafe(deps, row.chatId, `✅ Проверено: ${shortSummaryRu(isTgKind(row.kind) ? row.kind : null, d)}`);
+  await notifySafe(deps, row, `✅ Проверено: ${shortSummaryRu(isTgKind(row.kind) ? row.kind : null, d)}`);
   return toEntryDto(after);
 }
 
@@ -255,7 +256,7 @@ export async function rejectBookEntry(
     amount: cp.amount,
     details: { channel: "telegram", kind: row.kind, sender: row.senderName, rejectReason: why },
   });
-  await notifySafe(deps, row.chatId, `❌ Отклонено: ${shortSummaryRu(isTgKind(row.kind) ? row.kind : null, d)}\nПричина: ${why}`);
+  await notifySafe(deps, row, `❌ Отклонено: ${shortSummaryRu(isTgKind(row.kind) ? row.kind : null, d)}\nПричина: ${why}`);
   const after = await prisma.telegramBookEntry.findUnique({ where: { id } });
   return toEntryDto(after!);
 }

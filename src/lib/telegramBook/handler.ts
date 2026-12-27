@@ -3,17 +3,34 @@
  * All IO is injected (`BookHandlerDeps`) so the route stays thin and tests never touch
  * Telegram or the database.
  *
- * Order: token (503) → secret header (401) → dedupe `update_id` → private chats only →
- * allow-list (a stranger gets his id once per message, nothing else) → open draft (older
- * than 24 h = abandoned) → `step` → save → replies; «Отправить» downloads the photos into
- * storage and marks the entry pending. Any failure after the checks is logged, the sender
- * gets «Не получилось…», and Telegram still gets 200 (no endless retries).
+ * Order: token (503) → secret header (401) → dedupe `update_id` → chat check → allow-list
+ * (a stranger in private gets his id once per message, nothing else) → open draft of this
+ * sender in this chat (older than 24 h = abandoned) → `step` → save → replies; «Отправить»
+ * downloads the photos into storage and marks the entry pending. Any failure after the checks
+ * is logged, the sender gets «Не получилось…», and Telegram still gets 200 (no endless retries).
+ *
+ * Group mode (`TELEGRAM_BOOK_CHAT_ID`): only that group, only people from the allow-list, and
+ * nothing that would spam the chat — photos / documents start or join the sender's own draft,
+ * plain text is taken only when his draft waits for text, other messages are ignored silently.
+ * Every bot message there starts with the sender's name and replies to his message; buttons
+ * carry «~<telegram id>» of their owner, so someone else's press only gets «Это запись …».
+ * In any other group an allowed user's /start (or /chatid) gets the group id, nothing else.
  */
 import { PAPER_MAX_PHOTO_BYTES, paperPhotoContentType } from "@/lib/purchasing/paperInvoiceCore";
-import { bookBotSecret, bookBotToken, bookUsers, secretMatches } from "./config";
+import { bookBotSecret, bookBotToken, bookChatId, bookUsers, secretMatches } from "./config";
 import type { BookTelegramClient } from "./client";
-import { step, TEXT, type FlowEntry, type FlowEvent, type FlowLookups, type Reply } from "./flow";
-import { shortSummaryRu, type TgKind } from "./types";
+import {
+  PHOTO_STEPS,
+  step,
+  TEXT,
+  TEXT_STEPS,
+  type Button,
+  type FlowEntry,
+  type FlowEvent,
+  type FlowLookups,
+  type Reply,
+} from "./flow";
+import { addressRu, shortSummaryRu, type TgBotUser, type TgKind } from "./types";
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -32,7 +49,8 @@ export interface BookRepo {
   /** Records the update id; false = seen before (a Telegram retry). */
   claimUpdate(updateId: number): Promise<boolean>;
   pruneUpdates(before: Date): Promise<void>;
-  findOpenDraft(telegramUserId: string): Promise<StoredEntry | null>;
+  /** The sender's open draft in this chat (a private draft and a group draft never mix). */
+  findOpenDraft(telegramUserId: string, chatId: string): Promise<StoredEntry | null>;
   createEntry(e: FlowEntry & { telegramUserId: string; senderName: string; chatId: string }): Promise<StoredEntry>;
   saveEntry(id: string, e: FlowEntry): Promise<void>;
   /** Draft → pending with the stored photo keys. */
@@ -81,6 +99,8 @@ interface TgMessage {
   from?: TgUser;
   chat: TgChat;
   text?: string;
+  /** Set on the service message when a group became a supergroup (its id changes). */
+  migrate_to_chat_id?: number;
   photo?: TgPhotoSize[];
   document?: { file_id: string; file_name?: string; mime_type?: string; file_size?: number };
   media_group_id?: string;
@@ -88,18 +108,68 @@ interface TgMessage {
 interface TgUpdate {
   update_id: number;
   message?: TgMessage;
-  callback_query?: { id: string; from: TgUser; data?: string; message?: { message_id: number; chat: TgChat } };
+  callback_query?: {
+    id: string;
+    from: TgUser;
+    data?: string;
+    message?: { message_id: number; chat: TgChat; reply_to_message?: { message_id: number } };
+  };
 }
 
 export const STRANGER_TEXT = (id: number | string) =>
   `Этот бот только для сотрудников ANVI. Ваш Telegram id: ${id} — передайте его владельцу.`;
 
+export const GROUP_ID_TEXT = (id: number | string) =>
+  `id этой группы: ${id}. Впишите его в TELEGRAM_BOOK_CHAT_ID в Vercel и сделайте Redeploy.`;
+export const GROUP_READY_TEXT = (id: number | string) => `id этой группы: ${id} — бот уже работает в ней.`;
+export const NOT_YOURS_TEXT = (name: string) => `Это запись ${name}`;
+
+const GROUP_TYPES: ReadonlySet<string> = new Set(["group", "supergroup"]);
+/** Commands the bot answers in the group; anything else (other bots' commands) is ignored. */
+const GROUP_COMMANDS: ReadonlySet<string> = new Set(["start", "menu", "cancel", "otmena", "help", "chatid"]);
+
+/** «/start@anvi_buh_bot payload» → «start»; not a command → null. */
+export function commandName(text: string | undefined): string | null {
+  const t = text?.trim();
+  if (!t || !t.startsWith("/")) return null;
+  return t.slice(1).split(/[\s@]/)[0]!.toLowerCase() || null;
+}
+
+/** Callback data in the group carries its owner: «k:paper~200». */
+const OWNER_SEP = "~";
+
+export function tagButtons(rows: Button[][] | undefined, ownerId: string): Button[][] | undefined {
+  return rows?.map((row) => row.map((b) => ({ ...b, data: `${b.data}${OWNER_SEP}${ownerId}` })));
+}
+
+export function splitOwner(data: string): { data: string; owner: string | null } {
+  const i = data.lastIndexOf(OWNER_SEP);
+  if (i < 0 || !/^\d{1,20}$/.test(data.slice(i + 1))) return { data, owner: null };
+  return { data: data.slice(0, i), owner: data.slice(i + 1) };
+}
+
+/** Several replies in a row → one message in the group (only the last one may have buttons). */
+export function mergeReplies(replies: Reply[]): Reply[] {
+  const out: Reply[] = [];
+  let pending: string[] = [];
+  for (const r of replies) {
+    if (r.buttons?.length) {
+      out.push({ text: [...pending, r.text].join("\n"), buttons: r.buttons });
+      pending = [];
+    } else {
+      pending.push(r.text);
+    }
+  }
+  if (pending.length) out.push({ text: pending.join("\n") });
+  return out;
+}
+
 /** Message → conversation event (photo: the largest size; document: allowed types and size only). */
 export function messageEvent(m: TgMessage): FlowEvent {
   const text = m.text?.trim();
   if (text && text.startsWith("/")) {
-    const cmd = text.slice(1).split(/[\s@]/)[0]!.toLowerCase();
-    if (cmd === "start") return { type: "command", command: "start" };
+    const cmd = commandName(text);
+    if (cmd === "start" || cmd === "menu") return { type: "command", command: "start" };
     if (cmd === "cancel" || cmd === "otmena") return { type: "command", command: "cancel" };
     return { type: "command", command: "help" };
   }
@@ -120,8 +190,35 @@ export function messageEvent(m: TgMessage): FlowEvent {
   return { type: "other" };
 }
 
-async function sendAll(client: BookTelegramClient, chatId: string | number, replies: Reply[]): Promise<void> {
-  for (const r of replies) await client.sendMessage(chatId, r.text, r.buttons);
+/** Where and how replies go: private chat as is; group — merged, «Имя, …», reply to his message, buttons tagged. */
+function replier(client: BookTelegramClient, chatId: number, group: { user: TgBotUser; replyTo?: number } | null) {
+  return async (replies: Reply[]): Promise<void> => {
+    if (!group) {
+      for (const r of replies) await client.sendMessage(chatId, r.text, r.buttons);
+      return;
+    }
+    for (const r of mergeReplies(replies)) {
+      await client.sendMessage(chatId, addressRu(group.user.name, r.text), tagButtons(r.buttons, group.user.id), {
+        replyTo: group.replyTo,
+      });
+    }
+  };
+}
+
+/** In the group the bot speaks only when the event is clearly meant for it. */
+function groupTakes(event: FlowEvent, draft: StoredEntry | null): boolean {
+  switch (event.type) {
+    case "command":
+    case "callback":
+    case "file":
+      return true;
+    case "bad_file":
+      return draft !== null && PHOTO_STEPS.has(draft.step);
+    case "text":
+      return draft !== null && TEXT_STEPS.has(draft.step);
+    default:
+      return false;
+  }
 }
 
 /**
@@ -173,34 +270,80 @@ export async function handleBookWebhook(
 
   const cb = update.callback_query;
   const msg = update.message;
+  if (msg?.migrate_to_chat_id) {
+    // The group became a supergroup: its old id stops working. The owner gets the new id by /start there.
+    out.error(
+      `[telegram-book] chat ${msg.chat.id} migrated to supergroup ${msg.migrate_to_chat_id}; put the new id into TELEGRAM_BOOK_CHAT_ID`,
+    );
+    return { status: 200, body: { ok: true, ignored: "migrated" } };
+  }
   const chat = cb ? cb.message?.chat : msg?.chat;
   const from = cb ? cb.from : msg?.from;
-  if (!chat || !from || chat.type !== "private") return { status: 200, body: { ok: true, ignored: "not_private" } };
+  if (!chat || !from) return { status: 200, body: { ok: true, ignored: "no_chat" } };
+  const isGroup = GROUP_TYPES.has(chat.type);
+  if (chat.type !== "private" && !isGroup) return { status: 200, body: { ok: true, ignored: "not_supported" } };
 
   const client = deps.client;
   const users = bookUsers(deps.env);
   const user = users.find((u) => u.id === String(from.id));
-  if (!user) {
+  const command = msg ? commandName(msg.text) : null;
+
+  if (isGroup) {
+    if (String(chat.id) !== bookChatId(deps.env)) {
+      // Not our group: only tell an allowed user its id (that is how the owner finds it).
+      if (cb) await client.answerCallback(cb.id);
+      else if (user && (command === "start" || command === "chatid")) {
+        await client.sendMessage(chat.id, GROUP_ID_TEXT(chat.id), undefined, { replyTo: msg!.message_id });
+      }
+      return { status: 200, body: { ok: true, ignored: "other_group" } };
+    }
+    if (!user) {
+      if (cb) await client.answerCallback(cb.id);
+      return { status: 200, body: { ok: true, ignored: "not_allowed" } };
+    }
+    if (command === "chatid") {
+      await client.sendMessage(chat.id, GROUP_READY_TEXT(chat.id), undefined, { replyTo: msg!.message_id });
+      return { status: 200, body: { ok: true } };
+    }
+    if (command !== null && !GROUP_COMMANDS.has(command)) return { status: 200, body: { ok: true, ignored: "group_noise" } };
+  } else if (!user) {
     if (cb) await client.answerCallback(cb.id);
     else await client.sendMessage(chat.id, STRANGER_TEXT(from.id));
     return { status: 200, body: { ok: true, ignored: "not_allowed" } };
   }
 
+  const replyTo = msg ? msg.message_id : (cb?.message?.reply_to_message?.message_id ?? cb?.message?.message_id);
+  const say = replier(client, chat.id, isGroup ? { user, replyTo } : null);
+  const chatKey = String(chat.id);
+
   try {
     let event: FlowEvent;
     if (cb) {
+      let data = String(cb.data ?? "");
+      if (isGroup) {
+        const tagged = splitOwner(data);
+        if (tagged.owner && tagged.owner !== user.id) {
+          const ownerName = users.find((u) => u.id === tagged.owner)?.name ?? "другого сотрудника";
+          await client.answerCallback(cb.id, NOT_YOURS_TEXT(ownerName));
+          return { status: 200, body: { ok: true, ignored: "not_owner" } };
+        }
+        data = tagged.data;
+      }
       await client.answerCallback(cb.id);
       if (cb.message) await client.clearButtons(chat.id, cb.message.message_id);
-      event = { type: "callback", data: String(cb.data ?? "") };
+      event = { type: "callback", data };
     } else {
       event = messageEvent(msg!);
+      if (isGroup && event.type === "other") return { status: 200, body: { ok: true, ignored: "group_noise" } };
     }
 
-    let draft = await deps.repo.findOpenDraft(user.id);
+    let draft = await deps.repo.findOpenDraft(user.id, chatKey);
     if (draft && now.getTime() - draft.updatedAt.getTime() > DRAFT_TTL_MS) {
       await deps.repo.saveEntry(draft.id, { ...draft, status: "cancelled" });
       draft = null;
     }
+    if (isGroup && !groupTakes(event, draft)) return { status: 200, body: { ok: true, ignored: "group_noise" } };
+
     const ctx = { senderName: user.name, senderIsOwner: user.owner, now, lookups: deps.lookups };
     const result = await step(draft, event, ctx);
 
@@ -210,10 +353,10 @@ export async function handleBookWebhook(
         await deps.repo.saveEntry(draft.id, result.next);
         saved = { ...draft, ...result.next };
       } else {
-        saved = await deps.repo.createEntry({ ...result.next, telegramUserId: user.id, senderName: user.name, chatId: String(chat.id) });
+        saved = await deps.repo.createEntry({ ...result.next, telegramUserId: user.id, senderName: user.name, chatId: chatKey });
       }
     }
-    await sendAll(client, chat.id, result.replies);
+    await say(result.replies);
 
     if (result.submit && saved) {
       let keys: string[];
@@ -221,26 +364,34 @@ export async function handleBookWebhook(
         keys = await storeEntryPhotos(saved, deps);
       } catch (error) {
         out.error("[telegram-book] photos not stored:", error);
-        await client.sendMessage(chat.id, "Не получилось сохранить фото. Нажмите «Отправить на проверку» ещё раз.", [
-          [{ text: "✅ Отправить на проверку", data: "go" }],
-          [{ text: "Отмена", data: "x" }],
+        await say([
+          {
+            text: "Не получилось сохранить фото. Нажмите «Отправить на проверку» ещё раз.",
+            buttons: [[{ text: "✅ Отправить на проверку", data: "go" }], [{ text: "Отмена", data: "x" }]],
+          },
         ]);
         return { status: 200, body: { ok: false } };
       }
       await deps.repo.submitEntry(saved.id, keys, now);
-      await client.sendMessage(chat.id, TEXT.submitted);
       const owner = users.find((u) => u.owner);
-      if (owner && owner.id !== user.id) {
-        await client.sendMessage(
-          owner.id,
-          [`🧾 На проверку от ${user.name}: ${shortSummaryRu(saved.kind, saved.data)}`, deps.adminUrl ?? ""].filter(Boolean).join("\n"),
-        );
+      if (isGroup) {
+        // The owner reads the group: no separate private ping, the admin link goes with the notice.
+        const link = owner && owner.id !== user.id && deps.adminUrl ? `\n${deps.adminUrl}` : "";
+        await say([{ text: `${TEXT.submitted}${link}` }]);
+      } else {
+        await say([{ text: TEXT.submitted }]);
+        if (owner && owner.id !== user.id) {
+          await client.sendMessage(
+            owner.id,
+            [`🧾 На проверку от ${user.name}: ${shortSummaryRu(saved.kind, saved.data)}`, deps.adminUrl ?? ""].filter(Boolean).join("\n"),
+          );
+        }
       }
     }
     return { status: 200, body: { ok: true } };
   } catch (error) {
     out.error("[telegram-book] update failed:", error);
-    await client.sendMessage(chat.id, TEXT.failed).catch(() => false);
+    await say([{ text: TEXT.failed }]).catch(() => undefined);
     return { status: 200, body: { ok: false } };
   }
 }

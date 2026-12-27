@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { bookBotSecret, bookBotStatus, parseBookUsers, secretMatches } from "./config";
+import { bookBotSecret, bookBotStatus, bookChatId, parseBookUsers, secretMatches } from "./config";
+import { addressRu, isGroupChatId } from "./types";
 
 const SECRET = "abcdefghijklmnopqrstuvwxyz_0123456789-ABC";
 
@@ -40,9 +41,28 @@ describe("parseBookUsers", () => {
       hasToken: true,
       hasSecret: true,
       users: [{ id: "1", name: "A", owner: true }],
+      groupChatId: null,
       webhookUrl: "https://print.anvi.md/api/telegram/book",
     });
     expect(JSON.stringify(s)).not.toContain("SECRET-TOKEN");
     expect(JSON.stringify(s)).not.toContain(SECRET);
+  });
+});
+
+describe("group settings", () => {
+  it("TELEGRAM_BOOK_CHAT_ID must be a negative id", () => {
+    expect(bookChatId({ TELEGRAM_BOOK_CHAT_ID: " -1001234567890 " })).toBe("-1001234567890");
+    expect(bookChatId({ TELEGRAM_BOOK_CHAT_ID: "1001234567890" })).toBeNull();
+    expect(bookChatId({ TELEGRAM_BOOK_CHAT_ID: "-100abc" })).toBeNull();
+    expect(bookChatId({})).toBeNull();
+    expect(bookBotStatus({ TELEGRAM_BOOK_CHAT_ID: "-42" }).groupChatId).toBe("-42");
+  });
+
+  it("isGroupChatId / addressRu", () => {
+    expect(isGroupChatId("-1001")).toBe(true);
+    expect(isGroupChatId(200)).toBe(false);
+    expect(addressRu("Виталий", "Что это?")).toBe("Виталий, что это?");
+    expect(addressRu("Виталий", "IDNO неверный")).toBe("Виталий, IDNO неверный");
+    expect(addressRu("Виталий", "✅ Проверено: x")).toBe("Виталий, ✅ Проверено: x");
   });
 });

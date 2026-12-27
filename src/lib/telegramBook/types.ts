@@ -57,6 +57,22 @@ export interface TgData {
   mediaGroupId?: string;
 }
 
+/** Telegram group / supergroup ids are negative; private chat ids are the user's (positive) id. */
+export function isGroupChatId(chatId: string | number): boolean {
+  return String(chatId).trim().startsWith("-");
+}
+
+/**
+ * «Виталий, что это?» — a bot message in the group starts with the sender's name. The first
+ * letter is lowered only for an ordinary word («Что» → «что», but «IDNO», «EBN…», «✅» stay).
+ */
+export function addressRu(name: string, text: string): string {
+  const first = text.charAt(0);
+  const second = text.charAt(1);
+  const lower = first !== first.toLowerCase() && second !== "" && second === second.toLowerCase() && second !== second.toUpperCase();
+  return `${name}, ${lower ? first.toLowerCase() + text.slice(1) : text}`;
+}
+
 /** «1 234,50 лей» (Russian grouping, no trailing zeros). */
 export function formatLei(n: number | null | undefined): string {
   if (n == null || !Number.isFinite(n)) return "—";
@@ -162,6 +178,8 @@ export interface TgBotStatus {
   hasToken: boolean;
   hasSecret: boolean;
   users: TgBotUser[];
+  /** `TELEGRAM_BOOK_CHAT_ID` (the staff group; not a secret), null = private chats only. */
+  groupChatId: string | null;
   /** Where «Подключить бота» points the webhook. */
   webhookUrl: string;
 }

@@ -283,4 +283,10 @@ describe("review guards and «Отклонить»", () => {
     expect(notify).toHaveBeenCalledWith("200", expect.stringContaining("❌ Отклонено"));
     expect(notify).toHaveBeenCalledWith("200", expect.stringContaining("Причина: Это не та накладная"));
   });
+
+  it("an entry from the group: the notice goes to the group, addressed by name", async () => {
+    entry("paper_invoice", paperData, { chatId: "-1001234567890" });
+    await rejectBookEntry("e1", OWNER, "Нет фото", deps);
+    expect(notify).toHaveBeenCalledWith("-1001234567890", expect.stringMatching(/^Виталий, ❌ Отклонено: /));
+  });
 });

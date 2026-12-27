@@ -2,27 +2,19 @@ import { NextResponse } from "next/server";
 import { requireSuperAdmin } from "@/lib/settlements/guard";
 import { bookBotSecret, bookBotToken, bookWebhookUrl } from "@/lib/telegramBook/config";
 import { createBookClient } from "@/lib/telegramBook/client";
+import { bookWebhookState } from "@/lib/telegramBook/webhookState";
 
 export const runtime = "nodejs";
 
-/** Bot webhook state from Telegram (`getWebhookInfo`; the URL only, never the token). Super admin only. */
+/**
+ * Bot state from Telegram: `getWebhookInfo` (the URL only, never the token) + `getMe`
+ * (whether Group Privacy is off). Super admin only.
+ */
 export async function GET() {
   const g = await requireSuperAdmin();
   if ("response" in g) return g.response;
   const token = bookBotToken();
-  const expected = bookWebhookUrl();
-  if (!token) return NextResponse.json({ connected: false, reachable: false, expectedUrl: expected });
-  const info = await createBookClient({ token }).getWebhookInfo();
-  if (!info) return NextResponse.json({ connected: false, reachable: false, expectedUrl: expected });
-  return NextResponse.json({
-    reachable: true,
-    connected: info.url === expected,
-    url: info.url,
-    expectedUrl: expected,
-    pendingUpdateCount: info.pendingUpdateCount,
-    lastErrorAt: info.lastErrorDate ? new Date(info.lastErrorDate * 1000).toISOString() : null,
-    lastErrorMessage: info.lastErrorMessage,
-  });
+  return NextResponse.json(await bookWebhookState(token ? createBookClient({ token }) : null));
 }
 
 /** «Подключить бота»: setWebhook(print.anvi.md/api/telegram/book, secret, message + callback_query). Super admin only. */

@@ -23,14 +23,27 @@ export interface TgWebhookInfo {
   lastErrorMessage: string | null;
 }
 
+export interface TgBotInfo {
+  username: string | null;
+  /** false = Group Privacy is on: in groups the bot gets only commands, replies and mentions (no photos). */
+  canReadAllGroupMessages: boolean;
+}
+
+export interface SendOptions {
+  /** Sent as a reply to this message of the same chat (still sent if that message is gone). */
+  replyTo?: number;
+}
+
 export interface BookTelegramClient {
-  sendMessage(chatId: string | number, text: string, buttons?: Button[][]): Promise<boolean>;
+  sendMessage(chatId: string | number, text: string, buttons?: Button[][], opts?: SendOptions): Promise<boolean>;
   answerCallback(callbackId: string, text?: string): Promise<void>;
   /** Removes the inline keyboard of a message whose button was pressed. */
   clearButtons(chatId: string | number, messageId: number): Promise<void>;
   /** getFile + download; null when Telegram refuses or the file is too big. */
   downloadFile(fileId: string, maxBytes: number): Promise<{ data: Buffer; filePath: string } | null>;
   getWebhookInfo(): Promise<TgWebhookInfo | null>;
+  /** getMe: username + whether Group Privacy is off; null when Telegram does not answer. */
+  getMe(): Promise<TgBotInfo | null>;
   setWebhook(url: string, secret: string): Promise<{ ok: boolean; description: string | null }>;
 }
 
@@ -69,7 +82,7 @@ export function createBookClient(deps: BookClientDeps): BookTelegramClient {
   }
 
   return {
-    async sendMessage(chatId, text, buttons) {
+    async sendMessage(chatId, text, buttons, opts) {
       const body: Record<string, unknown> = {
         chat_id: chatId,
         text: text.length > MAX_LENGTH ? `${text.slice(0, MAX_LENGTH)}…` : text,
@@ -78,6 +91,7 @@ export function createBookClient(deps: BookClientDeps): BookTelegramClient {
       if (buttons?.length) {
         body.reply_markup = { inline_keyboard: buttons.map((row) => row.map((b) => ({ text: b.text, callback_data: b.data }))) };
       }
+      if (opts?.replyTo) body.reply_parameters = { message_id: opts.replyTo, allow_sending_without_reply: true };
       return (await call("sendMessage", body)).ok;
     },
     async answerCallback(callbackId, text) {
@@ -121,6 +135,11 @@ export function createBookClient(deps: BookClientDeps): BookTelegramClient {
         lastErrorDate: r.result.last_error_date ?? null,
         lastErrorMessage: r.result.last_error_message ?? null,
       };
+    },
+    async getMe() {
+      const r = await call<{ username?: string; can_read_all_group_messages?: boolean }>("getMe", {});
+      if (!r.ok || !r.result) return null;
+      return { username: r.result.username ?? null, canReadAllGroupMessages: r.result.can_read_all_group_messages === true };
     },
     async setWebhook(url, secret) {
       const r = await call("setWebhook", {

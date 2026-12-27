@@ -175,7 +175,21 @@ const KIND_BY_DATA: Record<string, TgKind> = { "k:paper": "paper_invoice", "k:cl
 
 export const MENU_REPLY: Reply = { text: TEXT.menu, buttons: KIND_BUTTONS };
 
-const PHOTO_STEPS: ReadonlySet<Step> = new Set(["p_photo", "u_photo", "c_bon"]);
+export const PHOTO_STEPS: ReadonlySet<Step> = new Set(["p_photo", "u_photo", "c_bon"]);
+/** Steps that wait for typed text (in the group only these take plain messages). */
+export const TEXT_STEPS: ReadonlySet<Step> = new Set([
+  "p_supplier",
+  "u_supplier",
+  "p_supplier_name",
+  "u_supplier_name",
+  "p_amount",
+  "u_amount",
+  "p_number",
+  "u_number",
+  "p_date",
+  "u_date",
+  "c_invoice",
+]);
 const BUTTON_STEPS: ReadonlySet<Step> = new Set(["kind", "p_paid", "c_method", "u_source", "u_invoice", "summary"]);
 
 const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);

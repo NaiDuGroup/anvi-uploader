@@ -336,6 +336,7 @@ interface WebhookState {
   url?: string;
   expectedUrl: string;
   lastErrorMessage?: string | null;
+  bot?: { username: string | null; canReadAllGroupMessages: boolean } | null;
 }
 
 function BotStatusBlock({ status, L }: { status: TgBotStatus; L: TelegramBookLabels }) {
@@ -410,6 +411,30 @@ function BotStatusBlock({ status, L }: { status: TgBotStatus; L: TelegramBookLab
           </div>
         ) : null}
         <div className="sm:col-span-2">
+          <span className="text-gray-500">{B.group}: </span>
+          {status.groupChatId ? (
+            <span className="text-emerald-700">{status.groupChatId}</span>
+          ) : (
+            <span className="text-gray-600">{B.groupNone}</span>
+          )}
+        </div>
+        {ready && hook ? (
+          <div className="sm:col-span-2">
+            <span className="text-gray-500">{B.readsGroup}: </span>
+            {!hook.bot ? (
+              <span className="text-amber-700">{B.readsUnknown}</span>
+            ) : hook.bot.canReadAllGroupMessages ? (
+              <span className="text-emerald-700">{B.readsYes}</span>
+            ) : (
+              <span className="text-rose-700">{B.readsNo}</span>
+            )}
+            {hook.bot?.username ? <span className="text-gray-400"> (@{hook.bot.username})</span> : null}
+            {hook.bot && !hook.bot.canReadAllGroupMessages ? (
+              <span className="block text-xs text-amber-700">{B.privacyHint}</span>
+            ) : null}
+          </div>
+        ) : null}
+        <div className="sm:col-span-2">
           <span className="text-gray-500">{B.users}: </span>
           {status.users.length === 0 ? (
             <span className="text-rose-700">{B.usersEmpty}</span>
@@ -428,6 +453,16 @@ function BotStatusBlock({ status, L }: { status: TgBotStatus; L: TelegramBookLab
         <summary className="min-h-10 cursor-pointer py-2 text-sm font-medium text-gray-700 md:min-h-0">{B.stepsTitle}</summary>
         <ol className="list-decimal space-y-1 pl-5 text-sm text-gray-600">
           {B.steps.map((s) => (
+            <li key={s} className="break-words">
+              {s}
+            </li>
+          ))}
+        </ol>
+      </details>
+      <details className="mt-1">
+        <summary className="min-h-10 cursor-pointer py-2 text-sm font-medium text-gray-700 md:min-h-0">{B.groupStepsTitle}</summary>
+        <ol className="list-decimal space-y-1 pl-5 text-sm text-gray-600">
+          {B.groupSteps.map((s) => (
             <li key={s} className="break-words">
               {s}
             </li>

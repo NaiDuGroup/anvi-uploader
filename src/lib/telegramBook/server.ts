@@ -63,17 +63,18 @@ export const prismaBookRepo: BookRepo = {
   async pruneUpdates(before) {
     await prisma.telegramBookUpdate.deleteMany({ where: { createdAt: { lt: before } } });
   },
-  async findOpenDraft(telegramUserId) {
+  async findOpenDraft(telegramUserId, chatId) {
     const row = await prisma.telegramBookEntry.findFirst({
-      where: { telegramUserId, status: "draft" },
+      where: { telegramUserId, chatId, status: "draft" },
       orderBy: { updatedAt: "desc" },
     });
     return row ? toStored(row) : null;
   },
   async createEntry(e) {
-    // One open draft per sender: an older one (should not exist) is closed first.
+    // One open draft per sender in a chat: an older one (should not exist) is closed first.
+    // His draft in another chat (private vs the group) stays as it is.
     await prisma.telegramBookEntry.updateMany({
-      where: { telegramUserId: e.telegramUserId, status: "draft" },
+      where: { telegramUserId: e.telegramUserId, chatId: e.chatId, status: "draft" },
       data: { status: "cancelled" },
     });
     const row = await prisma.telegramBookEntry.create({

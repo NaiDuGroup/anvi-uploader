@@ -5,7 +5,19 @@
  */
 import { describe, expect, it, vi } from "vitest";
 import { createBookClient } from "./client";
-import { DRAFT_TTL_MS, handleBookWebhook, STRANGER_TEXT, type BookHandlerDeps, type BookRepo, type StoredEntry } from "./handler";
+import {
+  commandName,
+  DRAFT_TTL_MS,
+  GROUP_ID_TEXT,
+  handleBookWebhook,
+  mergeReplies,
+  splitOwner,
+  STRANGER_TEXT,
+  tagButtons,
+  type BookHandlerDeps,
+  type BookRepo,
+  type StoredEntry,
+} from "./handler";
 import { TEXT, type FlowLookups } from "./flow";
 
 const SECRET = "s3cret_s3cret_s3cret_s3cret_s3cret_42";
@@ -38,7 +50,8 @@ function fakeRepo() {
       return true;
     },
     pruneUpdates: vi.fn(async () => {}),
-    findOpenDraft: async (uid) => entries.find((e) => e.telegramUserId === uid && e.status === "draft") ?? null,
+    findOpenDraft: async (uid, chatId) =>
+      entries.find((e) => e.telegramUserId === uid && e.chatId === chatId && e.status === "draft") ?? null,
     createEntry: async (e) => {
       const row = { ...e, id: `e${++n}`, updatedAt: NOW };
       entries.push(row);
@@ -96,6 +109,21 @@ const msg = (from: number, m: Record<string, unknown>, chatType = "private") => 
   update_id: ++updateId,
   message: { message_id: updateId, from: { id: from }, chat: { id: from, type: chatType }, ...m },
 });
+/** A message in a group (chat id negative). */
+const gmsg = (chatId: number, from: number, m: Record<string, unknown>, chatType = "supergroup") => ({
+  update_id: ++updateId,
+  message: { message_id: updateId, from: { id: from, first_name: "X" }, chat: { id: chatId, type: chatType }, ...m },
+});
+/** A button press in a group on a bot message that replied to the user's message `replyTo`. */
+const gpress = (chatId: number, from: number, data: string, replyTo = 7) => ({
+  update_id: ++updateId,
+  callback_query: {
+    id: `cb${updateId}`,
+    from: { id: from },
+    data,
+    message: { message_id: 900 + updateId, chat: { id: chatId, type: "supergroup" }, reply_to_message: { message_id: replyTo } },
+  },
+});
 const press = (from: number, data: string) => ({
   update_id: ++updateId,
   callback_query: { id: `cb${updateId}`, from: { id: from }, data, message: { message_id: 1, chat: { id: from, type: "private" } } },
@@ -133,10 +161,10 @@ describe("handleBookWebhook — gates", () => {
     expect(tg.sent()).toHaveLength(1);
   });
 
-  it("group chats are ignored", async () => {
+  it("without TELEGRAM_BOOK_CHAT_ID every group is «another group»: plain messages ignored", async () => {
     const { d, tg } = deps();
-    const r = await handleBookWebhook({ secretHeader: SECRET, body: msg(200, { text: "/start" }, "group") }, d);
-    expect(r.body).toMatchObject({ ignored: "not_private" });
+    const r = await handleBookWebhook({ secretHeader: SECRET, body: gmsg(-555, 200, { text: "привет" }) }, d);
+    expect(r.body).toMatchObject({ ignored: "other_group" });
     expect(tg.calls).toEqual([]);
   });
 
@@ -206,5 +234,194 @@ describe("handleBookWebhook — conversation", () => {
     await handleBookWebhook({ secretHeader: SECRET, body: msg(200, { text: "привет" }) }, d);
     expect(store.entries[0]!.status).toBe("cancelled");
     expect(tg.sent().at(-1)!.text).toBe(TEXT.menu);
+  });
+});
+
+// ── Group mode ──────────────────────────────────────────────────────────────
+
+const GROUP = -1001234567890;
+const GENV = { ...ENV, TELEGRAM_BOOK_USERS: "100=Анатолий*,200=Виталий,300=Ангелина", TELEGRAM_BOOK_CHAT_ID: String(GROUP) };
+
+function groupDeps(store = fakeRepo()) {
+  return deps({ env: GENV }, fakeTelegram(), store);
+}
+
+/** sendMessage calls with chat, text, reply target and callback data of the buttons. */
+function groupSent(tg: ReturnType<typeof fakeTelegram>) {
+  return tg.calls
+    .filter((c) => c.method === "sendMessage")
+    .map((c) => {
+      const markup = c.body.reply_markup as { inline_keyboard: Array<Array<{ callback_data: string }>> } | undefined;
+      return {
+        chat: c.body.chat_id,
+        text: String(c.body.text),
+        replyTo: (c.body.reply_parameters as { message_id?: number } | undefined)?.message_id ?? null,
+        data: markup?.inline_keyboard.flat().map((b) => b.callback_data) ?? [],
+      };
+    });
+}
+
+describe("handleBookWebhook — group", () => {
+  it("/start in an unknown group: an allowed user gets the group id, a stranger nothing", async () => {
+    const { d, tg } = groupDeps();
+    const send = (body: unknown) => handleBookWebhook({ secretHeader: SECRET, body }, d);
+    const body = gmsg(-42, 200, { text: "/start@anvi_buh_bot" }, "group");
+    await send(body);
+    expect(groupSent(tg)).toEqual([{ chat: -42, text: GROUP_ID_TEXT(-42), replyTo: body.message.message_id, data: [] }]);
+    await send(gmsg(-42, 999, { text: "/start" }, "group"));
+    await send(gmsg(-42, 200, { text: "привет" }, "group"));
+    await send(gmsg(-42, 200, { photo: [{ file_id: "P" }] }, "group"));
+    expect(groupSent(tg)).toHaveLength(1);
+    // /chatid works too
+    await send(gmsg(-43, 100, { text: "/chatid" }));
+    expect(groupSent(tg).at(-1)!.text).toBe(GROUP_ID_TEXT(-43));
+  });
+
+  it("someone not on the list in our group is ignored silently", async () => {
+    const { d, tg, store } = groupDeps();
+    await handleBookWebhook({ secretHeader: SECRET, body: gmsg(GROUP, 999, { text: "/start" }) }, d);
+    await handleBookWebhook({ secretHeader: SECRET, body: gmsg(GROUP, 999, { photo: [{ file_id: "P" }] }) }, d);
+    expect(tg.calls).toEqual([]);
+    expect(store.entries).toEqual([]);
+  });
+
+  it("plain text without an open draft is ignored; unknown commands and stickers too", async () => {
+    const { d, tg, store } = groupDeps();
+    for (const m of [{ text: "Кто сегодня в студии?" }, { text: "/weather@other_bot" }, { sticker: { file_id: "S" } }]) {
+      const r = await handleBookWebhook({ secretHeader: SECRET, body: gmsg(GROUP, 200, m) }, d);
+      expect(r.body).toMatchObject({ ignored: "group_noise" });
+    }
+    expect(tg.calls).toEqual([]);
+    expect(store.entries).toEqual([]);
+  });
+
+  it("/start@bot shows the menu addressed by name, as a reply, buttons tagged with the owner", async () => {
+    const { d, tg } = groupDeps();
+    const body = gmsg(GROUP, 200, { text: "/start@anvi_buh_bot" });
+    await handleBookWebhook({ secretHeader: SECRET, body }, d);
+    expect(groupSent(tg)).toEqual([
+      {
+        chat: GROUP,
+        text: `Виталий, ${TEXT.menu.charAt(0).toLowerCase()}${TEXT.menu.slice(1)}`,
+        replyTo: body.message.message_id,
+        data: ["k:paper~200", "k:client~200", "k:purchase~200"],
+      },
+    ]);
+  });
+
+  it("photo → draft in this chat; text taken only at a text step; another member's press refused", async () => {
+    const store = fakeRepo();
+    const { d, tg, stored } = groupDeps(store);
+    const send = (body: unknown) => handleBookWebhook({ secretHeader: SECRET, body }, d);
+
+    const photo = gmsg(GROUP, 200, { photo: [{ file_id: "G1", file_size: 100 }] });
+    await send(photo);
+    expect(store.entries[0]).toMatchObject({ chatId: String(GROUP), telegramUserId: "200", step: "kind", fileIds: ["G1"] });
+    expect(groupSent(tg).at(-1)).toMatchObject({ text: "Виталий, что это?", replyTo: photo.message.message_id });
+
+    // While the draft waits for a button, chatter is ignored.
+    const before = tg.calls.length;
+    await send(gmsg(GROUP, 200, { text: "щас" }));
+    expect(tg.calls.length).toBe(before);
+
+    // Angelina presses Vitaly's button: refused, nothing changes.
+    await send(gpress(GROUP, 300, "k:paper~200"));
+    expect(tg.calls.at(-1)).toMatchObject({ method: "answerCallbackQuery", body: { text: "Это запись Виталий" } });
+    expect(tg.calls.filter((c) => c.method === "editMessageReplyMarkup")).toHaveLength(0);
+    expect(store.entries[0]!.step).toBe("kind");
+    expect(store.entries).toHaveLength(1);
+
+    // Vitaly presses it: the next question replies to his photo.
+    await send(gpress(GROUP, 200, "k:paper~200", photo.message.message_id));
+    expect(store.entries[0]!.step).toBe("p_supplier");
+    expect(groupSent(tg).at(-1)).toMatchObject({ text: "Виталий, поставщик? Напишите часть названия или IDNO (13 цифр).", replyTo: photo.message.message_id, data: ["x~200"] });
+
+    // Angelina's text does not touch Vitaly's draft (she has none → ignored).
+    await send(gmsg(GROUP, 300, { text: SUP.idno }));
+    expect(store.entries[0]!.data.supplierIdno).toBeUndefined();
+
+    // Vitaly's text at a text step is taken.
+    const idnoMsg = gmsg(GROUP, 200, { text: SUP.idno });
+    await send(idnoMsg);
+    expect(store.entries[0]).toMatchObject({ step: "p_amount", data: { supplierIdno: SUP.idno, supplierName: SUP.name } });
+    expect(groupSent(tg).at(-1)).toMatchObject({ replyTo: idnoMsg.message.message_id });
+    await send(gmsg(GROUP, 200, { text: "500" }));
+    await send(gmsg(GROUP, 200, { text: "AAX1" }));
+    await send(gpress(GROUP, 200, "d:today~200"));
+    await send(gpress(GROUP, 200, "pay:till~200"));
+    expect(store.entries[0]!.step).toBe("summary");
+    await send(gpress(GROUP, 200, "go~200"));
+
+    expect(store.entries[0]).toMatchObject({ status: "pending" });
+    expect(stored).toHaveLength(1);
+    const last = groupSent(tg).at(-1)!;
+    expect(last.chat).toBe(GROUP);
+    expect(last.text).toContain("Виталий, отправлено владельцу на проверку");
+    expect(last.text).toContain("https://print.anvi.md/admin/bookkeeping/documents/telegram");
+    // No separate private ping to the owner for a group entry.
+    expect(groupSent(tg).some((s) => s.chat === "100")).toBe(false);
+  });
+
+  it("two people run drafts at the same time; a private draft and a group draft never mix", async () => {
+    const store = fakeRepo();
+    const { d } = groupDeps(store);
+    const send = (body: unknown) => handleBookWebhook({ secretHeader: SECRET, body }, d);
+    await send(msg(200, { photo: [{ file_id: "PRIV" }] }));
+    await send(gmsg(GROUP, 200, { photo: [{ file_id: "GV" }] }));
+    await send(gmsg(GROUP, 300, { photo: [{ file_id: "GA" }] }));
+    expect(store.entries.map((e) => [e.chatId, e.telegramUserId, e.fileIds, e.status])).toEqual([
+      ["200", "200", ["PRIV"], "draft"],
+      [String(GROUP), "200", ["GV"], "draft"],
+      [String(GROUP), "300", ["GA"], "draft"],
+    ]);
+    // /cancel in the group cancels only Vitaly's group draft.
+    await send(gmsg(GROUP, 200, { text: "/cancel@anvi_buh_bot" }));
+    expect(store.entries.map((e) => e.status)).toEqual(["draft", "cancelled", "draft"]);
+  });
+
+  it("a wrong file in the group is ignored unless the draft waits for a photo", async () => {
+    const { d, tg, store } = groupDeps();
+    const docx = { document: { file_id: "D", file_name: "price.xlsx", mime_type: "application/vnd.ms-excel" } };
+    await handleBookWebhook({ secretHeader: SECRET, body: gmsg(GROUP, 200, docx) }, d);
+    expect(tg.calls).toEqual([]);
+    expect(store.entries).toEqual([]);
+  });
+
+  it("supergroup migration is logged, nothing is answered", async () => {
+    const errors: unknown[] = [];
+    const { d, tg } = deps({ env: GENV, console: { error: (...a: unknown[]) => void errors.push(a.join(" ")) } });
+    const r = await handleBookWebhook({ secretHeader: SECRET, body: gmsg(-77, 100, { migrate_to_chat_id: -1009 }, "group") }, d);
+    expect(r.body).toMatchObject({ ignored: "migrated" });
+    expect(String(errors[0])).toContain("-1009");
+    expect(tg.calls).toEqual([]);
+  });
+
+  it("private chats keep their texts: no name prefix, no reply, untagged buttons, owner pinged", async () => {
+    const { d, tg } = groupDeps();
+    await handleBookWebhook({ secretHeader: SECRET, body: msg(200, { text: "/start@anvi_buh_bot" }) }, d);
+    expect(groupSent(tg)).toEqual([{ chat: 200, text: TEXT.menu, replyTo: null, data: ["k:paper", "k:client", "k:purchase"] }]);
+  });
+});
+
+describe("group helpers", () => {
+  it("commandName strips the @bot suffix and arguments", () => {
+    expect(commandName("/start@anvi_buh_bot")).toBe("start");
+    expect(commandName("/Cancel please")).toBe("cancel");
+    expect(commandName("hello")).toBeNull();
+    expect(commandName(undefined)).toBeNull();
+  });
+
+  it("owner tag round-trips and stays within 64 bytes for the longest button", () => {
+    const tagged = tagButtons([[{ text: "x", data: `pi:${"a".repeat(36)}` }]], "1234567890123")!;
+    expect(Buffer.byteLength(tagged[0]![0]!.data)).toBeLessThanOrEqual(64);
+    expect(splitOwner(tagged[0]![0]!.data)).toEqual({ data: `pi:${"a".repeat(36)}`, owner: "1234567890123" });
+    expect(splitOwner("pay:own")).toEqual({ data: "pay:own", owner: null });
+  });
+
+  it("mergeReplies joins texts before a message with buttons", () => {
+    expect(mergeReplies([{ text: "a" }, { text: "b", buttons: [[{ text: "B", data: "b" }]] }, { text: "c" }])).toEqual([
+      { text: "a\nb", buttons: [[{ text: "B", data: "b" }]] },
+      { text: "c" },
+    ]);
   });
 });

@@ -72,6 +72,15 @@ export interface TelegramBookLabels {
     connected: string;
     stepsTitle: string;
     steps: string[];
+    group: string;
+    groupNone: string;
+    readsGroup: string;
+    readsYes: string;
+    readsNo: string;
+    readsUnknown: string;
+    privacyHint: string;
+    groupStepsTitle: string;
+    groupSteps: string[];
   };
   todayLine: (n: number) => string;
 }
@@ -157,6 +166,23 @@ const RU: TelegramBookLabels = {
       "Сделайте Redeploy.",
       "Нажмите здесь «Подключить бота».",
       "Каждый сотрудник пишет боту /start. Если его ещё нет в списке, бот ответит его Telegram id — добавьте его в TELEGRAM_BOOK_USERS и сделайте Redeploy.",
+    ],
+    group: "Группа (TELEGRAM_BOOK_CHAT_ID)",
+    groupNone: "не задана — бот работает только в личке",
+    readsGroup: "Бот видит все сообщения группы",
+    readsYes: "да",
+    readsNo: "нет",
+    readsUnknown: "Telegram не ответил",
+    privacyHint:
+      "Включён режим приватности: в группе бот не видит фото. В @BotFather → /mybots → бот → Bot Settings → Group Privacy → Turn off, затем удалите бота из группы и добавьте снова.",
+    groupStepsTitle: "Как подключить группу",
+    groupSteps: [
+      "Создайте группу в Telegram только с тремя людьми: вы, Виталий, Ангелина (или возьмите существующую). Бухгалтера не добавляйте — черновики ему не нужны.",
+      "Сначала выключите режим приватности: @BotFather → /mybots → бот → Bot Settings → Group Privacy → Turn off. Иначе бот не увидит фото в группе.",
+      "Добавьте бота в группу (если он уже был в ней до выключения приватности — удалите и добавьте снова).",
+      "Кто-то из списка TELEGRAM_BOOK_USERS пишет в группе /start (если бот молчит — /start@username_бота). Бот ответит «id этой группы: -100…».",
+      "Впишите этот id в Vercel → TELEGRAM_BOOK_CHAT_ID (с минусом) и сделайте Redeploy. «Подключить бота» нажимать заново не нужно.",
+      "В группе: фото или файл начинает запись этого человека; текст бот берёт, только когда сам спросил (поставщик, сумма, номер, дата); кнопки нажимает только тот, чья запись. /start или /menu — меню, /cancel — отменить свой черновик.",
     ],
   },
   todayLine: (n) => `Из Telegram на проверке: ${n}`,
@@ -244,6 +270,23 @@ const RO: TelegramBookLabels = {
       "Apăsați aici «Conectează botul».",
       "Fiecare angajat scrie botului /start. Dacă nu e încă în listă, botul îi răspunde cu id-ul Telegram — adăugați-l în TELEGRAM_BOOK_USERS și faceți Redeploy.",
     ],
+    group: "Grupul (TELEGRAM_BOOK_CHAT_ID)",
+    groupNone: "nesetat — botul lucrează doar în privat",
+    readsGroup: "Botul vede toate mesajele grupului",
+    readsYes: "da",
+    readsNo: "nu",
+    readsUnknown: "Telegram nu a răspuns",
+    privacyHint:
+      "Modul de confidențialitate e pornit: în grup botul nu vede fotografiile. În @BotFather → /mybots → bot → Bot Settings → Group Privacy → Turn off, apoi scoateți botul din grup și adăugați-l din nou.",
+    groupStepsTitle: "Cum se conectează grupul",
+    groupSteps: [
+      "Creați un grup în Telegram doar cu trei persoane: dvs., Vitalii, Anghelina (sau folosiți unul existent). Contabilul nu e nevoie să fie în grup.",
+      "Mai întâi opriți modul de confidențialitate: @BotFather → /mybots → bot → Bot Settings → Group Privacy → Turn off. Altfel botul nu vede fotografiile din grup.",
+      "Adăugați botul în grup (dacă era deja acolo înainte de a opri confidențialitatea — scoateți-l și adăugați-l din nou).",
+      "Cineva din lista TELEGRAM_BOOK_USERS scrie în grup /start (dacă botul tace — /start@username_bot). Botul răspunde «id этой группы: -100…».",
+      "Puneți acest id în Vercel → TELEGRAM_BOOK_CHAT_ID (cu minus) și faceți Redeploy. Nu e nevoie să apăsați din nou «Conectează botul».",
+      "În grup: o fotografie sau un fișier începe înregistrarea acelei persoane; textul e luat doar când botul l-a cerut; butoanele le apasă doar cel a cărui e înregistrarea. /start sau /menu — meniul, /cancel — anulează ciorna proprie.",
+    ],
   },
   todayLine: (n) => `Din Telegram de verificat: ${n}`,
 };
@@ -329,6 +372,23 @@ const EN: TelegramBookLabels = {
       "Redeploy.",
       "Press «Connect the bot» here.",
       "Each employee writes /start to the bot. If he is not on the list yet, the bot answers with his Telegram id — add it to TELEGRAM_BOOK_USERS and redeploy.",
+    ],
+    group: "Group (TELEGRAM_BOOK_CHAT_ID)",
+    groupNone: "not set — the bot works in private chats only",
+    readsGroup: "The bot sees all group messages",
+    readsYes: "yes",
+    readsNo: "no",
+    readsUnknown: "Telegram did not answer",
+    privacyHint:
+      "Privacy mode is on: the bot does not see photos in the group. In @BotFather → /mybots → the bot → Bot Settings → Group Privacy → Turn off, then remove the bot from the group and add it again.",
+    groupStepsTitle: "How to connect the group",
+    groupSteps: [
+      "Create a Telegram group with only three people: you, Vitalii, Anghelina (or use an existing one). The accountant does not need to be there.",
+      "First turn privacy mode off: @BotFather → /mybots → the bot → Bot Settings → Group Privacy → Turn off. Otherwise the bot does not see photos in the group.",
+      "Add the bot to the group (if it was there before privacy was turned off — remove it and add it again).",
+      "Someone from TELEGRAM_BOOK_USERS writes /start in the group (if the bot is silent — /start@bot_username). The bot answers «id этой группы: -100…».",
+      "Put that id into Vercel → TELEGRAM_BOOK_CHAT_ID (with the minus) and redeploy. No need to press «Connect the bot» again.",
+      "In the group: a photo or file starts that person's entry; text is taken only when the bot asked for it; only the entry's author can press its buttons. /start or /menu — the menu, /cancel — cancel one's own draft.",
     ],
   },
   todayLine: (n) => `From Telegram to check: ${n}`,
