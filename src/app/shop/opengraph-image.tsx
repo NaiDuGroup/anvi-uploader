@@ -8,6 +8,6 @@ export const contentType = SHOP_OG_CONTENT_TYPE;
 export default function Image() {
   return shopOgImage({
     title: "Produse personalizate",
-    subtitle: "Carnete, căni, tricouri, pixuri și cărți de vizită cu designul tău. Producție proprie în Chișinău.",
+    subtitle: "Carnete, căni, tricouri și cărți de vizită cu designul tău. Făcute în Chișinău.",
   });
 }
