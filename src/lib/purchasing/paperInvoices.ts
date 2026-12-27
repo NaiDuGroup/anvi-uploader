@@ -13,10 +13,11 @@ import { Prisma } from "@prisma/client";
 import { nanoid } from "nanoid";
 import { prisma } from "@/lib/prisma";
 import { writeAudit, type AuditActor } from "@/lib/settlements/audit";
-import { getObjectMeta, isLocalObjectStorage, putObjectBuffer } from "@/lib/r2";
-import { saveLocalFile, statLocalFile } from "@/lib/local-storage";
+import { copyObject, getObjectMeta, isLocalObjectStorage, putObjectBuffer } from "@/lib/r2";
+import { readLocalFile, saveLocalFile, statLocalFile } from "@/lib/local-storage";
 import { PurchaseInvoiceStatus } from "./types";
 import { ACTIVE_ORDER_STATUSES } from "@/lib/bookkeeping/supplierPayments";
+import { isSafeKeyPath } from "@/lib/uploads/keyPath";
 import {
   buildPaperPhotoKey,
   computePaperVat,
@@ -33,7 +34,10 @@ import {
   PAPER_EFACTURA_STATUS,
   PAPER_ERROR_TEXT,
   PAPER_MAX_PHOTO_BYTES,
+  PAPER_MAX_PHOTOS,
+  PAPER_PHOTO_PREFIX,
   PAPER_SOURCE,
+  isPaperPhotoKey,
   paperPhotoContentType,
   type DuplicateWarning,
   type PaperErrorCode,
@@ -629,6 +633,40 @@ export async function storePaperInvoicePhoto(input: {
   if (isLocalObjectStorage()) await saveLocalFile(key, input.data);
   else await putObjectBuffer(key, input.data, type);
   return key;
+}
+
+/**
+ * Photos already in storage (e.g. a «🛒 Купил» note's receipt) as keys a paper invoice of `idno`
+ * may use: those already under `paper-invoices/<idno>/` are kept, any other is copied there on the
+ * server (nothing is downloaded by the browser). A file that is gone or of another type is skipped.
+ */
+export async function photosForPaperInvoice(idno: string, keys: readonly string[]): Promise<string[]> {
+  const safeIdno = idno.replace(/[^0-9A-Za-z]/g, "").slice(0, 20) || "unknown";
+  const own = `${PAPER_PHOTO_PREFIX}${safeIdno}/`;
+  const out: string[] = [];
+  for (const key of [...new Set(keys)].slice(0, PAPER_MAX_PHOTOS)) {
+    if (isPaperPhotoKey(key) && key.startsWith(own)) {
+      out.push(key);
+      continue;
+    }
+    const name = key.split("/").pop() ?? "";
+    const type = paperPhotoContentType(name, null);
+    if (!type || !isSafeKeyPath(key)) continue;
+    const dest = buildPaperPhotoKey(idno, name.replace(/^\d{10,16}-[A-Za-z0-9_-]{8}-/, ""), type, Date.now(), nanoid(8));
+    try {
+      if (isLocalObjectStorage()) {
+        const data = await readLocalFile(key);
+        if (!data) continue;
+        await saveLocalFile(dest, data);
+      } else if (!(await copyObject(key, dest))) {
+        continue;
+      }
+      out.push(dest);
+    } catch (error) {
+      console.error("paper invoice photo copy:", error);
+    }
+  }
+  return out;
 }
 
 // ── Supplier picker ─────────────────────────────────────────────────────────

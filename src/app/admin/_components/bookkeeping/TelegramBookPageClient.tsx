@@ -20,6 +20,7 @@ import { BOOKKEEPING_ROUTES as R, firmCardHref } from "@/lib/bookkeeping/nav";
 import { isSuperAdmin } from "@/lib/roles";
 import type { DuplicateWarning } from "@/lib/purchasing/paperInvoiceCore";
 import { getTelegramBookLabels, type TelegramBookLabels } from "@/lib/telegramBook/labels";
+import { isInvoiceCardEntry, isPaperCardEntry } from "@/lib/telegramBook/cardEntry";
 import type { TgBotStatus, TgCardCandidates, TgEntryDto, TgListResponse, TgMuteDto } from "@/lib/telegramBook/types";
 import { cn } from "@/lib/utils";
 import { AdminConfirmDialog } from "../AdminConfirmDialog";
@@ -111,15 +112,16 @@ export default function TelegramBookPageClient({ role }: { role: string }) {
         </section>
       ) : null}
 
-      {data.asks?.length ? (
+      {data.asks?.length || data.asksWaiting?.total ? (
         <section className="space-y-2" data-testid="tg-asks">
           <h2 className="text-sm font-semibold uppercase tracking-wider text-gray-500">
-            {L.s2.asksTitle} <span className="text-gray-900">· {data.asks.length}</span>
+            {L.s2.asksTitle} <span className="text-gray-900">· {data.asks?.length ?? 0}</span>
           </h2>
-          <p className="text-xs text-gray-500">{L.s2.asksHint}</p>
-          {data.asks.map((e) => (
+          {data.asks?.length ? <p className="text-xs text-gray-500">{L.s2.asksHint}</p> : null}
+          {(data.asks ?? []).map((e) => (
             <AskCard key={e.id} e={e} L={L} money={money} canReview={canReview} onChanged={() => void mutate()} />
           ))}
+          {data.asksWaiting?.total ? <WaitingAsks waiting={data.asksWaiting} L={L} money={money} /> : null}
         </section>
       ) : null}
 
@@ -170,12 +172,15 @@ function EntryCard({
   const P = L.pay;
   const order = e.status === "pending" ? e.paymentOrder ?? null : null;
   const orderBlocks = !!order && e.kind === "purchase_paid" && d.paySource !== "transfer";
-  // «Карта фирмы» of an existing invoice: «Верно» picks the card debit of the statement first.
-  const needsCard = e.kind === "purchase_paid" && !d.noInvoice && d.paySource === "firm_card" && !!d.purchaseInvoiceId;
+  // «Карта фирмы» (an existing invoice, or a paper one paid by the firm card): «Верно» picks the card debit of the statement first.
+  const needsCard = isInvoiceCardEntry(e.kind, d) || isPaperCardEntry(e.kind, d);
+  // The card choice survives the duplicate warning («Всё равно сохранить» repeats it).
+  const [lastCard, setLastCard] = useState<{ debitIds?: string[]; withoutStatement?: boolean } | undefined>(undefined);
 
   /** true = confirmed. */
   async function confirm(force = false, card?: { debitIds?: string[]; withoutStatement?: boolean }): Promise<boolean> {
     setBusy("confirm");
+    setLastCard(card);
     try {
       const res = await fetch(`${TELEGRAM_BOOK_API}/${encodeURIComponent(e.id)}/confirm`, {
         method: "POST",
@@ -185,6 +190,7 @@ function EntryCard({
       const body = (await res.json().catch(() => null)) as { error?: string; code?: string; warnings?: DuplicateWarning[] } | null;
       if (!res.ok) {
         if (res.status === 409 && body?.code === "duplicate" && body.warnings?.length && !force) {
+          setCardOpen(false);
           setDups(body.warnings);
           return false;
         }
@@ -245,7 +251,7 @@ function EntryCard({
     <article className="rounded-xl border border-gray-200 bg-white p-3 shadow-sm sm:p-4">
       <div className="flex flex-wrap items-center gap-2">
         <span className={cn("inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ring-1", KIND_CHIP[kindKey])}>
-          {L.kinds[kindKey]}
+          {e.kind === "purchase_paid" && d.bought ? L.kinds.bought : L.kinds[kindKey]}
         </span>
         <span className="text-xs text-gray-500">{L.from(e.senderName, when(e.submittedAt ?? e.createdAt))}</span>
         {e.status === "confirmed" ? (
@@ -326,6 +332,25 @@ function EntryCard({
         <div className="mt-2">
           <PaperPhotoStrip keys={e.photoKeys} />
         </div>
+      ) : null}
+
+      {e.status === "pending" && e.bankPaid ? (
+        <p className="mt-2 rounded-lg bg-amber-50 px-2.5 py-1.5 text-sm text-amber-900 ring-1 ring-amber-200" data-testid="tg-bank-paid">
+          {P.bankPaid(money(e.bankPaid.amount), day(e.bankPaid.day))}
+        </p>
+      ) : null}
+      {e.staleProcessing ? (
+        <p className="mt-2 rounded-lg bg-amber-50 px-2.5 py-1.5 text-sm text-amber-900 ring-1 ring-amber-200" data-testid="tg-stale">
+          {L.s2.staleProcessing}
+        </p>
+      ) : null}
+      {e.status === "pending" && e.resultRef && (e.kind === "paper_invoice" || (e.kind === "purchase_paid" && d.noInvoice)) ? (
+        <p className="mt-2 text-sm text-gray-700">
+          {L.s2.paperEntered} ·{" "}
+          <Link href={`${R.suppliersReview}/${encodeURIComponent(e.resultRef)}`} className="text-teal-700 underline-offset-2 hover:underline">
+            {L.openInvoice}
+          </Link>
+        </p>
       ) : null}
 
       {e.rejectReason ? <p className="mt-2 text-sm text-rose-700">{L.rejectReason(e.rejectReason)}</p> : null}
@@ -441,7 +466,7 @@ function EntryCard({
         confirmVariant="default"
         initialFocus="cancel"
         busy={busy === "confirm"}
-        onConfirm={() => void confirm(true)}
+        onConfirm={() => void confirm(true, lastCard)}
         onClose={() => setDups(null)}
       >
         <ul className="list-disc space-y-0.5 pl-5 text-sm text-gray-700">
@@ -539,6 +564,7 @@ function CardLinkDialog({
           </p>
         ) : null}
         {data?.alreadyPaid ? <p className="text-sm text-emerald-800">{P.cardAlreadyPaid}</p> : null}
+        {data?.paper && !data.alreadyPaid ? <p className="text-xs text-gray-600">{P.cardPaperNote}</p> : null}
         {empty ? <p className="rounded-lg bg-amber-50 px-2.5 py-1.5 text-sm text-amber-900 ring-1 ring-amber-200">{P.cardEmpty}</p> : null}
         {list.length > 0 ? (
           <ul className="max-h-72 space-y-1 overflow-y-auto">
@@ -696,6 +722,11 @@ function BotStatusBlock({ status, L }: { status: TgBotStatus; L: TelegramBookLab
           ) : (
             <span className="text-gray-600">{B.groupNone}</span>
           )}
+          {status.groupMigratedTo ? (
+            <span className="mt-1 block rounded-lg bg-amber-50 px-2.5 py-1.5 text-sm text-amber-900 ring-1 ring-amber-200" data-testid="tg-group-migrated">
+              {B.groupMigrated(status.groupMigratedTo)}
+            </span>
+          ) : null}
         </div>
         {ready && hook ? (
           <div className="sm:col-span-2">
@@ -818,6 +849,7 @@ function NoteCard({ e, L, canReview, onChanged }: { e: TgEntryDto; L: TelegramBo
               <AddPaperInvoiceButton
                 supplier={{ idno: d.supplierIdno, name: d.supplierName ?? d.supplierIdno }}
                 onSaved={(inv) => void linked(inv.id)}
+                preparePhotos={e.photoKeys.length > 0 ? () => notePhotos(e.id) : undefined}
               />
             ) : null}
           </span>
@@ -909,6 +941,50 @@ function AskCard({
         onClose={() => setAsk(false)}
       />
     </article>
+  );
+}
+
+/** The note's photos as keys the paper invoice form can use (copied under paper-invoices/<idno>/ when needed). */
+async function notePhotos(id: string): Promise<string[]> {
+  const res = await fetch(`${TELEGRAM_BOOK_API}/${encodeURIComponent(id)}/paper-photos`, {
+    method: "POST",
+    headers: { "x-no-error-toast": "1" },
+  });
+  if (!res.ok) throw new Error("photos");
+  const body = (await res.json().catch(() => null)) as { photoKeys?: unknown } | null;
+  return Array.isArray(body?.photoKeys) ? body.photoKeys.filter((k): k is string => typeof k === "string") : [];
+}
+
+/** «Ждут вопроса»: new invoices the bot has not asked about yet (it asks 10 per run). */
+function WaitingAsks({
+  waiting,
+  L,
+  money,
+}: {
+  waiting: NonNullable<TgListResponse["asksWaiting"]>;
+  L: TelegramBookLabels;
+  money: (n: number | null | undefined) => string;
+}) {
+  const more = waiting.total - waiting.invoices.length;
+  return (
+    <div className="rounded-xl border border-dashed border-gray-300 bg-white p-3 text-sm" data-testid="tg-asks-waiting">
+      <p className="font-medium text-gray-900">{L.s2.asksWaiting(waiting.total)}</p>
+      <p className="text-xs text-gray-500">{L.s2.asksWaitingHint}</p>
+      <ul className="mt-1.5 space-y-0.5">
+        {waiting.invoices.map((i) => (
+          <li key={i.id} className="flex flex-wrap gap-x-2">
+            <Link href={`${R.suppliersReview}/${encodeURIComponent(i.id)}`} className="text-teal-700 underline-offset-2 hover:underline">
+              {i.document}
+            </Link>
+            <span className="text-gray-700">{i.supplierName ?? i.supplierIdno}</span>
+            <span className="text-gray-500">
+              {money(i.amount)} · {day(i.issueDate)}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {more > 0 ? <p className="mt-1 text-xs text-gray-500">{L.s2.asksWaitingMore(more)}</p> : null}
+    </div>
   );
 }
 

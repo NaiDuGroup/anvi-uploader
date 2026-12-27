@@ -14,17 +14,32 @@ const db = vi.hoisted(() => {
     /** Confirmed payment links on the invoice (MDL) and its total. */
     allocated: 0,
     invoiceTotal: 480.5,
+    /** Paper invoices that exist (an entry's resultRef is reused only when it does). */
+    paperInvoices: new Set<string>(),
   };
   const prisma = {
     telegramBookEntry: {
       findUnique: vi.fn(async () => (state.entry ? { ...state.entry } : null)),
-      updateMany: vi.fn(async ({ where, data }: { where: { status: string }; data: Record<string, unknown> }) => {
-        if (!state.entry || state.entry.status !== where.status) return { count: 0 };
-        Object.assign(state.entry, data);
-        return { count: 1 };
-      }),
+      updateMany: vi.fn(
+        async ({
+          where,
+          data,
+        }: {
+          where: { status?: string; OR?: Array<{ status: string; updatedAt?: { lt: Date } }> };
+          data: Record<string, unknown>;
+        }) => {
+          if (!state.entry) return { count: 0 };
+          const e = state.entry;
+          const ok = where.OR
+            ? where.OR.some((c) => e.status === c.status && (!c.updatedAt || (e.updatedAt as Date) < c.updatedAt.lt))
+            : e.status === where.status;
+          if (!ok) return { count: 0 };
+          Object.assign(e, data, { updatedAt: new Date() });
+          return { count: 1 };
+        },
+      ),
       update: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
-        Object.assign(state.entry!, data);
+        Object.assign(state.entry!, data, { updatedAt: new Date() });
         return { ...state.entry };
       }),
     },
@@ -79,6 +94,13 @@ const mocks = vi.hoisted(() => {
     markCashPaid: vi.fn(async () => ({ done: 1, skipped: 0, skippedReasons: {}, sum: 100 })),
     markCardPaid: vi.fn(async () => ({ done: true, block: null, sum: 100 })),
     settleFiscalInvoicesPos: vi.fn(async () => ({ ok: true, settled: 1, settledAmount: 1250 })),
+    loadEntryCardCandidates: vi.fn(async () => ({
+      invoice: { id: "", document: "AAX1", supplierIdno: "1003600012345", supplierName: "X", total: 480.5, left: 480.5 },
+      window: { from: "2026-12-18", to: "2027-01-01" },
+      alreadyPaid: false,
+      candidates: [{ id: "card-1", day: "2026-12-25", bookingDay: "2026-12-26", amount: 1000, left: 1000, merchant: "PRINT SUPPLY", remember: false }],
+      paper: true,
+    })),
     linkCardDebits: vi.fn(async (_e: unknown, ids: string[]) =>
       ids.map((id) => ({ bankTransactionId: id, amount: 480.5, day: "2026-12-25", merchant: "PRINT SUPPLY", cardAmount: 1000 })),
     ),
@@ -106,7 +128,13 @@ vi.mock("./cardLink", () => {
       super(message);
     }
   }
-  return { CardLinkError, linkCardDebits: mocks.linkCardDebits };
+  return {
+    CardLinkError,
+    linkCardDebits: mocks.linkCardDebits,
+    loadEntryCardCandidates: mocks.loadEntryCardCandidates,
+    // An invoice id the entry already points at (an earlier «Верно» entered it) and that still exists.
+    enteredPaperInvoice: vi.fn(async (ref: string | null) => (ref && db.state.paperInvoices.has(ref) ? ref : null)),
+  };
 });
 vi.mock("@/lib/reconciliation/posSettleDb", () => ({
   settleFiscalInvoicesPos: mocks.settleFiscalInvoicesPos,
@@ -115,6 +143,8 @@ vi.mock("@/lib/reconciliation/posSettleDb", () => ({
 }));
 
 import { BookConfirmError, confirmBookEntry, rejectBookEntry } from "./confirm";
+import { toEntryDto } from "./server";
+import { getTelegramBookLabels } from "./labels";
 
 const OWNER = { id: "u-owner", name: "Анатолий" };
 const NOW = new Date("2026-12-26T09:00:00.000Z");
@@ -166,6 +196,7 @@ beforeEach(() => {
   db.state.orders = new Map();
   db.state.allocated = 0;
   db.state.invoiceTotal = 480.5;
+  db.state.paperInvoices = new Set();
   vi.clearAllMocks();
 });
 
@@ -306,15 +337,159 @@ describe("confirmBookEntry — purchase paid", () => {
     expect(db.state.entry!.status).toBe("pending");
   });
 
-  it("no invoice in the program → a paper invoice paid by the chosen way on the paid day", async () => {
+  it("no invoice in the program, firm card → entered unpaid and linked to the card row (paid day window)", async () => {
     entry("purchase_paid", { supplierIdno: IDNO, supplierName: "X SRL", paySource: "firm_card", noInvoice: true, number: "AAX0000001", issueDate: "2026-12-24", amount: 300.5, paidDay: "2026-12-25" });
-    await confirmBookEntry("e1", OWNER, {}, deps);
+    await expect(confirmBookEntry("e1", OWNER, {}, deps)).rejects.toMatchObject({ status: 409, code: "card_link_required" });
+    expect(mocks.createPaperInvoice).not.toHaveBeenCalled();
+    expect(db.state.entry).toMatchObject({ status: "pending", error: null });
+
+    await confirmBookEntry("e1", OWNER, { card: { debitIds: ["card-1"] } }, deps);
     expect((mocks.createPaperInvoice.mock.calls[0] as unknown as [Record<string, unknown>])[0]).toMatchObject({
       totalAmount: 300.5,
       number: "AAX0000001",
-      payment: { mode: "card", paidAt: "2026-12-25" },
+      payment: { mode: "unpaid" },
+    });
+    expect(mocks.linkCardDebits).toHaveBeenCalledWith(
+      { data: { purchaseInvoiceId: "pi-new", paySource: "firm_card", paidDay: "2026-12-25" }, senderName: "Виталий" },
+      ["card-1"],
+      OWNER,
+    );
+    expect(mocks.markCardPaid).not.toHaveBeenCalled();
+    expect(db.state.entry).toMatchObject({ status: "confirmed", resultRef: "pi-new" });
+    expect((db.state.entry!.data as { cardLinks?: unknown[] }).cardLinks).toHaveLength(1);
+  });
+
+  it("no invoice in the program, till / own → a paper invoice paid that way on the paid day (unchanged)", async () => {
+    entry("purchase_paid", { supplierIdno: IDNO, supplierName: "X SRL", paySource: "till", noInvoice: true, number: "AAX0000001", issueDate: "2026-12-24", amount: 300.5, paidDay: "2026-12-25" });
+    await confirmBookEntry("e1", OWNER, {}, deps);
+    expect((mocks.createPaperInvoice.mock.calls[0] as unknown as [Record<string, unknown>])[0]).toMatchObject({
+      payment: { mode: "cash", source: "till", paidAt: "2026-12-25" },
+    });
+    expect(mocks.linkCardDebits).not.toHaveBeenCalled();
+  });
+});
+
+describe("admin page labels (QA)", () => {
+  it("«🛒 Купил» entries are labelled «Купил», not the old «Мы оплатили покупку»", () => {
+    expect(getTelegramBookLabels("ru").kinds.bought).toBe("Купил");
+    expect(getTelegramBookLabels("ro").kinds.bought).toBe("Am cumpărat");
+    expect(getTelegramBookLabels("en").kinds.bought).toBe("Bought");
+  });
+});
+
+describe("confirmBookEntry — paper invoice paid by the firm card (card-debit picker)", () => {
+  const cardPaper = { ...paperData, payment: "card", cashSource: undefined };
+
+  it("no card row chosen → 409 card_link_required, nothing entered", async () => {
+    entry("paper_invoice", cardPaper);
+    await expect(confirmBookEntry("e1", OWNER, {}, deps)).rejects.toMatchObject({ status: 409, code: "card_link_required" });
+    expect(mocks.createPaperInvoice).not.toHaveBeenCalled();
+    expect(db.state.entry!.status).toBe("pending");
+  });
+
+  it("card row chosen → the paper invoice is entered UNPAID and linked (no receipt mark: counted once)", async () => {
+    entry("paper_invoice", cardPaper);
+    await confirmBookEntry("e1", OWNER, { card: { debitIds: ["card-1"] } }, deps);
+    expect((mocks.createPaperInvoice.mock.calls[0] as unknown as [Record<string, unknown>])[0]).toMatchObject({ payment: { mode: "unpaid" } });
+    // The invoice day is the card window for a «📄 Накладная» (no purchase day).
+    expect((mocks.linkCardDebits.mock.calls[0] as unknown as [{ data: Record<string, unknown> }])[0].data).toEqual({
+      purchaseInvoiceId: "pi-new",
+      paySource: "firm_card",
+      paidDay: "2026-12-24",
     });
     expect(mocks.markCardPaid).not.toHaveBeenCalled();
+    expect(db.state.entry).toMatchObject({ status: "confirmed", resultRef: "pi-new" });
+    expect(db.state.audit.find((a) => a.action === "telegram_confirm")!.details).toMatchObject({ cardLinks: [{ bankTransactionId: "card-1" }] });
+  });
+
+  it("a card row no longer offered → 409 debit_gone before anything is entered", async () => {
+    entry("paper_invoice", cardPaper);
+    await expect(confirmBookEntry("e1", OWNER, { card: { debitIds: ["other"] } }, deps)).rejects.toMatchObject({ status: 409, code: "debit_gone" });
+    expect(mocks.createPaperInvoice).not.toHaveBeenCalled();
+  });
+
+  it("the link fails after the invoice was entered → pending with resultRef; the retry reuses the invoice (no duplicate)", async () => {
+    entry("paper_invoice", cardPaper);
+    mocks.linkCardDebits.mockRejectedValueOnce(new Error("db down"));
+    await expect(confirmBookEntry("e1", OWNER, { card: { debitIds: ["card-1"] } }, deps)).rejects.toThrow("db down");
+    expect(db.state.entry).toMatchObject({ status: "pending", resultRef: "pi-new", error: "db down" });
+    db.state.paperInvoices.add("pi-new");
+    await confirmBookEntry("e1", OWNER, { card: { debitIds: ["card-1"] } }, deps);
+    expect(mocks.createPaperInvoice).toHaveBeenCalledTimes(1);
+    expect(mocks.linkCardDebits).toHaveBeenCalledTimes(2);
+    expect(db.state.entry).toMatchObject({ status: "confirmed", resultRef: "pi-new" });
+  });
+
+  it("«Отметить без выписки» → the old paper card mark, flagged", async () => {
+    entry("paper_invoice", cardPaper);
+    await confirmBookEntry("e1", OWNER, { card: { withoutStatement: true } }, deps);
+    expect((mocks.createPaperInvoice.mock.calls[0] as unknown as [Record<string, unknown>])[0]).toMatchObject({ payment: { mode: "card" } });
+    expect(mocks.linkCardDebits).not.toHaveBeenCalled();
+    expect((db.state.entry!.data as { cardMarkedWithoutStatement?: boolean }).cardMarkedWithoutStatement).toBe(true);
+  });
+
+  it("«Отметить без выписки» after an unfinished card link → the card mark goes on the invoice already entered", async () => {
+    entry("paper_invoice", cardPaper, { resultRef: "pi-old" });
+    db.state.paperInvoices.add("pi-old");
+    await confirmBookEntry("e1", OWNER, { card: { withoutStatement: true } }, deps);
+    expect(mocks.createPaperInvoice).not.toHaveBeenCalled();
+    expect(mocks.markCardPaid).toHaveBeenCalledWith(expect.objectContaining({ id: "pi-old" }), OWNER);
+    expect(db.state.entry).toMatchObject({ status: "confirmed", resultRef: "pi-old" });
+  });
+
+  it("cash / own paper invoices are unchanged (no picker)", async () => {
+    entry("paper_invoice", paperData);
+    await confirmBookEntry("e1", OWNER, {}, deps);
+    expect(mocks.loadEntryCardCandidates).not.toHaveBeenCalled();
+    expect(db.state.entry!.status).toBe("confirmed");
+  });
+});
+
+describe("confirmBookEntry — a «Верно» cut off midway (QA B#4)", () => {
+  it("processing for over 5 min → pending again: «Верно» works", async () => {
+    entry("paper_invoice", paperData, { status: "processing", updatedAt: new Date(NOW.getTime() - 6 * 60_000) });
+    await confirmBookEntry("e1", OWNER, {}, deps);
+    expect(db.state.entry!.status).toBe("confirmed");
+  });
+
+  it("the admin list shows a cut-off «processing» as pending with «прошлое подтверждение оборвалось»", () => {
+    entry("paper_invoice", paperData, { status: "processing", updatedAt: new Date(NOW.getTime() - 6 * 60_000) });
+    const dto = toEntryDto(db.state.entry as never, NOW);
+    expect(dto).toMatchObject({ status: "pending", staleProcessing: true });
+    entry("paper_invoice", paperData, { status: "processing", updatedAt: new Date(NOW.getTime() - 60_000) });
+    expect(toEntryDto(db.state.entry as never, NOW)).toMatchObject({ status: "processing" });
+    expect(toEntryDto(db.state.entry as never, NOW).staleProcessing).toBeUndefined();
+    expect(getTelegramBookLabels("ru").s2.staleProcessing).toContain("Прошлое подтверждение оборвалось");
+  });
+
+  it("processing for less than 5 min → still busy", async () => {
+    entry("paper_invoice", paperData, { status: "processing", updatedAt: new Date(NOW.getTime() - 60_000) });
+    await expect(confirmBookEntry("e1", OWNER, {}, deps)).rejects.toMatchObject({ status: 409, code: "busy" });
+  });
+
+  it("the paper invoice id is written right after it is entered: a follow-up failure, then the retry reuses it", async () => {
+    entry("paper_invoice", { ...paperData, cashSource: "staff" });
+    db.prisma.purchaseInvoice.update.mockRejectedValueOnce(new Error("cash note failed"));
+    await expect(confirmBookEntry("e1", OWNER, {}, deps)).rejects.toThrow("cash note failed");
+    expect(db.state.entry).toMatchObject({ status: "pending", resultRef: "pi-new" });
+    db.state.paperInvoices.add("pi-new");
+    await confirmBookEntry("e1", OWNER, {}, deps);
+    expect(mocks.createPaperInvoice).toHaveBeenCalledTimes(1);
+    expect(db.state.invoiceUpdates.at(-1)).toMatchObject({ cashNote: "Бумажная накладная · Свои деньги: Виталий" });
+    expect(db.state.entry).toMatchObject({ status: "confirmed", resultRef: "pi-new" });
+  });
+
+  it("the final «confirmed» write failing puts the entry back to pending (not stuck in processing)", async () => {
+    entry("paper_invoice", paperData);
+    const update = db.prisma.telegramBookEntry.update;
+    // 1st update: resultRef right after create; 2nd: «confirmed» → fails.
+    update.mockImplementationOnce(async ({ data }: { data: Record<string, unknown> }) => {
+      Object.assign(db.state.entry!, data);
+      return { ...db.state.entry };
+    });
+    update.mockRejectedValueOnce(new Error("timeout"));
+    await expect(confirmBookEntry("e1", OWNER, {}, deps)).rejects.toThrow("timeout");
+    expect(db.state.entry).toMatchObject({ status: "pending", resultRef: "pi-new" });
   });
 });
 
@@ -349,7 +524,7 @@ describe("review guards and «Отклонить»", () => {
   it("only pending entries: confirmed → 409, processing → 409, draft → 404", async () => {
     entry("paper_invoice", paperData, { status: "confirmed" });
     await expect(confirmBookEntry("e1", OWNER, {}, deps)).rejects.toMatchObject({ status: 409, code: "already_reviewed" });
-    entry("paper_invoice", paperData, { status: "processing" });
+    entry("paper_invoice", paperData, { status: "processing", updatedAt: new Date(NOW.getTime() - 60_000) });
     await expect(confirmBookEntry("e1", OWNER, {}, deps)).rejects.toMatchObject({ status: 409, code: "busy" });
     entry("paper_invoice", paperData, { status: "draft" });
     await expect(confirmBookEntry("e1", OWNER, {}, deps)).rejects.toMatchObject({ status: 404 });

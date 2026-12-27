@@ -11,6 +11,7 @@ import { prisma } from "@/lib/prisma";
 import { writeAudit, type AuditActor } from "@/lib/settlements/audit";
 import { PURCHASE_BALANCE_STATUSES } from "@/lib/settlements/load";
 import { purchaseDocument } from "@/lib/purchasing/purchaseDocument";
+import { photosForPaperInvoice } from "@/lib/purchasing/paperInvoices";
 import { dayKeyOf } from "@/lib/shop/report/period";
 import type { BookTelegramClient } from "./client";
 import { ASK_TEXT } from "./asks";
@@ -110,6 +111,20 @@ export async function linkNoteToInvoice(id: string, purchaseInvoiceId: string, o
   }
   const after = await prisma.telegramBookEntry.findUnique({ where: { id } });
   return toEntryDto(after!);
+}
+
+/**
+ * «Добавить бумажную накладную» on a «🛒 Купил» note: its photos for the form, as keys under
+ * `paper-invoices/<idno>/` (kept when already there, copied on the server otherwise).
+ */
+export async function paperPhotosForNote(id: string): Promise<string[]> {
+  const row = await prisma.telegramBookEntry.findUnique({ where: { id }, select: { kind: true, status: true, data: true, photoKeys: true } });
+  if (!row || row.kind !== "purchase_note" || row.status !== "waiting_invoice") {
+    throw new BookConfirmError("not_found", 404, "Запись уже не ждёт фактуру — обновите страницу");
+  }
+  const idno = asData(row.data).supplierIdno;
+  if (!idno || row.photoKeys.length === 0) return [];
+  return photosForPaperInvoice(idno, row.photoKeys);
 }
 
 /** «Снова спрашивать». */

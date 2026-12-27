@@ -72,6 +72,8 @@ export interface FiscalPick {
   buyerName: string | null;
   buyerIdno: string | null;
   amount: number | null;
+  /** An unlinked bank transfer of the buyer looks like this invoice's payment (`bankPaidHint.ts`). */
+  bankPaid?: { amount: number; day: string } | null;
 }
 
 export interface PurchasePick {
@@ -128,6 +130,8 @@ export interface Reply {
   buttons?: Button[][];
   /** Show the persistent menu keyboard under the input field (only when there are no inline buttons). */
   keyboard?: boolean;
+  /** The entry summary: the handler remembers its message to update the photo count (album photos come one by one). */
+  summary?: boolean;
 }
 
 export interface FlowResult {
@@ -138,6 +142,8 @@ export interface FlowResult {
   submit?: boolean;
   /** `next` is a new entry: the open draft must be cancelled and `next` created (a menu button mid-flow). */
   replaces?: boolean;
+  /** An album photo joined after the summary went out: the summary message is edited to this (new photo count). */
+  editSummary?: Reply;
 }
 
 // ── Texts ───────────────────────────────────────────────────────────────────
@@ -163,9 +169,10 @@ export const TEXT = {
     "Ничего не меняется в сальдо, пока владелец не нажмёт «Верно».",
   ].join("\n"),
   submitted: "Отправлено владельцу на проверку. Сальдо изменится после проверки.",
+  submittedByOwner: "Записано — подтвердите на странице «Из Telegram». Сальдо изменится после «Верно».",
   failed: "Не получилось, попробуйте ещё раз.",
   photoAdded: (n: number) => `📎 Фото добавлено (${n}).`,
-  tooManyPhotos: `Не больше ${PAPER_MAX_PHOTOS} фото — лишние не добавлены.`,
+  tooManyPhotos: `Больше ${PAPER_MAX_PHOTOS} фото не помещается — лишние не сохранены.`,
   badFileType: "Этот файл не подходит: можно фото, jpg, png, webp, heic или pdf.",
   badFileSize: "Файл больше 20 МБ — пришлите поменьше.",
   supplier: "Поставщик? Напишите часть названия или IDNO (13 цифр).",
@@ -180,6 +187,7 @@ export const TEXT = {
   date: "Дата накладной? Нажмите кнопку или напишите, например: 24.12 или 24.12.2026",
   dateBad: "Не понял дату. Напишите, например: 24.12 или 24.12.2026",
   dateFuture: "Дата не может быть позже сегодняшнего дня.",
+  dateFutureNoYear: "Дата в будущем — напишите дату с годом, например: 24.12.2026",
   paid: "Накладная оплачена?",
   photoPaper: "Пришлите фото накладной (можно несколько страниц).",
   photoPurchase: "Пришлите фото чека или накладной.",
@@ -188,6 +196,7 @@ export const TEXT = {
   clientInvoiceNone: (q: string) =>
     `Не нашёл открытую фактуру по «${q}». Напишите другой номер, название фирмы или IDNO.`,
   clientInvoicePick: "Выберите фактуру:",
+  bankPaid: (amount: number, day: string) => `⚠️ похоже, уже оплачена по банку: перевод ${amountShort(amount)} от ${dayShort(day)}`,
   clientInvoiceGone: "Эта фактура уже оплачена или не найдена. Выберите другую.",
   method: "Как заплатил клиент?",
   bon: "Пришлите фото бона фискального. Если бона не было — нажмите «Без бона».",
@@ -452,11 +461,13 @@ export async function ask(entry: FlowEntry, ctx: FlowCtx): Promise<Reply> {
         return {
           text: [TEXT.boughtSummary, "", ...summaryLinesRu(entry.kind, d, ctx.senderName, entry.fileIds.length)].join("\n"),
           buttons: [[{ text: "✅ Отправить", data: "go" }], CANCEL_ROW],
+          summary: true,
         };
       }
       return {
         text: [TEXT.summary, "", ...summaryLinesRu(entry.kind, d, ctx.senderName, entry.fileIds.length)].join("\n"),
         buttons: [[{ text: "✅ Отправить на проверку", data: "go" }], CANCEL_ROW],
+        summary: true,
       };
   }
 }
@@ -570,15 +581,22 @@ async function addFile(entry: FlowEntry, fileId: string, mediaGroupId: string | 
   const sameAlbum = mediaGroupId !== null && entry.data.mediaGroupId === mediaGroupId;
   if (entry.fileIds.includes(fileId)) return { next: entry, replies: [] };
   if (entry.fileIds.length >= PAPER_MAX_PHOTOS) {
-    return { next: entry, replies: sameAlbum ? [] : [{ text: TEXT.tooManyPhotos }] };
+    // An album over the limit: told once per album (its other photos come one by one).
+    if (mediaGroupId === null) return { next: entry, replies: [{ text: TEXT.tooManyPhotos }] };
+    if (entry.data.overflowAlbum === mediaGroupId) return { next: entry, replies: [] };
+    return { next: { ...entry, data: { ...entry.data, overflowAlbum: mediaGroupId } }, replies: [{ text: TEXT.tooManyPhotos }] };
   }
   const data: TgData = { ...entry.data };
   if (mediaGroupId) data.mediaGroupId = mediaGroupId;
   else delete data.mediaGroupId;
   const next: FlowEntry = { ...entry, data, fileIds: [...entry.fileIds, fileId] };
   if (PHOTO_STEPS.has(entry.step)) return advance(next, ctx);
-  // Album photos after the first one join silently (one question per album).
-  if (sameAlbum) return { next, replies: [] };
+  // Album photos after the first one join silently (one question per album); a summary already
+  // sent is updated in place, so it counts every photo.
+  if (sameAlbum) {
+    if (entry.step === "summary") return { next, replies: [], editSummary: await ask(next, ctx) };
+    return { next, replies: [] };
+  }
   return { next, replies: [{ text: TEXT.photoAdded(next.fileIds.length) }, await ask(next, ctx)] };
 }
 
@@ -645,13 +663,19 @@ async function onCallback(entry: FlowEntry, data: string, ctx: FlowCtx): Promise
     if (s !== "c_invoice") return stale();
     const inv = await ctx.lookups.openFiscalInvoice(data.slice(3));
     if (!inv) return { next: entry, replies: [{ text: TEXT.clientInvoiceGone }, await ask(entry, ctx)] };
-    return set({
-      fiscalInvoiceId: inv.id,
-      invoiceNumber: inv.document,
-      buyerName: inv.buyerName ?? undefined,
-      buyerIdno: inv.buyerIdno ?? undefined,
-      amount: inv.amount ?? undefined,
-    });
+    const next: FlowEntry = {
+      ...entry,
+      data: {
+        ...entry.data,
+        fiscalInvoiceId: inv.id,
+        invoiceNumber: inv.document,
+        buyerName: inv.buyerName ?? undefined,
+        buyerIdno: inv.buyerIdno ?? undefined,
+        amount: inv.amount ?? undefined,
+        bankPaidHint: inv.bankPaid ?? undefined,
+      },
+    };
+    return advance(next, ctx, inv.bankPaid ? [{ text: `${inv.document}: ${TEXT.bankPaid(inv.bankPaid.amount, inv.bankPaid.day)}` }] : []);
   }
   if (data === "m:cash" || data === "m:card") {
     if (s !== "c_method") return stale();
@@ -773,7 +797,9 @@ async function onText(entry: FlowEntry, text: string, ctx: FlowCtx): Promise<Flo
     case "p_date":
     case "u_date": {
       const r = parseDayText(text, ctx.now);
-      if (!r.ok) return again(r.error === "future" ? TEXT.dateFuture : TEXT.dateBad);
+      if (!r.ok) {
+        return again(r.error === "future" ? TEXT.dateFuture : r.error === "future_no_year" ? TEXT.dateFutureNoYear : TEXT.dateBad);
+      }
       return set({ issueDate: r.day });
     }
     case "c_invoice": {
@@ -782,11 +808,13 @@ async function onText(entry: FlowEntry, text: string, ctx: FlowCtx): Promise<Flo
       if (found.length === 0) {
         return { next: entry, replies: [{ text: TEXT.clientInvoiceNone(cut(text, 60)), buttons: [CANCEL_ROW] }] };
       }
+      // Invoices that look paid by an unlinked bank transfer: said in the text (a button is too short).
+      const warnings = found.flatMap((f) => (f.bankPaid ? [`${f.document}: ${TEXT.bankPaid(f.bankPaid.amount, f.bankPaid.day)}`] : []));
       return {
         next: entry,
         replies: [
           {
-            text: TEXT.clientInvoicePick,
+            text: [TEXT.clientInvoicePick, ...warnings].join("\n"),
             buttons: [
               ...found.map((f) => [
                 { text: cut(`${f.document} · ${cut(f.buyerName ?? "—", 24)} · ${formatLei(f.amount)}`, 60), data: `fi:${f.id}` },

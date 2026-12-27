@@ -70,6 +70,8 @@ export interface TgData {
   amount?: number;
   method?: "cash" | "card";
   noBon?: boolean;
+  /** client_paid: an unlinked bank transfer of the buyer looked like this invoice's payment when it was picked. */
+  bankPaidHint?: { amount: number; day: string };
 
   paySource?: TgPaySource;
   purchaseInvoiceId?: string;
@@ -81,6 +83,10 @@ export interface TgData {
   senderIsOwner?: boolean;
   /** Telegram album id of the last photo (album photos join silently). */
   mediaGroupId?: string;
+  /** The album already told «Больше 10 фото не помещается» (told once per album). */
+  overflowAlbum?: string;
+  /** Message id of the summary sent in the chat (edited when album photos join after it). */
+  summaryMessageId?: number;
 
   // ── Stage 2 ──
   /** «🛒 Купил» flow (supplier → invoice → how paid → photo); stage-1 purchase drafts lack it. */
@@ -110,6 +116,8 @@ export interface TgData {
   /** invoice_ask: how it was answered. */
   answer?: "note" | "bought" | "not_purchase" | "always_transfer";
   answeredByName?: string;
+  /** invoice_ask «Больше не спрашивать?»: what was answered (a second press gets «Уже ответили»). */
+  muteAnswer?: "mute" | "keep";
 
   // ── «Верно» results ──
   /** purchase_paid «Нужно перечисление» on an invoice already in a maib payment order: no mark was put. */
@@ -153,6 +161,16 @@ export interface TgCardCandidates {
   /** Already fully linked to payments (e.g. the auto-match did it): «Верно» only closes the entry. */
   alreadyPaid: boolean;
   candidates: TgCardCandidate[];
+  /** A paper invoice paid by card: «Верно» enters it unpaid and links it to the chosen rows. */
+  paper?: boolean;
+}
+
+/** «processing» older than this = the «Верно» was cut off (crash, timeout): pending again. */
+export const PROCESSING_STALE_MS = 5 * 60 * 1000;
+
+/** A «processing» entry whose «Верно» was cut off (no change for {@link PROCESSING_STALE_MS}). */
+export function isStaleProcessing(row: { status: string; updatedAt: Date }, now: Date = new Date()): boolean {
+  return row.status === "processing" && now.getTime() - row.updatedAt.getTime() > PROCESSING_STALE_MS;
 }
 
 /** Telegram group / supergroup ids are negative; private chat ids are the user's (positive) id. */
@@ -232,6 +250,7 @@ export function summaryLinesRu(kind: TgKind | null, d: TgData, senderName: strin
     out.push(`Сумма: ${formatLei(d.amount)}`);
     out.push(`Оплата: ${d.method === "card" ? "картой" : d.method === "cash" ? "наличными" : "—"}`);
     out.push(`Бон фискальный: ${d.noBon ? "без бона" : "есть фото"}`);
+    if (d.bankPaidHint) out.push(`⚠️ Похоже, уже оплачена по банку: перевод ${formatLei(d.bankPaidHint.amount)} от ${dayRu(d.bankPaidHint.day)}`);
   } else if ((kind === "purchase_paid" && d.bought) || kind === "purchase_note") {
     // «🛒 Купил»: no number / sum / date questions — the invoice comes later (or was picked).
     out.push(`Поставщик: ${d.supplierName ?? "—"}${d.supplierIdno ? ` (IDNO ${d.supplierIdno})` : ""}`);
@@ -290,6 +309,21 @@ export interface TgEntryDto {
   rejectReason: string | null;
   /** Pending purchase of an invoice that a maib payment order is paying meanwhile. */
   paymentOrder?: { documentNumber: string; status: string } | null;
+  /** A «processing» left by a cut-off «Верно» (> 5 min): shown as pending with «прошлое подтверждение оборвалось». */
+  staleProcessing?: boolean;
+  /** «Клиент заплатил»: an unlinked bank transfer of the buyer looks like it paid this invoice already. */
+  bankPaid?: { amount: number; day: string } | null;
+}
+
+/** A new invoice the bot will ask about on a next run. */
+export interface TgWaitingAsk {
+  id: string;
+  supplierIdno: string;
+  supplierName: string | null;
+  document: string;
+  amount: number | null;
+  /** YYYY-MM-DD. */
+  issueDate: string | null;
 }
 
 export interface TgBotUser {
@@ -306,6 +340,8 @@ export interface TgBotStatus {
   groupChatId: string | null;
   /** Where «Подключить бота» points the webhook. */
   webhookUrl: string;
+  /** The group became a supergroup: its new id (put it into TELEGRAM_BOOK_CHAT_ID and redeploy). */
+  groupMigratedTo?: string | null;
 }
 
 export interface TgMuteDto {
@@ -326,6 +362,8 @@ export interface TgListResponse {
   asks: TgEntryDto[];
   /** «Не спрашивать про поставщиков». */
   mutes: TgMuteDto[];
+  /** «Ждут вопроса»: new invoices the bot has not asked about yet (cap of 10 per run), first 20 + the count. */
+  asksWaiting?: { total: number; invoices: TgWaitingAsk[] };
   /** Super admin only. */
   status?: TgBotStatus;
 }

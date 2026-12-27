@@ -394,6 +394,8 @@ export function PaperInvoiceDialog(props: {
   supplier?: PaperSupplier | null;
   /** Edit this row; absent = create. */
   invoice?: PaperInvoiceDto | null;
+  /** Create: photos already in storage (`paper-invoices/<idno>/…`, e.g. from a «Купил» note). */
+  initialPhotoKeys?: string[];
   onClose: () => void;
   onSaved: (invoice: PaperInvoiceDto) => void;
 }) {
@@ -403,11 +405,13 @@ export function PaperInvoiceDialog(props: {
 function PaperInvoiceDialogBody({
   supplier: fixedSupplier,
   invoice,
+  initialPhotoKeys,
   onClose,
   onSaved,
 }: {
   supplier?: PaperSupplier | null;
   invoice?: PaperInvoiceDto | null;
+  initialPhotoKeys?: string[];
   onClose: () => void;
   onSaved: (invoice: PaperInvoiceDto) => void;
 }) {
@@ -424,7 +428,9 @@ function PaperInvoiceDialogBody({
   const [vatMode, setVatMode] = useState<PaperVatMode>(invoice?.vatMode ?? "20");
   const [vatTyped, setVatTyped] = useState(invoice?.vatMode === "amount" && invoice.vatAmount != null ? invoice.vatAmount.toFixed(2) : "");
   const [note, setNote] = useState(invoice?.note ?? "");
-  const [photos, setPhotos] = useState<Photo[]>(() => (invoice?.photoKeys ?? []).map((k) => ({ key: k, name: k.split("/").pop() ?? k })));
+  const [photos, setPhotos] = useState<Photo[]>(() =>
+    (invoice?.photoKeys ?? initialPhotoKeys ?? []).map((k) => ({ key: k, name: k.split("/").pop() ?? k })),
+  );
   const [uploading, setUploading] = useState(0);
   const [payment, setPayment] = useState<PaperPaymentMode>(invoice?.paymentMode ?? "unpaid");
   const [cashSource, setCashSource] = useState<CashSource>(
@@ -819,6 +825,7 @@ export function AddPaperInvoiceButton({
   disabledTitle,
   className,
   size = "sm",
+  preparePhotos,
 }: {
   supplier?: PaperSupplier | null;
   onSaved: (invoice: PaperInvoiceDto) => void;
@@ -826,9 +833,26 @@ export function AddPaperInvoiceButton({
   disabledTitle?: string;
   className?: string;
   size?: "sm" | "default";
+  /** Photos to start the form with (e.g. a «Купил» note's), fetched when the button is pressed. */
+  preparePhotos?: () => Promise<string[]>;
 }) {
   const [open, setOpen] = useState(false);
+  const [preparing, setPreparing] = useState(false);
+  const [initialPhotoKeys, setInitialPhotoKeys] = useState<string[] | undefined>(undefined);
   const { L } = usePaperLabels();
+  async function start() {
+    if (!preparePhotos) return setOpen(true);
+    setPreparing(true);
+    try {
+      setInitialPhotoKeys(await preparePhotos());
+    } catch {
+      // The form still opens: the photos can be added by hand.
+      setInitialPhotoKeys(undefined);
+    } finally {
+      setPreparing(false);
+    }
+    setOpen(true);
+  }
   return (
     <>
       <Button
@@ -836,16 +860,17 @@ export function AddPaperInvoiceButton({
         size={size}
         variant="outline"
         className={cn("h-10 gap-1.5 md:h-9", className)}
-        disabled={disabled}
+        disabled={disabled || preparing}
         title={disabled ? disabledTitle : L.add.title}
-        onClick={() => setOpen(true)}
+        onClick={() => void start()}
       >
-        <Plus className="h-4 w-4" aria-hidden />
+        {preparing ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Plus className="h-4 w-4" aria-hidden />}
         {L.add.label}
       </Button>
       <PaperInvoiceDialog
         open={open}
         supplier={supplier ?? null}
+        initialPhotoKeys={initialPhotoKeys}
         onClose={() => setOpen(false)}
         onSaved={(inv) => {
           setOpen(false);

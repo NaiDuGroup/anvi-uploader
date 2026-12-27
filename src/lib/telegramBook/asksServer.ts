@@ -12,7 +12,7 @@ import { dayKeyOf } from "@/lib/shop/report/period";
 import { bookAdminOrigin, bookBotToken } from "./config";
 import { createBookClient } from "./client";
 import { ACTIVE_ORDER_STATUSES } from "@/lib/bookkeeping/supplierPayments";
-import { runInvoiceAsks, type AskNote, type AskRepo, type AskRow, type AskRunResult, type ClosedDraft } from "./asks";
+import { runInvoiceAsks, type AskInvoice, type AskNote, type AskRepo, type AskRow, type AskRunResult, type ClosedDraft } from "./asks";
 import { isTgPaySource, type TgData } from "./types";
 
 const SETTINGS_ID = "default";
@@ -269,6 +269,16 @@ export const prismaAskRepo: AskRepo = {
     });
   },
 };
+
+/**
+ * «Ждут вопроса» on the admin page: invoices the bot will ask about on its next runs (the same
+ * selection as the run, read-only; nothing before the feature start). Up to `limit` + the count.
+ */
+export async function loadWaitingAskInvoices(limit = 20): Promise<{ total: number; invoices: AskInvoice[] }> {
+  const row = await prisma.accountingSettings.findUnique({ where: { id: SETTINGS_ID }, select: { telegramAsksSince: true } });
+  if (!row?.telegramAsksSince) return { total: 0, invoices: [] };
+  return prismaAskRepo.candidateInvoices(row.telegramAsksSince, limit);
+}
 
 /**
  * Hook of the nightly purchases job: asks in the staff group about the invoices it just saved.

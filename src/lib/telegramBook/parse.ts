@@ -48,7 +48,11 @@ export function parseAmountText(raw: string): number | null {
   return Math.round(n * 100) / 100;
 }
 
-export type DayParse = { ok: true; day: string } | { ok: false; error: "invalid" | "future" };
+/** `future_no_year`: «28.12» typed on 27.12 — a day ahead without a year (ask for the year). */
+export type DayParse = { ok: true; day: string } | { ok: false; error: "invalid" | "future" | "future_no_year" };
+
+/** «30.12» without a year typed in the first days of January means last December. */
+export const LAST_YEAR_JANUARY_DAYS = 15;
 
 /** YYYY-MM-DD of `day` minus `n` days. */
 export function shiftDay(day: string, n: number): string {
@@ -58,8 +62,9 @@ export function shiftDay(day: string, n: number): string {
 
 /**
  * «сегодня», «вчера», «26.12», «26.12.26», «26.12.2026», «26/12/2026», «2026-12-26» → YYYY-MM-DD
- * (Chișinău calendar). A day after today → «future». Without a year: this year, or last year
- * when that day is still ahead («30.12» typed on 2 January).
+ * (Chișinău calendar). A day after today → «future». Without a year: this year; a day still ahead
+ * → «future_no_year» (the bot asks for the year) — except a December day typed in the first
+ * {@link LAST_YEAR_JANUARY_DAYS} days of January, which is last year («30.12» typed on 2 January).
  */
 export function parseDayText(raw: string, now: Date = new Date()): DayParse {
   const s = (raw ?? "").toLowerCase().trim();
@@ -93,6 +98,9 @@ export function parseDayText(raw: string, now: Date = new Date()): DayParse {
   let day = key(y);
   if (!parseDay(day)) return { ok: false, error: "invalid" };
   if (!yearGiven && isFutureDay(day, now)) {
+    const todayMonth = Number(today.slice(5, 7));
+    const todayDay = Number(today.slice(8, 10));
+    if (!(todayMonth === 1 && todayDay <= LAST_YEAR_JANUARY_DAYS && m === 12)) return { ok: false, error: "future_no_year" };
     day = key(y - 1);
     if (!parseDay(day)) return { ok: false, error: "invalid" };
   }

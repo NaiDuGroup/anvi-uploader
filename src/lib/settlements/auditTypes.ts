@@ -79,6 +79,8 @@ export const AUDIT_ACTIONS = [
   /** «Из Telegram» (stage 2): a «Купил» note / a bot question closed on the admin page; a supplier asked about again. */
   "telegram_cancel",
   "telegram_unmute",
+  /** The staff Telegram group became a supergroup (its id changed: TELEGRAM_BOOK_CHAT_ID must be updated). */
+  "telegram_group_migrated",
   /** After a real bank import: payments from clients who owed us, told in Telegram (one entry per run). */
   "debtor_paid_notice",
 ] as const;

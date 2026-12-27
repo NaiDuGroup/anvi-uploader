@@ -9,7 +9,8 @@ export interface TelegramBookLabels {
   pendingEmpty: string;
   checkedTitle: string;
   checkedEmpty: string;
-  kinds: Record<TgKind | "none", string>;
+  /** `bought`: a purchase entered with «🛒 Купил» (kind purchase_paid, data.bought). */
+  kinds: Record<TgKind | "none" | "bought", string>;
   from: (name: string, when: string) => string;
   statusConfirmed: (name: string | null, when: string) => string;
   statusRejected: (name: string | null, when: string) => string;
@@ -86,6 +87,8 @@ export interface TelegramBookLabels {
     privacyHint: string;
     groupStepsTitle: string;
     groupSteps: string[];
+    /** The group became a supergroup: its new id. */
+    groupMigrated: (id: string) => string;
   };
   todayLine: (n: number) => string;
   /** Stage 2: «🛒 Купил» notes, bot questions, muted suppliers, «Нужно перечисление». */
@@ -116,6 +119,14 @@ export interface TelegramBookLabels {
     confirmedBy: (name: string) => string;
     fromAsk: string;
     noPhoto: string;
+    /** «Ждут вопроса»: new invoices the bot has not asked about yet. */
+    asksWaiting: (n: number) => string;
+    asksWaitingHint: string;
+    asksWaitingMore: (n: number) => string;
+    /** A «Верно» cut off midway (processing > 5 min): shown as pending again. */
+    staleProcessing: string;
+    /** A paper invoice entered by an earlier «Верно» that did not finish. */
+    paperEntered: string;
   };
   /** maib payment orders + «Карта фирмы» linked to the card debit of the statement. */
   pay: {
@@ -141,6 +152,10 @@ export interface TelegramBookLabels {
     cardWithoutConfirm: string;
     cardLinked: (day: string, amount: string, merchant: string, cardAmount: string) => string;
     cardMarkedWithout: string;
+    /** Paper invoice paid by card: what «Связать и подтвердить» does. */
+    cardPaperNote: string;
+    /** «Клиент заплатил»: an unlinked transfer of the buyer looks like this invoice's payment. */
+    bankPaid: (amount: string, day: string) => string;
   };
 }
 
@@ -156,6 +171,7 @@ const RU: TelegramBookLabels = {
     client_paid: "Клиент заплатил",
     purchase_paid: "Мы оплатили покупку",
     purchase_note: "Купил — ждёт фактуру",
+    bought: "Купил",
     invoice_ask: "Вопрос бота",
     none: "Запись",
   },
@@ -254,6 +270,7 @@ const RU: TelegramBookLabels = {
       "Впишите этот id в Vercel → TELEGRAM_BOOK_CHAT_ID (с минусом) и сделайте Redeploy. «Подключить бота» нажимать заново не нужно.",
       "В группе: фото или файл начинает запись этого человека; текст бот берёт, только когда сам спросил (поставщик, сумма, номер, дата); кнопки нажимает только тот, чья запись. Кнопки внизу чата («🛒 Купил», «📄 Накладная», «💵 Клиент заплатил», «📋 Должники», «❌ Отмена») — для всех троих; если у кого-то их нет — нажмите здесь «Обновить меню бота» или напишите /menu.",
     ],
+    groupMigrated: (id) => `Группа сменила номер на ${id} — впишите его в TELEGRAM_BOOK_CHAT_ID и сделайте Redeploy`,
   },
   todayLine: (n) => `Из Telegram на проверке: ${n}`,
   s2: {
@@ -283,6 +300,11 @@ const RU: TelegramBookLabels = {
     confirmedBy: (name) => `Подтвердил в группе: ${name}`,
     fromAsk: "Ответ на вопрос бота о новой фактуре",
     noPhoto: "без фото",
+    asksWaiting: (n) => `Ждут вопроса: ${n}`,
+    asksWaitingHint: "Новые фактуры, про которые бот ещё не спросил (не больше 10 вопросов за раз) — спросит при следующих запусках.",
+    asksWaitingMore: (n) => `и ещё ${n}`,
+    staleProcessing: "Прошлое подтверждение оборвалось — проверьте и нажмите «Верно» ещё раз (накладная не задвоится).",
+    paperEntered: "Накладная уже внесена прошлым «Верно» — повторное «Верно» её не продублирует",
   },
   pay: {
     inOrderTransfer: (doc) => `Фактура уже в платёжке maib № ${doc}. «Верно» не поставит метку «Попросили перечислить» — запись закроется с пометкой «уже в платёжке».`,
@@ -310,6 +332,8 @@ const RU: TelegramBookLabels = {
     cardWithoutConfirm: "Всё равно отметить",
     cardLinked: (day, amount, merchant, cardAmount) => `Связано со списанием по карте: ${day} · ${amount} из ${cardAmount} · ${merchant}`,
     cardMarkedWithout: "Отмечено без выписки («Оплачено картой фирмы»)",
+    cardPaperNote: "Бумажная накладная будет внесена неоплаченной и связана с выбранным списанием — оплата посчитается один раз.",
+    bankPaid: (amount, day) => `⚠️ Похоже, уже оплачена по банку: перевод ${amount} от ${day} — проверьте перед «Верно»`,
   },
 };
 
@@ -325,6 +349,7 @@ const RO: TelegramBookLabels = {
     client_paid: "Clientul a plătit",
     purchase_paid: "Am plătit o achiziție",
     purchase_note: "Am cumpărat — așteaptă factura",
+    bought: "Am cumpărat",
     invoice_ask: "Întrebarea botului",
     none: "Înregistrare",
   },
@@ -423,6 +448,7 @@ const RO: TelegramBookLabels = {
       "Puneți acest id în Vercel → TELEGRAM_BOOK_CHAT_ID (cu minus) și faceți Redeploy. Nu e nevoie să apăsați din nou «Conectează botul».",
       "În grup: o fotografie sau un fișier începe înregistrarea acelei persoane; textul e luat doar când botul l-a cerut; butoanele le apasă doar cel a cărui e înregistrarea. Butoanele de sub chat («🛒 Купил», «📄 Накладная», «💵 Клиент заплатил», «📋 Должники», «❌ Отмена») sunt pentru toți trei; dacă cineva nu le vede — apăsați aici «Actualizează meniul botului» sau scrieți /menu.",
     ],
+    groupMigrated: (id) => `Grupul și-a schimbat id-ul în ${id} — puneți-l în TELEGRAM_BOOK_CHAT_ID și faceți Redeploy`,
   },
   todayLine: (n) => `Din Telegram de verificat: ${n}`,
   s2: {
@@ -452,6 +478,11 @@ const RO: TelegramBookLabels = {
     confirmedBy: (name) => `Confirmat în grup: ${name}`,
     fromAsk: "Răspuns la întrebarea botului despre o factură nouă",
     noPhoto: "fără poză",
+    asksWaiting: (n) => `Așteaptă întrebarea: ${n}`,
+    asksWaitingHint: "Facturi noi despre care botul încă n-a întrebat (cel mult 10 întrebări o dată) — va întreba la rulările următoare.",
+    asksWaitingMore: (n) => `și încă ${n}`,
+    staleProcessing: "Confirmarea anterioară s-a întrerupt — verificați și apăsați din nou «Corect» (factura nu se dublează).",
+    paperEntered: "Factura a fost deja introdusă de «Corect» anterior — un nou «Corect» n-o dublează",
   },
   pay: {
     inOrderTransfer: (doc) => `Factura e deja în ordinul de plată maib nr. ${doc}. «Corect» nu pune marcajul «Cerut transfer» — înregistrarea se închide cu nota «deja în ordin».`,
@@ -479,6 +510,8 @@ const RO: TelegramBookLabels = {
     cardWithoutConfirm: "Marchează oricum",
     cardLinked: (day, amount, merchant, cardAmount) => `Legat de plata cu cardul: ${day} · ${amount} din ${cardAmount} · ${merchant}`,
     cardMarkedWithout: "Marcat fără extras («Plătit cu cardul firmei»)",
+    cardPaperNote: "Factura pe hârtie va fi introdusă neplătită și legată de plata cu cardul aleasă — plata se numără o singură dată.",
+    bankPaid: (amount, day) => `⚠️ Pare deja plătită prin bancă: transfer ${amount} din ${day} — verificați înainte de «Corect»`,
   },
 };
 
@@ -494,6 +527,7 @@ const EN: TelegramBookLabels = {
     client_paid: "Client paid",
     purchase_paid: "We paid a purchase",
     purchase_note: "Bought — waiting for the invoice",
+    bought: "Bought",
     invoice_ask: "Bot question",
     none: "Entry",
   },
@@ -592,6 +626,7 @@ const EN: TelegramBookLabels = {
       "Put that id into Vercel → TELEGRAM_BOOK_CHAT_ID (with the minus) and redeploy. No need to press «Connect the bot» again.",
       "In the group: a photo or file starts that person's entry; text is taken only when the bot asked for it; only the entry's author can press its buttons. The buttons under the chat («🛒 Купил», «📄 Накладная», «💵 Клиент заплатил», «📋 Должники», «❌ Отмена») are shared by all three; if someone does not see them — press «Update the bot menu» here or send /menu.",
     ],
+    groupMigrated: (id) => `The group changed its id to ${id} — put it into TELEGRAM_BOOK_CHAT_ID and redeploy`,
   },
   todayLine: (n) => `From Telegram to check: ${n}`,
   s2: {
@@ -621,6 +656,11 @@ const EN: TelegramBookLabels = {
     confirmedBy: (name) => `Confirmed in the group: ${name}`,
     fromAsk: "Answer to the bot's question about a new invoice",
     noPhoto: "no photo",
+    asksWaiting: (n) => `Waiting to be asked: ${n}`,
+    asksWaitingHint: "New invoices the bot has not asked about yet (at most 10 questions at a time) — it asks on the next runs.",
+    asksWaitingMore: (n) => `and ${n} more`,
+    staleProcessing: "The previous confirmation was cut off — check and press «Correct» again (the invoice will not be entered twice).",
+    paperEntered: "The invoice was already entered by an earlier «Correct» — pressing it again does not duplicate it",
   },
   pay: {
     inOrderTransfer: (doc) => `The invoice is already in maib payment order no. ${doc}. «Correct» puts no «Transfer requested» mark — the entry closes noted «already in an order».`,
@@ -648,6 +688,8 @@ const EN: TelegramBookLabels = {
     cardWithoutConfirm: "Mark anyway",
     cardLinked: (day, amount, merchant, cardAmount) => `Linked to the card debit: ${day} · ${amount} of ${cardAmount} · ${merchant}`,
     cardMarkedWithout: "Marked without the statement («Paid by company card»)",
+    cardPaperNote: "The paper invoice will be entered unpaid and linked to the chosen card debit — the payment counts once.",
+    bankPaid: (amount, day) => `⚠️ Looks already paid by bank: transfer ${amount} of ${day} — check before «Correct»`,
   },
 };
 

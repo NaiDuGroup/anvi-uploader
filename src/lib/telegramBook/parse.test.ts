@@ -42,9 +42,22 @@ describe("parseDayText", () => {
     expect(parseDayText("2026-12-01", now)).toEqual({ ok: true, day: "2026-12-01" });
   });
 
-  it("no year and still ahead → last year", () => {
+  it("no year, December typed in the first 15 days of January → last year", () => {
     const jan2 = new Date("2027-01-02T10:00:00.000Z");
     expect(parseDayText("30.12", jan2)).toEqual({ ok: true, day: "2026-12-30" });
+    const jan15 = new Date("2027-01-15T10:00:00.000Z");
+    expect(parseDayText("1.12", jan15)).toEqual({ ok: true, day: "2026-12-01" });
+  });
+
+  it("no year and still ahead otherwise → ask for the year (QA: «28.12» typed on 27.12)", () => {
+    const dec27 = new Date("2026-12-27T10:00:00.000Z");
+    expect(parseDayText("28.12", dec27)).toEqual({ ok: false, error: "future_no_year" });
+    expect(parseDayText("27.12", dec27)).toEqual({ ok: true, day: "2026-12-27" });
+    const jan16 = new Date("2027-01-16T10:00:00.000Z");
+    expect(parseDayText("30.12", jan16)).toEqual({ ok: false, error: "future_no_year" });
+    const jan2 = new Date("2027-01-02T10:00:00.000Z");
+    // Not December: no last-year guess.
+    expect(parseDayText("20.11", jan2)).toEqual({ ok: false, error: "future_no_year" });
   });
 
   it("future and invalid days are refused", () => {

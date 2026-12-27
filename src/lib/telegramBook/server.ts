@@ -13,7 +13,9 @@ import { dayKeyOf } from "@/lib/shop/report/period";
 import type { FiscalPick, FlowEntry, FlowLookups, PurchasePick, Step } from "./flow";
 import type { BookRepo, PhotoTarget, StoredEntry } from "./handler";
 import { activeOrdersOf } from "./paymentOrders";
-import { isTgKind, TG_STATUSES, type TgData, type TgEntryDto, type TgMuteDto, type TgMuteMode, type TgStatus } from "./types";
+import { loadBankPaidHints } from "./bankPaidHint";
+import { loadWaitingAskInvoices } from "./asksServer";
+import { isStaleProcessing, isTgKind, TG_STATUSES, type TgData, type TgEntryDto, type TgMuteDto, type TgMuteMode, type TgStatus, type TgWaitingAsk } from "./types";
 
 const num = (d: Prisma.Decimal | null | undefined): number | null => (d == null ? null : Number(d));
 
@@ -103,6 +105,7 @@ const FISCAL_SELECT = {
   buyerName: true,
   buyerIdno: true,
   totalAmount: true,
+  issueDate: true,
 } satisfies Prisma.FiscalInvoiceSelect;
 
 function fiscalPick(r: Prisma.FiscalInvoiceGetPayload<{ select: typeof FISCAL_SELECT }>): FiscalPick {
@@ -113,6 +116,17 @@ function fiscalPick(r: Prisma.FiscalInvoiceGetPayload<{ select: typeof FISCAL_SE
     buyerIdno: r.buyerIdno,
     amount: num(r.totalAmount),
   };
+}
+
+/** Picks + «похоже, уже оплачена по банку» (an unlinked transfer of the buyer, `bankPaidHint.ts`). */
+async function withBankHints(rows: Array<Prisma.FiscalInvoiceGetPayload<{ select: typeof FISCAL_SELECT }>>): Promise<FiscalPick[]> {
+  const hints = await loadBankPaidHints(
+    rows.map((r) => ({ id: r.id, buyerIdno: r.buyerIdno, amount: num(r.totalAmount), issueDate: r.issueDate ? dayKeyOf(r.issueDate) : null })),
+  );
+  return rows.map((r) => {
+    const h = hints.get(r.id);
+    return { ...fiscalPick(r), ...(h ? { bankPaid: { amount: h.amount, day: h.day } } : {}) };
+  });
 }
 
 /** Number fragment («EBN000123», «000123», «123»), buyer name or IDNO → search condition. */
@@ -214,12 +228,12 @@ export const prismaBookLookups: FlowLookups = {
       select: FISCAL_SELECT,
       take: 6,
     });
-    return rows.map(fiscalPick);
+    return withBankHints(rows);
   },
   async openFiscalInvoice(id) {
     if (!UUID_RE.test(id)) return null;
     const row = await prisma.fiscalInvoice.findFirst({ where: { id, ...openFiscalInvoiceWhere() }, select: FISCAL_SELECT });
-    return row ? fiscalPick(row) : null;
+    return row ? (await withBankHints([row]))[0]! : null;
   },
   async openPurchaseInvoices(idno) {
     const rows = await prisma.purchaseInvoice.findMany({
@@ -269,14 +283,19 @@ export async function storeBookPhoto(
 
 const asStatus = (s: string): TgStatus => ((TG_STATUSES as readonly string[]).includes(s) ? (s as TgStatus) : "pending");
 
-export function toEntryDto(r: EntryRow): TgEntryDto {
+export function toEntryDto(r: EntryRow, now: Date = new Date()): TgEntryDto {
   const data = asData(r.data);
+  // A «Верно» cut off midway (crash): the owner may press it again (the paper invoice is reused).
+  const stale = isStaleProcessing(r, now);
   // Internal conversation fields stay on the server.
   delete data.mediaGroupId;
+  delete data.overflowAlbum;
+  delete data.summaryMessageId;
   return {
     id: r.id,
     kind: isTgKind(r.kind) ? r.kind : null,
-    status: asStatus(r.status),
+    status: stale ? "pending" : asStatus(r.status),
+    ...(stale ? { staleProcessing: true } : {}),
     senderName: r.senderName,
     telegramUserId: r.telegramUserId,
     createdAt: r.createdAt.toISOString(),
@@ -311,8 +330,9 @@ export async function listBookEntries(): Promise<{
   waiting: TgEntryDto[];
   asks: TgEntryDto[];
   mutes: TgMuteDto[];
+  asksWaiting: { total: number; invoices: TgWaitingAsk[] };
 }> {
-  const [pending, checked, waiting, asks, mutes] = await Promise.all([
+  const [pending, checked, waiting, asks, mutes, asksWaiting] = await Promise.all([
     prisma.telegramBookEntry.findMany({
       where: { status: { in: ["pending", "processing"] } },
       orderBy: { submittedAt: "asc" },
@@ -334,9 +354,13 @@ export async function listBookEntries(): Promise<{
       take: 20,
     }),
     prisma.telegramBookSupplierMute.findMany({ orderBy: { createdAt: "desc" } }),
+    loadWaitingAskInvoices(20).catch((error) => {
+      console.error("[telegram-book] waiting questions not loaded:", error);
+      return { total: 0, invoices: [] as TgWaitingAsk[] };
+    }),
   ]);
   // Pending purchases of invoices a maib payment order is paying meanwhile: the card says so before «Верно».
-  const pendingDtos = pending.map(toEntryDto);
+  const pendingDtos = pending.map((r) => toEntryDto(r));
   const invoiceIds = pendingDtos.flatMap((e) =>
     e.kind === "purchase_paid" && !e.data.noInvoice && e.data.purchaseInvoiceId ? [e.data.purchaseInvoiceId] : [],
   );
@@ -345,12 +369,28 @@ export async function listBookEntries(): Promise<{
     const o = e.kind === "purchase_paid" && e.data.purchaseInvoiceId ? orders.get(e.data.purchaseInvoiceId) : undefined;
     if (o) e.paymentOrder = o;
   }
+  // «Клиент заплатил» on an invoice an unlinked bank transfer seems to pay: the card warns before «Верно».
+  const clientPaid = pendingDtos.filter((e) => e.kind === "client_paid" && e.data.fiscalInvoiceId);
+  if (clientPaid.length > 0) {
+    const fiscal = await prisma.fiscalInvoice.findMany({
+      where: { id: { in: clientPaid.map((e) => e.data.fiscalInvoiceId!) } },
+      select: { id: true, buyerIdno: true, totalAmount: true, issueDate: true },
+    });
+    const hints = await loadBankPaidHints(
+      fiscal.map((f) => ({ id: f.id, buyerIdno: f.buyerIdno, amount: num(f.totalAmount), issueDate: f.issueDate ? dayKeyOf(f.issueDate) : null })),
+    );
+    for (const e of clientPaid) {
+      const h = hints.get(e.data.fiscalInvoiceId!);
+      if (h) e.bankPaid = { amount: h.amount, day: h.day };
+    }
+  }
   return {
     pending: pendingDtos,
-    checked: checked.map(toEntryDto),
-    waiting: waiting.map(toEntryDto),
-    asks: asks.map(toEntryDto),
+    checked: checked.map((r) => toEntryDto(r)),
+    waiting: waiting.map((r) => toEntryDto(r)),
+    asks: asks.map((r) => toEntryDto(r)),
     mutes: mutes.map(toMuteDto),
+    asksWaiting,
   };
 }
 

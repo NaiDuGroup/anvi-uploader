@@ -1,6 +1,19 @@
 import { prisma } from "@/lib/prisma";
 import { parseInvoiceXml } from "@/lib/efactura/parseInvoiceXml";
 import { purchaseReceiptFromXml } from "./syncPurchaseInvoices";
+import { PAPER_CARD_RECEIPT_REF } from "./paperInvoiceCore";
+
+/**
+ * Card / receipt marks put by the bookkeeping bot or a paper invoice («Оплачено картой фирмы
+ * (Telegram, …)», the paper card ref): set by people, not read from the XML — a re-read never clears them.
+ */
+export function isManualReceiptMark(ref: string | null | undefined): boolean {
+  return !!ref && (ref.includes("Telegram") || ref === PAPER_CARD_RECEIPT_REF);
+}
+
+const NOT_MANUAL_MARK = {
+  NOT: [{ receiptRef: { contains: "Telegram" } }, { receiptRef: PAPER_CARD_RECEIPT_REF }],
+};
 
 export interface ReprocessReceiptsResult {
   processed: number;
@@ -26,6 +39,7 @@ export const RECEIPT_RESET_LIMIT = 10_000;
  * to RECEIPT_RESET_LIMIT already-checked rows with stored XML, so the same
  * walk re-parses them: B/f found → refreshed, no longer a receipt → cleared.
  * Purchase side only — sales (fiscal_invoices) are never touched here.
+ * Marks put by the bot / a paper invoice ({@link isManualReceiptMark}) are never reset or cleared.
  */
 export async function reprocessPurchaseReceipts(options: {
   maxRows?: number;
@@ -42,7 +56,7 @@ export async function reprocessPurchaseReceipts(options: {
 
   if (options.reset) {
     const ids = await prisma.purchaseInvoice.findMany({
-      where: { rawXml: { not: null }, receiptCheckedAt: { not: null } },
+      where: { rawXml: { not: null }, receiptCheckedAt: { not: null }, OR: [{ receiptRef: null }, NOT_MANUAL_MARK] },
       orderBy: { id: "asc" },
       take: RECEIPT_RESET_LIMIT,
       select: { id: true },
@@ -61,10 +75,16 @@ export async function reprocessPurchaseReceipts(options: {
       where: { rawXml: { not: null }, receiptCheckedAt: null },
       orderBy: { id: "asc" },
       take: Math.min(chunk, maxRows - processed),
-      select: { id: true, rawXml: true, issueDate: true },
+      select: { id: true, rawXml: true, issueDate: true, receiptRef: true },
     });
     if (rows.length === 0) break;
     for (const row of rows) {
+      if (isManualReceiptMark(row.receiptRef)) {
+        // A bot / paper card mark: only noted as checked, the mark stays.
+        await prisma.purchaseInvoice.update({ where: { id: row.id }, data: { receiptCheckedAt: new Date() } });
+        processed += 1;
+        continue;
+      }
       let data;
       try {
         data = purchaseReceiptFromXml(parseInvoiceXml(row.rawXml!), row.issueDate);

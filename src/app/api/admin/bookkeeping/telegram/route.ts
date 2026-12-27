@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireBookkeepingReader } from "@/lib/settlements/guard";
 import { isSuperAdmin } from "@/lib/roles";
 import { bookBotStatus } from "@/lib/telegramBook/config";
+import { pendingGroupMigration } from "@/lib/telegramBook/groupMigration";
 import { countPendingBookEntries, listBookEntries } from "@/lib/telegramBook/server";
 import type { TgListResponse } from "@/lib/telegramBook/types";
 
@@ -19,9 +20,17 @@ export async function GET(request: NextRequest) {
     if (request.nextUrl.searchParams.get("count") === "1") {
       return NextResponse.json({ pendingCount: await countPendingBookEntries() });
     }
-    const { pending, checked, waiting, asks, mutes } = await listBookEntries();
-    const body: TgListResponse = { pending, checked, pendingCount: pending.length, waiting, asks, mutes };
-    if (isSuperAdmin(g.user.role)) body.status = bookBotStatus();
+    const { pending, checked, waiting, asks, mutes, asksWaiting } = await listBookEntries();
+    const body: TgListResponse = { pending, checked, pendingCount: pending.length, waiting, asks, mutes, asksWaiting };
+    if (isSuperAdmin(g.user.role)) {
+      body.status = {
+        ...bookBotStatus(),
+        groupMigratedTo: await pendingGroupMigration().catch((error) => {
+          console.error("[telegram-book] group migration not read:", error);
+          return null;
+        }),
+      };
+    }
     return NextResponse.json(body);
   } catch (error) {
     console.error("GET /api/admin/bookkeeping/telegram:", error);

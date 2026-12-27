@@ -68,7 +68,7 @@ vi.mock("@/lib/settlements/supplierMatchLoad", () => {
   return { manualSupplierAllocate: cards.manual, syncStaleSupplierAllocations: cards.sync, SupplierMatchError };
 });
 
-import { cardWindow, linkCardDebits, loadCardCandidates, pickCardCandidates } from "./cardLink";
+import { cardWindow, isPaperCardEntry, linkCardDebits, loadCardCandidates, loadEntryCardCandidates, pickCardCandidates } from "./cardLink";
 
 const OWNER = { id: "u-owner", name: "Анатолий" };
 
@@ -102,6 +102,50 @@ beforeEach(() => {
   cards.manual.mockImplementation(async (input: { bankTransactionId: string; allocations: Array<{ amount: number }> }) => {
     db.state.allocated.set(input.bankTransactionId, input.allocations[0]!.amount);
     return { done: 1, skipped: 0 };
+  });
+});
+
+describe("paper invoices paid by the firm card (QA: card-paid paper invoices counted twice)", () => {
+  const paper = { supplierIdno: IDNO, supplierName: "PRINT SUPPLY SRL", number: "AAX0546002", issueDate: "2026-12-20", totalAmount: 450, payment: "card" as const };
+
+  it("which entries need the picker", () => {
+    expect(isPaperCardEntry("paper_invoice", paper)).toBe(true);
+    expect(isPaperCardEntry("paper_invoice", { ...paper, payment: "cash" })).toBe(false);
+    expect(isPaperCardEntry("purchase_paid", { noInvoice: true, paySource: "firm_card" })).toBe(true);
+    expect(isPaperCardEntry("purchase_paid", { noInvoice: true, paySource: "till" })).toBe(false);
+    expect(isPaperCardEntry("purchase_paid", { purchaseInvoiceId: "x", paySource: "firm_card" })).toBe(false);
+  });
+
+  it("not entered yet: candidates for the supplier, amount and invoice day (the invoice does not exist)", async () => {
+    cards.list = [card("own"), card("late", { purchaseDate: new Date("2027-01-05T00:00:00Z") }), card("other", { idno: OTHER, merchantKey: "X" })];
+    const view = await loadEntryCardCandidates({ kind: "paper_invoice", data: paper, resultRef: null });
+    expect(view).toMatchObject({
+      paper: true,
+      alreadyPaid: false,
+      invoice: { id: "", document: "AAX0546002", supplierIdno: IDNO, total: 450, left: 450 },
+      window: { from: "2026-12-13", to: "2026-12-27" },
+    });
+    expect(view.candidates.map((c) => c.id)).toEqual(["own"]);
+    expect(db.prisma.purchaseInvoice.findUnique).not.toHaveBeenCalled();
+  });
+
+  it("«Купил» without the invoice in the program: the purchase day widens the window", async () => {
+    cards.list = [card("own", { purchaseDate: new Date("2026-12-29T00:00:00Z") })];
+    const view = await loadEntryCardCandidates({
+      kind: "purchase_paid",
+      data: { supplierIdno: IDNO, noInvoice: true, paySource: "firm_card", number: "A1", issueDate: "2026-12-20", amount: 450, paidDay: "2026-12-26" },
+    });
+    expect(view.window).toEqual({ from: "2026-12-13", to: "2027-01-02" });
+    expect(view.candidates.map((c) => c.id)).toEqual(["own"]);
+  });
+
+  it("already entered by an unfinished «Верно» (resultRef): the real invoice is used", async () => {
+    const view = await loadEntryCardCandidates({ kind: "paper_invoice", data: paper, resultRef: "11111111-1111-1111-1111-111111111111" });
+    expect(view).toMatchObject({ paper: true, invoice: { id: "inv-1", document: "EBP000700" } });
+  });
+
+  it("cash paper invoices have no picker", async () => {
+    await expect(loadEntryCardCandidates({ kind: "paper_invoice", data: { ...paper, payment: "cash" } })).rejects.toMatchObject({ code: "not_card" });
   });
 });
 

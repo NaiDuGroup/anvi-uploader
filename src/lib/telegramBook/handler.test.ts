@@ -7,7 +7,9 @@ import { describe, expect, it, vi } from "vitest";
 import { createBookClient } from "./client";
 import {
   commandName,
+  commandTarget,
   DRAFT_TTL_MS,
+  PHOTOS_NOT_SAVED_TEXT,
   GROUP_ID_TEXT,
   handleBookWebhook,
   mergeReplies,
@@ -23,6 +25,7 @@ import { fakeAskRepo, recordingClient } from "./asks.testkit";
 import { ASK_TEXT, runInvoiceAsks } from "./asks";
 import { debtBook, debtRow } from "./debtors.testkit";
 import { DEBTORS_TEXT } from "./debtors";
+import { botUsernameResolver, resetBotUsernameCache } from "./botName";
 
 const SECRET = "s3cret_s3cret_s3cret_s3cret_s3cret_42";
 const TOKEN = "123:TEST";
@@ -74,21 +77,30 @@ function fakeRepo() {
 }
 
 /** Fake Telegram: records Bot API calls, serves getFile + the file bytes. */
-function fakeTelegram(opts: { fileFails?: boolean } = {}) {
+function fakeTelegram(opts: { fileFails?: boolean; downloadMs?: number; username?: string | null } = {}) {
   const calls: Array<{ method: string; body: Record<string, unknown> }> = [];
+  const downloads = { active: 0, max: 0 };
   const fetchMock = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
     const u = String(url);
     if (u.startsWith(`https://api.telegram.org/file/bot${TOKEN}/`)) {
+      downloads.active += 1;
+      downloads.max = Math.max(downloads.max, downloads.active);
+      if (opts.downloadMs) await new Promise((r) => setTimeout(r, opts.downloadMs));
+      downloads.active -= 1;
       return new Response(new Uint8Array([0xff, 0xd8, 0xff, 1, 2, 3]), { status: opts.fileFails ? 404 : 200 });
     }
     const method = u.split("/").pop()!;
     const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
     calls.push({ method, body });
     if (method === "getFile") return Response.json({ ok: true, result: { file_path: `photos/${String(body.file_id)}.jpg`, file_size: 6 } });
+    if (method === "sendMessage") return Response.json({ ok: true, result: { message_id: 5000 + calls.length } });
+    if (method === "getMe") {
+      return opts.username === null ? Response.json({ ok: false }, { status: 500 }) : Response.json({ ok: true, result: { username: opts.username ?? "Anvi_Buh_Bot" } });
+    }
     return Response.json({ ok: true, result: true });
   });
   const sent = () => calls.filter((c) => c.method === "sendMessage").map((c) => ({ chat: c.body.chat_id, text: String(c.body.text) }));
-  return { calls, sent, fetch: fetchMock as unknown as typeof fetch };
+  return { calls, sent, downloads, fetch: fetchMock as unknown as typeof fetch };
 }
 
 function deps(over: Partial<BookHandlerDeps> = {}, tg = fakeTelegram(), store = fakeRepo()) {
@@ -922,5 +934,144 @@ describe("handleBookWebhook — «📋 Должники»", () => {
     const none = deps();
     await handleBookWebhook({ secretHeader: SECRET, body: msg(200, { text: "📋 Должники" }) }, none.d);
     expect(none.tg.sent().at(-1)!.text).toBe(DEBTORS_TEXT.failed);
+  });
+});
+
+describe("QA 27.12 minor fixes", () => {
+  /** Paper invoice flow up to the photo step in private (no photo yet). */
+  const toPhotoStep = (from: number) => [press(from, "k:paper"), press(from, `s:${SUP.idno}`), msg(from, { text: "100" }), msg(from, { text: "AAX1" }), press(from, "d:today"), press(from, "pay:till")];
+
+  it("an album of 3: one summary, edited in place to «Фото: 3» (not «Фото: 1»)", async () => {
+    const { d, tg, store } = deps();
+    const send = (body: unknown) => handleBookWebhook({ secretHeader: SECRET, body }, d);
+    await send(msg(200, { text: "/nakladnaya" }));
+    for (const ev of toPhotoStep(200).slice(1)) await send(ev);
+    expect(store.entries[0]!.step).toBe("p_photo");
+    const before = tg.sent().length;
+    for (const id of ["A1", "A2", "A3"]) await send(msg(200, { photo: [{ file_id: id, file_size: 10 }], media_group_id: "ALB" }));
+    const summaries = tg.calls.filter((c) => c.method === "sendMessage").slice(before);
+    expect(summaries).toHaveLength(1);
+    expect(String(summaries[0]!.body.text)).toContain("Фото: 1");
+    const edits = tg.calls.filter((c) => c.method === "editMessageText");
+    expect(edits.map((e) => String(e.body.text).match(/Фото: \d+/)![0])).toEqual(["Фото: 2", "Фото: 3"]);
+    expect(store.entries[0]!.data.summaryMessageId).toBeGreaterThan(0);
+    expect(edits.every((e) => e.body.message_id === store.entries[0]!.data.summaryMessageId)).toBe(true);
+    expect(store.entries[0]!.fileIds).toEqual(["A1", "A2", "A3"]);
+  });
+
+  it("the owner sending in the group: «Анатолий, записано — подтвердите на странице «Из Telegram»» + link", async () => {
+    const { d, tg } = groupDeps();
+    const send = (body: unknown) => handleBookWebhook({ secretHeader: SECRET, body }, d);
+    await send(gmsg(GROUP, 100, { photo: [{ file_id: "P" }] }));
+    for (const data of ["k:paper", `s:${SUP.idno}`]) await send(gpress(GROUP, 100, `${data}~100`));
+    await send(gmsg(GROUP, 100, { text: "100" }));
+    await send(gmsg(GROUP, 100, { text: "AAX1" }));
+    for (const data of ["d:today", "pay:till", "go"]) await send(gpress(GROUP, 100, `${data}~100`));
+    const last = groupSent(tg).at(-1)!;
+    expect(last.text).toBe(`Анатолий, записано — подтвердите на странице «Из Telegram». Сальдо изменится после «Верно».\n${d.adminUrl}`);
+    expect(last.text).not.toContain("отправлено владельцу");
+  });
+
+  it("the owner in private gets the same, no «🧾 На проверку» ping to himself", async () => {
+    const { d, tg } = deps();
+    const send = (body: unknown) => handleBookWebhook({ secretHeader: SECRET, body }, d);
+    await send(msg(100, { photo: [{ file_id: "P" }] }));
+    for (const ev of toPhotoStep(100)) await send(ev);
+    await send(press(100, "go"));
+    expect(tg.sent().filter((m) => m.text.includes("На проверку от"))).toHaveLength(0);
+    expect(tg.sent().at(-1)!.text).toContain("Записано — подтвердите на странице «Из Telegram»");
+  });
+
+  it("/start@other_bot in the group is ignored (the open draft stays); /start@our_bot works; unknown name → as before", async () => {
+    const tg = fakeTelegram({ username: "Anvi_Buh_Bot" });
+    const store = fakeRepo();
+    resetBotUsernameCache();
+    const { d } = deps({ env: GENV }, tg, store);
+    d.botUsername = botUsernameResolver(d.client, GENV);
+    const send = (body: unknown) => handleBookWebhook({ secretHeader: SECRET, body }, d);
+    await send(gmsg(GROUP, 200, { photo: [{ file_id: "P" }] }));
+    const r = await send(gmsg(GROUP, 200, { text: "/start@OtherBot" }));
+    expect(r.body).toMatchObject({ ignored: "other_bot" });
+    expect(store.entries[0]!.status).toBe("draft");
+    await send(gmsg(GROUP, 200, { text: "/start@anvi_buh_bot" }));
+    expect(store.entries[0]!.status).toBe("cancelled");
+    // getMe asked once per server instance.
+    expect(tg.calls.filter((c) => c.method === "getMe")).toHaveLength(1);
+
+    // getMe fails and no env name: unknown → the old behaviour (taken as ours).
+    resetBotUsernameCache();
+    const tg2 = fakeTelegram({ username: null });
+    const store2 = fakeRepo();
+    const { d: d2 } = deps({ env: GENV }, tg2, store2);
+    d2.botUsername = botUsernameResolver(d2.client, GENV);
+    await handleBookWebhook({ secretHeader: SECRET, body: gmsg(GROUP, 200, { photo: [{ file_id: "P" }] }) }, d2);
+    await handleBookWebhook({ secretHeader: SECRET, body: gmsg(GROUP, 200, { text: "/start@OtherBot" }) }, d2);
+    expect(store2.entries[0]!.status).toBe("cancelled");
+
+    // getMe fails, TELEGRAM_BOOK_BOT_USERNAME set → that name decides.
+    resetBotUsernameCache();
+    const env3 = { ...GENV, TELEGRAM_BOOK_BOT_USERNAME: "@anvi_buh_bot" };
+    const store3 = fakeRepo();
+    const { d: d3 } = deps({ env: env3 }, fakeTelegram({ username: null }), store3);
+    d3.botUsername = botUsernameResolver(d3.client, env3);
+    await handleBookWebhook({ secretHeader: SECRET, body: gmsg(GROUP, 200, { photo: [{ file_id: "P" }] }) }, d3);
+    const r3 = await handleBookWebhook({ secretHeader: SECRET, body: gmsg(GROUP, 200, { text: "/start@OtherBot" }) }, d3);
+    expect(r3.body).toMatchObject({ ignored: "other_bot" });
+    expect(store3.entries[0]!.status).toBe("draft");
+    resetBotUsernameCache();
+  });
+
+  it("supergroup migration of our group is recorded once per message variant (old chat / new chat)", async () => {
+    const migrated: Array<[string, string]> = [];
+    const onGroupMigrated = async (from: string, to: string) => void migrated.push([from, to]);
+    const { d } = deps({ env: GENV, onGroupMigrated });
+    await handleBookWebhook({ secretHeader: SECRET, body: gmsg(GROUP, 100, { migrate_to_chat_id: -1009 }, "group") }, d);
+    await handleBookWebhook({ secretHeader: SECRET, body: gmsg(-1009, 100, { migrate_from_chat_id: GROUP }) }, d);
+    expect(migrated).toEqual([
+      [String(GROUP), "-1009"],
+      [String(GROUP), "-1009"],
+    ]);
+    // Another group's migration is not ours.
+    await handleBookWebhook({ secretHeader: SECRET, body: gmsg(-55, 100, { migrate_to_chat_id: -66 }, "group") }, d);
+    expect(migrated).toHaveLength(2);
+  });
+
+  it("«Отправить»: photos downloaded 3 at a time", async () => {
+    const tg = fakeTelegram({ downloadMs: 20 });
+    const { d, store, stored } = deps({}, tg);
+    const send = (body: unknown) => handleBookWebhook({ secretHeader: SECRET, body }, d);
+    await send(msg(200, { text: "/nakladnaya" }));
+    for (const ev of toPhotoStep(200).slice(1)) await send(ev);
+    for (const id of ["P1", "P2", "P3", "P4", "P5", "P6", "P7"]) await send(msg(200, { photo: [{ file_id: id, file_size: 10 }], media_group_id: "M" }));
+    await send(press(200, "go"));
+    expect(store.entries[0]!.status).toBe("pending");
+    expect(tg.downloads.max).toBe(3);
+    // Keys keep the photo order.
+    expect(store.entries[0]!.photoKeys!.map((k) => k.split("-").pop())).toEqual(["P1.jpg", "P2.jpg", "P3.jpg", "P4.jpg", "P5.jpg", "P6.jpg", "P7.jpg"]);
+    expect(stored).toHaveLength(7);
+  });
+
+  it("«Отправить» over the time budget: the draft stays, «Не получилось сохранить фото — нажмите «Отправить» ещё раз»", async () => {
+    const tg = fakeTelegram({ downloadMs: 200 });
+    const { d, store } = deps({ photoBudgetMs: 50 }, tg);
+    const send = (body: unknown) => handleBookWebhook({ secretHeader: SECRET, body }, d);
+    await send(msg(200, { text: "/nakladnaya" }));
+    for (const ev of toPhotoStep(200).slice(1)) await send(ev);
+    await send(msg(200, { photo: [{ file_id: "SLOW", file_size: 10 }] }));
+    await send(press(200, "go"));
+    expect(store.entries[0]!.status).toBe("draft");
+    expect(store.entries[0]!.step).toBe("summary");
+    const last = tg.calls.filter((c) => c.method === "sendMessage").at(-1)!;
+    expect(String(last.body.text)).toBe(PHOTOS_NOT_SAVED_TEXT);
+    expect(PHOTOS_NOT_SAVED_TEXT).toBe("Не получилось сохранить фото — нажмите «Отправить» ещё раз.");
+    expect((last.body.reply_markup as { inline_keyboard: Array<Array<{ callback_data: string }>> }).inline_keyboard.flat().map((b) => b.callback_data)).toEqual(["go", "x"]);
+    // Let the slow download finish before the test ends.
+    await new Promise((r) => setTimeout(r, 250));
+  });
+
+  it("commandTarget reads the «@bot» part", () => {
+    expect(commandTarget("/start@Anvi_Buh_Bot hi")).toBe("anvi_buh_bot");
+    expect(commandTarget("/start")).toBeNull();
+    expect(commandTarget("hello@x")).toBeNull();
   });
 });

@@ -77,6 +77,12 @@ export function bookChatId(env: Env = process.env): string | null {
   return CHAT_ID_RE.test(raw) ? raw : null;
 }
 
+/** `TELEGRAM_BOOK_BOT_USERNAME` (optional, «@» and case ignored): our bot when Telegram's getMe does not answer. */
+export function bookBotUsernameEnv(env: Env = process.env): string | null {
+  const raw = (env.TELEGRAM_BOOK_BOT_USERNAME ?? "").trim().replace(/^@/, "").toLowerCase();
+  return /^[a-z0-9_]{3,64}$/.test(raw) ? raw : null;
+}
+
 /** Staff admin origin (same rule as `adminPublicOrigin` of the staff alerts): `ADMIN_PUBLIC_BASE_URL`, else print.anvi.md. */
 export function bookAdminOrigin(env: Env = process.env): string {
   const raw = env.ADMIN_PUBLIC_BASE_URL?.trim();

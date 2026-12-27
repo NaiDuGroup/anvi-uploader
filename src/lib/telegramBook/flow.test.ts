@@ -74,6 +74,33 @@ describe("menu and drafts", () => {
     expect(last.replies[0]!.text).toBe(TEXT.tooManyPhotos);
   });
 
+  it("an album over 10 photos: «Больше 10 фото не помещается — лишние не сохранены» once per album (QA)", async () => {
+    const ten = Array.from({ length: 10 }, (_, i) => photo(`F${i}`, "G1"));
+    const { entry } = await run(ten);
+    expect(entry!.fileIds).toHaveLength(10);
+    const r1 = await step(entry, photo("X1", "G2"), ctx());
+    expect(r1.replies.map((r) => r.text)).toEqual([TEXT.tooManyPhotos]);
+    expect(TEXT.tooManyPhotos).toBe("Больше 10 фото не помещается — лишние не сохранены.");
+    const r2 = await step(r1.next, photo("X2", "G2"), ctx());
+    expect(r2.replies).toEqual([]);
+    expect(r2.next!.fileIds).toHaveLength(10);
+  });
+
+  it("album photos after the summary update it in place: «Фото: 3», not «Фото: 1» (QA)", async () => {
+    const { entry } = await run([cb("k:paper"), cb(`s:${SUP.idno}`), text("100"), text("AAX0546002"), cb("d:today"), cb("pay:till")]);
+    expect(entry!.step).toBe("p_photo");
+    const r1 = await step(entry, photo("A1", "ALB"), ctx());
+    expect(r1.next!.step).toBe("summary");
+    expect(r1.replies.at(-1)).toMatchObject({ summary: true });
+    expect(r1.replies.at(-1)!.text).toContain("Фото: 1");
+    const r2 = await step(r1.next, photo("A2", "ALB"), ctx());
+    expect(r2.replies).toEqual([]);
+    expect(r2.editSummary!.text).toContain("Фото: 2");
+    const r3 = await step(r2.next, photo("A3", "ALB"), ctx());
+    expect(r3.editSummary!.text).toContain("Фото: 3");
+    expect(r3.editSummary!.buttons!.flat().map((b) => b.data)).toEqual(["go", "x"]);
+  });
+
   it("/cancel and «Отмена» cancel the draft; /start drops it and shows the menu", async () => {
     const draft = (await step(null, photo("F1"), ctx())).next!;
     expect((await step(draft, { type: "command", command: "cancel" }, ctx())).next!.status).toBe("cancelled");
@@ -146,6 +173,10 @@ describe("paper invoice", () => {
     expect((await step(withAmount, text("EAA123456789"), ctx())).replies[0]!.text).toContain("номер e-Factura");
     const withNumber = (await step(withAmount, text("AAX0546002"), ctx())).next!;
     expect((await step(withNumber, text("31.12.2026"), ctx())).replies[0]!.text).toBe(TEXT.dateFuture);
+    // A day ahead without a year: ask for the year (it is not silently last year).
+    const r = await step(withNumber, text("31.12"), ctx());
+    expect(r.replies[0]!.text).toBe(TEXT.dateFutureNoYear);
+    expect(r.next!.data.issueDate).toBeUndefined();
   });
 
   it("«go» before the entry is complete does nothing", async () => {
@@ -182,6 +213,31 @@ describe("client paid", () => {
     expect((await step(entry, text("zzz"), ctx())).replies[0]!.text).toContain("Не нашёл открытую фактуру");
     const gone = await step(entry, cb("fi:33333333-3333-3333-3333-333333333333"), ctx());
     expect(gone.replies[0]!.text).toBe(TEXT.clientInvoiceGone);
+  });
+});
+
+describe("client paid — an invoice that looks paid by bank already (QA DUCONT)", () => {
+  const PAID = { ...FISCAL, id: "44444444-4444-4444-4444-444444444444", document: "EBP000646732", amount: 597, bankPaid: { amount: 597, day: "2026-12-22" } };
+  const ctxBank = (): FlowCtx => ({
+    ...ctx(),
+    lookups: { ...lookups, searchOpenFiscalInvoices: async () => [PAID, FISCAL], openFiscalInvoice: async (id) => (id === PAID.id ? PAID : null) },
+  });
+
+  it("the list warns «⚠️ похоже, уже оплачена по банку: перевод 597,00 от 22.12»", async () => {
+    const { entry } = await run([cb("k:client")]);
+    const found = await step(entry, text("ducont"), ctxBank());
+    expect(found.replies[0]!.text).toBe("Выберите фактуру:\nEBP000646732: ⚠️ похоже, уже оплачена по банку: перевод 597,00 от 22.12");
+  });
+
+  it("picking it warns again, the warning stays in the summary; nothing is blocked", async () => {
+    const { entry } = await run([cb("k:client")]);
+    const picked = await step(entry, cb(`fi:${PAID.id}`), ctxBank());
+    expect(picked.replies[0]!.text).toBe("EBP000646732: ⚠️ похоже, уже оплачена по банку: перевод 597,00 от 22.12");
+    expect(picked.replies[1]!.text).toBe(TEXT.method);
+    expect(picked.next!.data.bankPaidHint).toEqual({ amount: 597, day: "2026-12-22" });
+    const withMethod = (await step(picked.next, cb("m:cash"), ctxBank())).next!;
+    const summary = await step(withMethod, cb("nb"), ctxBank());
+    expect(summary.replies[0]!.text).toContain("⚠️ Похоже, уже оплачена по банку: перевод 597 лей от 22.12.2026");
   });
 });
 

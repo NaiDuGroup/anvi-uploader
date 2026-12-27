@@ -6,6 +6,7 @@
 import { describe, expect, it } from "vitest";
 import {
   ASK_CAP,
+  ASK_TEXT,
   finishAskFromDraft,
   handleAskPress,
   matchNote,
@@ -120,7 +121,7 @@ describe("runInvoiceAsks", () => {
     expect(sends[0]!.chatId).toBe("-100");
     const askId = f.entries[0]!.id;
     expect(sends[0]!.buttons).toEqual([`a:b:${askId}`, `a:x:${askId}`, `a:t:${askId}`]);
-    expect(sends[10]!.text).toBe("И ещё 2 новых фактур — см. «Из Telegram»\nhttps://x/tg");
+    expect(sends[10]!.text).toBe("И ещё 2 новые фактуры — спрошу позже, список на странице «Из Telegram»\nhttps://x/tg");
     expect(f.entries[0]!.messageId).toBe(500);
 
     // Next run: the 10 are never asked again, the last 2 are.
@@ -245,6 +246,16 @@ async function asked(withNote = false) {
   return { f, tg, ask, note, press };
 }
 
+describe("«И ещё N …» plural (QA)", () => {
+  it("фактура / фактуры / фактур", () => {
+    expect(ASK_TEXT.overflow(1)).toMatch(/^И ещё 1 новая фактура — /);
+    expect(ASK_TEXT.overflow(3)).toMatch(/^И ещё 3 новые фактуры — /);
+    expect(ASK_TEXT.overflow(5)).toMatch(/^И ещё 5 новых фактур — /);
+    expect(ASK_TEXT.overflow(11)).toMatch(/^И ещё 11 новых фактур — /);
+    expect(ASK_TEXT.overflow(22)).toMatch(/^И ещё 22 новые фактуры — /);
+  });
+});
+
 describe("answers", () => {
   it("«✅ Да» → the note becomes a pending purchase of the invoice; the question is closed; a second press gets «Уже ответили»", async () => {
     const { f, tg, ask, note, press } = await asked(true);
@@ -344,6 +355,15 @@ describe("answers", () => {
     await press("u", VITALY, null, 502);
     expect(f.mutes.get(SUP)).toMatchObject({ mode: "not_purchase", byName: "Виталий" });
     expect(tg.calls.find((c) => c.method === "edit")).toMatchObject({ messageId: 502, text: "Виталий, больше не спрашиваю про RECLAMSERVICE SRL." });
+
+    // QA: a second «Да» (or «Нет») → «Уже ответили», nothing recorded again.
+    tg.calls.length = 0;
+    f.mutes.clear();
+    await press("u", VITALY, null, 502);
+    await press("k", VITALY, null, 502);
+    expect(f.mutes.size).toBe(0);
+    expect(tg.calls.filter((c) => c.method === "answer").map((c) => c.text)).toEqual(["Уже ответили", "Уже ответили"]);
+    expect(tg.calls.filter((c) => c.method === "edit")).toHaveLength(0);
   });
 
   it("«Всегда перечислением» → mute (always_transfer) + a pending transfer for this invoice; double press refused", async () => {

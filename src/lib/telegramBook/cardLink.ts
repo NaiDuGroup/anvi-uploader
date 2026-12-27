@@ -12,6 +12,11 @@
  * not fully linked yet, attributed to this supplier — or not attributed to anybody (then the
  * merchant is remembered as this supplier, exactly like «Оплаты картой → поставщик», but only
  * when no other card row of that merchant belongs to another supplier).
+ *
+ * Paper invoices paid by the firm card («📄 Накладная» «Картой фирмы», «🛒 Купил» when the
+ * invoice is not in the program) use the same picker: before «Верно» the invoice does not exist
+ * yet, so the candidates are read for its supplier, amount and day ({@link loadEntryCardCandidates});
+ * «Верно» enters the paper invoice unpaid and links it to the chosen rows (`confirm.ts`).
  */
 import { prisma } from "@/lib/prisma";
 import { writeAudit, type AuditActor } from "@/lib/settlements/audit";
@@ -21,7 +26,10 @@ import type { CardPurchase } from "@/lib/settlements/cardPurchases";
 import { purchaseDocument } from "@/lib/purchasing/purchaseDocument";
 import { dayKeyOf } from "@/lib/shop/report/period";
 import { shiftDay } from "./parse";
+import { isInvoiceCardEntry, isPaperCardEntry, paperCardData } from "./cardEntry";
 import type { TgCardLink, TgCardCandidate, TgCardCandidates, TgData } from "./types";
+
+export { isInvoiceCardEntry, isPaperCardEntry, paperCardData, paperCardDay } from "./cardEntry";
 
 /** Card date window around the purchase day and the invoice day. */
 export const CARD_WINDOW_DAYS = 7;
@@ -118,6 +126,44 @@ async function loadCardRows(): Promise<{ cards: CardPurchase[]; linked: Map<stri
       })
     : [];
   return { cards, linked: new Map(sums.map((s) => [s.bankTransactionId, cents(Number(s._sum.amount ?? 0))])) };
+}
+
+/** The paper invoice an earlier «Верно» of this entry already entered (`resultRef`), if it still exists. */
+export async function enteredPaperInvoice(resultRef: string | null | undefined): Promise<string | null> {
+  if (!resultRef || !/^[0-9a-f-]{36}$/i.test(resultRef)) return null;
+  const inv = await prisma.purchaseInvoice.findUnique({ where: { id: resultRef }, select: { id: true } });
+  return inv?.id ?? null;
+}
+
+/**
+ * The picker for any pending card entry: an existing invoice → {@link loadCardCandidates}; a paper
+ * invoice not entered yet → candidates for its supplier / amount / day (`paper: true`, the invoice
+ * id is empty); entered by an earlier «Верно» that did not finish (`resultRef`) → that invoice.
+ */
+export async function loadEntryCardCandidates(row: { kind: string | null; data: TgData; resultRef?: string | null }): Promise<TgCardCandidates> {
+  const d = row.data;
+  if (isInvoiceCardEntry(row.kind, d)) return loadCardCandidates({ data: d });
+  if (!isPaperCardEntry(row.kind, d)) throw new CardLinkError("not_card", 400, "Это не покупка картой фирмы");
+  const entered = await enteredPaperInvoice(row.resultRef);
+  if (entered) return { ...(await loadCardCandidates({ data: paperCardData(d, entered) })), paper: true };
+  const idno = d.supplierIdno;
+  const total = cents(Number((row.kind === "paper_invoice" ? d.totalAmount : d.amount) ?? 0));
+  if (!idno || total <= 0) throw new CardLinkError("invalid_entry", 400, "В записи не хватает поставщика или суммы");
+  const window = cardWindow([d.paidDay, d.issueDate]) ?? cardWindow([dayKeyOf(new Date())])!;
+  const { cards, linked: byDebit } = await loadCardRows();
+  const candidates = pickCardCandidates(
+    cards.map((card) => ({ card, linkedCents: byDebit.get(card.debitId) ?? 0 })),
+    idno,
+    window,
+    cards,
+  );
+  return {
+    invoice: { id: "", document: d.number ?? "—", supplierIdno: idno, supplierName: d.supplierName ?? null, total: lei(total), left: lei(total) },
+    window,
+    alreadyPaid: false,
+    candidates,
+    paper: true,
+  };
 }
 
 /** What the picker shows for a pending «Карта фирмы» entry of an existing invoice. */

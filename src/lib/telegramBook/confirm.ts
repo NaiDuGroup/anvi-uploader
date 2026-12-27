@@ -14,9 +14,16 @@
  *   (`cardLink.ts`, the money counts once); without a chosen debit «Верно» refuses (409
  *   `card_link_required`), «Отметить без выписки» (`card.withoutStatement`) is the old receipt mark;
  * - card / cash / own on an invoice in a maib payment order → 409 `in_payment_order` with the
- *   order number (nothing written; the owner cancels the order or rejects the entry).
+ *   order number (nothing written; the owner cancels the order or rejects the entry);
+ * - a paper invoice paid by the firm card («📄 Накладная» «Картой фирмы», «🛒 Купил» without the
+ *   invoice in the program) → entered UNPAID and linked to the chosen card debit(s), like «Карта
+ *   фирмы» above (no card row yet → 409 `card_link_required`, the entry waits); «Отметить без
+ *   выписки» = the old paper card mark.
  * The entry is claimed (`pending → processing`) so a double click never writes twice; a failure
- * puts it back to pending with the error text. Every decision goes to «Журнал».
+ * puts it back to pending with the error text. A «processing» left by a crash (older than
+ * {@link PROCESSING_STALE_MS}) counts as pending again. A paper invoice entered by «Верно» is
+ * written into the entry (`resultRef`) at once, so a retry reuses it instead of entering it twice.
+ * Every decision goes to «Журнал».
  */
 import { ZodError } from "zod";
 import { prisma } from "@/lib/prisma";
@@ -33,9 +40,22 @@ import { getCashPaidLabels } from "@/lib/settlements/cashPaidLabels";
 import { buildManualReceiptRef } from "@/lib/reconciliation/posSettle";
 import { settleFiscalInvoicesPos } from "@/lib/reconciliation/posSettleDb";
 import { toEntryDto } from "./server";
-import { CardLinkError, linkCardDebits } from "./cardLink";
+import { CardLinkError, enteredPaperInvoice, linkCardDebits, loadEntryCardCandidates } from "./cardLink";
+import { isPaperCardEntry, paperCardData, paperCardDay } from "./cardEntry";
 import { activeOrdersOf, inOrderText } from "./paymentOrders";
-import { addressRu, isGroupChatId, isTgKind, shortSummaryRu, type TgData, type TgEntryDto, type TgKind } from "./types";
+import {
+  addressRu,
+  isGroupChatId,
+  isStaleProcessing,
+  isTgKind,
+  PROCESSING_STALE_MS,
+  shortSummaryRu,
+  type TgData,
+  type TgEntryDto,
+  type TgKind,
+} from "./types";
+
+export { isStaleProcessing, PROCESSING_STALE_MS } from "./types";
 
 export class BookConfirmError extends Error {
   constructor(
@@ -55,6 +75,7 @@ export interface BookReviewDeps {
 }
 
 const asData = (v: unknown): TgData => (v && typeof v === "object" && !Array.isArray(v) ? (v as TgData) : {});
+
 
 /** The bot sender as the author of what «Верно» writes (journal: entered by him, checked by the owner). */
 export function senderActor(row: { telegramUserId: string; senderName: string }): AuditActor {
@@ -79,45 +100,116 @@ function paperPayment(kind: TgKind, d: TgData): PaperPaymentInput {
 
 type Row = NonNullable<Awaited<ReturnType<typeof prisma.telegramBookEntry.findUnique>>>;
 
-async function enterPaper(row: Row, kind: TgKind, d: TgData, owner: AuditActor, force: boolean): Promise<string> {
+/**
+ * Enters the paper invoice of the entry (by the sender, checked by the owner) and returns its id.
+ * Idempotent: the id goes into the entry (`resultRef`) right after it is created, and a retry
+ * (a cut-off «Верно», a failed card link) reuses that invoice instead of entering a duplicate.
+ * `payment` overrides the entry's own (a card-paid one is entered unpaid, then linked to the card row).
+ */
+async function enterPaper(
+  row: Row,
+  kind: TgKind,
+  d: TgData,
+  owner: AuditActor,
+  force: boolean,
+  payment: PaperPaymentInput = paperPayment(kind, d),
+): Promise<string> {
   const sender = senderActor(row);
-  let input;
-  try {
-    input = paperInvoiceInputSchema.parse({
-      supplierIdno: d.supplierIdno,
-      supplierName: d.supplierName,
-      number: d.number,
-      issueDate: d.issueDate,
-      totalAmount: kind === "purchase_paid" ? d.amount : d.totalAmount,
-      vatMode: d.vatMode ?? "20",
-      note: `Из Telegram: ${row.senderName}`,
-      photoKeys: row.photoKeys,
-      payment: paperPayment(kind, d),
-      force,
-    });
-  } catch (error) {
-    if (error instanceof ZodError) {
-      throw new BookConfirmError("invalid_entry", 400, "В записи не хватает данных (поставщик, номер, дата, сумма или фото)");
+  let invoiceId = await enteredPaperInvoice(row.resultRef);
+  if (!invoiceId) {
+    let input;
+    try {
+      input = paperInvoiceInputSchema.parse({
+        supplierIdno: d.supplierIdno,
+        supplierName: d.supplierName,
+        number: d.number,
+        issueDate: d.issueDate,
+        totalAmount: kind === "purchase_paid" ? d.amount : d.totalAmount,
+        vatMode: d.vatMode ?? "20",
+        note: `Из Telegram: ${row.senderName}`,
+        photoKeys: row.photoKeys,
+        payment,
+        force,
+      });
+    } catch (error) {
+      if (error instanceof ZodError) {
+        throw new BookConfirmError("invalid_entry", 400, "В записи не хватает данных (поставщик, номер, дата, сумма или фото)");
+      }
+      throw error;
     }
-    throw error;
+    try {
+      const { invoice } = await createPaperInvoice(input, sender, { reviewed: false, channel: "telegram" });
+      invoiceId = invoice.id;
+    } catch (error) {
+      if (error instanceof PaperInvoiceError) throw new BookConfirmError(error.code, error.status, error.message, error.warnings);
+      throw error;
+    }
+    // Remembered at once: whatever fails after this, a retry reuses the invoice (no duplicate).
+    await prisma.telegramBookEntry.update({ where: { id: row.id }, data: { resultRef: invoiceId } });
+    row.resultRef = invoiceId;
   }
   try {
-    const { invoice } = await createPaperInvoice(input, sender, { reviewed: false, channel: "telegram" });
-    try {
-      await confirmPaperInvoice(invoice.id, owner);
-    } catch (error) {
-      // The invoice exists: it stays «на проверке» on the supplier card, «Верно» there finishes it.
-      console.error("[telegram-book] paper invoice confirm failed:", error);
-    }
-    if (input.payment.mode === "cash" && input.payment.source === "staff") {
-      await prisma.purchaseInvoice.update({
-        where: { id: invoice.id },
-        data: { cashNote: `Бумажная накладная · Свои деньги: ${row.senderName}` },
-      });
-    }
-    return invoice.id;
+    await confirmPaperInvoice(invoiceId, owner);
   } catch (error) {
-    if (error instanceof PaperInvoiceError) throw new BookConfirmError(error.code, error.status, error.message, error.warnings);
+    // The invoice exists: it stays «на проверке» on the supplier card, «Верно» there finishes it.
+    console.error("[telegram-book] paper invoice confirm failed:", error);
+  }
+  if (payment.mode === "cash" && payment.source === "staff") {
+    await prisma.purchaseInvoice.update({
+      where: { id: invoiceId },
+      data: { cashNote: `Бумажная накладная · Свои деньги: ${row.senderName}` },
+    });
+  }
+  return invoiceId;
+}
+
+/**
+ * A paper invoice paid by the firm card: entered UNPAID and linked to the chosen card debit(s) of
+ * the statement (the card row is the payment, counted once). No row chosen → 409
+ * `card_link_required` (the picker; no card row yet → the entry waits). «Отметить без выписки» →
+ * the old paper card mark (counted twice when the card amount differs).
+ */
+async function applyPaperCard(row: Row, kind: TgKind, d: TgData, owner: AuditActor, force: boolean, card: CardChoice | undefined): Promise<Applied> {
+  if (card?.withoutStatement) {
+    const entered = await enteredPaperInvoice(row.resultRef);
+    if (entered) {
+      // Entered unpaid by an earlier «Верно» whose card link did not finish: the mark goes on it.
+      const day = paperCardDay(d);
+      const paidAt = (day ? parseCashDay(day) : null) ?? new Date();
+      const r = await markCardPaid(
+        { id: entered, paidAt, ref: `Оплачено картой фирмы (Telegram, ${row.senderName})`, note: { sender: row.senderName, channel: "telegram", entryId: row.id } },
+        owner,
+      );
+      if (!r.done && r.block !== "receipt") throw new BookConfirmError("blocked", 409, blockedText(r.block));
+      return { ref: entered, patch: { cardMarkedWithoutStatement: true } };
+    }
+    return { ref: await enterPaper(row, kind, d, owner, force), patch: { cardMarkedWithoutStatement: true } };
+  }
+  if (!card?.debitIds?.length) {
+    throw new BookConfirmError(
+      "card_link_required",
+      409,
+      "Выберите списание по карте из выписки (или «Отметить без выписки») — так оплата не посчитается дважды",
+    );
+  }
+  // The rows are checked before the invoice is entered (a stale pick enters nothing).
+  let view;
+  try {
+    view = await loadEntryCardCandidates({ kind, data: d, resultRef: row.resultRef });
+  } catch (error) {
+    if (error instanceof CardLinkError) throw new BookConfirmError(error.code, error.status, error.message);
+    throw error;
+  }
+  const offered = new Set(view.candidates.map((c) => c.id));
+  if (!view.alreadyPaid && card.debitIds.some((id) => !offered.has(id))) {
+    throw new BookConfirmError("debit_gone", 409, "Это списание уже не подходит (связано с другой фактурой или другим поставщиком) — обновите страницу");
+  }
+  const invoiceId = await enterPaper(row, kind, d, owner, force, { mode: "unpaid" });
+  try {
+    const links = await linkCardDebits({ data: paperCardData(d, invoiceId), senderName: row.senderName }, card.debitIds, owner);
+    return { ref: invoiceId, patch: links.length ? { cardLinks: links } : {} };
+  } catch (error) {
+    if (error instanceof CardLinkError) throw new BookConfirmError(error.code, error.status, error.message);
     throw error;
   }
 }
@@ -143,6 +235,7 @@ const PAY_WORD: Record<string, string> = { firm_card: "картой фирмы",
 async function applyEntry(row: Row, owner: AuditActor, force: boolean, now: Date, card: CardChoice | undefined): Promise<Applied> {
   const kind = isTgKind(row.kind) ? row.kind : null;
   const d = asData(row.data);
+  if (kind && isPaperCardEntry(kind, d)) return applyPaperCard(row, kind, d, owner, force, card);
   if (kind === "paper_invoice") return { ref: await enterPaper(row, kind, d, owner, force) };
 
   if (kind === "purchase_paid") {
@@ -237,13 +330,21 @@ async function applyEntry(row: Row, owner: AuditActor, force: boolean, now: Date
   throw new BookConfirmError("invalid_entry", 400, "Запись не заполнена до конца");
 }
 
-async function loadPending(id: string): Promise<Row> {
+async function loadPending(id: string, now: Date): Promise<Row> {
   const row = await prisma.telegramBookEntry.findUnique({ where: { id } });
   if (!row || row.status === "draft" || row.status === "cancelled") throw new BookConfirmError("not_found", 404, "Запись не найдена");
-  if (row.status === "processing") throw new BookConfirmError("busy", 409, "Запись уже проверяется — обновите страницу");
-  if (row.status !== "pending") throw new BookConfirmError("already_reviewed", 409, "Запись уже проверена");
+  if (row.status === "processing" && !isStaleProcessing(row, now)) {
+    throw new BookConfirmError("busy", 409, "Запись уже проверяется — обновите страницу");
+  }
+  if (row.status !== "pending" && row.status !== "processing") throw new BookConfirmError("already_reviewed", 409, "Запись уже проверена");
   return row;
 }
+
+/** pending, or a «processing» cut off over 5 min ago (the confirm crashed midway). */
+const claimableWhere = (id: string, now: Date) => ({
+  id,
+  OR: [{ status: "pending" }, { status: "processing", updatedAt: { lt: new Date(now.getTime() - PROCESSING_STALE_MS) } }],
+});
 
 function counterparty(kind: string | null, d: TgData): { idno: string | null; amount: number | null } {
   if (kind === "client_paid") return { idno: d.buyerIdno ?? null, amount: d.amount ?? null };
@@ -269,13 +370,28 @@ export async function confirmBookEntry(
   deps: BookReviewDeps = {},
 ): Promise<TgEntryDto> {
   const now = (deps.now ?? (() => new Date()))();
-  const row = await loadPending(id);
-  const claimed = await prisma.telegramBookEntry.updateMany({ where: { id, status: "pending" }, data: { status: "processing" } });
+  const row = await loadPending(id, now);
+  const claimed = await prisma.telegramBookEntry.updateMany({ where: claimableWhere(id, now), data: { status: "processing" } });
   if (claimed.count === 0) throw new BookConfirmError("busy", 409, "Запись уже проверяется — обновите страницу");
 
   let applied: Applied;
+  let after: Row;
   try {
     applied = await applyEntry(row, owner, opts.force === true, now, opts.card);
+    after = await prisma.telegramBookEntry.update({
+      where: { id },
+      data: {
+        ...(applied.patch && Object.keys(applied.patch).length
+          ? { data: JSON.parse(JSON.stringify({ ...asData(row.data), ...applied.patch })) }
+          : {}),
+        status: "confirmed",
+        resultRef: applied.ref,
+        error: null,
+        reviewedAt: now,
+        reviewedById: owner.id,
+        reviewedByName: owner.name,
+      },
+    });
   } catch (error) {
     if (error instanceof BookConfirmError && error.code === "card_link_required") {
       // Not a failure: the owner still has to pick the card row (no error line on the card).
@@ -288,20 +404,6 @@ export async function confirmBookEntry(
   }
 
   const resultRef = applied.ref;
-  const after = await prisma.telegramBookEntry.update({
-    where: { id },
-    data: {
-      ...(applied.patch && Object.keys(applied.patch).length
-        ? { data: JSON.parse(JSON.stringify({ ...asData(row.data), ...applied.patch })) }
-        : {}),
-      status: "confirmed",
-      resultRef,
-      error: null,
-      reviewedAt: now,
-      reviewedById: owner.id,
-      reviewedByName: owner.name,
-    },
-  });
   const d = asData(row.data);
   const cp = counterparty(row.kind, d);
   await writeAudit(owner, {
@@ -339,9 +441,9 @@ export async function rejectBookEntry(
   const now = (deps.now ?? (() => new Date()))();
   const why = reason.trim().slice(0, 500);
   if (!why) throw new BookConfirmError("reason_required", 400, "Напишите причину");
-  const row = await loadPending(id);
+  const row = await loadPending(id, now);
   const res = await prisma.telegramBookEntry.updateMany({
-    where: { id, status: "pending" },
+    where: claimableWhere(id, now),
     data: { status: "rejected", rejectReason: why, reviewedAt: now, reviewedById: owner.id, reviewedByName: owner.name },
   });
   if (res.count === 0) throw new BookConfirmError("busy", 409, "Запись уже проверяется — обновите страницу");

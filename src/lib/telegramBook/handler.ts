@@ -49,6 +49,11 @@ import { DEBTORS_TEXT, debtorsMessage, parseDebtorsData, type DebtorsBook, type 
 type Env = Readonly<Record<string, string | undefined>>;
 
 export const DRAFT_TTL_MS = 24 * 60 * 60 * 1000;
+/** «Отправить»: all photos must be in storage within this time (the route has 60 s in all). */
+export const PHOTO_BUDGET_MS = 40_000;
+/** Photos downloaded at the same time. */
+export const PHOTO_PARALLEL = 3;
+export const PHOTOS_NOT_SAVED_TEXT = "Не получилось сохранить фото — нажмите «Отправить» ещё раз.";
 export const UPDATE_KEEP_MS = 7 * 24 * 60 * 60 * 1000;
 
 export interface StoredEntry extends FlowEntry {
@@ -89,6 +94,12 @@ export interface BookHandlerDeps {
   asks?: AskRepo;
   /** «📋 Должники»: the admin debt book (`loadDebtBook`); without it the report says «Не получилось…». */
   debtors?: () => Promise<DebtorsBook>;
+  /** «Отправить»: time for all photo downloads (default {@link PHOTO_BUDGET_MS}; tests pass less). */
+  photoBudgetMs?: number;
+  /** Our bot's username, lower case (`botName.ts`); null = unknown → «/cmd@any» is taken as ours. */
+  botUsername?: () => Promise<string | null>;
+  /** The staff group became a supergroup (its id changed): journal line + admin warning. */
+  onGroupMigrated?: (fromChatId: string, toChatId: string) => Promise<void>;
 }
 
 /** A conversation event, or a read-only report the handler answers itself (the draft is not touched). */
@@ -120,8 +131,10 @@ interface TgMessage {
   from?: TgUser;
   chat: TgChat;
   text?: string;
-  /** Set on the service message when a group became a supergroup (its id changes). */
+  /** Set on the service message when a group became a supergroup (its id changes): in the old group… */
   migrate_to_chat_id?: number;
+  /** …and in the new supergroup (`chat.id` is the new id). */
+  migrate_from_chat_id?: number;
   photo?: TgPhotoSize[];
   document?: { file_id: string; file_name?: string; mime_type?: string; file_size?: number };
   media_group_id?: string;
@@ -163,6 +176,14 @@ export function commandName(text: string | undefined): string | null {
   return t.slice(1).split(/[\s@]/)[0]!.toLowerCase() || null;
 }
 
+/** «/start@Anvi_Buh_Bot payload» → «anvi_buh_bot» (the bot it is meant for); no «@» → null. */
+export function commandTarget(text: string | undefined): string | null {
+  const t = text?.trim();
+  if (!t || !t.startsWith("/")) return null;
+  const m = /^\/[A-Za-z0-9_]+@([A-Za-z0-9_]+)/.exec(t);
+  return m ? m[1]!.toLowerCase() : null;
+}
+
 export { splitOwner, tagButtons } from "./buttons";
 
 /**
@@ -175,7 +196,7 @@ export function mergeReplies(replies: Reply[]): Reply[] {
   let keyboard = false;
   for (const r of replies) {
     if (r.buttons?.length) {
-      out.push({ text: [...pending, r.text].join("\n"), buttons: r.buttons });
+      out.push({ text: [...pending, r.text].join("\n"), buttons: r.buttons, ...(r.summary ? { summary: true } : {}) });
       pending = [];
       keyboard = false;
     } else {
@@ -232,23 +253,27 @@ export function messageEvent(m: TgMessage): BotEvent {
 /** The menu keyboard for a reply that asks for it (inline buttons win: one markup per message). */
 const keyboardOf = (r: Reply) => (r.keyboard && !r.buttons?.length ? menuKeyboard() : undefined);
 
-/** Where and how replies go: private chat as is; group — merged, «Имя, …», reply to his message, buttons tagged. */
+/**
+ * Where and how replies go: private chat as is; group — merged, «Имя, …», reply to his message, buttons tagged.
+ * Returns the message id of the entry summary when one was sent (album photos update it later).
+ */
 function replier(client: BookTelegramClient, chatId: number, group: { user: TgBotUser; replyTo?: number } | null) {
-  return async (replies: Reply[]): Promise<void> => {
-    if (!group) {
-      for (const r of replies) {
-        const keyboard = keyboardOf(r);
-        await client.sendMessage(chatId, r.text, r.buttons, keyboard ? { keyboard } : undefined);
-      }
-      return;
-    }
-    for (const r of mergeReplies(replies)) {
+  return async (replies: Reply[]): Promise<number | null> => {
+    let summaryId: number | null = null;
+    const list = group ? mergeReplies(replies) : replies;
+    for (const r of list) {
       const keyboard = keyboardOf(r);
-      await client.sendMessage(chatId, addressRu(group.user.name, r.text), tagButtons(r.buttons, group.user.id), {
-        replyTo: group.replyTo,
-        ...(keyboard ? { keyboard } : {}),
-      });
+      const text = group ? addressRu(group.user.name, r.text) : r.text;
+      const buttons = group ? tagButtons(r.buttons, group.user.id) : r.buttons;
+      const opts = group ? { replyTo: group.replyTo, ...(keyboard ? { keyboard } : {}) } : keyboard ? { keyboard } : undefined;
+      if (r.summary) {
+        const id = await client.sendMessageId(chatId, text, buttons, opts);
+        if (id) summaryId = id;
+      } else {
+        await client.sendMessage(chatId, text, buttons, opts);
+      }
     }
+    return summaryId;
   };
 }
 
@@ -271,24 +296,55 @@ function groupTakes(event: FlowEvent, draft: StoredEntry | null): boolean {
 
 /**
  * Downloads the entry's files from Telegram and stores them: paper invoice / purchase →
- * `paper-invoices/<supplier idno>/…`, client paid → `receipts/<buyer idno>/…`. Throws on any failure.
+ * `paper-invoices/<supplier idno>/…`, client paid → `receipts/<buyer idno>/…`. Up to
+ * {@link PHOTO_PARALLEL} at a time, all within `photoBudgetMs` (40 s): the route must answer
+ * before its 60 s run out, or Telegram's retry would be dropped as a duplicate and the press lost.
+ * Throws on any failure or when the time is up (the draft stays, the sender presses again).
  */
 export async function storeEntryPhotos(
   entry: Pick<FlowEntry, "kind" | "data" | "fileIds">,
-  deps: Pick<BookHandlerDeps, "client" | "storePhoto">,
+  deps: Pick<BookHandlerDeps, "client" | "storePhoto" | "photoBudgetMs">,
 ): Promise<string[]> {
   const kind: TgKind | null = entry.kind;
   const target: PhotoTarget = kind === "client_paid" ? "receipt" : "paper";
   const idno = (kind === "client_paid" ? entry.data.buyerIdno : entry.data.supplierIdno) || "unknown";
-  const keys: string[] = [];
-  for (const [i, fileId] of entry.fileIds.entries()) {
-    const file = await deps.client.downloadFile(fileId, PAPER_MAX_PHOTO_BYTES);
+  const keys: string[] = new Array(entry.fileIds.length);
+  const one = async (i: number) => {
+    const file = await deps.client.downloadFile(entry.fileIds[i]!, PAPER_MAX_PHOTO_BYTES);
     if (!file) throw new Error(`telegram file ${i + 1} not downloaded`);
     const base = file.filePath.split("/").pop() || `photo-${i + 1}.jpg`;
     const fileName = /\.[a-z0-9]{2,5}$/i.test(base) ? base : `${base}.jpg`;
     const contentType = paperPhotoContentType(fileName, null);
     if (!contentType) throw new Error(`telegram file ${i + 1}: type not allowed`);
-    keys.push(await deps.storePhoto(target, idno, fileName, contentType, file.data));
+    keys[i] = await deps.storePhoto(target, idno, fileName, contentType, file.data);
+  };
+  let next = 0;
+  let failed = false;
+  const worker = async () => {
+    while (!failed && next < entry.fileIds.length) {
+      const i = next++;
+      try {
+        await one(i);
+      } catch (error) {
+        failed = true;
+        throw error;
+      }
+    }
+  };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const budget = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      failed = true;
+      reject(new Error("telegram photos: time budget exceeded"));
+    }, deps.photoBudgetMs ?? PHOTO_BUDGET_MS);
+  });
+  try {
+    const all = Promise.all(Array.from({ length: Math.min(PHOTO_PARALLEL, entry.fileIds.length) }, () => worker()));
+    // A download still running when the time is up may fail later: nobody waits for it any more.
+    all.catch(() => undefined);
+    await Promise.race([all, budget]);
+  } finally {
+    clearTimeout(timer);
   }
   return keys;
 }
@@ -345,11 +401,15 @@ export async function handleBookWebhook(
 
   const cb = update.callback_query;
   const msg = update.message;
-  if (msg?.migrate_to_chat_id) {
-    // The group became a supergroup: its old id stops working. The owner gets the new id by /start there.
-    out.error(
-      `[telegram-book] chat ${msg.chat.id} migrated to supergroup ${msg.migrate_to_chat_id}; put the new id into TELEGRAM_BOOK_CHAT_ID`,
-    );
+  if (msg?.migrate_to_chat_id || msg?.migrate_from_chat_id) {
+    // The group became a supergroup: its old id stops working. Telegram tells both chats; the
+    // journal gets one line and the admin page shows the new id to put into TELEGRAM_BOOK_CHAT_ID.
+    const from = String(msg.migrate_to_chat_id ? msg.chat.id : msg.migrate_from_chat_id);
+    const to = String(msg.migrate_to_chat_id ?? msg.chat.id);
+    out.error(`[telegram-book] chat ${from} migrated to supergroup ${to}; put the new id into TELEGRAM_BOOK_CHAT_ID`);
+    if (from === bookChatId(deps.env) && deps.onGroupMigrated) {
+      await deps.onGroupMigrated(from, to).catch((e) => out.error("[telegram-book] group migration not recorded:", e));
+    }
     return { status: 200, body: { ok: true, ignored: "migrated" } };
   }
   const chat = cb ? cb.message?.chat : msg?.chat;
@@ -362,6 +422,15 @@ export async function handleBookWebhook(
   const users = bookUsers(deps.env);
   const user = users.find((u) => u.id === String(from.id));
   const command = msg ? commandName(msg.text) : null;
+
+  if (isGroup && command !== null && deps.botUsername) {
+    // «/start@other_bot»: meant for another bot in the group (Group Privacy off shows us those too).
+    const target = commandTarget(msg!.text);
+    if (target) {
+      const ours = await deps.botUsername().catch(() => null);
+      if (ours && ours !== target) return { status: 200, body: { ok: true, ignored: "other_bot" } };
+    }
+  }
 
   if (isGroup) {
     if (String(chat.id) !== bookChatId(deps.env)) {
@@ -474,7 +543,21 @@ export async function handleBookWebhook(
         saved = await deps.repo.createEntry({ ...result.next, telegramUserId: user.id, senderName: user.name, chatId: chatKey });
       }
     }
-    await say(result.replies);
+    const summaryId = await say(result.replies);
+    if (summaryId && saved && result.next && saved.data.summaryMessageId !== summaryId) {
+      // Remembered so that album photos arriving after the summary update its photo count.
+      saved = { ...saved, data: { ...saved.data, summaryMessageId: summaryId } };
+      await deps.repo.saveEntry(saved.id, saved);
+    }
+    if (result.editSummary && saved?.data.summaryMessageId) {
+      const r = result.editSummary;
+      await client.editMessage(
+        chat.id,
+        saved.data.summaryMessageId,
+        isGroup ? addressRu(user.name, r.text) : r.text,
+        isGroup ? tagButtons(r.buttons, user.id) : r.buttons,
+      );
+    }
 
     if (result.submit && saved) {
       let keys: string[];
@@ -482,10 +565,11 @@ export async function handleBookWebhook(
         keys = await storeEntryPhotos(saved, deps);
       } catch (error) {
         out.error("[telegram-book] photos not stored:", error);
+        // The draft stays at the summary: one more «Отправить» tries again (nothing is lost silently).
         await say([
           {
-            text: "Не получилось сохранить фото. Нажмите «Отправить на проверку» ещё раз.",
-            buttons: [[{ text: "✅ Отправить на проверку", data: "go" }], [{ text: "Отмена", data: "x" }]],
+            text: PHOTOS_NOT_SAVED_TEXT,
+            buttons: [[{ text: "✅ Отправить", data: "go" }], [{ text: "Отмена", data: "x" }]],
           },
         ]);
         return { status: 200, body: { ok: false } };
@@ -501,9 +585,12 @@ export async function handleBookWebhook(
       if (isNote) {
         // Not on the review list yet: it waits for the invoice (the bot asks in the group then).
         await say([{ text: TEXT.noteSaved(saved.data.supplierName ?? saved.data.supplierIdno ?? "", saved.data.paySource), keyboard: true }]);
+      } else if (user.owner) {
+        // The owner sent it himself: not «отправлено владельцу» — he confirms it on the admin page.
+        await say([{ text: [TEXT.submittedByOwner, deps.adminUrl ?? ""].filter(Boolean).join("\n"), keyboard: true }]);
       } else if (isGroup) {
         // The owner reads the group: no separate private ping, the admin link goes with the notice.
-        const link = owner && owner.id !== user.id && deps.adminUrl ? `\n${deps.adminUrl}` : "";
+        const link = owner && deps.adminUrl ? `\n${deps.adminUrl}` : "";
         await say([{ text: `${TEXT.submitted}${link}`, keyboard: true }]);
       } else {
         await say([{ text: TEXT.submitted, keyboard: true }]);

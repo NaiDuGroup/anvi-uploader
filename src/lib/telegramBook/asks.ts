@@ -28,6 +28,7 @@
  * nothing excluded can fill the window and silence the questions.
  */
 import { chisinauToday } from "@/lib/purchasing/paperInvoiceCore";
+import { pluralRu } from "@/lib/settlements/plural";
 import { bookBotToken, bookChatId } from "./config";
 import type { BookTelegramClient } from "./client";
 import { tagButtons } from "./buttons";
@@ -50,7 +51,7 @@ export const ASK_TEXT = {
     `🧾 Новая фактура: ${supplier}, ${formatLei(amount)}, № ${document} от ${dayRu(issueDate)}. Кто покупал и как платили?`,
   noteGuess: (name: string, day: string, source: TgPaySource | undefined) =>
     `Похоже, это покупка ${name} от ${dayRu(day)}${source ? `, ${PAY_SOURCE_LOWER_RU[source]}` : ""} — верно?`,
-  overflow: (n: number) => `И ещё ${n} новых фактур — см. «Из Telegram»`,
+  overflow: (n: number) => `И ещё ${n} ${pluralRu(n, "новая фактура", "новые фактуры", "новых фактур")} — спрошу позже, список на странице «Из Telegram»`,
   answered: (name: string, what: string) => `— ответил ${name}: ${what}`,
   answering: (name: string) => `— отвечает ${name}…`,
   closed: "— вопрос закрыт владельцем",
@@ -390,6 +391,10 @@ export async function handleAskPress(p: AskPress, deps: AskAnswerDeps): Promise<
   // «Больше не спрашивать?» answers come after the question is closed.
   if (p.action === "u" || p.action === "k") {
     if (!row || row.data.answer !== "not_purchase") return toast(ASK_TEXT.already);
+    // One answer only: a second «Да» / «Нет» (double tap, an old message) gets «Уже ответили».
+    if (!(await repo.claimAsk(row.id, ["done"], { step: "done_mute", data: { muteAnswer: p.action === "u" ? "mute" : "keep" } }))) {
+      return toast(ASK_TEXT.already);
+    }
     await toast();
     if (p.action === "u" && row.data.supplierIdno) {
       await repo.mute({ idno: row.data.supplierIdno, name: row.data.supplierName ?? null, mode: "not_purchase", byName: p.user.name });
