@@ -4,6 +4,7 @@ import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import {
   buildDtfFilmPdf,
+  buildFilmPng,
   erodeMask,
   planDtfFilm,
   splitDtfFilmJob,
@@ -213,5 +214,93 @@ describe("colour under transparent pixels", () => {
     // The cropped square still has transparent corners around the disc.
     expect(hidden).toBeGreaterThan(w * h * 0.1);
     expect(opaque).toBeGreaterThan(w * h * 0.5);
+  }, 30_000);
+});
+
+describe("cleanup of half-transparent dots", () => {
+  /** 10×15 cm at 300 dpi: a solid 5 cm square in the middle, invisible haze over the whole canvas. */
+  async function hazyPng(haze: number, dpi = 300): Promise<Buffer> {
+    const w = Math.round((10 / 2.54) * dpi);
+    const h = Math.round((15 / 2.54) * dpi);
+    const side = Math.round((5 / 2.54) * dpi);
+    const rgba = Buffer.alloc(w * h * 4);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const inside = Math.abs(x - w / 2) < side / 2 && Math.abs(y - h / 2) < side / 2;
+        rgba.set([200, 30, 30, inside ? 253 : haze], (y * w + x) * 4);
+      }
+    }
+    return sharp(rgba, { raw: { width: w, height: h, channels: 4 } }).withMetadata({ density: dpi }).png().toBuffer();
+  }
+
+  async function plan(buffer: Buffer, extra: Partial<Parameters<typeof planDtfFilm>[0]> = {}) {
+    return planDtfFilm({
+      transfers: [{ tileId: "a", fileId: "f", widthCm: 10, heightCm: 15 }],
+      filmWidthCm: 29,
+      layoutGapMm: 3,
+      whiteChokeMm: 0,
+      loadFile: async () => ({ fileName: "a.png", buffer }),
+      ...extra,
+    });
+  }
+
+  async function alphas(png: Buffer): Promise<number[]> {
+    const { data } = await sharp(png).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    const seen = new Set<number>();
+    for (let i = 3; i < data.length; i += 4) seen.add(data[i]);
+    return [...seen].sort((a, b) => a - b);
+  }
+
+  it("haze takes no film, and the artwork keeps its 1:1 size", async () => {
+    const job = await plan(await hazyPng(6));
+    const [p] = job.placements;
+    expect(p.widthCm).toBeCloseTo(5, 1);
+    expect(p.heightCm).toBeCloseTo(5, 1);
+    expect(job.cleanReports.get("f")).toMatchObject({ haze: true, soft: false });
+  }, 30_000);
+
+  it("«не чистить» prints the file as it came", async () => {
+    const job = await plan(await hazyPng(6), { cleanStrength: { f: "off" } });
+    const [p] = job.placements;
+    expect(Math.max(p.widthCm, p.heightCm)).toBeCloseTo(15, 1);
+    expect(await alphas(await buildFilmPng(job))).toContain(6);
+  }, 30_000);
+
+  it.each([300, 150, 450])("UV-DTF film has no half-transparent dot (file at %i dpi)", async (dpi) => {
+    const job = await plan(await hazyPng(6, dpi));
+    const png = await buildFilmPng(job);
+    expect(await alphas(png)).toEqual([0, 255]);
+  }, 30_000);
+
+  it.each([90, 180, 270] as const)("stays clean when the artwork is turned by %i°", async (rotation) => {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="900" height="500"><ellipse cx="450" cy="250" rx="400" ry="200" fill="#c00"/></svg>`;
+    const job = await plan(await sharp(Buffer.from(svg)).png().toBuffer());
+    const [p] = job.placements;
+    const turned = rotation !== 180;
+    const base = p.rotation === 90 || p.rotation === 270 ? { w: p.heightCm, h: p.widthCm } : { w: p.widthCm, h: p.heightCm };
+    job.placements = [{ ...p, rotation, widthCm: turned ? base.h : base.w, heightCm: turned ? base.w : base.h }];
+    job.lengthCm = 15;
+    expect(await alphas(await buildFilmPng(job))).toEqual([0, 255]);
+  }, 30_000);
+
+  it("DTF: the white stencil covers exactly the dots that have colour", async () => {
+    // A smoothed disc with too few dots for the print: enlarged, then cleaned.
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="500" height="750"><circle cx="250" cy="375" r="200" fill="#c00"/></svg>`;
+    const job = await plan(await sharp(Buffer.from(svg)).png().toBuffer());
+    const doc = await PDFDocument.load(await buildDtfFilmPdf(job));
+    let white = 0;
+    const colour = new Map<number, number>();
+    for (const [, obj] of doc.context.enumerateIndirectObjects()) {
+      if (!(obj instanceof PDFRawStream) || !obj.dict.get(PDFName.of("Width"))) continue;
+      const bytes = inflateSync(Buffer.from(obj.contents));
+      if (obj.dict.get(PDFName.of("ImageMask"))) {
+        for (const byte of bytes) for (let b = byte; b; b &= b - 1) white++;
+      } else if (obj.dict.get(PDFName.of("ColorSpace")) === PDFName.of("DeviceGray")) {
+        for (const a of bytes) colour.set(a, (colour.get(a) ?? 0) + 1);
+      }
+    }
+    expect([...colour.keys()].sort((a, b) => a - b)).toEqual([0, 255]);
+    expect(white).toBeGreaterThan(500_000);
+    expect(white).toBe(colour.get(255));
   }, 30_000);
 });

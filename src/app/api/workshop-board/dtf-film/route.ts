@@ -14,6 +14,7 @@ import {
 } from "@/lib/dtf/dtfFilmJob";
 import { readOrderFileBuffer } from "@/lib/largeFormat/readOrderFileBuffer";
 import { storeLayoutFile, storeRollLayoutPdf, type StoredLayoutFile } from "@/lib/largeFormat/storeRollLayoutPdf";
+import { PRINT_CLEAN_STRENGTHS } from "@/lib/printClean/cleanAlpha";
 import { buildRollLayoutPdfFileName } from "@/lib/largeFormat/rollLayoutPdfFileName";
 
 export const runtime = "nodejs";
@@ -27,6 +28,8 @@ const bodySchema = z.object({
   orderNumbers: z.array(z.number().int()).max(500).optional(),
   /** Operator-chosen gap between transfer outlines (mm); the method's setting when omitted. */
   gapMm: z.number().finite().min(0).max(50).optional(),
+  /** Cleanup of half-transparent dots, by file id; files not named get the default. */
+  cleanStrength: z.record(z.string().min(1), z.enum(PRINT_CLEAN_STRENGTHS)).optional(),
   transfers: z
     .array(
       z.object({
@@ -55,7 +58,7 @@ export async function POST(request: NextRequest) {
   if (!parsed.success) {
     return NextResponse.json({ error: "Invalid request", details: parsed.error.flatten() }, { status: 400 });
   }
-  const { mode, method, orderNumbers, transfers, gapMm } = parsed.data;
+  const { mode, method, orderNumbers, transfers, gapMm, cleanStrength } = parsed.data;
 
   const fileIds = [...new Set(transfers.map((t) => t.fileId))];
   const [film, files] = await Promise.all([
@@ -85,6 +88,7 @@ export async function POST(request: NextRequest) {
       filmWidthCm: film.printableWidthCm,
       layoutGapMm,
       whiteChokeMm: film.whiteChokeMm,
+      cleanStrength,
       loadFile: async (fileId): Promise<DtfFilmFile | null> => {
         const f = fileById.get(fileId);
         if (!f) return null;
@@ -102,6 +106,14 @@ export async function POST(request: NextRequest) {
         unplaced: job.unplaced,
         vectorPdfCount: job.vectorPdfCount,
         gapMm: layoutGapMm,
+        // Glow, shadow, brush strokes: the operator looks at the edges before printing.
+        softFiles: [...job.cleanReports]
+          .filter(([, report]) => report.soft)
+          .map(([fileId, report]) => ({
+            fileId,
+            fileName: fileById.get(fileId)?.fileName ?? "",
+            faint: report.faint,
+          })),
         // A film over 5 m is downloaded as several PDFs.
         partCount: method === "dtf" ? splitDtfFilmJob(job, layoutGapMm).length : 1,
         previewDataUrl: preview ? `data:image/webp;base64,${preview.toString("base64")}` : null,

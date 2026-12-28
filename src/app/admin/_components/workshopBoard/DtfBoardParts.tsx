@@ -34,6 +34,9 @@ import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 import { markLinesPrinting } from "@/lib/workshopBoard/lineStatusClient";
 import { useWorkshopBoardStore } from "@/stores/useWorkshopBoardStore";
 import { Button } from "@/components/ui/button";
+import { PrintCleanStrengthPicker, StoredFileCompare } from "@/components/printClean/PrintCleanParts";
+import { DEFAULT_PRINT_CLEAN_STRENGTH, type PrintCleanStrength } from "@/lib/printClean/cleanAlpha";
+import { printCleanDict } from "@/lib/i18n/printClean";
 
 const DTF_FILM_URL = "/api/workshop-board/dtf-film";
 
@@ -119,6 +122,15 @@ export function DtfBoardLineSummary({ facts }: { facts: DtfLineFacts }) {
   );
 }
 
+interface SoftFile {
+  fileId: string;
+  fileName: string;
+  /** Almost all half-transparent: printed as it came. */
+  faint: boolean;
+}
+
+type CleanStrengths = Readonly<Record<string, PrintCleanStrength>>;
+
 interface DtfFilmPreview {
   filmWidthCm: number;
   lengthCm: number;
@@ -128,6 +140,8 @@ interface DtfFilmPreview {
   gapMm: number;
   /** PDFs the download gives (a film over 5 m is split). */
   partCount: number;
+  /** Transparent files with glow, shadow or brush strokes: their edges need a look. */
+  softFiles: SoftFile[];
   previewDataUrl: string | null;
 }
 
@@ -139,6 +153,7 @@ async function postDtfFilm<T>(
   failedText: string,
   method: FilmMethod,
   gapMm: number | null,
+  cleanStrength: CleanStrengths,
 ): Promise<T> {
   const res = await fetch(DTF_FILM_URL, {
     method: "POST",
@@ -149,6 +164,7 @@ async function postDtfFilm<T>(
       orderNumbers: film.orderNumbers,
       transfers: film.transfers,
       ...(gapMm !== null ? { gapMm } : {}),
+      cleanStrength,
     }),
   });
   const body = (await res.json().catch(() => null)) as (T & { error?: string }) | null;
@@ -268,6 +284,57 @@ function FilmLinePicker({
   );
 }
 
+/** «Проверьте края»: files whose soft edges get sharp, each with before / after and its own strength. */
+function SoftFilesCheck({
+  files,
+  strengths,
+  disabled,
+  onChange,
+}: {
+  files: readonly SoftFile[];
+  strengths: CleanStrengths;
+  disabled: boolean;
+  onChange: (fileId: string, next: PrintCleanStrength) => void;
+}) {
+  const { locale } = useLanguageStore();
+  const copy = printCleanDict(locale);
+  // One file opens by itself; with several the operator opens the ones they want.
+  const [shown, setShown] = useState<Record<string, boolean>>({});
+  return (
+    <section className="mt-3 rounded-lg border border-amber-200 bg-amber-50/60" data-testid="film-check-edges">
+      <div className="px-3 py-2">
+        <p className="text-xs font-semibold text-amber-900">{copy.checkEdges(files.length)}</p>
+        <p className="mt-0.5 text-[11px] text-amber-900/80">{copy.checkEdgesHint}</p>
+      </div>
+      <ul className="divide-y divide-amber-100 border-t border-amber-100 bg-white">
+        {files.map((f) => {
+          const strength: PrintCleanStrength = strengths[f.fileId] ?? DEFAULT_PRINT_CLEAN_STRENGTH;
+          const open: boolean = shown[f.fileId] ?? files.length === 1;
+          return (
+            <li key={f.fileId} className="space-y-2 px-3 py-2.5">
+              <p className="text-[11px] font-medium text-gray-800 [overflow-wrap:anywhere]">{f.fileName}</p>
+              {f.faint ? (
+                <p className="text-[11px] text-amber-800">{copy.resultFaint}</p>
+              ) : (
+                <PrintCleanStrengthPicker value={strength} disabled={disabled} onChange={(next) => onChange(f.fileId, next)} />
+              )}
+              <button
+                type="button"
+                aria-expanded={open}
+                onClick={() => setShown((prev) => ({ ...prev, [f.fileId]: !open }))}
+                className="text-[11px] font-medium text-blue-600 hover:underline"
+              >
+                {open ? copy.hidePictures : copy.showPictures}
+              </button>
+              {open && <StoredFileCompare fileId={f.fileId} strength={strength} />}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
 function DtfFilmLayoutModal({
   group,
   onClose,
@@ -331,9 +398,15 @@ function DtfFilmLayoutModal({
   const [error, setError] = useState<string | null>(null);
 
   // The board re-renders on every refresh; nest again only when the transfers or the gap change.
-  const filmKey: string = JSON.stringify([film, applied.gapMm]);
-  const filmRef = useRef<{ film: DtfFilmTransfers; gapMm: number | null }>({ film, gapMm: applied.gapMm });
-  filmRef.current = { film, gapMm: applied.gapMm };
+  // Cleanup strength the operator chose per file; the same choice goes to the preview and the print file.
+  const [cleanStrength, setCleanStrength] = useState<CleanStrengths>({});
+  const filmKey: string = JSON.stringify([film, applied.gapMm, cleanStrength]);
+  const filmRef = useRef<{ film: DtfFilmTransfers; gapMm: number | null; cleanStrength: CleanStrengths }>({
+    film,
+    gapMm: applied.gapMm,
+    cleanStrength,
+  });
+  filmRef.current = { film, gapMm: applied.gapMm, cleanStrength };
   const previewFailedText = copy.previewFailed;
 
   useEffect(() => {
@@ -346,7 +419,7 @@ function DtfFilmLayoutModal({
     let cancelled = false;
     setNesting(true);
     setError(null);
-    postDtfFilm<DtfFilmPreview>("preview", current.film, previewFailedText, method, current.gapMm)
+    postDtfFilm<DtfFilmPreview>("preview", current.film, previewFailedText, method, current.gapMm, current.cleanStrength)
       .then((p) => {
         if (cancelled) return;
         setPreview(p);
@@ -397,6 +470,7 @@ function DtfFilmLayoutModal({
         copy.downloadFailed,
         method,
         applied.gapMm,
+        cleanStrength,
       );
       for (const [i, { downloadUrl }] of files.entries()) {
         // Give the browser time to start each download.
@@ -524,6 +598,14 @@ function DtfFilmLayoutModal({
           </div>
         ) : null}
 
+        {preview && preview.softFiles.length > 0 && tileCount > 0 && (
+          <SoftFilesCheck
+            files={preview.softFiles}
+            strengths={cleanStrength}
+            disabled={nesting || busy}
+            onChange={(fileId, next) => setCleanStrength((prev) => ({ ...prev, [fileId]: next }))}
+          />
+        )}
         {film.missingArtworkCount > 0 && (
           <p className="mt-2 text-[11px] text-amber-700">{copy.missingArtwork(film.missingArtworkCount)}</p>
         )}

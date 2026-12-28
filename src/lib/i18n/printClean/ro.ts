@@ -1,0 +1,33 @@
+import type { PrintCleanDictionary } from "./types";
+
+export const printCleanRo: PrintCleanDictionary = {
+  title: "Fișier curat pentru tipar",
+  hint: "Ceața invizibilă este eliminată, marginile sunt clare. Fișierul clientului din comandă nu se schimbă.",
+  before: "Cum l-a trimis clientul",
+  after: "Cum se va tipări",
+  onWhite: "Pe alb",
+  onDark: "Pe închis",
+  strengthLabel: "Puterea curățării",
+  strengths: { off: "Fără curățare", weak: "Mai slab", normal: "Normal", strong: "Mai puternic" },
+  loading: "Pregătim imaginile…",
+  failed: "Fișierul nu a putut fi prelucrat",
+  notTransparent: "Fișierul nu are transparență — nu e nimic de curățat",
+  resultNothing: "Fișierul nu are ceață.",
+  resultHaze: "Am găsit ceață invizibilă — a fost eliminată.",
+  resultSoft: "Verificați marginile: fișierul are umbre moi, strălucire sau tușe, după curățare au marginea clară.",
+  resultFaint: "Desenul este aproape tot semitransparent — curățarea l-ar șterge, fișierul rămâne cum este.",
+  resultOff: "Fișierul se tipărește așa cum l-a trimis clientul, cu tot cu ceață.",
+  downloadClean: "Descarcă fișierul curat pentru tipar",
+  close: "Închide",
+  checkEdges: (n) => `Verificați marginile (fișiere: ${n})`,
+  checkEdgesHint: "Aceste fișiere au umbre moi, strălucire sau tușe. Vedeți cum se vor tipări și, la nevoie, schimbați puterea curățării.",
+  showPictures: "Arată «înainte / după»",
+  hidePictures: "Ascunde",
+  toolTab: "Curățare fișier",
+  toolIntro:
+    "Pentru fișierele primite pe e-mail: elimină ceața invizibilă din jurul desenului, ca DTF și UV să nu o tipărească sub formă de pete. Fișierul este prelucrat în browser și nu se încarcă nicăieri.",
+  drop: "Trageți fișierul PNG aici sau apăsați pentru a alege",
+  dropHint: "PNG sau WebP cu transparență",
+  tooLarge: "Browserul nu a putut deschide fișierul: este deteriorat sau prea mare pentru acest dispozitiv",
+  anotherFile: "Alt fișier",
+};

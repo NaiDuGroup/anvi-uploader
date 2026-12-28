@@ -24,6 +24,8 @@ export interface FileMetaJson {
   card?: BusinessCardFrame | null;
   /** The file is printed on a thermos (stock category `thermoses`): staff views say which end goes at the lid. */
   thermos?: boolean;
+  /** The file belongs to a UV line: staff views offer the clean copy for the printer. */
+  uv?: boolean;
 }
 
 /** Card artwork size (trim + bleed) and finished trim size, mm. */

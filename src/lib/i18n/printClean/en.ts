@@ -1,0 +1,33 @@
+import type { PrintCleanDictionary } from "./types";
+
+export const printCleanEn: PrintCleanDictionary = {
+  title: "Clean file for printing",
+  hint: "Invisible haze is removed, edges are sharp. The customer's file in the order does not change.",
+  before: "As the customer sent it",
+  after: "As it will print",
+  onWhite: "On white",
+  onDark: "On dark",
+  strengthLabel: "Cleanup strength",
+  strengths: { off: "Do not clean", weak: "Weaker", normal: "Normal", strong: "Stronger" },
+  loading: "Preparing the pictures…",
+  failed: "The file could not be processed",
+  notTransparent: "The file has no transparency — nothing to clean",
+  resultNothing: "There is no haze in the file.",
+  resultHaze: "Invisible haze was found and removed.",
+  resultSoft: "Check the edges: the file has soft shadows, glow or strokes, they get a sharp edge after the cleanup.",
+  resultFaint: "The artwork is almost all half-transparent — a cleanup would erase it, so the file is left as it is.",
+  resultOff: "The file prints as the customer sent it, haze included.",
+  downloadClean: "Download clean file for printing",
+  close: "Close",
+  checkEdges: (n) => `Check the edges (files: ${n})`,
+  checkEdgesHint: "These files have soft shadows, glow or strokes. See how they will print and change the cleanup strength if needed.",
+  showPictures: "Show before / after",
+  hidePictures: "Hide",
+  toolTab: "Clean a file",
+  toolIntro:
+    "For files that came by e-mail: removes the invisible haze around the artwork so that DTF and UV do not print it as patches. The file is processed in the browser and is not uploaded anywhere.",
+  drop: "Drop a PNG here or click to choose",
+  dropHint: "PNG or WebP with transparency",
+  tooLarge: "The browser could not open the file: it is damaged or too large for this device",
+  anotherFile: "Another file",
+};
