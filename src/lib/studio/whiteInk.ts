@@ -7,6 +7,8 @@ import type { StudioKind } from "./document";
  * half-clear black there, so it comes out as a white halo round the letters
  * (order #12322, a blue notebook): these products have no text shadow at all —
  * not offered, and one already in a design is not drawn, on screen as in print.
+ * The same with the opacity of a layer: not offered, and text, photos, QR and
+ * drawings are drawn solid (a template's see-through band over a photo stays).
  *
  * Notebook and pen: UV (a spiral notebook UV-DTF, the same file); thermos: UV;
  * apparel: DTF, white under everything from half opacity up (`dtfFilmJob.ts`).

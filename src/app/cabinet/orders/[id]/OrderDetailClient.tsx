@@ -341,7 +341,8 @@ export default function OrderDetailClient({ orderId }: { orderId: string }) {
   const isMixed = order.productType === "mixed" || kinds.size > 1;
   const headKind = isMixed ? "mixed" : (lines[0]?.line.productType ?? order.productType);
   const ProductIcon = CABINET_PRODUCT_ICONS[headKind] ?? FileText;
-  const productLabel = cabinetProductLabel(headKind, t);
+  const allMagnets = lines.length > 0 && lines.every((l) => l.line.photoItems?.every((p) => p.magnet));
+  const productLabel = allMagnets && !isMixed ? t.photoMagnet.title : cabinetProductLabel(headKind, t);
 
   // A single stock item (one mug / notebook / pen position) is titled by its name.
   const single = lines.length === 1 ? lines[0].line : null;

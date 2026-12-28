@@ -6,6 +6,8 @@ import { isSheetProductType } from "@/lib/sheetProduct/sheetProductConfig";
 import { SUBLIMATION_SIDES } from "@/lib/sublimation/sublimationConstants";
 import { NOTEBOOK_SIDES, notebookLineTwoSided } from "@/lib/notebook/notebookSides";
 import { parseSublimationLineData } from "@/lib/sublimation/parseSublimationLineData";
+import type { PhotoMagnet } from "@/lib/shop/photoLineRecord";
+import { shopPhotoSize } from "@/lib/storefront/printPrices";
 import { zoneFileTagFor } from "./zoneFiles";
 import { parseDtfLineData } from "@/lib/dtf/parseDtfLineData";
 import { parseUvLineData } from "@/lib/uv/parseUvLineData";
@@ -139,12 +141,26 @@ function zoneRowFiles<T extends { id: string; paperType: string | null }>(
   };
 }
 
+/** Paper settings of a «Фотомагнит» row: the photo's size, always in colour. */
+export function magnetPaperPrint(magnet: PhotoMagnet): SlotPaperPrint {
+  const size = shopPhotoSize(magnet.size)!;
+  return {
+    color: "color",
+    paperType: "other",
+    customWidth: String(size.widthCm),
+    customHeight: String(size.heightCm),
+    pageCount: undefined,
+    magnet: { size: magnet.size, finish: magnet.finish },
+  };
+}
+
 /** Restore admin paper row state from stored `File` row on an order line. */
 export function paperPrintFromStoredFile(f: {
   paperType: string | null;
   color: string;
   pageCount: number | null;
-}): SlotPaperPrint {
+}, magnet: PhotoMagnet | null = null): SlotPaperPrint {
+  if (magnet) return magnetPaperPrint(magnet);
   const raw = f.paperType ?? "A4";
   if (raw.startsWith("other:")) {
     const rest = raw.slice(6);

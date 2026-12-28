@@ -215,6 +215,43 @@ test.describe("anvi.md /printare", () => {
     await expect.poll(async () => (await cart(page)).length, { timeout: 20_000 }).toBe(1);
   });
 
+  test("magnets: the ready file in the order, a polaroid as picked, a size not made as a magnet asks again", async ({ page }) => {
+    test.setTimeout(60_000);
+    await page.goto("/shop/magneti-foto?lang=ru");
+    await expect(page.getByText("Готово за 2–3 рабочих дня")).toBeVisible();
+    await page.locator('input[type="file"]').first().setInputFiles([await wide(), await gradient("card.jpg", 1600, 1200)]);
+    await expect(rows(page).nth(1)).toContainText(/\d+×\d+ px/);
+    await setSize(page, 1, "Polaroid");
+    await expect(rows(page).nth(1).getByTestId("polaroid-preview")).toBeVisible();
+    await expect(rows(page).nth(1).getByRole("button", { name: "Выбрать зону" })).toHaveCount(0);
+    await toCart(page).click();
+    await expect(page.locator("[data-crop-tile]")).toHaveCount(1);
+    await page.locator("[data-crop-confirm]").click();
+    await expect.poll(async () => (await cart(page)).length, { timeout: 30_000 }).toBe(1);
+    expect((await cart(page))[0]!.files.map((f) => f.fileName)).toEqual(["wide_10x15.jpg", "card.jpg"]);
+
+    // Paper 30×45, then a magnet: 30×42 is another cut.
+    await page.locator('input[type="file"]').first().setInputFiles([await wide()]);
+    await expect(rows(page).first()).toContainText(/\d+×\d+ px/);
+    const kind = async (name: RegExp) => {
+      await rows(page).first().locator('[id$="-kind"]').click();
+      await page.getByRole("option", { name }).click();
+    };
+    await kind(/бумаг/);
+    await expect(page.getByText("Готово за 1–2 рабочих дня")).toBeVisible();
+    await setSize(page, 0, "30×45");
+    await rows(page).first().getByRole("button", { name: "Выбрать зону" }).click();
+    await page.locator("[data-crop-done]").click();
+    await page.locator("[data-crop-confirm]").click();
+    await expect(page.locator("[data-crop-dialog]")).toHaveCount(0, { timeout: 30_000 });
+    await expect(rows(page).first().getByRole("button", { name: "Выбрать зону" })).toHaveCount(0);
+    await kind(/агнит/);
+    await expect(rows(page).first()).toContainText("30×42");
+    await expect(rows(page).first().getByRole("button", { name: "Выбрать зону" })).toBeVisible();
+    await kind(/бумаг/);
+    await expect(rows(page).first().getByRole("button", { name: "Выбрать зону" })).toHaveCount(0);
+  });
+
   test("closing the window while it waits adds nothing", async ({ page }) => {
     let letGo: () => void = () => undefined;
     const held = new Promise<void>((resolve) => (letGo = resolve));

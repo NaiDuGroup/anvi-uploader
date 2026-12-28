@@ -3,7 +3,8 @@ import { choiceKey } from "@/lib/photoCrop/decision";
 import { shopCropTexts } from "./cropTexts";
 import { shopT } from "./i18n";
 import { cropDpi, cropPaperType, cropProblem, cropState, entryDecision, needsOriginal, type CropEntry } from "./photoCropEntry";
-import { printItemPaperType, SHOP_PHOTO_SIZES } from "./printPrices";
+import { patchPhotoChoice } from "./printForm";
+import { printItemPaperType, SHOP_PHOTO_SIZES, type ShopPhotoItem } from "./printPrices";
 
 const file = { name: "a.jpg" } as File;
 const px = { width: 6000, height: 4000 };
@@ -16,7 +17,7 @@ const ready = (e: CropEntry): CropEntry => {
 
 describe("which file of a photo is ordered", () => {
   it("the paper is the one stored with the order; the polaroid has no choice", () => {
-    for (const s of SHOP_PHOTO_SIZES.filter((x) => !x.imageCm)) expect(cropPaperType(s.id)).toBe(printItemPaperType("photo", { size: s.id, finish: "glossy", copies: 1 }));
+    for (const s of SHOP_PHOTO_SIZES.filter((x) => !x.cards)) expect(cropPaperType(s.id)).toBe(printItemPaperType("photo", { size: s.id, finish: "glossy", copies: 1 }));
     expect(cropState(entry({ photo: { size: "polaroid" } }))).toBe("plain");
   });
 
@@ -33,6 +34,31 @@ describe("which file of a photo is ordered", () => {
     expect(cropState({ ...r, crop: { ...r.crop!, choice: { ...r.crop!.choice, cx: 0.45 } } })).toBe("prepare");
     // Back to the confirmed size: nothing was lost.
     expect(cropState({ ...ready(entry()), photo: { size: "18x24" } })).toBe("ready");
+  });
+
+  it("a magnet is cut like the paper photo of its size: switching keeps the choice, a replaced size asks again", () => {
+    // The page's row: the crop fields and the photo options side by side.
+    const row = { ...ready(entry({ photo: { size: "30x45" }, px: { width: 4000, height: 3000 } })), photo: { size: "30x45", finish: "matte", copies: 1 } as ShopPhotoItem };
+    expect(cropState(row)).toBe("ready");
+    // 30×45 is not made as a magnet: 30×42 has other proportions, the ready 30×45 is not sent.
+    const magnet = { ...row, ...patchPhotoChoice(row, { magnet: true }) };
+    expect([magnet.photo.size, magnet.resizedFrom, cropState(magnet)]).toEqual(["30x42", "30x45", "ask"]);
+    const back = { ...magnet, ...patchPhotoChoice(magnet, { magnet: false }) };
+    expect([back.photo.size, back.resizedFrom, cropState(back)]).toEqual(["30x45", undefined, "ready"]);
+    for (const size of ["20x25", "20x30", "30x42", "10x15"]) {
+      const paper = ready(entry({ photo: { size }, px: { width: 3000, height: 1200 } }));
+      expect(cropState(paper)).toBe("ready");
+      expect(cropState({ ...paper, photo: { size, magnet: true } })).toBe("ready");
+    }
+  });
+
+  it("a polaroid goes as it is, standing or lying, on paper and as a magnet", () => {
+    for (const p of [px, { width: 3000, height: 4000 }])
+      for (const magnet of [true, undefined]) {
+        expect(cropState(entry({ px: p, photo: { size: "polaroid", magnet } }))).toBe("plain");
+        // The file made for another size is not a polaroid's.
+        expect(cropState({ ...ready(entry({ px: p })), photo: { size: "polaroid", magnet } })).toBe("plain");
+      }
   });
 
   it("waits while the picture is opened; one that cannot be opened goes as it is", () => {

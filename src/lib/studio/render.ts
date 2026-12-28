@@ -46,8 +46,11 @@ export interface StudioRenderOptions {
    * (`placeholder`): business cards print only what was filled in.
    */
   skipSamples?: boolean;
-  /** Leave out the text shadows: printed over white ink they come out as a white halo (`whiteInk.ts`). */
-  noShadow?: boolean;
+  /**
+   * Printed over white ink (`whiteInk.ts`): no text shadows, they come out as a white halo, and no see-through text,
+   * photos, QR or drawings, the white shows through them. A shape keeps its opacity: the templates lay such bands over a photo.
+   */
+  whiteInk?: boolean;
 }
 
 /** A layer that is not drawn with these options (hidden, or an untouched sample on a card). */
@@ -568,10 +571,10 @@ export function drawLayerLocal(ctx: Ctx, layer: StudioLayer, assets: StudioRende
   if (layerSkipped(layer, opts)) return;
   const k: number = opts.pxPerMm;
   ctx.save();
-  if (layer.opacity != null && layer.opacity < 1) ctx.globalAlpha *= layer.opacity;
+  if (layer.opacity != null && layer.opacity < 1 && (!opts.whiteInk || layer.kind === "shape")) ctx.globalAlpha *= layer.opacity;
   switch (layer.kind) {
     case "text":
-      drawText(ctx, opts.noShadow && layer.shadow ? { ...layer, shadow: undefined } : layer, k, assets.font);
+      drawText(ctx, opts.whiteInk && layer.shadow ? { ...layer, shadow: undefined } : layer, k, assets.font);
       break;
     case "image":
       drawImage(ctx, layer, k, assets, opts);
@@ -621,7 +624,7 @@ export function drawSurface(ctx: Ctx, surface: StudioSurface, assets: StudioRend
  * area is mapped exactly (uniform scale, a sub-pixel vertical correction).
  * Trimmed products (business cards) get white paper under the design and,
  * `asPrinted`, no untouched template samples. Products printed over white ink
- * get no text shadows, in the previews as in the file.
+ * get no text shadows and no see-through layers, in the previews as in the file.
  */
 export function drawPrintArea(
   ctx: Ctx,
@@ -641,6 +644,6 @@ export function drawPrintArea(
     ctx.fillRect(0, 0, pxW, pxH);
   }
   ctx.setTransform(1, 0, 0, ky / kx, 0, 0);
-  drawSurface(ctx, surface, assets, { pxPerMm: kx, placeholders: opts.placeholders ?? false, skipSamples: !!spec.trimmed && !!opts.asPrinted, noShadow: spec.whiteInk });
+  drawSurface(ctx, surface, assets, { pxPerMm: kx, placeholders: opts.placeholders ?? false, skipSamples: !!spec.trimmed && !!opts.asPrinted, whiteInk: spec.whiteInk });
   ctx.setTransform(1, 0, 0, 1, 0, 0);
 }

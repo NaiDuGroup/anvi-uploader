@@ -21,6 +21,7 @@ import {
   faqPageJsonLd,
   isShopPrivatePath,
   shopBusinessCardPageMetadata,
+  shopMagnetPageMetadata,
   shopPrintPageMetadata,
   shopSegmentOgImage,
   jsonLdScript,
@@ -294,7 +295,7 @@ describe("info pages (/despre, /livrare-si-plata, /intrebari)", () => {
   });
 
   it("links point at existing storefront pages", () => {
-    const known = new Set(["/retur", "/companii", "/carti-de-vizita", "/cont", "/intrebari", "/livrare-si-plata", "/printare"]);
+    const known = new Set(["/retur", "/companii", "/carti-de-vizita", "/cont", "/intrebari", "/livrare-si-plata", "/printare", "/magneti-foto"]);
     for (const l of all) for (const p of parseInfoInline(l.ro)) if (p.kind === "link") expect(known.has(p.href), p.href).toBe(true);
     expect(infoHref("", "/retur")).toBe("/retur");
     expect(infoHref("/shop", "/retur")).toBe("/shop/retur");
@@ -340,6 +341,19 @@ describe("/printare and /carti-de-vizita: own metadata, duplicates under /p/", (
       titles.add(String(m.title));
     }
     expect(titles.size).toBe(SHOP_LANGS.length);
+  });
+
+  it("/magneti-foto: its own title + description, indexable, in the sitemap", () => {
+    for (const lang of SHOP_LANGS) {
+      const m = shopMagnetPageMetadata(lang);
+      expect(m.title).toBe(printSeoMeta(PRINT_SEO.magnets, lang).title);
+      expect(m.title).not.toBe(shopPrintPageMetadata(lang).title);
+      expect(String(m.title)).toMatch(/35/);
+      expect(m.robots).toBeUndefined();
+      expect(m.openGraph).toMatchObject({ url: shopLangPath("/magneti-foto", lang) });
+    }
+    expect(shopSitemapPaths({ categorySlugs: [], productSlugs: [] })).toContain("/magneti-foto");
+    expect(existsSync(join(process.cwd(), "src/app/shop/magneti-foto/opengraph-image.tsx"))).toBe(true);
   });
 
   it("/printare has a branded OG image and BreadcrumbList JSON-LD", () => {

@@ -55,7 +55,7 @@ import {
 import { AdminConfirmDialog } from "@/app/admin/_components/AdminConfirmDialog";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { AlertTriangle, Check, ChevronLeft, Copy, FileText, Flame, Link2, Loader2, Plus, Trash2, X } from "lucide-react";
+import { AlertTriangle, Check, ChevronLeft, Copy, FileText, Flame, Link2, Loader2, Magnet, Plus, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FileDropzone } from "@/components/upload/FileDropzone";
 import { NavLinkButton } from "@/components/ui/NavLinkButton";
@@ -112,6 +112,7 @@ import { useSubmitIds } from "@/hooks/useSubmitIds";
 import { pickedFileId } from "@/lib/orderSubmit/submitIds";
 import { MenuSelect } from "@/components/ui/MenuSelect";
 import {
+  magnetPaperPrint,
   paperPrintFromStoredFile,
   isLfFileBatchLine,
   lfHydratedRowCopies,
@@ -156,6 +157,7 @@ import {
   stockEntryMethodKey,
   stockMenuCategories,
   UV_DTF_METHOD_LABEL,
+  PHOTO_MAGNET_SERVICE,
   UV_DTF_STICKERS_SERVICE,
   type BulkMenuPick,
   type RowMenuState,
@@ -177,6 +179,7 @@ import {
 } from "@/lib/largeFormat/largeFormatLinePricing";
 import {
   hasLfLineExtras,
+  lfExtrasDirectCostMdl,
   lfLineExtrasInputRu,
   lfLineTotalWithExtrasMdl,
   lfWizardLineTotalBreakdownMdl,
@@ -244,6 +247,16 @@ import {
 } from "@/lib/files/lineArtwork";
 import { readLocalFileMetaCached } from "@/lib/files/useLocalFileMeta";
 import { pickedPrintMethod, type PickedPrintMethod } from "@/lib/printClean/uploadCheck";
+import { AdminMagnetRowFields } from "@/app/admin/_components/AdminMagnetRowFields";
+import { isMagnetCopies, photoMagnetsOfFiles, type PhotoMagnet } from "@/lib/shop/photoLineRecord";
+import {
+  magnetUnitPrice,
+  photoSizeText,
+  SHOP_PHOTO_DEFAULT_FINISH,
+  SHOP_PHOTO_DEFAULT_SIZE,
+  SHOP_PRINT_MAX_COPIES,
+  shopPhotoSize,
+} from "@/lib/storefront/printPrices";
 import { paperPrintSizeCm, sizeFromStrings, type PrintSizeCm } from "@/lib/files/declaredPrintSize";
 import {
   dtfDraftFromLineData,
@@ -1291,6 +1304,24 @@ interface SlotAssign {
   giftSet?: GiftSetRowAssign | null;
 }
 
+const DEFAULT_MAGNET: PhotoMagnet = { size: SHOP_PHOTO_DEFAULT_SIZE, finish: SHOP_PHOTO_DEFAULT_FINISH };
+
+/** «10×15 · матовая». */
+function magnetText(m: PhotoMagnet, t: TranslationDictionary): string {
+  const size = shopPhotoSize(m.size);
+  return `${size ? photoSizeText(size) : m.size} · ${t.photoMagnet[m.finish]}`;
+}
+
+/** The magnet a stored file is: told by the dealer view, else read from the line's print record. */
+function storedFileMagnet(
+  line: { shopLineData?: unknown; files: readonly { id: string; fileUrl?: string; fileName: string; paperType: string | null; photoMagnet?: PhotoMagnet | null }[] },
+  file: { id: string; photoMagnet?: PhotoMagnet | null },
+): PhotoMagnet | null {
+  if (file.photoMagnet !== undefined) return file.photoMagnet;
+  const magnets = photoMagnetsOfFiles(line.shopLineData, line.files.map((f) => ({ ...f, fileUrl: f.fileUrl ?? "" })));
+  return magnets[line.files.findIndex((f) => f.id === file.id)] ?? null;
+}
+
 function defaultPaperPrint(): SlotPaperPrint {
   return {
     color: "bw",
@@ -1812,6 +1843,8 @@ function catalogUnitMdl(
   penById: Map<string, PenProductOption>,
   uvCatalog: UvCatalogJson,
 ): number | null {
+  // «Фотомагнит»: the price list, one price for retail and dealers.
+  if (a.productType === "paper_print" && a.paperPrint?.magnet) return magnetUnitPrice(a.paperPrint.magnet.size);
   const uvLine: UvLineData | null = designerUvLine(a, uvCatalog);
   // A dealer's back cover without a dealer price: the studio prices the row.
   if (uvLine) return uvLine.pricing.priceNotSet ? null : round2(uvLine.pricing.unitItemPriceMdl);
@@ -3414,6 +3447,7 @@ async function buildAdminOrderUpdateLines(
             color: pp.color,
             paperType: resolvedPaperStorageValue(pp),
             pageCount: pp.pageCount,
+            photoMagnet: pp.magnet ?? null,
           });
         } else if (a.productType === "large_format_print") {
           const lfCopies = parseAdminCopiesInput(a.copiesStr);
@@ -3512,6 +3546,7 @@ async function buildAdminOrderUpdateLines(
             color: a.paperPrint.color,
             paperType: resolvedPaperStorageValue(a.paperPrint),
             pageCount: a.paperPrint.pageCount,
+            photoMagnet: a.paperPrint.magnet ?? null,
           });
         } else if (a.productType === "large_format_print") {
           files.push({
@@ -4325,6 +4360,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
               color: string;
               paperType: string | null;
               pageCount: number | null;
+              /** Dealer edit view: the file as a photo magnet (staff read it from `shopLineData`). */
+              photoMagnet?: PhotoMagnet | null;
               /** Sticker «Пакет файлов» of mixed sizes: the design's own size (mm). */
               stickerWidthMm?: number | null;
               stickerHeightMm?: number | null;
@@ -4610,7 +4647,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
               if (storedManual != null) base.linePriceStr = String(storedManual);
             }
             if (pt === "paper_print") {
-              base.paperPrint = paperPrintFromStoredFile(f);
+              base.paperPrint = paperPrintFromStoredFile(f, storedFileMagnet(line, f));
             } else {
               base.paperPrint = null;
             }
@@ -5305,6 +5342,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     slotTotalPriceMdl: number;
     /** Two or more rows: this row's price alone (its share never exceeds it). */
     standaloneTotalMdl?: number;
+    /** This row's share of the shared layout's direct cost, roll + ink (staff only). */
+    slotDirectCostMdl?: number;
     /**
      * The concrete roll picked for this group (cheapest total sell). Wizard
      * uses this to render "рассчитано по рулону X м" so the label always
@@ -5475,6 +5514,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       });
 
       const pe = lfPrintEconomicsPayload;
+      const directCosts: number[] = [];
       const slotPricings: LfMaterialPricingResult[] = infos.map((info, idx) => {
         const slotArea = pack.placements
           .filter((p) => p.tileId.startsWith(`S${idx}::`))
@@ -5509,6 +5549,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
           avgInkCostPerMlMdl: pe.avgInkCostPerMlMdl,
           totalSellPriceMdl: pricingMat.materialSellPrice,
         });
+        directCosts[idx] = econ.totalDirectCostMdl;
         return mergeLfPricingWithInkSell(
           pricingMat,
           computeLfInkSellPriceMdl(econ.inkCostMdl, customerType, pe),
@@ -5518,7 +5559,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         slotPricings,
         customerType === "dealer" ? 0 : lfMinimumLineTotalMdlEffective,
       );
-      return { best, pricings };
+      return { best, pricings, directCosts };
     };
 
     for (const [, { infos, members, concrete }] of familyGroupsMap) {
@@ -5530,7 +5571,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
 
       const priced = priceGroup(infos, members);
       if (!priced) continue;
-      const { best, pricings: pooledPricings } = priced;
+      const { best, pricings: pooledPricings, directCosts } = priced;
       const { mat: groupMat, printableCm, pack } = best;
 
       // Two or more rows: the pooled total split by each row's price alone, never
@@ -5578,6 +5619,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
           groupSize: infos.length,
           slotTotalPriceMdl: slotPrice,
           ...(typeof alone === "number" ? { standaloneTotalMdl: alone } : {}),
+          ...(!dealerMode && directCosts[idx] != null ? { slotDirectCostMdl: directCosts[idx] } : {}),
           billingMaterialId: groupMat.id,
           billingMaterialName: groupMat.name,
           billingRollWidthMeters: Number(groupMat.rollWidthMeters),
@@ -5593,6 +5635,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     lfById,
     lfPrintEconomicsPayload,
     lfMinimumLineTotalMdlEffective,
+    dealerMode,
   ]);
 
   /**
@@ -5876,7 +5919,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       // A dealer row without a type is not filled in yet.
       if (untypedSlotIds.has(slotId)) return false;
       if (a.productType === CUSTOM_ITEM_PRODUCT_TYPE) return true;
-      if (a.productType === "paper_print") return true;
+      if (a.productType === "paper_print") return !a.paperPrint?.magnet;
       if (isSheetProductType(a.productType)) {
         const pricing = bcSlotPricing(a, bcPaperById);
         return pricing != null && !(pricing.pricePerSheetMdl > 0);
@@ -6122,7 +6165,10 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
           }
           return (patch as Record<string, unknown>)[k] !== (prevRow as unknown as Record<string, unknown>)[k];
         });
-      const linePriceStr = productTypeChanged || dealerSpecChanged ? "" : merged.linePriceStr;
+      // A photo magnet and a print on paper are two products: a typed price does not carry over.
+      const magnetChanged =
+        prevRow != null && Boolean(prevRow.paperPrint?.magnet) !== Boolean(merged.paperPrint?.magnet);
+      const linePriceStr = productTypeChanged || dealerSpecChanged || magnetChanged ? "" : merged.linePriceStr;
       const mergedWithPrice: SlotAssign = { ...merged, linePriceStr };
       // Another type keeps the run — the typed one, or the one in the file name.
       const carried = productTypeChanged ? carriedQuantity(merged.copiesStr, openNamedQuantity(id, prevRow)) : null;
@@ -6233,7 +6279,10 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     markSlotTyped(slotId);
     const row = assignBySlot[slotId];
     if (!row) return;
-    if (type === UV_DTF_STICKERS_SERVICE) {
+    if (type === PHOTO_MAGNET_SERVICE) {
+      if (row.productType === "paper_print" && row.paperPrint?.magnet) return;
+      updateSlot(slotId, { productType: "paper_print", paperPrint: magnetPaperPrint(DEFAULT_MAGNET) });
+    } else if (type === UV_DTF_STICKERS_SERVICE) {
       const base: UvDraft = row.productType === "uv_print" && row.uv ? row.uv : emptyUvStickersDraft();
       updateSlot(slotId, { productType: "uv_print", uv: withUvItem(base, uvCatalog, "stickers", null) });
     } else if (type === "uv_print") {
@@ -6362,6 +6411,11 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       },
       stockEntries,
     );
+  }
+
+  function magnetMenuCurrent(a: SlotAssign): ProductMenuCurrent | null {
+    const m = a.productType === "paper_print" ? a.paperPrint?.magnet : undefined;
+    return m ? { title: t.photoMagnet.title, subtitle: magnetText(m, t), icon: Magnet } : null;
   }
 
   function slotMenuCurrent(state: RowMenuState): ProductMenuCurrent | null {
@@ -7354,6 +7408,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       ) {
         return np.blockPaperOptions;
       }
+      if (a.paperPrint.magnet && !isMagnetCopies(cop)) return t.photoMagnet.copiesInvalid(SHOP_PRINT_MAX_COPIES);
     }
     for (const [kind, pick, uploadOk] of [
       ["mug", a.mugPick, mugUploadOk],
@@ -7788,7 +7843,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     (async () => {
       for (const s of slots) {
         const a = assignBySlot[s.id];
-        if (a?.productType !== "paper_print" || !a.paperPrint) continue;
+        if (a?.productType !== "paper_print" || !a.paperPrint || a.paperPrint.magnet) continue;
         if (a.paperPrint.pageCount !== undefined) continue;
         if (!s.file || s.file.type !== "application/pdf") continue;
         const count = await getPdfPageCount(s.file);
@@ -8042,6 +8097,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
               color: pp.color,
               paperType: resolvedPaperStorageValue(pp),
               pageCount: pp.pageCount,
+              ...(pp.magnet ? { photoMagnet: pp.magnet } : {}),
             },
           ],
         });
@@ -8964,7 +9020,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
           continue;
         }
         // A pen / notebook / mug row already is «UV-печать» / «Сублимация».
-        if (next[id] && adminProductMenuValue(cur.productType) === bulkProduct) continue;
+        const magnetToPaper = bulkProduct === "paper_print" && cur.paperPrint?.magnet != null;
+        if (next[id] && adminProductMenuValue(cur.productType) === bulkProduct && !magnetToPaper) continue;
         // Rows of a «Набор» keep their type (change the set instead); so does a pack of the studio.
         if (cur.giftSet || cur.cardPackLocked) continue;
         const carried = bulkProduct === cur.productType ? null : carriedQuantity(cur.copiesStr, openNamedQuantity(id, cur));
@@ -8986,10 +9043,12 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
               : {}),
             copiesStr: carried != null ? String(carried) : cur.copiesStr,
             linePriceStr:
-              bulkProduct === cur.productType ? cur.linePriceStr : "",
+              bulkProduct === cur.productType && !magnetToPaper ? cur.linePriceStr : "",
             paperPrint:
               bulkProduct === "paper_print"
-                ? (cur.paperPrint ?? defaultPaperPrint())
+                ? magnetToPaper
+                  ? defaultPaperPrint()
+                  : (cur.paperPrint ?? defaultPaperPrint())
                 : null,
             ...(bulkProduct === CUSTOM_ITEM_PRODUCT_TYPE
               ? { customItem: prefillCustomItem(cur.customItem, slotItemFileName(slots.find((x) => x.id === id))) }
@@ -9122,7 +9181,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       const books = a?.cardPack ? postcardAssemblyFacts(cardPackData(a.cardPack)) : null;
       if (a?.cardPack) cop = t.postcardPack.pieces(cardPackPieces(a.cardPack));
       let product = "—";
-      if (a?.productType === "paper_print") product = t.mug.productPaperPrint;
+      if (a?.productType === "paper_print")
+        product = a.paperPrint?.magnet ? `${t.photoMagnet.title} · ${magnetText(a.paperPrint.magnet, t)}` : t.mug.productPaperPrint;
       else if (a?.productType === "mug") product = `${t.sublimation.productType} · ${t.mug.productMug}`;
       else if (a?.productType === "notebook")
         product = [
@@ -9648,7 +9708,15 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                             bulkState.kind === "client" ? (bulkState.service ?? bulkState.method) : null
                           }
                           onPickClientService={(service) => applyBulkPick({ kind: "client", service })}
-                          current={slotMenuCurrent(bulkState)}
+                          photoMagnetEntry={{
+                            selected: bulkPick?.kind === "client" && bulkPick.service === PHOTO_MAGNET_SERVICE,
+                            onPick: () => applyBulkPick({ kind: "client", service: PHOTO_MAGNET_SERVICE }),
+                          }}
+                          current={
+                            bulkPick?.kind === "client" && bulkPick.service === PHOTO_MAGNET_SERVICE
+                              ? { title: t.photoMagnet.title, icon: Magnet }
+                              : slotMenuCurrent(bulkState)
+                          }
                         />
                       );
                     })()}
@@ -9879,13 +9947,13 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                         const archiveName = !dealerMode && !a.giftSet && !a.cardPack ? rowArchiveName(s) : null;
                         const pdfPages = rowPdfPages(s.id);
                         const typeHints =
-                          a.productType === "paper_print" && !a.cardPack
+                          a.productType === "paper_print" && !a.cardPack && !a.paperPrint?.magnet
                             ? suggestLineTypes({
                                 ...typeHintInputForSlot(s, customer.notes, hasThermosTile),
                                 manyPages: archiveName != null || pdfPages != null,
                               })
                             : [];
-                        const rowHint = paperRowHint({
+                        const rowHint = a.paperPrint?.magnet ? null : paperRowHint({
                           productType: a.productType,
                           dealerMode,
                           // A dealer's new row has no type yet: «termos» in the file name offers the stock thermos at once.
@@ -10121,6 +10189,11 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                       onChange={(pt) => {
                                         // A dealer row without a type: picking the default type counts too.
                                         markSlotTyped(s.id);
+                                        // «Печать на бумаге» on a magnet row: a plain print again.
+                                        if (pt === "paper_print" && a.paperPrint?.magnet) {
+                                          updateSlot(s.id, { paperPrint: defaultPaperPrint() });
+                                          return;
+                                        }
                                         // Pen / notebook / mug rows are shown as their print method.
                                         if (pt === adminProductMenuValue(a.productType)) return;
                                         // Another type takes a set row out of its set (confirm, the set dissolves).
@@ -10142,8 +10215,12 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                       current={
                                         untypedSlotIds.has(s.id)
                                           ? { title: t.pricePending.chooseType }
-                                          : slotMenuCurrent(menuState)
+                                          : (magnetMenuCurrent(a) ?? slotMenuCurrent(menuState))
                                       }
+                                      photoMagnetEntry={{
+                                        selected: magnetMenuCurrent(a) != null,
+                                        onPick: () => guardSetRowChange(s.id, null, () => pickSlotClientService(s.id, PHOTO_MAGNET_SERVICE)),
+                                      }}
                                       giftSetEntry={
                                         !a.giftSet && giftSetMenuTile.count > 0
                                           ? {
@@ -10491,6 +10568,11 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                               a.lfExtras,
                                             )
                                           : null;
+                                      // Rings / stands of the extras: the margin below counts them, as the saved line does (super admin only).
+                                      const extrasCostMdl: number =
+                                        lfBreakdownFullDetail && dimsOk && qCop !== null
+                                          ? lfExtrasDirectCostMdl({ widthCm: wp, heightCm: hp, quantity: qCop }, a.lfExtras)
+                                          : 0;
                                       const isBanner = isLfBannerMaterial(matForLayout.name);
                                       const activePresets = (matForLayout.sizePresets ?? []).filter(
                                         (p) => p.isActive,
@@ -10929,15 +11011,20 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                                                     printEconomics.lfInkDealerMarkupMultiplier,
                                                                 },
                                                               );
+                                                              // The line total above and its direct cost: finishing / set included, a pooled row its share.
+                                                              const lineTotalMdl: number =
+                                                                lfTotals?.totalMdl ?? lfResult.pricing.totalSellPrice;
+                                                              const directCostMdl: number =
+                                                                (familyGroupSlot?.slotDirectCostMdl ?? econ.totalDirectCostMdl) + extrasCostMdl;
                                                               const estProfit =
                                                                 sellOnCostBasis(
-                                                                  lfResult.pricing.totalSellPrice,
+                                                                  lineTotalMdl,
                                                                   printEconomics.purchaseCostsIncludeVat,
-                                                                ) - econ.totalDirectCostMdl;
+                                                                ) - directCostMdl;
                                                               const marginPercent: number =
                                                                 marginPercentOnCostBasis(
-                                                                  lfResult.pricing.totalSellPrice,
-                                                                  econ.totalDirectCostMdl,
+                                                                  lineTotalMdl,
+                                                                  directCostMdl,
                                                                   printEconomics.purchaseCostsIncludeVat,
                                                                 );
                                                               return (
@@ -10998,7 +11085,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                                                       : t.admin.newOrderPage.lfDirectCostLabel}
                                                                   </span>
                                                                   <span className="text-right font-medium tabular-nums">
-                                                                    {econ.totalDirectCostMdl}{" "}
+                                                                    {directCostMdl}{" "}
                                                                     {t.admin.currency}
                                                                   </span>
                                                                   <span>
@@ -11036,7 +11123,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                                             <>
                                                               <span>{t.admin.newOrderPage.lfProfit}</span>
                                                               <span className="text-right tabular-nums text-emerald-800">
-                                                                {lfResult.pricing.estimatedProfit}{" "}
+                                                                {round2(lfResult.pricing.estimatedProfit + (lfTotals?.extrasMdl ?? 0) - extrasCostMdl)}{" "}
                                                                 {t.admin.currency}
                                                               </span>
                                                             </>
@@ -11395,7 +11482,17 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                               )}
                               {a.productType === "paper_print" &&
                                 !untypedSlotIds.has(s.id) &&
-                                a.paperPrint && (
+                                a.paperPrint?.magnet && (
+                                  <AdminMagnetRowFields
+                                    value={a.paperPrint.magnet}
+                                    onChange={(magnet) => updateSlot(s.id, { paperPrint: magnetPaperPrint(magnet) })}
+                                    t={t}
+                                  />
+                                )}
+                              {a.productType === "paper_print" &&
+                                !untypedSlotIds.has(s.id) &&
+                                a.paperPrint &&
+                                !a.paperPrint.magnet && (
                                   <AdminPaperRowFields
                                     value={a.paperPrint}
                                     onChange={(pp) =>

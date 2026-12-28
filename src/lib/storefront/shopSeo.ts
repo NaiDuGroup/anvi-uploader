@@ -131,6 +131,8 @@ export function shopSegmentOgImage(path: string, alt: string): ShopOgImage {
 
 /** /printare: photo + document printing (`src/app/shop/printare`). */
 export const SHOP_PRINT_PATH = "/printare";
+/** /magneti-foto: photo magnets, the photo printing form with the magnet chosen (`src/app/shop/magneti-foto`). */
+export const SHOP_MAGNET_PATH = "/magneti-foto";
 /** /carti-de-vizita: business cards (`src/app/shop/carti-de-vizita`). */
 export const SHOP_BC_PATH = "/carti-de-vizita";
 
@@ -149,6 +151,11 @@ export function shopPrintPageMetadata(lang: ShopLang, o: { duplicate?: boolean }
       ? { canonical: SHOP_PRINT_PATH, noindex: true, images: [shopSegmentOgImage(SHOP_PRINT_PATH, shopT("ro")("photoTileTitle"))] }
       : { ownImage: true }),
   });
+}
+
+/** Metadata of /magneti-foto (canonical + hreflang from the layout, the segment's own `opengraph-image`). */
+export function shopMagnetPageMetadata(lang: ShopLang): Metadata {
+  return shopPageMetadata({ ...printSeoMeta(PRINT_SEO.magnets, lang), path: SHOP_MAGNET_PATH, lang, ownImage: true });
 }
 
 /** Metadata of /carti-de-vizita; `duplicate` = `/p/carti-de-vizita` (canonical /carti-de-vizita, noindex). */
@@ -347,6 +354,7 @@ export function jsonLdScript(data: JsonLd | JsonLd[]): string {
 /** Info and legal pages listed in the sitemap (clean paths). */
 export const SHOP_SITEMAP_STATIC_PATHS: readonly string[] = [
   "/printare",
+  "/magneti-foto",
   "/despre",
   "/livrare-si-plata",
   "/intrebari",

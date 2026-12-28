@@ -119,6 +119,17 @@ describe("print lines — server parity", () => {
     expect(parsePublicQuoteLine({ ...DOC, extra: 1 }).ok).toBe(false);
   });
 
+  it("magnets: accepted and priced by the server, a size that is not made is refused, `magnet` must be true", () => {
+    const item = { size: "10x15", finish: "matte", copies: 3, magnet: true };
+    const q = { kind: "print", mode: "photo", items: [item] };
+    expect(parsePublicQuoteLine(q)).toEqual({ ok: true, line: q });
+    expect(parsePublicQuoteLine({ ...q, items: [{ ...item, size: "30x45" }] })).toEqual({ ok: false, code: "print_magnet_size" });
+    expect(parsePublicQuoteLine({ ...q, items: [{ ...item, magnet: false }] }).ok).toBe(false);
+    expect(parsePublicQuoteLine({ kind: "print", mode: "doc", items: [{ ...DOC.items[0], magnet: true }] }).ok).toBe(false);
+    // Old lines are unchanged: no `magnet` key appears.
+    expect(parsePublicQuoteLine(PHOTO)).toEqual({ ok: true, line: PHOTO });
+  });
+
   it("the checkout re-prices and ignores the client total", async () => {
     const p = await priceShopCheckout(body(DOC, 2), DEV);
     expect(p.ok && p.subtotal).toBe(58);
@@ -163,6 +174,21 @@ describe("print lines — checkout", () => {
       ["other:10x15", "color"],
       ["other:13x18", "color"],
     ]);
+  });
+
+  it("a photo + magnet line: price, stored items and the staff note", async () => {
+    const q = { kind: "print", mode: "photo", items: [{ size: "10x15", finish: "glossy", copies: 2 }, { size: "10x15", finish: "matte", copies: 3, magnet: true }] };
+    const res = await runShopCheckout(body(q, 2), DEV);
+    expect(res.status).toBe(201);
+    const args = create.createOrderWithResolvedLines.mock.calls[0]![0];
+    expect(args.order.price.toString()).toBe("177"); // 12 + 105 + courier 60
+    expect(args.shopLineData[0].quote).toEqual(q);
+    expect(args.shopLineData[0].printItems.map((r: { total: number }) => r.total)).toEqual([12, 105]);
+    expect(args.order.notes).toContain("1) Фотопечать: 2 фото (10×15 ×2) + Фотомагниты: 3 шт. (10×15 мат ×3)");
+    vi.clearAllMocks();
+    const bad = await runShopCheckout(body({ ...q, items: [{ size: "30x45", finish: "matte", copies: 1, magnet: true }] }, 1), DEV);
+    expect(bad.status).toBeGreaterThanOrEqual(400);
+    expect(create.createOrderWithResolvedLines).not.toHaveBeenCalled();
   });
 
   it("requires one file per item", async () => {

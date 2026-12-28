@@ -20,6 +20,7 @@ import { isSheetProductType } from "@/lib/sheetProduct/sheetProductConfig";
 import { round2 } from "@/lib/money";
 import { CUSTOM_ITEM_PRODUCT_TYPE, parseCustomItemLineData } from "@/lib/customItem";
 import { parseOrderLineSetData } from "@/lib/giftSet/giftSet";
+import { magnetLineTotalMdl, photoMagnetsOfFiles } from "@/lib/shop/photoLineRecord";
 import { isManualUnitPriceType, storedManualLineTotalMdl } from "@/lib/orderLines/manualLinePrice";
 
 function lineCopies(r: ResolvedAdminOrderLine): number {
@@ -106,7 +107,7 @@ function designerUvUnit(
 /**
  * Dealer sell total of every resolved order line, computed on the server the
  * same way the order wizard quotes it. Null for a line without a price
- * («Другое изделие», paper print, «other» item,
+ * («Другое изделие», paper print other than photo magnets, «other» item,
  * item without a price, sheet paper without a price per sheet, UV /
  * sublimation print without a rate) — the studio prices it. A computed 0 is
  * never a price: it would make the line free. A staff «ручная цена» (staff
@@ -138,8 +139,9 @@ export async function dealerLineTotalsMdl(
       out.push(null);
     } else if (pt === "paper_print") {
       // «Печать на бумаге» from a dealer is almost never paper (an item photo on the default
-      // type): no list price — the studio prices it (owner 2026-12-12).
-      out.push(null);
+      // type): no list price — the studio prices it (owner 2026-12-12). Photo magnets do have
+      // one: dealers pay the retail list (owner 2026-12-28).
+      out.push(sellOrNull(magnetLineTotalMdl(r.input.files)));
     } else if (pt === "large_format_print") {
       // Grouped lines carry the group share; a line resolved on its own (one
       // roll, size preset) has its total in the line snapshot.
@@ -247,8 +249,10 @@ export interface StoredDealerPriceLine {
   setGroupId?: string | null;
   setData?: unknown;
   customItemData?: unknown;
+  /** Print record of a photo line: which files are magnets. */
+  shopLineData: unknown;
   manualUnitPriceMdl?: number | string | { toString(): string } | null;
-  files: { copies: number; color: string; paperType: string | null; pageCount: number | null }[];
+  files: { fileName: string; fileUrl: string; copies: number; color: string; paperType: string | null; pageCount: number | null }[];
 }
 
 /**
@@ -261,11 +265,13 @@ export async function dealerStoredLineTotalsMdl(lines: readonly StoredDealerPric
   const resolved = lines.map((l): ResolvedAdminOrderLine => {
     const setData = l.setGroupId ? parseOrderLineSetData(l.setData) : null;
     const custom = l.productType === CUSTOM_ITEM_PRODUCT_TYPE ? parseCustomItemLineData(l.customItemData) : null;
+    const magnets = l.productType === "paper_print" ? photoMagnetsOfFiles(l.shopLineData, l.files) : [];
     const manual = l.manualUnitPriceMdl == null ? null : Number(l.manualUnitPriceMdl.toString());
     return {
       input: {
         productType: l.productType,
-        files: l.files.map((f) => ({
+        files: l.files.map((f, i) => ({
+          photoMagnet: magnets[i] ?? null,
           fileName: "",
           fileUrl: "",
           copies: f.copies,

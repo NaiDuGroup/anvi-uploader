@@ -72,6 +72,27 @@ describe("products printed over white ink", () => {
   });
 });
 
+describe("see-through layers over white ink", () => {
+  const spec = studioSurfaces("notebook")[0]!;
+
+  it("a see-through text saved in a design is printed solid; a sublimation mug keeps it", () => {
+    const [pale, solid] = [withText("notebook", { opacity: 0.4 }), withText("notebook")];
+    expect(text(parseStudioDoc(JSON.parse(JSON.stringify(pale)))!).opacity).toBe(0.4);
+    expect(pixels(pale, spec).equals(pixels(solid, spec))).toBe(true);
+    const mug = studioSurfaces("mug")[0]!;
+    expect(pixels(withText("mug", { opacity: 0.4 }), mug).equals(pixels(withText("mug"), mug))).toBe(false);
+  });
+
+  it("a band of a template keeps its opacity: solid, it would hide the photo", () => {
+    const d = emptyStudioDoc("notebook", initialSurfaceBases([spec]));
+    const band = (opacity?: number): StudioDoc => ({
+      ...d,
+      surfaces: [{ ...d.surfaces[0]!, layers: [{ id: "band", kind: "shape", shape: "rect", x: 20, y: 20, w: 60, h: 30, rotation: 0, fill: "#ffffff", ...(opacity ? { opacity } : {}) }] }],
+    });
+    expect(pixels(band(0.5), spec).equals(pixels(band(), spec))).toBe(false);
+  });
+});
+
 describe("letters hard to read on the body colour", () => {
   const level = (d: StudioDoc, color: string, specs = studioSurfaces(d.kind)) => evaluateStudioQuality(d, specs, { productColorHex: color }).find((i) => i.code === "lowContrast")?.level;
 

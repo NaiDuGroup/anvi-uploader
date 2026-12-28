@@ -3,6 +3,7 @@ import { ArtworkSizeError } from "@/lib/files/lineArtwork";
 import { parseBusinessCardLineData } from "@/lib/businessCard/parseBusinessCardLineData";
 import { NextRequest, NextResponse } from "next/server";
 import { runAfter } from "@/lib/runAfter";
+import { syncPhotoRecordsInTx } from "@/lib/shop/photoLineSync";
 import { renameGeneratedLayoutsInTx } from "@/lib/files/generatedLayoutName";
 import { adminUpdateShopEvents, notifyShopOrder } from "@/lib/email/shopNotify";
 import { prisma } from "@/lib/prisma";
@@ -446,6 +447,10 @@ export async function PATCH(
       }
       if (validated.addFiles?.length || validated.removeFileIds?.length) {
         await measure("fileMutations", () => renameGeneratedLayoutsInTx(tx, id));
+      }
+
+      if (validated.addFiles?.length || validated.removeFileIds?.length || validated.updateFiles?.length) {
+        await measure("fileMutations", () => syncPhotoRecordsInTx(tx, id));
       }
 
       let urgencyRemoved = false;

@@ -1,3 +1,4 @@
+import { PHOTO_MAGNET_STRINGS } from "./photoMagnet";
 import type { TranslationDictionary } from "./types";
 import { roStockQty } from "./stockQty";
 import { roFilesCount } from "./filesCount";
@@ -3978,6 +3979,7 @@ export const ro: TranslationDictionary = {
       settingsPhotoFailed: "Foto nu s-a încărcat",
     },
   },
+  photoMagnet: PHOTO_MAGNET_STRINGS.ro,
   pricePending: {
     chooseType: "Alegeți tipul poziției",
     notPaperHint: "Nu e hârtie? Alegeți «Alt produs» și scrieți ce este (termos, puzzle, pernă…)",

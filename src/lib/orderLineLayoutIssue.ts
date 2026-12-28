@@ -21,6 +21,7 @@ import { assertLineArtwork } from "@/lib/files/lineArtworkServer";
 import type { ArtworkCheckOptions, LineArtworkSource } from "@/lib/files/lineArtwork";
 import { replacementMinDpi } from "@/lib/files/lineArtwork";
 import { OWNER_REPLACE_ARCHIVE_REASON, ownerLineFileBlockReason } from "@/lib/ownerLineFileReplace";
+import { syncPhotoRecordsInTx } from "@/lib/shop/photoLineSync";
 import { renameGeneratedLayoutsInTx } from "@/lib/files/generatedLayoutName";
 
 /**
@@ -927,6 +928,8 @@ async function swapOneLineFileInTx(
     select: { id: true, fileName: true },
   });
   created.fileName = (await renameGeneratedLayoutsInTx(tx, orderId)).get(created.id) ?? created.fileName;
+  // Photo magnets: the new file takes the size and finish of the old one.
+  if (target) await syncPhotoRecordsInTx(tx, orderId, new Map([[target.fileUrl, params.file.fileUrl]]));
 
   return {
     archivedFiles,

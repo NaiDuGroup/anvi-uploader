@@ -36,6 +36,16 @@ describe("search texts of the printing pages", () => {
     expect(psProduct("stickerSheets")!.packs[0]).toBe(1);
   });
 
+  it("the magnets page answers 2–3 working days, the photo page 1–2", () => {
+    const said = (page: "magnets" | "print", lang: (typeof SHOP_LANGS)[number]) =>
+      PRINT_SEO[page].faq.map((f) => printSeoText(f.a, lang)).join(" ").match(/\d–\d (zile|рабочих|working)/g);
+    const word = { ro: "zile", ru: "рабочих", en: "working" };
+    for (const lang of SHOP_LANGS) {
+      expect(said("magnets", lang)).toEqual([`2–3 ${word[lang]}`]);
+      expect(said("print", lang)).toEqual([`1–2 ${word[lang]}`]);
+    }
+  });
+
   it("the print-shop page names the longer lead time of invitations", () => {
     const days = String(psProduct("invitations")!.leadDays);
     for (const lang of SHOP_LANGS) {

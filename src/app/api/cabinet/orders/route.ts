@@ -255,6 +255,7 @@ export async function GET(request: NextRequest) {
               setData: true,
               sublimationLineData: true,
               customItemData: true,
+              shopLineData: true,
               manualUnitPriceMdl: true,
               stockVariantId: true,
               setGroupId: true,

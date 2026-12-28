@@ -4,6 +4,7 @@ import { shopFallbackPrintAreaCm } from "./catalogStock";
 import { lineUnavailableText } from "./checkout";
 import { shopT } from "./i18n";
 import {
+  SHOP_MAGNET_LEAD_TIME,
   cartLeadTime,
   leadTimeText,
   leadTimeWithExtra,
@@ -97,6 +98,20 @@ describe("lead time: the longest line", () => {
     expect(cartLeadTime([mug, inv], labels)).toEqual({ from: 14, to: null });
     expect(cartLeadTime([], labels)).toEqual(SHOP_BASE_LEAD_TIME);
     expect(maxLeadTime([leadTimeWithExtra(2), leadTimeWithExtra(5)])).toEqual({ from: 6, to: 7 });
+  });
+
+  it("photo magnets take 2–3 days, paper photos 1–2; the cart promises the longer", () => {
+    const photo = (...magnets: boolean[]) =>
+      ({ kind: "print", mode: "photo", items: magnets.map((m) => ({ size: "10x15", finish: "matte", copies: 1, ...(m ? { magnet: true } : {}) })) }) as ShopQuoteLine;
+    const doc = { kind: "print", mode: "doc", items: [{ format: "A4", color: "bw", sides: "one", copies: 1, pages: 3 }] } as ShopQuoteLine;
+    expect(lineLeadTime(photo(false), labels)).toEqual({ from: 1, to: 2 });
+    expect(lineLeadTime(doc, labels)).toEqual({ from: 1, to: 2 });
+    expect(lineLeadTime(photo(true), labels)).toEqual({ from: 2, to: 3 });
+    expect(lineLeadTime(photo(false, true), null)).toEqual({ from: 2, to: 3 });
+    expect(cartLeadTime([doc, photo(true)], labels)).toEqual({ from: 2, to: 3 });
+    expect(leadTimeText(SHOP_MAGNET_LEAD_TIME, shopT("ro"), "product")).toBe("✓ Gata în 2–3 zile lucrătoare");
+    expect(leadTimeText(SHOP_MAGNET_LEAD_TIME, shopT("ru"), "product")).toBe("✓ Готово за 2–3 рабочих дня");
+    expect(leadTimeText(SHOP_MAGNET_LEAD_TIME, shopT("en"), "product")).toBe("✓ Ready in 2–3 working days");
   });
 
   it("every print-shop product with a lead-time text has its days", () => {

@@ -197,6 +197,9 @@ export type RowMenuState =
   | { kind: "client"; method: StockMethod; service?: string }
   | { kind: "other" };
 
+/** Menu id of «Фотомагнит» (a `paper_print` row with a magnet); goes through the client-service picks. */
+export const PHOTO_MAGNET_SERVICE = "photo_magnet";
+
 /** The minimal row shape the menu reads. */
 export interface RowMenuInput {
   productType: string;

@@ -2,7 +2,8 @@ import { shopBcTotalMdl } from "./businessCards";
 import { DELIVERY_DISPLAY_PRICE } from "./checkout";
 import { formatPrice } from "./format";
 import type { Localized, ShopLang } from "./i18n";
-import { SHOP_DOC_PRICES, SHOP_PHOTO_SIZES, SHOP_PRINT_MAX_FILES } from "./printPrices";
+import { SHOP_MAGNET_LEAD_TIME } from "./leadTime";
+import { magnetUnitPrice, SHOP_DOC_PRICES, SHOP_MAGNET_SIZES, SHOP_PHOTO_SIZES, SHOP_PRINT_MAX_FILES } from "./printPrices";
 import { psProduct } from "./printShop/config";
 import { psFromPerPiece } from "./printShop/pricing";
 import type { ShopLfProduct } from "./largeFormat";
@@ -28,7 +29,7 @@ export interface PrintSeoPage extends PrintSeoMeta {
   faq: { q: Localized; a: Localized }[];
 }
 
-export type PrintSeoPageId = "tipografie" | "cards" | "flyers" | "print" | "largeFormat";
+export type PrintSeoPageId = "tipografie" | "cards" | "flyers" | "print" | "magnets" | "largeFormat";
 
 /** Home page: printing next to the merch (the layout default stays for the pages without their own). */
 export const HOME_SEO: PrintSeoMeta = {
@@ -52,6 +53,12 @@ const DELIVERY_FAQ = {
     "Usually 1–2 working days; large runs can take longer. Pick up for free at our Chișinău workshop or use a courier: {courierChisinau} in Chișinău, {courierMoldova} elsewhere in Moldova.",
   ),
 };
+
+/** Magnets are glued by hand after the print: a day longer than paper (`SHOP_MAGNET_LEAD_TIME`). */
+const MAGNET_DAYS = `${SHOP_MAGNET_LEAD_TIME.from}–${SHOP_MAGNET_LEAD_TIME.to}`;
+function withMagnetTime(a: Localized): Localized {
+  return L(a.ro.replace("1–2", MAGNET_DAYS), a.ru.replace("1–2", MAGNET_DAYS), a.en.replace("1–2", MAGNET_DAYS));
+}
 
 /** The print-shop page also sells invitations, which take much longer than the rest. */
 const withInvitations = (a: Localized): Localized =>
@@ -194,6 +201,41 @@ export const PRINT_SEO: Record<PrintSeoPageId, PrintSeoPage> = {
       DELIVERY_FAQ,
     ],
   },
+  magnets: {
+    title: L("Magneți foto cu pozele tale în Chișinău — de la {magnetFrom}", "Фотомагниты на холодильник в Кишинёве — от {magnetFrom}", "Photo magnets in Chișinău — from {magnetFrom} each"),
+    description: L(
+      "Magneți de frigider cu pozele tale: polaroid, 9×13 și 10×15 la {magnet10x15}, până la 30×42 cm. Încarci pozele de pe telefon și vezi prețul pe loc. Ridicare din Chișinău sau curier.",
+      "Магниты на холодильник с вашими фото: полароид, 9×13 и 10×15 по {magnet10x15}, до 30×42 см. Загрузите снимки с телефона и сразу увидите цену. Самовывоз в Кишинёве или курьер.",
+      "Fridge magnets with your photos: polaroid, 9×13 and 10×15 for {magnet10x15}, up to 30×42 cm. Upload from your phone and see the price at once. Pickup in Chișinău or courier.",
+    ),
+    heading: L("Magneți foto personalizați în Chișinău", "Фотомагниты на заказ в Кишинёве", "Custom photo magnets in Chișinău"),
+    text: [
+      L(
+        "Un magnet foto este o fotografie adevărată, lipită pe folie magnetică și tăiată la dimensiune. Polaroid, 9×13 și 10×15 costă {magnet10x15} bucata, 13×18 — {magnet13x18}, A4 — {magnetA4}. Poți pune în aceeași comandă și poze obișnuite, pe hârtie.",
+        "Фотомагнит — это настоящая фотография, наклеенная на магнитный лист и обрезанная по размеру. Полароид, 9×13 и 10×15 стоят {magnet10x15} за штуку, 13×18 — {magnet13x18}, A4 — {magnetA4}. В тот же заказ можно добавить и обычные фото на бумаге.",
+        "A photo magnet is a real photo glued on a magnetic sheet and cut to size. Polaroid, 9×13 and 10×15 cost {magnet10x15} each, 13×18 — {magnet13x18}, A4 — {magnetA4}. You can add ordinary paper photos to the same order.",
+      ),
+    ],
+    faq: [
+      {
+        q: L("Pot comanda un singur magnet?", "Можно заказать один магнит?", "Can I order a single magnet?"),
+        a: L(
+          "Da, de la o bucată. Fiecare magnet poate avea altă poză și altă dimensiune.",
+          "Да, от одной штуки. На каждом магните может быть своё фото и свой размер.",
+          "Yes, from one piece. Each magnet can have its own photo and size.",
+        ),
+      },
+      {
+        q: L("Ce dimensiuni faceți?", "Какие есть размеры?", "Which sizes do you make?"),
+        a: L(
+          "Polaroid și de la 9×13 până la 30×42 cm. Pentru frigider se potrivesc bine 9×13 și 10×15.",
+          "Полароид и от 9×13 до 30×42 см. Для холодильника удобны 9×13 и 10×15.",
+          "Polaroid and from 9×13 to 30×42 cm. For a fridge, 9×13 and 10×15 work well.",
+        ),
+      },
+      { q: DELIVERY_FAQ.q, a: withMagnetTime(DELIVERY_FAQ.a) },
+    ],
+  },
   largeFormat: {
     title: L("Print mare format în Chișinău: bannere, autocolant", "Широкоформатная печать в Кишинёве: баннеры, самоклейка", "Large-format printing in Chișinău: banners, vinyl"),
     description: L(
@@ -233,6 +275,7 @@ export const LF_SEO_TITLE: Record<ShopLfProduct, Localized> = {
   xbanner: L("X-banner cu stand și print în Chișinău", "X-banner со стойкой и печатью в Кишинёве", "X-banner with stand and print in Chișinău"),
 };
 
+const magnetPrice = (id: string): number => magnetUnitPrice(id)!;
 const photoPrice = (id: string): number => SHOP_PHOTO_SIZES.find((s) => s.id === id)!.tiers[0]!.priceMdl;
 
 /** Values of the `{placeholders}`: live constants of the price modules. */
@@ -245,6 +288,10 @@ export function printSeoVars(lang: ShopLang): Record<string, string> {
     photo10x15: lei(photoPrice("10x15")),
     photo13x18: lei(photoPrice("13x18")),
     photoA4: lei(photoPrice("21x30")),
+    magnetFrom: lei(Math.min(...SHOP_MAGNET_SIZES.map((s) => magnetPrice(s.id)))),
+    magnet10x15: lei(magnetPrice("10x15")),
+    magnet13x18: lei(magnetPrice("13x18")),
+    magnetA4: lei(magnetPrice("21x30")),
     docBw: lei(SHOP_DOC_PRICES.A4.bw.one[0]!.priceMdl),
     docColor: lei(SHOP_DOC_PRICES.A4.color.one[0]!.priceMdl),
     courierChisinau: lei(DELIVERY_DISPLAY_PRICE.courier_chisinau),

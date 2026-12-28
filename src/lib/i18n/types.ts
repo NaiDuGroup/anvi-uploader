@@ -4327,6 +4327,7 @@ export interface TranslationDictionary {
     };
   };
   /** Dealer orders without a price («Ждёт цены») and «Другое изделие». */
+  photoMagnet: import("./photoMagnet").PhotoMagnetStrings;
   pricePending: {
     chooseType: string;
     notPaperHint: string;

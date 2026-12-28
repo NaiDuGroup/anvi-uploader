@@ -56,7 +56,7 @@ export function PhotoCropRow({
   if (!e.px || !paper || state === "plain" || state === "reading") return null;
   const { choice, confirmed } = entryDecision(e);
   const pct: number = cutPct(e.px, paper, choice);
-  const better = !confirmed && choice.mode === "fill" ? shopPhotoSize(betterPhotoSize(e.px, e.photo.size) ?? "") : null;
+  const better = !confirmed && choice.mode === "fill" ? shopPhotoSize(betterPhotoSize(e.px, e.photo.size, e.photo.magnet) ?? "") : null;
   const src = e.preview ?? e.thumb;
   return (
     <div className="flex items-center gap-3">

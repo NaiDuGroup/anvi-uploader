@@ -127,3 +127,17 @@ export function lfWizardLineTotalBreakdownMdl(
   const totalMdl = Math.round(lfLineTotalWithExtrasMdl(printTotalMdl, line, extras) * 100) / 100;
   return { printMdl: printTotalMdl, extrasMdl: Math.round((totalMdl - printTotalMdl) * 100) / 100, totalMdl };
 }
+
+/**
+ * What the extras add to the direct cost of a wizard line (eyelet rings, or
+ * the stands of a set), as {@link applyLfLineExtras} saves it. Staff margin
+ * only: never shown to a dealer or a client.
+ */
+export function lfExtrasDirectCostMdl(
+  line: { widthCm: number; heightCm: number; quantity: number },
+  extras: LfLineExtrasInput | null | undefined,
+): number {
+  if (!hasLfLineExtras(extras)) return 0;
+  if (extras!.kit) return LF_KITS[extras!.kit].standCostMdl * line.quantity;
+  return computeLfFinishing(extras!.finishing, line.widthCm, line.heightCm, line.quantity)?.costMdl ?? 0;
+}

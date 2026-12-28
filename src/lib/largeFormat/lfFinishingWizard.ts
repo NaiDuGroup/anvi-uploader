@@ -89,9 +89,11 @@ export function withLfEyeletSpacing(row: LfFinishingRow, spacingCm: number): Req
   return withFinishing(row, { eyelets: { ...(e?.mode === "spacing" ? e : {}), mode: "spacing", spacingCm } }, null);
 }
 
-/** «Своё количество» typed: a number out of range is kept in the field but not priced. */
-export function withLfEyeletCountText(row: LfFinishingRow, raw: string): Required<LfFinishingRow> {
-  const text = raw.replace(/\D/g, "").slice(0, 4);
+/**
+ * «Своё количество» typed: the field keeps exactly what was typed («1.5», «-5»
+ * never turn into 15 or 5); anything but a whole 1…200 is not priced.
+ */
+export function withLfEyeletCountText(row: LfFinishingRow, text: string): Required<LfFinishingRow> {
   const count = parseLfEyeletCount(text);
   return withFinishing(row, { eyelets: count === null ? undefined : { mode: "count", count } }, { mode: "count", text });
 }

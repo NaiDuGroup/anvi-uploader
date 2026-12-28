@@ -1,3 +1,4 @@
+import { PHOTO_MAGNET_STRINGS } from "./photoMagnet";
 import type { TranslationDictionary } from "./types";
 import { ruStockQty } from "./stockQty";
 import { ruFilesCount } from "./filesCount";
@@ -4191,6 +4192,7 @@ export const ru: TranslationDictionary = {
       settingsPhotoFailed: "Фото не загрузилось",
     },
   },
+  photoMagnet: PHOTO_MAGNET_STRINGS.ru,
   pricePending: {
     chooseType: "Выберите тип позиции",
     notPaperHint: "Это не бумага? Выберите «Другое изделие» и напишите, что это (термос, пазл, подушка…)",

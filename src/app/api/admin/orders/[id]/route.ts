@@ -341,6 +341,7 @@ export async function PATCH(
           orderId: id,
           locale: oldOrder.shopLocale,
           totals: structure.lines.map((l) => l.shopTotalMdl),
+          before: locked.orderLines,
         });
       }
       // The dealer learns the price in the order chat.

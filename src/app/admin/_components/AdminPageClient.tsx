@@ -101,6 +101,7 @@ import {
 } from "@/components/orders/OrdersListControls";
 import { formatPaperTypeLabel } from "@/lib/paperTypeLabel";
 import { ShopPrintLineSummary } from "./ShopPrintLineSummary";
+import { isMagnetLine } from "@/lib/shop/photoLineRecord";
 import { OrderLineTypeHeading } from "@/components/orders/OrderLineTypeHeading";
 import { GiftSetBoxLineSummary, giftSetLineFrameClass } from "@/components/orders/GiftSetBadge";
 import { cn } from "@/lib/utils";
@@ -1438,6 +1439,8 @@ const AdminOrderFilesCell = memo(function AdminOrderFilesCell({
     notebookLayoutData?: unknown;
     files: AdminOrderFileRow[];
     orderLines?: AdminOrderLineGroup[];
+    /** "shop" = an order of the site. */
+    source?: string | null;
     /** Staff discussion per line: «Ветка · 3» / «Решено» chips. */
     lineThreads?: Record<string, { count: number; resolved: boolean }>;
   };
@@ -1645,7 +1648,7 @@ const AdminOrderFilesCell = memo(function AdminOrderFilesCell({
                   lineCode={formatOrderLineItemRef(order.orderNumber, lineIdx + 1, lineGroups.length)}
                 />
                 <div className="mb-1 flex flex-wrap items-center gap-2">
-                  <OrderLineTypeHeading productType={line.productType} uvLineData={line.uvLineData} setData={line.setData} notebookSnapshot={line.notebookProductSnapshot} t={t} />
+                  <OrderLineTypeHeading productType={line.productType} uvLineData={line.uvLineData} setData={line.setData} notebookSnapshot={line.notebookProductSnapshot} photoMagnet={line.productType === "paper_print" && isMagnetLine(line.shopLineData)} t={t} />
                   {skuQty > 0 && <AdminSkuPiecesQtyBadge qty={skuQty} t={t} dense />}
                 </div>
                 {line.productType === "set_box" && <GiftSetBoxLineSummary setData={line.setData} t={t} className="mb-2" />}
@@ -1694,7 +1697,7 @@ const AdminOrderFilesCell = memo(function AdminOrderFilesCell({
                   />
                 )}
                 {line.productType === "paper_print" && line.shopLineData != null && (
-                  <ShopPrintLineSummary dataRaw={line.shopLineData} className="mb-2" />
+                  <ShopPrintLineSummary dataRaw={line.shopLineData} site={order.source === "shop"} className="mb-2" />
                 )}
                 {line.productType === "custom_item" && (
                   <CustomItemLineSummary dataRaw={line.customItemData} t={t} className="mb-2" />
@@ -3137,7 +3140,7 @@ const WorkshopSidebar = memo(function WorkshopSidebar({
                 lineCode={formatOrderLineItemRef(order.orderNumber, lineIdx + 1, lineGroups.length)}
               />
               <div className="mb-1 flex flex-wrap items-center gap-2">
-                <OrderLineTypeHeading productType={line.productType} uvLineData={line.uvLineData} setData={line.setData} notebookSnapshot={line.notebookProductSnapshot} t={t} />
+                <OrderLineTypeHeading productType={line.productType} uvLineData={line.uvLineData} setData={line.setData} notebookSnapshot={line.notebookProductSnapshot} photoMagnet={line.productType === "paper_print" && isMagnetLine(line.shopLineData)} t={t} />
                 {skuQty > 0 && <AdminSkuPiecesQtyBadge qty={skuQty} t={t} dense />}
               </div>
               {line.productType === "set_box" && <GiftSetBoxLineSummary setData={line.setData} t={t} className="mb-2" />}
@@ -3186,7 +3189,7 @@ const WorkshopSidebar = memo(function WorkshopSidebar({
                 />
               )}
               {line.productType === "paper_print" && line.shopLineData != null && (
-                <ShopPrintLineSummary dataRaw={line.shopLineData} className="mb-2" />
+                <ShopPrintLineSummary dataRaw={line.shopLineData} site={order.source === "shop"} className="mb-2" />
               )}
               {line.productType === "custom_item" && (
                 <CustomItemLineSummary dataRaw={line.customItemData} t={t} className="mb-2" />

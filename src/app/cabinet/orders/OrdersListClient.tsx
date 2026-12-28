@@ -859,6 +859,7 @@ type FileGroup = { key: string; label: string | null; files: OrderFileRow[] };
 function fileGroupsOf(
   order: OrderRow,
   productLabel: (kind: string) => string,
+  magnetLabel: string,
 ): FileGroup[] {
   const files = order.files ?? [];
   const lines = order.orderLines ?? [];
@@ -866,7 +867,7 @@ function fileGroupsOf(
     return [{ key: "all", label: null, files }];
   const groups: FileGroup[] = lines.map((l) => ({
     key: l.id,
-    label: productLabel(l.productType),
+    label: l.photoItems?.every((p) => p.magnet) ? magnetLabel : productLabel(l.productType),
     files: files.filter((f) => f.orderLineId === l.id),
   }));
   const known = new Set(lines.map((l) => l.id));
@@ -887,7 +888,7 @@ function OrderFilesCell({
   onPreview: (f: PreviewFile) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const groups = fileGroupsOf(order, productLabel);
+  const groups = fileGroupsOf(order, productLabel, t.photoMagnet.title);
   const totalFiles = groups.reduce((n, g) => n + g.files.length, 0);
   if (totalFiles === 0) return <span className="text-xs text-gray-300">—</span>;
 

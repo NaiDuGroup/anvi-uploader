@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { getSessionUser } from "@/lib/auth";
 import { getPresignedDownloadUrl } from "@/lib/r2";
 import { readLocalFile } from "@/lib/local-storage";
+import { orderZipPaths } from "@/lib/shop/photoLabZip";
 import archiver from "archiver";
 import { PassThrough } from "stream";
 
@@ -21,7 +22,7 @@ export async function GET(
 
   const order = await prisma.order.findUnique({
     where: { id: orderId },
-    include: { files: true },
+    include: { files: true, orderLines: { select: { id: true, shopLineData: true }, orderBy: { sortOrder: "asc" } } },
   });
 
   if (!order || order.deletedAt || order.files.length === 0) {
@@ -33,19 +34,11 @@ export async function GET(
   archive.pipe(passthrough);
 
   const orderLabel = `#${String(order.orderNumber).padStart(4, "0")}`;
-  const usedNames = new Map<string, number>();
+  // Photos sorted into folders for the photo lab; all other files by their own names.
+  const paths = orderZipPaths(order.files, order.orderLines);
 
-  for (const file of order.files) {
-    let name = file.fileName;
-    const count = usedNames.get(name) ?? 0;
-    if (count > 0) {
-      const dot = name.lastIndexOf(".");
-      name = dot > 0
-        ? `${name.slice(0, dot)}_${count}${name.slice(dot)}`
-        : `${name}_${count}`;
-    }
-    usedNames.set(file.fileName, count + 1);
-    name = `${orderLabel}/${name}`;
+  for (const [i, file] of order.files.entries()) {
+    const name = `${orderLabel}/${paths[i]!}`;
 
     if (isLocalDev) {
       const localData = await readLocalFile(file.fileUrl);

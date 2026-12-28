@@ -24,7 +24,7 @@ export interface CropEntry {
   preview?: string;
   ref?: ShopFileRef;
   name: string;
-  photo: { size: string };
+  photo: { size: string; magnet?: boolean };
   crop?: PhotoDecision;
   ready?: ReadyRef;
   /** The size the line in the cart was saved with (editing it). */
@@ -36,7 +36,7 @@ export interface CropEntry {
 /** The sheet of a photo size; null for the polaroid card (its own layout, no choice). */
 export function cropPaperType(sizeId: string): string | null {
   const s = shopPhotoSize(sizeId);
-  return s && !s.imageCm ? `other:${s.widthCm}x${s.heightCm}` : null;
+  return s && !s.cards ? `other:${s.widthCm}x${s.heightCm}` : null;
 }
 
 export function cropPaper(sizeId: string): PaperCm | null {

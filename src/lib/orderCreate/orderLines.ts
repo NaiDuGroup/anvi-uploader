@@ -22,6 +22,7 @@ import { applyGiftSetsToResolved } from "@/lib/giftSet/giftSetServer";
 import type { StoredGiftSetPrice } from "@/lib/giftSet/giftSet";
 import { uvDealerLinesIssue } from "@/lib/uv/uvDealerClientItem";
 import { stickerFileSizeColumns } from "@/lib/stickerSheet/stickerSheet";
+import { photoRecordAfterEdit } from "@/lib/shop/photoLineRecord";
 
 export interface ResolvedOrderLines {
   resolved: ResolvedAdminOrderLine[];
@@ -190,7 +191,17 @@ export async function createOrderWithResolvedLines(params: {
           manualUnitPriceMdl: r.manualUnitPriceMdl ?? undefined,
           setGroupId: r.giftSetExtras?.setGroupId ?? undefined,
           setData: r.giftSetExtras ? (r.giftSetExtras.setData as unknown as Prisma.InputJsonValue) : undefined,
-          shopLineData: params.shopLineData?.[i] ?? undefined,
+          // A site line brings its own snapshot; staff and dealer photo magnets get their print record.
+          shopLineData:
+            params.shopLineData?.[i] ??
+            ((photoRecordAfterEdit({
+              stored: null,
+              isPaper: li.productType === "paper_print",
+              files: li.files,
+              site: false,
+              manualUnitPriceMdl: r.manualUnitPriceMdl,
+              locale: params.order.shopLocale,
+            }) ?? undefined) as Prisma.InputJsonValue | undefined),
           files: {
             create: li.files.map((file) => ({
               orderId: o.id,

@@ -4,13 +4,14 @@ import { DELIVERY_DISPLAY_PRICE } from "./checkout";
 import { SHOP_LOW_DPI } from "./dtfPrint";
 import { formatPrice } from "./format";
 import { pickLocalized, shopT, type Localized, type ShopLang } from "./i18n";
+import { SHOP_MAGNET_LEAD_TIME } from "./leadTime";
 import { formatShopHours } from "./studioText";
 
 /**
  * Copy of the storefront's info pages (/despre, /livrare-si-plata,
  * /intrebari) in ro / ru / en. Studio facts are placeholders filled from the
  * studio card (Settings → studio info) and the shop constants:
- * `{address}`, `{hours}`, `{phone}`, `{readyIn}`, `{courierChisinau}`,
+ * `{address}`, `{hours}`, `{phone}`, `{readyIn}`, `{magnetDays}`, `{courierChisinau}`,
  * `{courierMoldova}`, `{lowDpi}`, `{soon}`. `[text](/path)` is a storefront
  * link (clean path, adjusted for print.anvi.md/shop). Pure (unit-tested).
  */
@@ -111,6 +112,11 @@ const DESPRE: InfoPageDef = {
               "Печать документов и фотографий — загрузите файлы на странице [Печать фото и документов](/printare), выберите формат и число копий.",
               "Document and photo printing — upload your files on the [Photo and document printing](/printare) page, choose the format and the number of copies.",
             ),
+            L(
+              "[Magneți foto](/magneti-foto) — lipim fotografia ta pe folie magnetică și o tăiem la dimensiune.",
+              "[Фотомагниты](/magneti-foto) — наклеиваем ваше фото на магнитный лист и обрезаем по размеру.",
+              "[Photo magnets](/magneti-foto) — we glue your photo on a magnetic sheet and cut it to size.",
+            ),
           ],
         },
       ],
@@ -180,7 +186,11 @@ const LIVRARE: InfoPageDef = {
     {
       heading: L("Termen de producție", "Срок изготовления", "Production time"),
       blocks: [
-        p("{readyIn}.", "{readyIn}.", "{readyIn}."),
+        p(
+          "{readyIn}. Magneți foto: {magnetDays} zile lucrătoare.",
+          "{readyIn}. Фотомагниты: {magnetDays} рабочих дня.",
+          "{readyIn}. Photo magnets: {magnetDays} working days.",
+        ),
         p(
           "Termenul curge de la confirmarea plății. Pentru tiraje mari sau unele produse poate fi mai lung — atunci îl confirmăm separat. Dacă fișierul are o problemă tehnică, te putem contacta înainte de imprimare.",
           "Срок считается с момента подтверждения оплаты. Для больших тиражей и некоторых товаров он может быть дольше — тогда мы сообщим его отдельно. Если с файлом есть техническая проблема, мы можем связаться с вами до печати.",
@@ -516,6 +526,7 @@ export function infoPageVars(o: {
     address: o.address,
     hours: formatShopHours(o.hours, o.lang),
     phone: o.phone ? formatPhone(o.phone) : "",
+    magnetDays: `${SHOP_MAGNET_LEAD_TIME.from}–${SHOP_MAGNET_LEAD_TIME.to}`,
     readyIn: t("readyIn").replace(/^\s*✓\s*/, ""),
     courierChisinau: formatPrice(DELIVERY_DISPLAY_PRICE.courier_chisinau, o.lang),
     courierMoldova: formatPrice(DELIVERY_DISPLAY_PRICE.courier_moldova, o.lang),

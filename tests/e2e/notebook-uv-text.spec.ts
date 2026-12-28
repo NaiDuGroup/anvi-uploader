@@ -70,12 +70,14 @@ async function openEditor(page: Page, href: string, sku: string, template: strin
   await page.getByRole("button", { name: "Добавить текст" }).click();
 }
 
-test("notebook: no shadow to choose; navy on blue warns and does not stop", async ({ page }) => {
+test("notebook: no shadow and no opacity to choose; navy on blue warns and does not stop", async ({ page }) => {
   test.setTimeout(90_000);
   await openEditor(page, "/notebook", BLUE, "foto-panorama");
   const props = page.locator("[data-studio-side]");
   await expect(props.getByText("Обводка", { exact: false }).first()).toBeVisible();
   await expect(props.getByText("Тень", { exact: true })).toHaveCount(0);
+  await expect(props.getByText("Поворот", { exact: true })).toBeVisible();
+  await expect(props.getByText("Прозрачность", { exact: true })).toHaveCount(0);
   // White on the blue cover by itself, also over the empty photo spot (its own words: a sample is not printed, so not checked).
   await props.locator("textarea").fill("Мария");
   await expect(props.locator('input[type="color"]').first()).toHaveValue("#ffffff");
@@ -105,8 +107,9 @@ test("notebook: the caption reads on another cover", async ({ page }) => {
   await expect(lost(page)).toHaveCount(0);
 });
 
-test("mug: the shadow is still offered", async ({ page }) => {
+test("mug: the shadow and the opacity are still offered", async ({ page }) => {
   test.setTimeout(90_000);
   await openEditor(page, "/mug", MUG, "foto-panorama");
   await expect(page.locator("[data-studio-side]").getByText("Тень", { exact: true })).toBeVisible();
+  await expect(page.locator("[data-studio-side]").getByText("Прозрачность", { exact: true })).toBeVisible();
 });

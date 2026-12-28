@@ -52,7 +52,7 @@ describe("which pictures need a choice", () => {
 describe("the frame", () => {
   it("starts centred and cuts what the page always said it cuts", () => {
     for (const px of [landscape, tall, { width: 5000, height: 1000 }, { width: 2000, height: 2000 }]) {
-      for (const s of SHOP_PHOTO_SIZES.filter((x) => !x.imageCm)) {
+      for (const s of SHOP_PHOTO_SIZES.filter((x) => !x.cards)) {
         const old = photoCrop(px, s.id)!;
         const r = printedRect(px, s, fill);
         expect(cutPct(px, s, fill)).toBe(old.pct);

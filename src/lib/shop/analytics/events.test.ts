@@ -144,6 +144,8 @@ describe("storefront pages", () => {
     expect(shopPageOf("/cani")).toEqual({ path: "/cani", category: "cani" });
     expect(shopPageOf("/shop/tipografie")).toEqual({ path: "/tipografie", category: "tipografie" });
     expect(shopPageOf("/printare")).toEqual({ path: "/printare", category: "printare", product: "printare" });
+    // Photo magnets are sold by the photo printing form.
+    expect(shopPageOf("/magneti-foto")).toEqual({ path: "/magneti-foto", category: "printare", product: "printare" });
     expect(shopPageOf("/cos")).toEqual({ path: "/cos", step: "cart_view" });
     expect(shopPageOf("/shop/checkout")).toEqual({ path: "/checkout", step: "checkout_start" });
     expect(shopPageOf("/shop")).toEqual({ path: "/" });

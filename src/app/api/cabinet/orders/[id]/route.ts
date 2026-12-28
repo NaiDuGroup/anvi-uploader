@@ -111,6 +111,7 @@ export async function GET(
           setData: true,
           sublimationLineData: true,
           customItemData: true,
+          shopLineData: true,
           manualUnitPriceMdl: true,
           stockVariantId: true,
           setGroupId: true,

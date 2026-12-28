@@ -97,6 +97,9 @@ export const orderHistoryEn: OrderHistoryDictionary = {
     positionFiles: (position, files) => `Item ${position}: ${files}`,
     files: (files) => `Files: ${files}`,
     nameParts: {
+      "Фотомагниты": "Photo magnet",
+      "мат": "matte",
+      "глянец": "glossy",
       "2 стороны": "2 sides",
       "1 сторона": "1 side",
       "изделия клиента": "client's items",
