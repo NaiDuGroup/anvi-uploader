@@ -35,6 +35,7 @@ import {
   downloadBlob,
 } from "@/lib/notebook/composeNotebookBatchPng";
 import type { NotebookTileWarning } from "@/lib/notebook/notebookBatchPlan";
+import { cleanFileForPrint } from "@/lib/printClean/cleanInBrowser";
 import { uploadWorkshopBatch } from "@/lib/workshopBatches/uploadClient";
 import type { NotebookBatchTileFromSection } from "./notebookBatchFromSection";
 import { boardLineKey, markLinesPrinting } from "./lineStatusClient";
@@ -185,11 +186,19 @@ export async function runNotebookSectionBatch(
   // ─ Stage 1b: the composer opens PNG / JPEG only. A line whose file is a
   //   PDF (or anything else, or a broken picture) is left out whole — never
   //   printed in part — and keeps waiting; the operator is told which file.
+  const cleaned = new Map<string, File>();
   for (const [tile, file] of fetched) {
     if (outKeys.has(lineKey(tile))) continue;
     const kind = notebookFileKind(new Uint8Array(await file.slice(0, 1024).arrayBuffer()));
     if (kind === "pdf") leaveOut(tile, "pdf");
     else if (kind === "other" || !(await decodes(file))) leaveOut(tile, "unreadable");
+    else {
+      // UV lays white under every dot, even an invisible one: no hidden spots on the sheet.
+      // Copies of one cover share the cleaned file.
+      let clean = cleaned.get(tile.file.id);
+      if (!clean) cleaned.set(tile.file.id, (clean = await cleanFileForPrint(file)));
+      fetched.set(tile, clean);
+    }
   }
 
   // ─ Stage 2: the remaining covers split again, then each PNG composed.

@@ -10,6 +10,7 @@ import { leadTimeText } from "@/lib/storefront/leadTime";
 import { qtySuffix } from "@/lib/storefront/lineLabels";
 import { isPaid, orderSteps, type ShopOrderView } from "@/lib/storefront/orderStatus";
 import { uploadArtwork } from "@/lib/storefront/upload";
+import { PickedFileNotice } from "@/components/printClean/PickedFileNotice";
 import { SHOP_ARTWORK_ACCEPT } from "./ArtworkUpload";
 import { PickupInfo, type ShopPickupInfo } from "./CheckoutClient";
 import { CheckIcon } from "./ShopIcons";
@@ -58,6 +59,8 @@ export function OrderStatusClient({
   const { t, lang, href } = useShopLang();
   const [state, setState] = useState<State>({ status: "loading" });
   const [reload, setReload] = useState(0);
+  /** Files just sent for the lines (by position): the upload row goes away, what was found in the file stays. */
+  const [sent, setSent] = useState<Record<number, File>>({});
   const [pay, setPay] = useState<PayState>({ status: "idle" });
   /** Terms checkbox above «Plătește acum» (the server requires it too). */
   const [acceptTerms, setAcceptTerms] = useState(false);
@@ -326,9 +329,14 @@ export function OrderStatusClient({
                   lineIndex={i}
                   zones={l.missingFileZones}
                   canUpload={o.canAddFiles !== false}
-                  onSaved={() => setReload((n) => n + 1)}
+                  onSaved={(file) => {
+                    setSent((m) => ({ ...m, [i]: file }));
+                    setReload((n) => n + 1);
+                  }}
                 />
               ) : null}
+              {/* Only DTF lines are sent without a file. */}
+              <PickedFileNotice locale={lang} method="film" file={sent[i]} sent />
             </li>
           ))}
         </ul>
@@ -401,7 +409,7 @@ function MissingFileRow({
   lineIndex: number;
   zones: string[];
   canUpload: boolean;
-  onSaved: () => void;
+  onSaved: (file: File) => void;
 }) {
   const { t } = useShopLang();
   const [busy, setBusy] = useState<string | null>(null);
@@ -424,7 +432,7 @@ function MissingFileRow({
       });
       if (!res.ok) throw new Error(String(res.status));
       setResult("saved");
-      onSaved();
+      onSaved(file);
     } catch {
       setResult("failed");
     } finally {

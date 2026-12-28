@@ -389,7 +389,7 @@ export function splitDtfFilmJob(job: DtfFilmJob, gapMm: number): DtfFilmJob[] {
 }
 
 /** The file was already looked at while planning: clean it without asking again. */
-const TO_CLEAN: PrintCleanReport = { semiTransparent: true, haze: true, soft: true, faint: false };
+const TO_CLEAN: PrintCleanReport = { semiTransparent: true, haze: true, ghosts: true, soft: true, faint: false };
 
 interface RenderedArt {
   /** RGBA, upright on the film. */

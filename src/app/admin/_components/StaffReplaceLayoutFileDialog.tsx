@@ -6,10 +6,13 @@ import { toast } from "sonner";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import { uploadFile } from "@/app/admin/_components/orderForms/uploadHelpers";
 import { ArtworkSizeCheckLine } from "@/components/ArtworkSizeCheckLine";
+import { PickedFileNotice } from "@/components/printClean/PickedFileNotice";
 import { checkArtworkSize } from "@/lib/files/artworkSizeCheck";
 import { artworkProblem, artworkProblemText, ArtworkSizeError, replacementMinDpi, ruleSizeForFile, type LineArtworkRule } from "@/lib/files/lineArtwork";
 import type { PrintSizeCm } from "@/lib/files/declaredPrintSize";
 import { readLocalFileMetaCached, useLocalFileMeta } from "@/lib/files/useLocalFileMeta";
+import { pickedPrintMethod } from "@/lib/printClean/uploadCheck";
+import type { LineTypeKey } from "@/lib/productTypeIcons";
 import { layoutLinkAllowed } from "@/lib/layoutIssue";
 import { staffReplaceLineFile } from "@/lib/layoutIssueClient";
 import { isHttpLink } from "@/lib/validations";
@@ -23,6 +26,8 @@ export interface StaffReplaceTarget {
   /** «#0042.2/3». */
   lineCode: string;
   productType: string;
+  /** `lineTypeKey` of the line (UV-DTF apart from UV); the product type when absent. */
+  lineType?: LineTypeKey | null;
   /** Ordered print size of a large-format line (a bigger artwork cannot be saved); null otherwise. */
   declared: PrintSizeCm | null;
   /** Line with an exact layout size (`lineArtwork.ts`): the size its files must have. */
@@ -275,6 +280,7 @@ export default function StaffReplaceLayoutFileDialog({
               {file.name}
             </p>
             <ArtworkSizeCheckLine className="mt-1" file={file} declared={declared} exact={exact} card={card} realSize={realSize} minDpi={minDpi} />
+            <PickedFileNotice className="mt-2" file={file} method={pickedPrintMethod(target.lineType ?? target.productType)} />
             <div className="mt-2 flex gap-3">
               <button
                 type="button"

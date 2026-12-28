@@ -83,6 +83,7 @@ import {
   cabinetReplaceButtons,
   type CabinetLinePill,
 } from "@/lib/ownerLineFileReplace";
+import { pickedPrintMethod } from "@/lib/printClean/uploadCheck";
 import { ReplaceLayoutFileDialog } from "./ReplaceLayoutFileDialog";
 import { formatAmountMdl } from "@/lib/money";
 import { formatOrderLineItemRef } from "@/app/admin/_lib/orderLines";
@@ -707,6 +708,8 @@ export default function OrderDetailClient({ orderId }: { orderId: string }) {
           card={artworkRule?.card}
           realSize={artworkRule?.realSize}
           minDpi={replacementMinDpi(replaceLine.productType)}
+          printMethod={pickedPrintMethod(replaceLine.uvSummary?.transfer ? "uv_dtf" : replaceLine.productType)}
+          itemHex={replaceLine.uvSummary?.item?.colorHex ?? null}
           t={t}
           onDone={() => mutateOrder()}
           onClose={() => setReplaceTarget(null)}

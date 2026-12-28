@@ -142,9 +142,11 @@ import {
 } from "@/lib/largeFormat/lfMaterialFamilyUi";
 import { resolveFamilyPreviewMaterial } from "@/lib/largeFormat/resolveFamilyPreviewMaterial";
 import { ArtworkSizeCheckLine } from "@/components/ArtworkSizeCheckLine";
+import { PickedFileNotice } from "@/components/printClean/PickedFileNotice";
 import { sizeFromStrings } from "@/lib/files/declaredPrintSize";
 import { checkArtworkSize } from "@/lib/files/artworkSizeCheck";
 import { readLocalFileMetaCached } from "@/lib/files/useLocalFileMeta";
+import type { PickedPrintMethod } from "@/lib/printClean/uploadCheck";
 
 export interface CabinetViewer {
   /** Studio customer's display name. */
@@ -1374,6 +1376,7 @@ export default function CabinetNewOrderClient({
                 <UploadRowView
                   key={row.id}
                   fileName={row.value.customLayoutFile?.name ?? ""}
+                  file={row.value.customLayoutFile ?? null}
                   previewUrl={row.value.customLayoutUrl}
                   selectionValue={selectionToValue(row.value.selection)}
                   options={mugSkuOptions}
@@ -1459,6 +1462,8 @@ export default function CabinetNewOrderClient({
                 <UploadRowView
                   key={row.id}
                   fileName={row.value.customLayoutFile?.name ?? ""}
+                  printMethod="uv"
+                  file={row.value.customLayoutFile ?? null}
                   previewUrl={row.value.customLayoutUrl}
                   selectionValue={selectionToValue(row.value.selection)}
                   options={nbSkuOptions}
@@ -1542,6 +1547,8 @@ export default function CabinetNewOrderClient({
                 <UploadRowView
                   key={row.id}
                   fileName={row.value.customLayoutFile?.name ?? ""}
+                  printMethod="uv"
+                  file={row.value.customLayoutFile ?? null}
                   previewUrl={row.value.customLayoutUrl}
                   selectionValue={selectionToValue(row.value.selection)}
                   options={penSkuOptions}
@@ -1870,6 +1877,8 @@ function CopiesInput({
  */
 function UploadRowView({
   fileName,
+  file,
+  printMethod = null,
   previewUrl,
   selectionValue,
   options,
@@ -1882,6 +1891,9 @@ function UploadRowView({
   t,
 }: {
   fileName: string;
+  file: File | null;
+  /** UV: hidden half-transparent places of the file are pointed out. */
+  printMethod?: PickedPrintMethod | null;
   previewUrl: string | null;
   selectionValue: string;
   options: MenuSelectOption<string>[];
@@ -1941,6 +1953,7 @@ function UploadRowView({
           <Trash2 className="h-4 w-4" />
         </button>
       </div>
+      <PickedFileNotice file={file} method={printMethod} />
       {sizeCheck && layoutLowDpiNote(sizeCheck, t, locale) ? (
         <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700">
           {layoutLowDpiNote(sizeCheck, t, locale)}

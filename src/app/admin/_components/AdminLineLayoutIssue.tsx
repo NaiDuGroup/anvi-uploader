@@ -7,6 +7,7 @@ import { canFlagLayoutIssue, isLayoutRecentlyFixed, isLineNeedsLayout } from "@/
 import { formatLayoutFixedTime, layoutIssueReasonLabel, layoutIssueWaitLabel } from "@/lib/layoutIssueClient";
 import { parseLargeFormatLineData } from "@/lib/largeFormat/parseLargeFormatLineData";
 import { lineArtworkRule } from "@/lib/files/lineArtwork";
+import { lineTypeKey } from "@/lib/productTypeIcons";
 import type { StaffReplaceTarget } from "./StaffReplaceLayoutFileDialog";
 import { isOwnerReplaceMarkerVisible } from "@/lib/ownerLineFileReplace";
 import { OwnerReplacedBadge } from "./OwnerReplacedBadge";
@@ -67,6 +68,7 @@ export function staffReplaceTargetOf(orderId: string, line: LayoutIssueLineField
     lineId: line.id,
     lineCode,
     productType: line.productType ?? "",
+    lineType: lineTypeKey(line.productType ?? "", line.uvLineData, line.setData),
     declared: lf ? { widthCm: lf.printWidthCm, heightCm: lf.printHeightCm } : null,
     artworkRule: lineArtworkRule({ ...line, productType: line.productType ?? "" }),
     currentFiles: (line.files ?? []).map((f) => ({ id: f.id, fileName: f.fileName, paperType: f.paperType ?? null })),

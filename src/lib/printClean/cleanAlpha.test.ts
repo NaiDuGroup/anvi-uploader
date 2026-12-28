@@ -24,7 +24,7 @@ describe("print cleanup", () => {
   it("removes invisible haze and leaves only solid or empty dots", () => {
     const px = paint((x, y) => (inBox(x, y, 50, 50, 80) ? 252 : inBox(x, y, 30, 30, 140) ? 5 : 0));
     const { report, changed } = cleanAlphaInPlace(px, W, H);
-    expect(report).toEqual({ semiTransparent: true, haze: true, soft: false, faint: false });
+    expect(report).toEqual({ semiTransparent: true, haze: true, soft: false, faint: false, ghosts: false });
     expect(changed).toBe(true);
     expect(at(px, 60, 60)).toEqual([200, 0, 0, 255]);
     expect(at(px, 35, 35)).toEqual(EMPTY);
@@ -38,7 +38,7 @@ describe("print cleanup", () => {
       const d = Math.hypot(x - 150, y - 100) - 70;
       return Math.round(255 * Math.min(1, Math.max(0, 0.5 - d / 2)));
     });
-    expect(inspectAlpha(px, W, H)).toEqual({ semiTransparent: true, haze: false, soft: false, faint: false });
+    expect(inspectAlpha(px, W, H)).toEqual({ semiTransparent: true, haze: false, soft: false, faint: false, ghosts: false });
   });
 
   it("flags a glow, and the strength decides how much of it is printed", () => {

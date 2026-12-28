@@ -228,6 +228,7 @@ import type { DtfCatalogJson } from "@/lib/dtf/dtfDto";
 import type { DtfLineInput } from "@/lib/dtf/dtfLineInput";
 import { dtfZoneFilePaperType, dtfZoneIdFromPaperType } from "@/lib/dtf/dtfConstants";
 import { ArtworkSizeCheckLine } from "@/components/ArtworkSizeCheckLine";
+import { PickedFileNotice } from "@/components/printClean/PickedFileNotice";
 import {
   artworkErrorText,
   artworkProblem,
@@ -242,6 +243,7 @@ import {
   type LineArtworkRule,
 } from "@/lib/files/lineArtwork";
 import { readLocalFileMetaCached } from "@/lib/files/useLocalFileMeta";
+import { pickedPrintMethod, type PickedPrintMethod } from "@/lib/printClean/uploadCheck";
 import { paperPrintSizeCm, sizeFromStrings, type PrintSizeCm } from "@/lib/files/declaredPrintSize";
 import {
   dtfDraftFromLineData,
@@ -1619,6 +1621,23 @@ function slotDeclaredSize(
       // Business cards / flyers have their own bleed check; mugs, notebooks, pens take the SKU size.
       return null;
   }
+}
+
+/** UV or film (DTF, UV-DTF): the files of such a row are looked at for hidden half-transparent places. */
+function slotPrintMethod(a: SlotAssign): PickedPrintMethod | null {
+  const film: boolean = a.productType === "uv_print" && (a.uv?.technique === "transfer" || a.uv?.source === "stickers");
+  return pickedPrintMethod(film ? "uv_dtf" : a.productType);
+}
+
+/** Colour of the stock item of a UV / DTF row; null for a client's item. */
+function slotItemHex(a: SlotAssign, uvCatalog: UvCatalogJson, dtfCatalog: DtfCatalogJson): string | null {
+  if (a.productType === "dtf_apparel") {
+    if (a.dtf?.garmentSource !== "stock") return null;
+    return dtfCatalog.garments.find((g) => g.id === a.dtf?.garmentProductId)?.colorHex ?? null;
+  }
+  const pick = a.productType === "notebook" ? a.nbPick : a.productType === "pen" ? a.penPick : null;
+  const id = a.productType === "uv_print" ? (a.uv?.source === "stock" ? a.uv.variantId : null) : pick?.type === "catalog" ? pick.productId : null;
+  return id ? (uvCatalog.items.find((i) => i.id === id)?.colorHex ?? null) : null;
 }
 
 /** Local price of a UV row (null when the row is not UV). */
@@ -6447,6 +6466,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
             itemSize={null}
           />
         ) : null}
+        <PickedFileNotice file={s.file} method={slotPrintMethod(a)} itemHex={slotItemHex(a, uvCatalog, dtfCatalog)} />
         {s.reuse && !s.file ? (
           <WizardReuseInfo
             reuse={s.reuse}
@@ -6949,6 +6969,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         metaText={entry?.reuse?.metaText ?? null}
         declared={nbSize ?? exactSizeFor(a, uvZoneFilePaperType(zone.id)) ?? zoneDeclaredSize(a, zone.id, dtfCatalog)}
         exact={nbSize != null || exactSizeFor(a, uvZoneFilePaperType(zone.id)) !== null}
+        printMethod={slotPrintMethod(a)}
+        itemHex={slotItemHex(a, uvCatalog, dtfCatalog)}
         metaEndpoint={dealerMode ? CABINET_FILE_META_ENDPOINT : undefined}
         candidates={zoneFileCandidates(s.id, a.productType === "notebook" ? null : a.productType)}
         onUpload={(file) => setSlotZoneFile(s.id, zone.id, { file })}
@@ -9985,6 +10007,12 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                     itemSize={!a.giftSet && a.productType === "uv_print" && a.uv ? uvDraftItemSize(a.uv) : null}
                                   />
                                 )}
+                                <PickedFileNotice
+                                  className="ml-7"
+                                  file={s.file}
+                                  method={slotPrintMethod(a)}
+                                  itemHex={slotItemHex(a, uvCatalog, dtfCatalog)}
+                                />
                                 {s.reuse && !s.file ? (
                                   <WizardReuseInfo
                                     reuse={s.reuse}
