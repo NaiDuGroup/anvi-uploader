@@ -54,6 +54,9 @@ const isPhoto = (l: StudioLayer): l is StudioImageLayer => l.kind === "image" &&
 
 export { looksLikeDate } from "./textRole";
 
+/** A small text of the template the short form does not ask for. */
+export const isLeftToEditor = (l: StudioLayer): boolean => l.kind === "text" && !l.hidden && l.extra === true && l.by !== "visitor";
+
 /** The slots of the first surface, photos first, texts top-down; one entry per bound field. */
 export function personaliseSlots(doc: StudioDoc): StudioSlot[] {
   // The two sides of a mug with the same words / photo are asked for once.
@@ -70,9 +73,12 @@ export function personaliseSlots(doc: StudioDoc): StudioSlot[] {
       filled: l.src != null,
     });
   }
-  const texts: StudioTextLayer[] = layers
+  const all: StudioTextLayer[] = layers
     .filter((l): l is StudioTextLayer => l.kind === "text" && !l.hidden && l.name !== INITIAL_MARK)
     .sort((a, b) => a.y + a.h / 2 - (b.y + b.h / 2) || a.x - b.x);
+  // A design of many small texts (a receipt, a newspaper): the name first, the small ones in the full editor.
+  const many: boolean = all.some((l) => l.extra);
+  const texts: StudioTextLayer[] = many ? [...all.filter((l) => l.bind === "name"), ...all.filter((l) => l.bind !== "name" && !isLeftToEditor(l))] : all;
   const seen = new Set<string>();
   let ti = 0;
   for (const l of texts) {

@@ -100,6 +100,8 @@ export const studioTextFxSchema = z.discriminatedUnion("k", [
   z.object({ k: z.literal("buddies"), colors: z.array(hex).min(1).max(8), ink: hex }),
   /** Lines that begin with «1.»: the number in this colour, the words beside it in a column. */
   z.object({ k: z.literal("list"), color: hex }),
+  /** A receipt: «words = amount», the words at the left edge of the place, the amount at its right one, the sign not drawn. */
+  z.object({ k: z.literal("columns") }),
 ]);
 export type StudioTextFx = z.infer<typeof studioTextFxSchema>;
 
@@ -155,6 +157,8 @@ export const studioTextLayerSchema = z.object({
   /** Drawn in capitals, kept as typed. */
   caps: z.boolean().optional(),
   fx: studioTextFxSchema.optional(),
+  /** A small text of its template: the short form leaves it to the full editor until the customer wrote it. */
+  extra: z.boolean().optional(),
 });
 
 export const studioImageSrcSchema = z.object({

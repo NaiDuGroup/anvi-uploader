@@ -1,3 +1,4 @@
+import { wrapOpening } from "./art";
 import { twinSideCenter } from "./twins";
 import type { StudioDoc, StudioImageLayer, StudioKind, StudioLayer } from "./document";
 import type { StudioSurfaceSpec } from "./surfaces";
@@ -84,6 +85,8 @@ export function mugMainPhoto(doc: StudioDoc, surfaceId?: string): StudioImageLay
 export function mugOpeningU(doc: StudioDoc, spec: Pick<StudioSurfaceSpec, "widthMm" | "zones">): number {
   const photo: StudioImageLayer | null = mugMainPhoto(doc);
   // The same design on both sides: the first of them, not the seam between.
+  const open: number | null = wrapOpening(doc.surfaces[0]?.layers ?? []);
+  if (open != null) return open;
   const side: number | null = twinSideCenter(doc.surfaces[0]?.layers ?? []);
   if (side != null && spec.widthMm > 0) return Math.max(0, Math.min(1, side / spec.widthMm));
   if (!photo || spec.widthMm <= 0) return mugViewU(spec, "front");

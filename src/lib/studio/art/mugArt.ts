@@ -1,4 +1,4 @@
-import { circle, ellipse, figures, place, rect, roundRect, seeded, type ArtPath, type ArtPlace, type StudioArt } from "./types";
+import { circle, ellipse, figures, fill, flat, heart, line, place, rect, roundRect, seeded, wrapArt as wrap, type ArtPath, type ArtPlace, type StudioArt } from "./types";
 
 /**
  * Drawings of the mug templates (`mugArtTemplates.ts`), our own. The `*-wrap` ones go round the whole mug: 2100 × 960
@@ -8,13 +8,6 @@ const W = 2100;
 const H = 960;
 const SIDES = [560, 1540] as const;
 const FRONT = 1050;
-
-const flat = (color: string) => (): string => color;
-const wrap = (paths: () => readonly ArtPath[], under: (x: number, y: number) => string | null): StudioArt => ({ w: W, h: H, paths, under });
-const fill = (d: string, color: string, more: Partial<ArtPath> = {}): ArtPath => ({ d, fill: color, ...more });
-const line = (d: string, stroke: string, sw: number, more: Partial<ArtPath> = {}): ArtPath => ({ d, stroke, sw, ...more });
-const HEART = "M0 38C-62 -4 -46 -48 -20 -46C-8 -45 -2 -36 0 -28C2 -36 8 -45 20 -46C46 -48 62 -4 0 38Z";
-const heart = (x: number, y: number, s: number, color: string, rot = 0): ArtPath => fill(HEART, color, { at: [[x, y, s / 100, rot]], keep: true });
 
 // ─── Retro waves ──────────────────────────────────────────────────────────
 

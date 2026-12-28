@@ -29,6 +29,8 @@ export interface StudioArt {
   paths: () => readonly ArtPath[];
   /** Colour a text over this point stands on (contrast check); null: nothing drawn there that matters. */
   under?: (x: number, y: number) => string | null;
+  /** Round the mug: where (share of the wrap) the 3D mug opens when the first side is not the one to see first. */
+  open?: number;
 }
 
 // ─── Path helpers ─────────────────────────────────────────────────────────
@@ -40,6 +42,15 @@ export const ellipse = (x: number, y: number, rx: number, ry: number): string =>
 export const circle = (x: number, y: number, r: number): string => ellipse(x, y, r, r);
 export const roundRect = (x: number, y: number, w: number, h: number, r: number): string =>
   `M${n(x + r)} ${n(y)}h${n(w - 2 * r)}a${n(r)} ${n(r)} 0 0 1 ${n(r)} ${n(r)}v${n(h - 2 * r)}a${n(r)} ${n(r)} 0 0 1 ${n(-r)} ${n(r)}h${n(2 * r - w)}a${n(r)} ${n(r)} 0 0 1 ${n(-r)} ${n(-r)}v${n(2 * r - h)}a${n(r)} ${n(r)} 0 0 1 ${n(r)} ${n(-r)}z`;
+
+export const fill = (d: string, color: string, more: Partial<ArtPath> = {}): ArtPath => ({ d, fill: color, ...more });
+export const line = (d: string, stroke: string, sw: number, more: Partial<ArtPath> = {}): ArtPath => ({ d, stroke, sw, ...more });
+const HEART = "M0 38C-62 -4 -46 -48 -20 -46C-8 -45 -2 -36 0 -28C2 -36 8 -45 20 -46C46 -48 62 -4 0 38Z";
+export const heart = (x: number, y: number, s: number, color: string, rot = 0): ArtPath => fill(HEART, color, { at: [[x, y, s / 100, rot]], keep: true });
+
+/** Round the whole mug: 2100 × 960 units = 21 × 9.6 cm. */
+export const wrapArt = (paths: () => readonly ArtPath[], under: (x: number, y: number) => string | null, open?: number): StudioArt => ({ w: 2100, h: 960, paths, under, ...(open != null ? { open } : {}) });
+export const flat = (color: string) => (): string => color;
 
 /** The same drawing moved: every path gets one more place around it. */
 export const place = (paths: readonly ArtPath[], ...at: ArtPlace[]): ArtPath[] => paths.map((p) => ({ ...p, at: [...at, ...(p.at ?? [])] }));

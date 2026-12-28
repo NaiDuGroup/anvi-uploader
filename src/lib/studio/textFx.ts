@@ -247,3 +247,14 @@ export function listLine(line: string): { mark: string; rest: string } {
   const m = /^\s*(\d{1,2}[.)])\s*(.*)$/.exec(line);
   return m ? { mark: m[1]!, rest: m[2]! } : { mark: "", rest: line };
 }
+
+// ─── Receipt columns ──────────────────────────────────────────────────────
+
+/** Least space between the words and the amount, share of the font size. */
+export const COLUMN_GAP_EM = 0.5;
+
+/** «365 × râs = 0 lei» → the words and the amount (after the last «=»); without the sign the line is words only. */
+export function columnsLine(line: string): { left: string; right: string | null } {
+  const at: number = line.lastIndexOf("=");
+  return at < 0 ? { left: line, right: null } : { left: line.slice(0, at).trim(), right: line.slice(at + 1).trim() };
+}

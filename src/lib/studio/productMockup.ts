@@ -2,6 +2,7 @@ import { PEN_CASE_SCENE_MM, drawPenCase } from "./penPreview";
 import type { StudioPenShape } from "./penZone";
 import type { StudioMugLook } from "./mugLook";
 import type { StudioLayer } from "./document";
+import { wrapOpening } from "./art";
 import { twinSideCenter } from "./twins";
 
 /**
@@ -431,6 +432,8 @@ export function bestMugViewCenter(
   radiusMm: number,
 ): number {
   const mid: number = wrapWidthMm / 2;
+  const open: number | null = wrapOpening(layers);
+  if (open != null) return open * wrapWidthMm;
   // The same design on both sides of the mug: the middle of the first.
   const side: number | null = twinSideCenter(layers as readonly StudioLayer[]);
   if (side != null) return side;

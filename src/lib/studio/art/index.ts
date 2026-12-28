@@ -1,11 +1,12 @@
 import { MUG_ART } from "./mugArt";
+import { MUG_ART_MORE } from "./mugArtMore";
 import type { ArtGradient, ArtPath, StudioArt } from "./types";
 
 /**
  * Drawings of the Studio (`shape: "art"`, named by `art`): vector paths painted straight onto the canvas by the one
  * renderer, so the editor, the 3D mug, a thumbnail and the 300 dpi file show the same lines. No pictures to load.
  */
-const ART: Readonly<Record<string, StudioArt>> = MUG_ART;
+const ART: Readonly<Record<string, StudioArt>> = { ...MUG_ART, ...MUG_ART_MORE };
 
 export const STUDIO_ART_IDS: readonly string[] = Object.keys(ART);
 
@@ -68,6 +69,16 @@ export function drawArt(ctx: Ctx, id: string | undefined, w: number, h: number):
     ctx.restore();
   }
   ctx.restore();
+}
+
+/** Where (share of the wrap) a mug with this design is best seen first, when its drawing says so. */
+export function wrapOpening(layers: readonly { kind: string; hidden?: boolean; art?: string; src?: unknown }[]): number | null {
+  if (layers.some((l) => l.kind === "image" && !l.hidden && l.src)) return null;
+  for (const l of layers) {
+    const open: number | undefined = l.kind === "shape" && !l.hidden ? studioArt(l.art)?.open : undefined;
+    if (open != null) return open;
+  }
+  return null;
 }
 
 /** Colour of the drawing at a point of its box (shares 0…1); null: nothing there to judge a text by. */

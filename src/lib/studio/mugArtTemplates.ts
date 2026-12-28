@@ -5,7 +5,7 @@ import { BUDDY_COLORS, PATIENCE_BANDS } from "./art/mugArt";
 import { BUDDIES_BOTTOM, BUDDIES_TOP } from "./textFx";
 
 /**
- * Drawn mug templates (owner, 2026-12-28), white mugs only: a full-wrap drawing (`art/mugArt.ts`) with editable words.
+ * Drawn mug templates (owner, 2026-12-28), white mugs only: a full-wrap drawing (`art/`) with editable words.
  * The same words stand on both sides, tied by `twin`: write on one, the other follows. Places are given in the units
  * of the drawing (2100 × 960 = 21 × 9.6 cm), a text by its baseline, and turned into shares here.
  */
@@ -44,7 +44,7 @@ const extrude = (color: string, units: number): StudioTextFx => ({ k: "extrude",
 const name = (ro: string, ru: string, en: string): StudioLocalized => L(ro, ru, en);
 const mug = (id: string, occasion: StudioTemplate["occasion"], title: StudioLocalized, background: string, layers: TplLayer[]): StudioTemplate => ({ id: `mug-${id}`, occasion, name: title, background, whiteOnly: true, layouts: { landscape: layers } });
 
-export const MUG_ART_TEMPLATES: readonly StudioTemplate[] = [
+const DRAWN: readonly StudioTemplate[] = [
   mug("retro", "birthday", L("Retro cu nume", "Ретро с именем", "Retro name"), "#fdf3dc", [
     ground("retro-wrap"),
     ...both((x) => [
@@ -170,4 +170,107 @@ export const MUG_ART_TEMPLATES: readonly StudioTemplate[] = [
       { k: "shape", shape: "heart", sq: [x / W, 716 / H, 0.066], fill: "#d1322e", rot: 10 },
     ]),
   ]),
+  mug("capsuni", "birthday", L("Căpșuni și nume", "Клубника и имя", "Strawberries & name"), "#fbf1df", [
+    ground("berries-wrap"),
+    ...both((x) => [
+      text(x, 556, 225, 590, "Shrikhand", "#a31621", name("Sofia", "София", "Sophia"), { bind: "name" }),
+      text(x, 668, 64, 590, "Caveat", "#3f7d3a", L("dulce, dar cu caracter", "сладко, но с характером", "sweet, with a bit of character"), { bold: true }),
+    ]),
+  ]),
+  mug("floare", "birthday", L("Floarea lunii", "Цветок месяца", "Birth month flower"), "#54405f", [
+    ground("chalk-wrap"),
+    ...both((x) => [
+      text(x + 95, 480, 205, 420, "Great Vibes", "#f3e4cf", name("Elena", "Елена", "Helen"), { bind: "name" }),
+      text(x + 95, 570, 38, 420, "Forum", "#f3e4cf", L("ÎNFLOREȘTE ÎN MAI", "ЦВЕТЁТ В МАЕ", "BLOOMS IN MAY"), { ph: true, ls: 0.13 }),
+    ]),
+  ]),
+  mug("fata", "fun", L("Înainte și după cafea", "До и после кофе", "Before & after coffee"), "#7f9bb8", [
+    ground("faces-wrap"),
+    text(560, 832, 82, 740, "Titan One", "#ffffff", L("înainte de cafea", "до кофе", "before coffee")),
+    text(1540, 848, 82, 740, "Titan One", "#1d1d2b", L("după cafea", "после кофе", "after coffee")),
+  ]),
+  mug("mama", "family", L("Pentru mama", "Для мамы", "For mum"), "#7cc6d9", [
+    ground("daisies-wrap"),
+    ...both((x) => [
+      text(x, 520, 194, 720, "Shrikhand", "#fff6e3", L("mama", "мама", "mum"), { fx: extrude("#c8372d", 22) }),
+      text(x, 640, 47, 600, "Rubik", "#12394a", L("oficial, cea mai bună", "официально лучшая", "officially the best"), { bold: true }),
+      text(x, 712, 60, 600, "Caveat", "#12394a", L("cu drag, Sofia și Luca", "с любовью, Соня и Лука", "love, Sophia & Luke"), { bold: true, ph: true }),
+    ]),
+  ]),
+  mug("teckel", "fun", L("Teckel lung cu nume", "Длинная такса с именем", "Long dachshund & name"), "#ffdf9e", [
+    ground("dachshund-wrap"),
+    // The name over the back and over the head, each clear of the dog and the butterfly.
+    { ...text(560, 322, 225, 570, "Titan One", "#e4572e", name("Bruno", "Бруно", "Bruno"), { bind: "name" }), twin: "name" },
+    text(560, 438, 62, 600, "Caveat", "#2b160c", L("câine lung, iubire mare", "длинная такса, большая любовь", "long dog, big love"), { bold: true }),
+    { ...text(1365, 250, 225, 570, "Titan One", "#e4572e", name("Bruno", "Бруно", "Bruno"), { bind: "name" }), twin: "name" },
+  ]),
+  mug("lamai", "birthday", L("Lămâi și azulejo", "Лимоны и плитка", "Lemons & tiles"), "#fffaf0", [
+    ground("lemons-wrap"),
+    ...both((x) => [
+      text(x, 545, 250, 590, "DM Serif Display", "#1d4ed8", name("Elena", "Елена", "Helen"), { bind: "name", italic: true }),
+      text(x, 655, 58, 590, "Caveat", "#2f7d4f", L("puțin acru, mult soare", "чуть кислинки, море солнца", "a little sour, a lot of sunshine"), { bold: true }),
+    ]),
+  ]),
+  mug("tarot", "fun", L("Carte de tarot", "Карта таро", "Tarot card"), "#171a3d", [
+    ground("tarot-wrap"),
+    ...both((x) => [
+      text(x, 146, 56, 300, "Forum", "#171a3d", L("XXI", "XXI", "XXI"), { extra: true }),
+      text(x, 772, 100, 430, "Forum", "#171a3d", name("ELENA", "ЕЛЕНА", "HELEN"), { bind: "name", caps: true }),
+      text(x, 838, 40, 430, "Forum", "#a1561c", L("destin: încă o cafea", "судьба: ещё один кофе", "destiny: one more coffee"), { ls: 0.06 }),
+    ]),
+  ]),
+  mug("ziar", "birthday", L("Știre de prima pagină", "Новость с первой полосы", "Front-page news"), "#c8372d", [
+    ground("news-wrap"),
+    ...both((x) => [
+      photo(x, 581, 540, 282, "rect", "news-cake"),
+      text(x, 122, 74, 590, "Playfair Display", "#1f1c18", L("Gazeta Familiei", "Семейная газета", "The Family Times"), { bold: true, extra: true }),
+      text(x, 181, 34, 580, "Rubik", "#1f1c18", L("14 mai 2027 · preț: un pupic", "14 мая 2027 · цена: поцелуй", "14 May 2027 · price: one kiss"), { ph: true }),
+      // The name is a line of its own and the news the next one: a sentence whatever the name is.
+      text(x, 284, 104, 590, "Playfair Display", "#1f1c18", name("Andrei", "Андрей", "Andrew"), { bind: "name", bold: true }),
+      text(x, 366, 64, 590, "Playfair Display", "#1f1c18", L("împlinește 30 de ani!", "празднует 30 лет!", "turns 30!"), { bold: true, ph: true }),
+      text(x, 420, 38, 590, "DM Serif Display", "#1f1c18", L("Martorii confirmă: arată tot de 20", "Свидетели: выглядит на 20", "Witnesses agree: still looks 20"), { italic: true }),
+    ]),
+  ]),
+  mug("bon", "fun", L("Bon de prietenie", "Чек дружбы", "Friendship receipt"), "#ff7a59", [
+    ground("receipt-wrap"),
+    ...both((x) => [
+      text(x, 117, 70, 500, "Bebas Neue", "#26262b", L("BON DE PRIETENIE", "ЧЕК ДРУЖБЫ", "FRIENDSHIP RECEIPT"), { ls: 0.05 }),
+      text(x, 164, 34, 500, "Fira Sans Condensed", "#26262b", L("client fidel:", "постоянный клиент:", "loyal customer:"), { extra: true }),
+      text(x, 219, 58, 500, "Fira Sans Condensed", "#26262b", name("Ana", "Аня", "Anna"), { bind: "name", bold: true }),
+      text(
+        x,
+        354,
+        40,
+        500,
+        "Fira Sans Condensed",
+        "#26262b",
+        L(
+          "365 × râs cu lacrimi = 0 lei\n48 × cafele împreună = 0 lei\n12 × „hai, ultima” = 0 lei\n1 × umăr de plâns = 0 lei",
+          "365 × смех до слёз = 0 лей\n48 × кофе вместе = 0 лей\n12 × «ну, последний» = 0 лей\n1 × жилетка для слёз = 0 лей",
+          "365 × laughing till we cry = 0 lei\n48 × coffee together = 0 lei\n12 × “just one more” = 0 lei\n1 × shoulder to cry on = 0 lei",
+        ),
+        { lh: 1.32, mid: true, fx: { k: "columns" } },
+      ),
+      text(x, 541, 66, 500, "Fira Sans Condensed", "#26262b", L("TOTAL = neprețuit", "ИТОГО = бесценно", "TOTAL = priceless"), { bold: true, fx: { k: "columns" } }),
+      text(x, 628, 34, 500, "Fira Sans Condensed", "#26262b", L("Garanție: pe viață.\nRetur: imposibil.", "Гарантия: на всю жизнь.\nВозврат: невозможен.", "Warranty: for life.\nReturns: impossible."), { lh: 1.15, extra: true }),
+      text(x, 872, 42, 500, "Caveat", "#c8372d", L("mulțumim că exiști!", "спасибо, что ты есть!", "thank you for being you!"), { bold: true }),
+    ]),
+  ]),
+  mug("angajat", "fun", L("Angajatul lunii", "Сотрудник месяца", "Employee of the month"), "#1b3fa8", [
+    ground("rosette-wrap"),
+    ...both((x) => [
+      text(x, 300, 58, 450, "Bebas Neue", "#1b3fa8", L("ANGAJATUL LUNII", "СОТРУДНИК МЕСЯЦА", "EMPLOYEE OF THE MONTH"), { ls: 0.08 }),
+      text(x, 474, 170, 500, "Lobster", "#c8372d", name("Mihai", "Михаил", "Michael"), { bind: "name" }),
+      text(x, 580, 46, 460, "Rubik", "#1b3fa8", L("la pauza de cafea", "по кофе-паузам", "at coffee breaks"), { bold: true }),
+    ]),
+  ]),
 ];
+
+/** The gallery: the first screen shows how different they are, then mixed on. */
+const ORDER = [
+  ...["cusatura", "retro", "capsuni", "pisici", "teckel", "fotbal", "lamai", "revista"],
+  ...["mama", "ziar", "litere", "fata", "floare", "tati", "bon", "iubire"],
+  ...["angajat", "bunica", "tarot", "melodie", "flori", "funda", "rabdare", "maine"],
+].map((id) => `mug-${id}`);
+
+export const MUG_ART_TEMPLATES: readonly StudioTemplate[] = [...DRAWN].sort((a, b) => ORDER.indexOf(a.id) - ORDER.indexOf(b.id));

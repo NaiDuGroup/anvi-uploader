@@ -17,7 +17,7 @@ import { isIdentityEdit, orientedSize } from "./photoEdit";
 import { editedImage } from "./photoEditCanvas";
 import { QR_QUIET_MODULES, layerQrMatrix } from "./qr";
 import { TEXT_ASCENT, TEXT_DESCENT, TEXT_PAD } from "./textFit";
-import { BUDDIES_BOTTOM, BUDDIES_SIDE, BUDDIES_TOP, LIST_INDENT_EM, STITCH_CELLS, listLine, paintBuddies, paintCrosses, paintExtrude, shownText, stitchGrid } from "./textFx";
+import { BUDDIES_BOTTOM, BUDDIES_SIDE, BUDDIES_TOP, COLUMN_GAP_EM, LIST_INDENT_EM, STITCH_CELLS, columnsLine, listLine, paintBuddies, paintCrosses, paintExtrude, shownText, stitchGrid } from "./textFx";
 
 /**
  * One Canvas 2D renderer for every Studio output: the editor (each Konva node
@@ -84,6 +84,10 @@ export function measureTextBox(ctx: Ctx, layer: StudioTextLayer, resolveFamily: 
   const width = (l: string): number => {
     if (fx?.k === "stitch") return (stitchGrid(l, (px) => textFont({ ...layer, sizePt: mmToPt(px) }, 1, resolveFamily)).cols * sizeMm * k) / STITCH_CELLS;
     if (fx?.k === "list") return ctx.measureText(listLine(l).rest || " ").width + LIST_INDENT_EM * sizeMm * k;
+    if (fx?.k === "columns") {
+      const { left, right } = columnsLine(l);
+      return right == null ? ctx.measureText(left || " ").width : ctx.measureText(left).width + ctx.measureText(right).width + COLUMN_GAP_EM * sizeMm * k;
+    }
     return ctx.measureText(l || " ").width;
   };
   const widest: number = Math.max(...lines.map(width)) / k;
@@ -96,7 +100,9 @@ export function measureTextBox(ctx: Ctx, layer: StudioTextLayer, resolveFamily: 
     const g = arcGeometry(widest, sizeMm, arc);
     return { w: g.w + pad, h: g.h + pad };
   }
-  return { w: widest + pad, h: lines.length * sizeMm * layer.lineHeight + pad };
+  // Columns always take the whole place: the amounts of all the texts stand under each other.
+  const w: number = fx?.k === "columns" ? Math.max(widest + pad, layer.fitMm ?? 0) : widest + pad;
+  return { w, h: lines.length * sizeMm * layer.lineHeight + pad };
 }
 
 /** Bent-line geometry: radius R of the baseline circle and the box around it (mm). */
@@ -227,6 +233,20 @@ function drawText(ctx: Ctx, layer: StudioTextLayer, k: number, resolveFamily: (f
     ctx.font = textFont({ ...layer, bold: true }, k, resolveFamily);
     ctx.fillStyle = fx.color;
     parts.forEach((p, i) => ctx.fillText(p.mark, left, y0 + i * lineH));
+    return;
+  }
+  if (fx?.k === "columns") {
+    paintGlyphs(ctx, layer, k, (mode) => {
+      const put = (s: string, at: number, y: number): void => (mode === "stroke" ? ctx.strokeText(s, at, y) : ctx.fillText(s, at, y));
+      lines.forEach((line, i) => {
+        const { left, right } = columnsLine(line);
+        ctx.textAlign = "left";
+        put(left, pad, y0 + i * lineH);
+        if (right == null) return;
+        ctx.textAlign = "right";
+        put(right, W - pad, y0 + i * lineH);
+      });
+    });
     return;
   }
   if (fx?.k === "extrude") paintExtrude(ctx, fx.color, fx.mm * k, () => lines.forEach((line, i) => ctx.fillText(line, x, y0 + i * lineH)));

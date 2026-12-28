@@ -20,6 +20,7 @@ const PARTNER: Readonly<Record<string, string>> = {
   Graduate: "Kelly Slab Cyrillic",
   "Bebas Neue": "Oswald Cyrillic",
   "Pinyon Script": "Great Vibes Cyrillic",
+  "Great Vibes": "Great Vibes Cyrillic",
   "DM Serif Display": "Serif Cyrillic",
   "Bodoni Moda": "Serif Cyrillic",
 };

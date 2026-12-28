@@ -8,13 +8,14 @@ import { nodeMeasure, registerCardFonts, renderCardSide } from "./cardTestKit";
 import { duplicateLayer, fitDocToSurfaces, isWrapArt, parseStudioDoc, removeLayer, studioTextLayerSchema, updateLayer, type StudioDoc, type StudioImageLayer, type StudioTextLayer } from "./document";
 import { STUDIO_FONTS, STUDIO_ONLY_FONTS } from "./fontCatalog";
 import { MUG_ART_TEMPLATES } from "./mugArtTemplates";
+import { bestMugViewCenter } from "./productMockup";
 import { mugOpeningU } from "./mugViews";
 import { fillStarterPhotos, personaliseSlots, removePhotoSpot, setSlotPhoto, setSlotText, switchTemplateKeepTyped, templatePhotoSlots } from "./personalise";
 import { evaluateStudioQuality } from "./quality";
 import { MUG_HANDLE_ZONE_MM, studioSurfaces, surfaceBase } from "./surfaces";
 import { designFitsBody, instantiateStudioTemplate, studioOccasionsFor, studioTemplateById, studioTemplatesFor, templateKinds, type TplLayer } from "./templates";
 import { fitDocTexts, textInkBox } from "./textFit";
-import { stitchGrid } from "./textFx";
+import { columnsLine, stitchGrid } from "./textFx";
 import { syncTwins } from "./twins";
 
 const LANGS = ["ro", "ru", "en"] as const;
@@ -31,9 +32,11 @@ const PHOTO = { localId: "p1", naturalW: 3000, naturalH: 3000 };
 beforeAll(() => registerCardFonts());
 
 describe("drawn mug templates", () => {
-  it("are fourteen, lead the mug gallery, and are for a white mug only", () => {
-    expect(MUG_ART_TEMPLATES).toHaveLength(14);
-    expect(studioTemplatesFor("mug").slice(0, 14).map((t) => t.id)).toEqual(MUG_ART_TEMPLATES.map((t) => t.id));
+  it("are twenty-four, lead the mug gallery, and are for a white mug only", () => {
+    expect(MUG_ART_TEMPLATES).toHaveLength(24);
+    expect(studioTemplatesFor("mug").slice(0, 24).map((t) => t.id)).toEqual(MUG_ART_TEMPLATES.map((t) => t.id));
+    expect(MUG_ART_TEMPLATES.slice(0, 8).map((t) => t.id)).toEqual(["cusatura", "retro", "capsuni", "pisici", "teckel", "fotbal", "lamai", "revista"].map((x) => `mug-${x}`));
+    expect(new Set(MUG_ART_TEMPLATES.map((t) => t.id)).size).toBe(24);
     for (const t of MUG_ART_TEMPLATES) expect(templateKinds(t), t.id).toEqual(["mug"]);
     expect(studioTemplatesFor("mug", { body: "#f5f5f0" }).some((t) => t.whiteOnly)).toBe(true);
     for (const body of ["#000000", "#c0182c", "#c9a646"]) {
@@ -88,7 +91,7 @@ describe("drawn mug templates", () => {
     const used = new Set<string>(MUG_ART_TEMPLATES.flatMap((t) => texts(make(t.id)).map((x) => x.fontFamily)));
     for (const f of used) expect(family.has(f), f).toBe(true);
     const art = STUDIO_ONLY_FONTS.filter((f) => used.has(f.family));
-    expect(art).toHaveLength(10);
+    expect(art).toHaveLength(12);
     for (const f of art) {
       const base = texts(make("mug-retro"))[0]!;
       const ink = async (text: string): Promise<string> => {
@@ -282,7 +285,7 @@ describe("a mug of another colour or shape", () => {
   });
 
   it("photo spots, drawn covers and figures keep their proportions there, as a design moved onto it does", () => {
-    for (const id of ["mug-revista", "mug-melodie", "mug-funda", "mug-bunica"]) {
+    for (const id of ["mug-revista", "mug-melodie", "mug-funda", "mug-bunica", "mug-ziar"]) {
       const boxes = (d: StudioDoc) => d.surfaces[0]!.layers.filter((l) => l.kind === "image" || (l.kind === "shape" && l.shape === "art" && !isWrapArt(l, d.surfaces[0]!)));
       const tpl = studioTemplateById(id)!;
       const big = instantiateStudioTemplate(tpl, "mug", print(21, 9.6), "ro", {}, "#ffffff");
@@ -304,6 +307,75 @@ describe("a mug of another colour or shape", () => {
       expect(l.w, who).toBeGreaterThan(least);
       expect(l.x, who).toBeGreaterThanOrEqual(15);
       expect(l.x + l.w, who).toBeLessThanOrEqual(105);
+    }
+  });
+});
+
+describe("receipt and newspaper", () => {
+  it("the amounts stand at one edge whatever the words are, and a line without one stays whole", () => {
+    expect(columnsLine("365 × râs = 0 lei")).toEqual({ left: "365 × râs", right: "0 lei" });
+    expect(columnsLine("la revedere")).toEqual({ left: "la revedere", right: null });
+    const d = make("mug-bon");
+    const columns = (x: StudioDoc) => texts(x).filter((t) => t.fx?.k === "columns");
+    const items = columns(d)[0]!;
+    for (const words of ["1 × cafea = 0 lei", "2 × multe motive ca să râdem = 1 000 lei\nși atât"]) {
+      const next = fitDocTexts(syncTwins(d, setSlotText(d, items.id, words)), nodeMeasure, "all", specs);
+      const [left, right] = [columns(next).slice(0, 2), columns(next).slice(2)];
+      for (const side of [left, right]) {
+        expect(side).toHaveLength(2);
+        expect(side[0]!.x).toBeCloseTo(side[1]!.x, 1);
+        expect(side[0]!.w).toBeCloseTo(side[1]!.w, 1);
+      }
+    }
+  });
+
+  it("the short form asks for the name first and leaves the small texts to the editor, until they are written", () => {
+    const small: Record<string, number> = { "mug-bon": 2, "mug-ziar": 1, "mug-tarot": 1 };
+    for (const [id, left] of Object.entries(small)) {
+      const d = make(id);
+      const asked = personaliseSlots(d).filter((s) => s.kind === "text");
+      expect(asked[0]!.field, id).toBe("name");
+      expect(asked.length, id).toBeLessThanOrEqual(5);
+      expect(asked.length, id).toBe(texts(d).length / 2 - left);
+    }
+    const d = make("mug-ziar");
+    const head = texts(d).find((t) => t.text === "Gazeta Familiei")!;
+    expect(personaliseSlots(setSlotText(d, head.id, "Gazeta Popescu")).some((s) => s.kind === "text" && s.text === "Gazeta Popescu")).toBe(true);
+  });
+
+  it("the newspaper without a photo prints its cake once the spot is taken away, and waits for a photo until then", () => {
+    const d = make("mug-ziar");
+    expect(evaluateStudioQuality(d, specs).filter((i) => i.code === "photoEmpty" && i.level === "red")).toHaveLength(1);
+    const bare = removePhotoSpot(d, photos(d)[0]!.id);
+    expect(photos(bare)).toHaveLength(0);
+    expect(evaluateStudioQuality(bare, specs).filter((i) => i.level === "red")).toEqual([]);
+  });
+
+  it("two different sides: the texts of the coffee faces do not follow each other", () => {
+    const d = make("mug-fata");
+    const [before, after] = texts(d) as [StudioTextLayer, StudioTextLayer];
+    const next = syncTwins(d, setSlotText(d, before.id, "luni"));
+    expect(texts(next).map((t) => t.text)).toEqual(["luni", after.text]);
+  });
+
+  it("the mug opens on the happy face and on the head of the dog", () => {
+    for (const id of ["mug-fata", "mug-teckel"]) {
+      expect(mugOpeningU(make(id), specs[0]!), id).toBeGreaterThan(0.68);
+      expect(bestMugViewCenter(make(id).surfaces[0]!.layers, 210, 41) / 210, id).toBeGreaterThan(0.68);
+    }
+  });
+
+  it("the name of the dog stays clear of the head and the butterfly", () => {
+    for (const size of SIZES) {
+      const on = studioSurfaces("mug", size);
+      const s = on[0]!;
+      const k = Math.min(s.widthMm / 2100, s.heightMm / 960);
+      for (const name of ["Ion", "Bruno", "Georgiana-Maximiliana", "Джульетта"]) {
+        const right = named(make("mug-teckel", "ro", name, on))[1]!;
+        const ink = textInkBox(right);
+        expect(ink.x + ink.w, name).toBeLessThanOrEqual((1540 / 2100) * s.widthMm + (1800 - 80 - 1540) * k);
+        expect(ink.y + ink.h, name).toBeLessThanOrEqual(326 * (s.heightMm / 960));
+      }
     }
   });
 });

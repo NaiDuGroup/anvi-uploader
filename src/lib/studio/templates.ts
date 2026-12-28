@@ -178,7 +178,7 @@ export const STUDIO_TEMPLATE_FONTS = [
   "Caveat",
 ] as const;
 /** Fonts of the drawn mug templates (`artFonts.ts`): Latin with ș / ț, Cyrillic of their own or a partner's. */
-export type StudioArtFont = "Rubik" | "Rubik Black" | "Unbounded" | "Bebas Neue" | "Graduate" | "DM Serif Display" | "Bodoni Moda" | "Shrikhand" | "Titan One" | "Pinyon Script";
+export type StudioArtFont = "Rubik" | "Rubik Black" | "Unbounded" | "Bebas Neue" | "Graduate" | "DM Serif Display" | "Bodoni Moda" | "Shrikhand" | "Titan One" | "Pinyon Script" | "Great Vibes" | "Forum" | "Fira Sans Condensed";
 export type StudioTemplateFont = (typeof STUDIO_TEMPLATE_FONTS)[number];
 type Font = StudioTemplateFont | StudioArtFont;
 
@@ -234,6 +234,8 @@ export type TplText = {
   /** Widest it may be (share of the area's width): longer words take a smaller size (`StudioTextLayer.fitMm`). */
   fit?: number;
   caps?: boolean;
+  /** Left out of the short form (`StudioTextLayer.extra`). */
+  extra?: boolean;
   /** Sizes in mm are for the 96 mm high mug wrap and follow another height. */
   fx?: StudioTextFx;
 };
@@ -1028,6 +1030,7 @@ function buildLayer(l: TplLayer, W: number, H: number, lang: ShopLang): StudioLa
         ...(l.twin ? { twin: l.twin } : {}),
         ...(l.fit ? { fitMm: l.fit * artWidth(W, H) } : {}),
         ...(l.caps ? { caps: true } : {}),
+        ...(l.extra ? { extra: true } : {}),
         ...(l.fx ? { fx: l.fx.k === "extrude" ? { ...l.fx, mm: Math.max(0.1, l.fx.mm * drawn) } : l.fx } : {}),
       };
       return t;

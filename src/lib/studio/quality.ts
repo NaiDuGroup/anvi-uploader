@@ -472,6 +472,8 @@ export function evaluateStudioQuality(
           if (!under) continue;
           // A strong outline keeps the text readable.
           if (l.stroke && l.stroke.widthMm >= 0.2 && textContrastLevel(l.stroke.color, under, textRatio) == null) continue;
+          // So does the solid side of the letters.
+          if (l.fx?.k === "extrude" && l.fx.mm >= 0.5 && textContrastLevel(l.fx.color, under, textRatio) == null && textContrastLevel(l.color, l.fx.color, textRatio) == null) continue;
           const here: StudioQualityLevel | null = textContrastLevel(l.color, under, textRatio);
           level = worst(level, known == null && here === "red" ? "yellow" : here);
         }
