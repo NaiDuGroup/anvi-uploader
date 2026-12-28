@@ -216,10 +216,11 @@ describe("checkout", () => {
 });
 
 describe("order steps", () => {
-  it("marks reached steps done and the next one current", () => {
-    expect(orderSteps("paid", "courier_chisinau").map((s) => s.state)).toEqual(["done", "current", "todo", "todo"]);
+  it("marks reached steps done and the next one current, once the studio has started", () => {
+    expect(orderSteps("paid", "courier_chisinau").map((s) => s.state)).toEqual(["done", "todo", "todo", "todo"]);
+    expect(orderSteps("in_production", "courier_chisinau").map((s) => s.state)).toEqual(["done", "current", "todo", "todo"]);
     expect(orderSteps("shipped", "courier_moldova").map((s) => s.state)).toEqual(["done", "done", "done", "current"]);
-    expect(orderSteps("delivered", "pickup").map((s) => s.label)).toEqual(["stPaid", "stPrinting", "stPickupReady", "stPickedUp"]);
+    expect(orderSteps("delivered", "pickup").map((s) => s.label)).toEqual(["stPaid", "accStin_production", "stPickupReady", "stPickedUp"]);
     expect(orderSteps("pending_payment", "pickup").every((s) => s.state === "todo")).toBe(true);
   });
 });

@@ -23,14 +23,11 @@ describe("storefront pay on delivery", () => {
   it("order page: «received» first step, not paid until staff mark it", () => {
     expect(orderSteps("accepted", "pickup", { payOnDelivery: true }).map((s) => [s.label, s.state])).toEqual([
       ["stAccepted", "done"],
-      ["stPrinting", "current"],
+      ["accStin_production", "todo"],
       ["stPickupReady", "todo"],
       ["stPickedUp", "todo"],
     ]);
-    // The payment is still to be agreed: printing is not under way, until it is.
-    const agree = { payOnDelivery: true, paymentToAgree: true };
-    expect(orderSteps("accepted", "pickup", agree).map((s) => s.state)).toEqual(["done", "todo", "todo", "todo"]);
-    expect(orderSteps("in_production", "pickup", agree)[1]!.state).toBe("current");
+    expect(orderSteps("in_production", "pickup", { payOnDelivery: true })[1]!.state).toBe("current");
     expect(orderSteps("paid", "pickup")[0]!.label).toBe("stPaid");
     expect(isPaid({ status: "in_production", paymentStatus: "pending", payOnDelivery: true })).toBe(false);
     expect(isPaid({ status: "accepted", paymentStatus: "pending" })).toBe(false);
