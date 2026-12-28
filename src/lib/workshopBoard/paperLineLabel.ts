@@ -1,3 +1,5 @@
+import { printStaffSummaryRu } from "@/lib/shop/printLine";
+import { isMagnetItem, isShopPrintQuote, photoLineKind } from "@/lib/storefront/printPrices";
 import { psProduct } from "@/lib/storefront/printShop/config";
 
 /** Number for a size label: «14.8» → «14,8» (Russian decimal comma). */
@@ -32,11 +34,29 @@ export function shopPaperProductNameRu(shopLineData: unknown): string | null {
 }
 
 /**
+ * Photo magnets of a photo line (`shopLineData.kind = "print"`): every file a
+ * magnet → «Фотомагниты · 10×15 см»; some of them → the format and which ones
+ * («10×15 см + Фотомагниты: 3 шт. (10×15 мат ×3)»). Null for other lines.
+ */
+function magnetLineLabelRu(format: string, shopLineData: unknown): string | null {
+  if (shopLineData == null || typeof shopLineData !== "object") return null;
+  const d = shopLineData as { kind?: unknown; quote?: unknown };
+  if (d.kind !== "print" || !isShopPrintQuote(d.quote) || d.quote.mode !== "photo") return null;
+  const kind = photoLineKind(d.quote);
+  if (kind === "photo") return null;
+  if (kind === "magnet") return `Фотомагниты · ${format}`;
+  return `${format} + ${printStaffSummaryRu({ ...d.quote, items: d.quote.items.filter(isMagnetItem) })}`;
+}
+
+/**
  * Board label of a paper-print line: the storefront product name with the
- * format («Календарь настольный на пружине · 21×14,8 см»), or the format alone.
+ * format («Календарь настольный на пружине · 21×14,8 см»), photo magnets
+ * named, or the format alone.
  */
 export function paperLineLabelRu(paperType: string, shopLineData?: unknown): string {
   const format = paperFormatLabelRu(paperType);
+  const magnets = magnetLineLabelRu(format, shopLineData);
+  if (magnets) return magnets;
   const product = shopPaperProductNameRu(shopLineData);
   return product ? `${product} · ${format}` : format;
 }

@@ -25,6 +25,12 @@ describe("shop nav config", () => {
     expect(SHOP_NAV_GROUPS.find((g) => g.id === "print")!.links).toEqual(["tipografie", "printare", "print-mare-format"]);
   });
 
+  it("lists the photo magnets among the photo gifts, with their own page and picture", () => {
+    expect(SHOP_NAV_GROUPS.find((g) => g.id === "photo-gifts")!.links).toContain("magneti-foto");
+    expect(shopNavPath("magneti-foto")).toBe("/shop/magneti-foto");
+    expect(["ro", "ru", "en"].map((l) => shopNavName("magneti-foto", l as "ro"))).toEqual(["Magneți foto", "Фотомагниты", "Photo magnets"]);
+  });
+
   it("puts the thermoses next to the bottles", () => {
     expect(SHOP_NAV_GROUPS.find((g) => g.links.includes("sticle"))!.links).toEqual(["pixuri", "genti", "sticle", "termosuri", "jocuri"]);
     expect(["ro", "ru", "en"].map((l) => shopNavName("termosuri", l as "ro"))).toEqual(["Termosuri", "Термосы", "Thermoses"]);
@@ -69,7 +75,7 @@ describe("buildShopNav", () => {
     });
     const gifts = nav.groups.find((g) => g.id === "photo-gifts")!;
     expect(gifts.title).toBe("Подарки с вашим фото");
-    expect(gifts.links.map((l) => l.key)).toEqual(["cani", "caiete", "tricouri", "cadouri"]);
+    expect(gifts.links.map((l) => l.key)).toEqual(["cani", "caiete", "tricouri", "magneti-foto", "cadouri"]);
     expect(gifts.links[0]).toMatchObject({ name: "Кружки", count: 18, image: "/m.jpg", path: "/shop/cani" });
     expect(gifts.links.find((l) => l.key === "caiete")!.count).toBeNull();
     expect(nav.bar.map((l) => l.short)).toEqual(["Кружки", "Футболки", "Полиграфия", "Широкоформат"]);

@@ -111,6 +111,11 @@ const DESPRE: InfoPageDef = {
               "Печать документов и фотографий — загрузите файлы на странице [Печать фото и документов](/printare), выберите формат и число копий.",
               "Document and photo printing — upload your files on the [Photo and document printing](/printare) page, choose the format and the number of copies.",
             ),
+            L(
+              "[Magneți foto](/magneti-foto) — lipim fotografia ta pe folie magnetică și o tăiem la dimensiune.",
+              "[Фотомагниты](/magneti-foto) — наклеиваем ваше фото на магнитный лист и обрезаем по размеру.",
+              "[Photo magnets](/magneti-foto) — we glue your photo on a magnetic sheet and cut it to size.",
+            ),
           ],
         },
       ],

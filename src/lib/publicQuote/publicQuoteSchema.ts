@@ -2,6 +2,7 @@ import { z } from "zod";
 import { BUSINESS_CARD_SIDES } from "@/lib/businessCard/businessCardConstants";
 import { isShopBcPack, SHOP_BC_FITS, SHOP_BC_PRESET_ID } from "@/lib/storefront/businessCards";
 import {
+  isMagnetSize,
   SHOP_DOC_FORMATS,
   SHOP_PHOTO_FINISHES,
   SHOP_PHOTO_SIZES,
@@ -234,6 +235,8 @@ const printPhotoItem = z
     size: z.enum(SHOP_PHOTO_SIZES.map((s) => s.id) as [string, ...string[]]),
     finish: z.enum(SHOP_PHOTO_FINISHES),
     copies: printCopies,
+    /** Photo magnet (sizes: `isMagnetSize`, checked in `printLine`). */
+    magnet: z.literal(true).optional(),
   })
   .strict();
 const printObject = z
@@ -248,6 +251,9 @@ const printLine = printObject.superRefine((data, ctx) => {
   const item = data.mode === "doc" ? printDocItem : printPhotoItem;
   data.items.forEach((it, i) => {
     if (!item.safeParse(it).success) ctx.addIssue({ code: "custom", message: "print_item_mode", path: ["items", i] });
+    else if ("magnet" in it && it.magnet && !isMagnetSize(it.size)) {
+      ctx.addIssue({ code: "custom", message: "print_magnet_size", path: ["items", i, "size"] });
+    }
   });
 });
 

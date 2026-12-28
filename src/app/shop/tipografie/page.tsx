@@ -9,6 +9,7 @@ import { itemsLabel, shopT } from "@/lib/storefront/i18n";
 import { PRINT_SEO, printSeoMeta } from "@/lib/storefront/printSeo";
 import { getShopLang } from "@/lib/storefront/lang";
 import { getShopBase } from "@/lib/storefront/shopBase";
+import { SHOP_PHOTO_MAGNET_PATH } from "@/lib/storefront/links";
 import { shopHref } from "@/lib/storefront/shopHost";
 import { breadcrumbJsonLd, shopPageMetadata } from "@/lib/storefront/shopSeo";
 import { PS_CATEGORY_NAME, PS_CATEGORY_SLUG, PS_ON_REQUEST } from "@/lib/storefront/printShop/config";
@@ -77,6 +78,16 @@ export default async function ShopPrintShopCategoryPage() {
         <span className="flex flex-col gap-0.5">
           <b className="text-lg">{t("photoTileTitle")}</b>
           <span className="text-sm text-(--muted)">{t("photoTileText")}</span>
+        </span>
+        <span aria-hidden="true" className="text-xl">→</span>
+      </Link>
+      <Link
+        href={href(SHOP_PHOTO_MAGNET_PATH)}
+        className="flex items-center justify-between gap-3 rounded-2xl bg-(--soft) p-5 no-underline"
+      >
+        <span className="flex flex-col gap-0.5">
+          <b className="text-lg">{t("printMagnetTitle")}</b>
+          <span className="text-sm text-(--muted)">{t("printMagnetTileText")}</span>
         </span>
         <span aria-hidden="true" className="text-xl">→</span>
       </Link>

@@ -4,7 +4,7 @@
  * bar would cover. The shop-mode editor (`/editor/*`) keeps the tab bar: its
  * action bar sits above it (`sticky bottom-20`).
  */
-export const SHOP_OWN_BOTTOM_BAR_PREFIXES: readonly string[] = ["/p/", "/printare", "/carti-de-vizita", "/checkout", "/pay"];
+export const SHOP_OWN_BOTTOM_BAR_PREFIXES: readonly string[] = ["/p/", "/printare", "/magneti-foto", "/carti-de-vizita", "/checkout", "/pay"];
 
 /** `path` is storefront-relative («/printare» on anvi.md and print.anvi.md/shop). */
 export function shopHidesBottomNav(path: string): boolean {

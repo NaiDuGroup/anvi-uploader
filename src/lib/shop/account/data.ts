@@ -6,7 +6,7 @@ import type { ShopLang } from "@/lib/storefront/i18n";
 import { tryLoadShopCatalog } from "@/lib/storefront/catalog";
 import { buildLineLabels, describeQuoteLine } from "@/lib/storefront/lineLabels";
 import { shopT } from "@/lib/storefront/i18n";
-import { SHOP_PHOTO_PRINT_IMAGE } from "@/lib/storefront/links";
+import { printLineImage } from "@/lib/shop/printLine";
 import { SHOP_PRINT_SLUG } from "@/lib/storefront/printPrices";
 import { quoteVariantId } from "@/lib/storefront/stock";
 import type { ShopCatalog, ShopQuoteLine } from "@/lib/storefront/types";
@@ -144,7 +144,7 @@ async function withLines(customerId: string, rows: readonly AccountOrderRow[], l
   const t = shopT(lang);
   const photo = (quote: unknown): string | null => {
     const p = lookup && quote != null && typeof quote === "object" ? lookup(quote as ShopQuoteLine) : null;
-    return p?.image ?? (p?.slug === SHOP_PRINT_SLUG ? SHOP_PHOTO_PRINT_IMAGE : null);
+    return p?.image ?? (p?.slug === SHOP_PRINT_SLUG ? printLineImage(quote) : null);
   };
   return rows.map((r) => {
     const own = lines.filter((l) => l.orderNumber === r.orderNumber);

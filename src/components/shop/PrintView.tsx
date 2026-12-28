@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { printLineTitle, printOptionsText } from "@/lib/shop/printLine";
+import { printLineImage, printLineTitle, printOptionsText } from "@/lib/shop/printLine";
 import { newLineId, type CartLine } from "@/lib/storefront/cart";
 import { dispatchCart, useCart, useHydrated } from "@/lib/storefront/cartStore";
 import { formatPrice } from "@/lib/storefront/format";
@@ -19,6 +19,9 @@ import {
 } from "@/lib/storefront/printFiles";
 import {
   docUnitPrice,
+  isMagnetSize,
+  magnetUnitPrice,
+  photoCard,
   photoDpi,
   photoLowRes,
   photoSizeText,
@@ -37,7 +40,6 @@ import {
   type ShopPrintMode,
   type ShopPrintQuote,
 } from "@/lib/storefront/printPrices";
-import { SHOP_PHOTO_PRINT_IMAGE } from "@/lib/storefront/links";
 import {
   betterPhotoSize,
   CROP_NOTE_PCT,
@@ -49,7 +51,7 @@ import {
   photoCrop,
   type PhotoCrop,
 } from "@/lib/storefront/printFit";
-import { clampPrintPagesInput, printProblem } from "@/lib/storefront/printForm";
+import { clampPrintPagesInput, patchPhotoChoice, printProblem, type PhotoChoice, type PhotoChoicePatch } from "@/lib/storefront/printForm";
 import { PRINT_ORIGIN } from "@/lib/storefront/shopHost";
 import type { ShopFileRef } from "@/lib/storefront/types";
 import { readImageSize, ShopUploadError, uploadArtwork } from "@/lib/storefront/upload";
@@ -63,10 +65,10 @@ import { ShopSelect } from "./ShopSelect";
 const UPLOAD_CONCURRENCY = 3;
 
 type DocOptions = Omit<ShopDocItem, "pages">;
-type PhotoOptions = ShopPhotoItem;
 
 const DOC_DEFAULTS: DocOptions = { format: "A4", color: "bw", sides: "one", copies: 1 };
-const PHOTO_DEFAULTS: PhotoOptions = { size: SHOP_PHOTO_DEFAULT_SIZE, finish: SHOP_PHOTO_DEFAULT_FINISH, copies: 1 };
+const PHOTO_DEFAULTS: PhotoChoice = { photo: { size: SHOP_PHOTO_DEFAULT_SIZE, finish: SHOP_PHOTO_DEFAULT_FINISH, copies: 1 } };
+const MAGNET_DEFAULTS: PhotoChoice = patchPhotoChoice(PHOTO_DEFAULTS, { magnet: true });
 
 interface Entry {
   id: string;
@@ -90,7 +92,7 @@ interface Entry {
   pagesMixed?: boolean;
   thumb?: string;
   doc: DocOptions;
-  photo: PhotoOptions;
+  photo: PhotoChoice;
 }
 
 type Lists = Record<ShopPrintMode, Entry[]>;
@@ -133,13 +135,13 @@ function buildQuote(mode: ShopPrintMode, entries: readonly Entry[]): ShopPrintQu
     if (entries.some((e) => e.pages == null)) return null;
     return { kind: "print", mode: "doc", items: entries.map((e) => ({ ...e.doc, pages: e.pages! })) };
   }
-  return { kind: "print", mode: "photo", items: entries.map((e) => ({ ...e.photo })) };
+  return { kind: "print", mode: "photo", items: entries.map((e) => ({ ...e.photo.photo })) };
 }
 
-function initialLists(editLine: CartLine | null): { mode: ShopPrintMode; lists: Lists } {
+function initialLists(editLine: CartLine | null, start: ShopPrintMode): { mode: ShopPrintMode; lists: Lists } {
   const lists: Lists = { doc: [], photo: [] };
   const q = editLine?.quote.kind === "print" ? editLine.quote : null;
-  if (!q || !editLine) return { mode: "doc", lists };
+  if (!q || !editLine) return { mode: start, lists };
   lists[q.mode] = q.items.map((item, i): Entry => {
     const ref = editLine.files[i];
     const px = ref?.pixelWidth && ref.pixelHeight ? { width: ref.pixelWidth, height: ref.pixelHeight } : null;
@@ -161,7 +163,7 @@ function initialLists(editLine: CartLine | null): { mode: ShopPrintMode; lists: 
       ...(ref?.pagesMixed ? { pagesMixed: true } : {}),
       ...(ref?.thumb ? { thumb: ref.thumb } : {}),
       doc: q.mode === "doc" ? { ...DOC_DEFAULTS, ...(item as ShopDocItem) } : DOC_DEFAULTS,
-      photo: q.mode === "photo" ? { ...(item as ShopPhotoItem) } : PHOTO_DEFAULTS,
+      photo: q.mode === "photo" ? { photo: { ...(item as ShopPhotoItem) } } : PHOTO_DEFAULTS,
     };
   });
   return { mode: q.mode, lists };
@@ -172,23 +174,25 @@ function initialLists(editLine: CartLine | null): { mode: ShopPrintMode; lists: 
  * options per file or for all, the page count read from PDFs, a resolution
  * warning per photo and the live price (`printPrices.ts` — the server
  * re-prices from the same list). With `editId` it edits that cart line.
+ * `magnets` = the photo magnets page (`/magneti-foto`): photos only, the
+ * magnet already chosen.
  */
-export function PrintView({ editId = null }: { editId?: string | null }) {
+export function PrintView({ editId = null, magnets = false }: { editId?: string | null; magnets?: boolean }) {
   const lines = useCart();
   const hydrated = useHydrated();
   const editLine: CartLine | null =
     editId && hydrated ? (lines.find((l) => l.id === editId && l.quote.kind === "print") ?? null) : null;
-  return <PrintEditor key={editLine?.id ?? "new"} editLine={editLine} />;
+  return <PrintEditor key={editLine?.id ?? "new"} editLine={editLine} magnets={magnets && !editLine} />;
 }
 
-function PrintEditor({ editLine }: { editLine: CartLine | null }) {
+function PrintEditor({ editLine, magnets }: { editLine: CartLine | null; magnets: boolean }) {
   const { t, lang, href, paymentLive, payOnDelivery } = useShopLang();
   const router = useRouter();
-  const init = useMemo(() => initialLists(editLine), [editLine]);
+  const init = useMemo(() => initialLists(editLine, magnets ? "photo" : "doc"), [editLine, magnets]);
   const [mode, setMode] = useState<ShopPrintMode>(init.mode);
   const [lists, setLists] = useState<Lists>(init.lists);
   const [docAll, setDocAll] = useState<DocOptions>(DOC_DEFAULTS);
-  const [photoAll, setPhotoAll] = useState<PhotoOptions>(PHOTO_DEFAULTS);
+  const [photoAll, setPhotoAll] = useState<PhotoChoice>(magnets ? MAGNET_DEFAULTS : PHOTO_DEFAULTS);
   const [notice, setNotice] = useState<string | null>(null);
   /** PDFs dropped on the photo tab: offered a one-click move to Documents. */
   const [pdfsForDocs, setPdfsForDocs] = useState<File[]>([]);
@@ -247,7 +251,7 @@ function PrintEditor({ editLine }: { editLine: CartLine | null }) {
       const kind = printFileKind(file, m);
       if (!kind) {
         // A PDF on the photo tab belongs under Documents.
-        if (m === "photo" && printFileKind(file, "doc") === "pdf") pdfs.push(file);
+        if (m === "photo" && !magnets && printFileKind(file, "doc") === "pdf") pdfs.push(file);
         else unsupported.push(file.name);
         continue;
       }
@@ -265,7 +269,7 @@ function PrintEditor({ editLine }: { editLine: CartLine | null }) {
         pagesState: kind === "pdf" && !bigPdf ? "counting" : kind === "image" ? "auto" : "manual",
         px: null,
         doc: { ...docAll },
-        photo: { ...photoAll },
+        photo: photoAll,
       });
     }
     const skipped: number = all.length - unsupported.length - pdfs.length - fresh.length;
@@ -321,9 +325,9 @@ function PrintEditor({ editLine }: { editLine: CartLine | null }) {
     setDocAll((d) => ({ ...d, ...p }));
     setLists((s) => ({ ...s, doc: s.doc.map((e) => ({ ...e, doc: { ...e.doc, ...p } })) }));
   };
-  const applyPhotoAll = (p: Partial<PhotoOptions>) => {
-    setPhotoAll((d) => ({ ...d, ...p }));
-    setLists((s) => ({ ...s, photo: s.photo.map((e) => ({ ...e, photo: { ...e.photo, ...p } })) }));
+  const applyPhotoAll = (p: PhotoChoicePatch) => {
+    setPhotoAll((d) => patchPhotoChoice(d, p));
+    setLists((s) => ({ ...s, photo: s.photo.map((e) => ({ ...e, photo: patchPhotoChoice(e.photo, p) })) }));
   };
 
   const quote: ShopPrintQuote | null = buildQuote(mode, entries);
@@ -361,7 +365,7 @@ function PrintEditor({ editLine }: { editLine: CartLine | null }) {
       ...(mode === "doc" && e.pagesState === "auto" ? { pagesCounted: true } : {}),
       ...(mode === "doc" && e.pageMm ? { pageMm: e.pageMm } : {}),
       ...(mode === "doc" && e.pagesMixed ? { pagesMixed: true } : {}),
-      ...(mode === "photo" && photoLowRes(e.px, e.photo.size) ? { lowRes: true } : {}),
+      ...(mode === "photo" && photoLowRes(e.px, e.photo.photo.size) ? { lowRes: true } : {}),
     }));
     const docLabel: string = entries[0]!.kind === "word" ? "DOC" : entries[0]!.kind === "image" ? "IMG" : "PDF";
     const line: CartLine = {
@@ -369,7 +373,7 @@ function PrintEditor({ editLine }: { editLine: CartLine | null }) {
       slug: SHOP_PRINT_SLUG,
       title: printLineTitle(quote, t),
       optionsText: printOptionsText(quote, t),
-      image: mode === "photo" ? (firstThumb ?? SHOP_PHOTO_PRINT_IMAGE) : printDocThumbUrl(docLabel),
+      image: mode === "photo" ? (firstThumb ?? printLineImage(quote)) : printDocThumbUrl(docLabel),
       quote,
       files,
       lastTotal: price.total,
@@ -400,11 +404,14 @@ function PrintEditor({ editLine }: { editLine: CartLine | null }) {
     <div className="grid items-start gap-6 lg:grid-cols-[1.25fr_1fr] lg:gap-12">
       <div className="flex min-w-0 flex-col gap-5">
         <div className="flex flex-col gap-2">
-          <h1 className="m-0 text-[26px] leading-tight font-extrabold sm:text-4xl">{t("photoTileTitle")}</h1>
-          <p className="m-0 text-base leading-relaxed text-(--muted)">{t("printIntro")}</p>
-          <a href={PRINT_ORIGIN} className="self-start text-sm font-semibold underline">
-            {t("printWalkIn")}
-          </a>
+          <h1 className="m-0 text-[26px] leading-tight font-extrabold sm:text-4xl">{t(magnets ? "printMagnetTitle" : "photoTileTitle")}</h1>
+          <p className="m-0 text-base leading-relaxed text-(--muted)">{t(magnets ? "printMagnetIntro" : "printIntro")}</p>
+          {/* The walk-in uploader has no magnets. */}
+          {magnets ? null : (
+            <a href={PRINT_ORIGIN} className="self-start text-sm font-semibold underline">
+              {t("printWalkIn")}
+            </a>
+          )}
           {editLine ? (
             <p role="status" className="m-0 rounded-xl bg-(--warn-soft) px-4 py-2.5 text-sm font-semibold text-(--warn)">
               {t("editingLine")}
@@ -412,29 +419,31 @@ function PrintEditor({ editLine }: { editLine: CartLine | null }) {
           ) : null}
         </div>
 
-        <div className="flex gap-2" role="tablist" aria-label={t("photoTileTitle")}>
-          {(["doc", "photo"] as const).map((m) => (
-            <button
-              key={m}
-              type="button"
-              role="tab"
-              aria-selected={mode === m}
-              disabled={!!editLine && editLine.quote.kind === "print" && editLine.quote.mode !== m}
-              onClick={() => {
-                setMode(m);
-                setTried(false);
-                setNotice(null);
-                setPdfsForDocs([]);
-              }}
-              className={`min-h-11 flex-1 rounded-[10px] border-[1.5px] px-4 font-bold disabled:opacity-40 sm:flex-none ${
-                mode === m ? "border-(--ink) bg-(--ink) text-white" : "border-(--line2) bg-white"
-              }`}
-            >
-              {m === "doc" ? t("printModeDoc") : t("printModePhoto")}
-              {lists[m].length ? ` · ${lists[m].length}` : ""}
-            </button>
-          ))}
-        </div>
+        {magnets ? null : (
+          <div className="flex gap-2" role="tablist" aria-label={t("photoTileTitle")}>
+            {(["doc", "photo"] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                role="tab"
+                aria-selected={mode === m}
+                disabled={!!editLine && editLine.quote.kind === "print" && editLine.quote.mode !== m}
+                onClick={() => {
+                  setMode(m);
+                  setTried(false);
+                  setNotice(null);
+                  setPdfsForDocs([]);
+                }}
+                className={`min-h-11 flex-1 rounded-[10px] border-[1.5px] px-4 font-bold disabled:opacity-40 sm:flex-none ${
+                  mode === m ? "border-(--ink) bg-(--ink) text-white" : "border-(--line2) bg-white"
+                }`}
+              >
+                {m === "doc" ? t("printModeDoc") : t("printModePhoto")}
+                {lists[m].length ? ` · ${lists[m].length}` : ""}
+              </button>
+            ))}
+          </div>
+        )}
 
         <section aria-label={t("printApplyAll")} className="flex flex-col gap-3 rounded-[14px] border-[1.5px] border-(--line2) p-4">
           <b className="text-[15px]">{t("printApplyAll")}</b>
@@ -565,7 +574,7 @@ function PrintEditor({ editLine }: { editLine: CartLine | null }) {
             <span>{t(paymentLive ? "paymentLine" : payOnDelivery ? "paymentLineOnDelivery" : "paymentLineSoon")}</span>
           </div>
         </div>
-        <PriceList mode={mode} t={t} lang={lang} />
+        <PriceList mode={mode} magnetFirst={magnets} t={t} lang={lang} />
       </div>
 
       <AddedToast show={added} />
@@ -667,30 +676,50 @@ function PhotoOptionFields({
   t,
   idPrefix,
 }: {
-  value: PhotoOptions;
-  onChange: (p: Partial<PhotoOptions>) => void;
+  value: PhotoChoice;
+  onChange: (p: PhotoChoicePatch) => void;
   t: ShopT;
   idPrefix: string;
 }) {
+  const { photo, resizedFrom } = value;
+  const magnet: boolean = photo.magnet === true;
+  const sizeText = (id: string): string => {
+    const s = shopPhotoSize(id);
+    return s ? photoSizeText(s) : id;
+  };
   return (
-    <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+    <div className="grid grid-cols-2 gap-2.5">
+      <Field id={`${idPrefix}-kind`} label={t("printKind")}>
+        <ShopSelect<"photo" | "magnet">
+          id={`${idPrefix}-kind`}
+          className={SELECT}
+          value={magnet ? "magnet" : "photo"}
+          onChange={(kind) => onChange({ magnet: kind === "magnet" })}
+          options={[
+            { value: "photo", label: t("printKindPhoto") },
+            { value: "magnet", label: t("printKindMagnet") },
+          ]}
+        />
+      </Field>
       <Field id={`${idPrefix}-size`} label={t("printPhotoSize")}>
         <ShopSelect<string>
           id={`${idPrefix}-size`}
           className={SELECT}
-          value={value.size}
+          value={photo.size}
           onChange={(size) => onChange({ size })}
+          ariaDescribedBy={resizedFrom ? `${idPrefix}-resized` : undefined}
           options={SHOP_PHOTO_SIZES.map((s) => ({
             value: s.id,
             label: s.id === "polaroid" ? `Polaroid (${photoSizeText(s)})` : photoSizeText(s),
+            ...(magnet && !isMagnetSize(s.id) ? { disabled: true, hint: t("printMagnetNoSize") } : {}),
           }))}
         />
       </Field>
       <Field id={`${idPrefix}-finish`} label={t("printFinish")}>
-        <ShopSelect<PhotoOptions["finish"]>
+        <ShopSelect<ShopPhotoItem["finish"]>
           id={`${idPrefix}-finish`}
           className={SELECT}
-          value={value.finish}
+          value={photo.finish}
           onChange={(finish) => onChange({ finish })}
           options={SHOP_PHOTO_FINISHES.map((f) => ({
             value: f,
@@ -698,16 +727,21 @@ function PhotoOptionFields({
           }))}
         />
       </Field>
-      <div className="col-span-2 flex min-w-0 flex-col gap-1 text-sm sm:col-span-1">
+      <div className="flex min-w-0 flex-col gap-1 text-sm">
         <span className="text-(--muted)">{t("printCopies")}</span>
         <QtyStepper
           size="sm"
-          value={value.copies}
+          value={photo.copies}
           max={SHOP_PRINT_MAX_COPIES}
           label={t("printCopies")}
           onChange={(copies) => onChange({ copies })}
         />
       </div>
+      {resizedFrom ? (
+        <span id={`${idPrefix}-resized`} role="alert" className="col-span-2 text-sm font-semibold text-(--warn)">
+          {t("printMagnetResized", { from: sizeText(resizedFrom), size: sizeText(photo.size) })}
+        </span>
+      ) : null}
     </div>
   );
 }
@@ -730,15 +764,17 @@ function FileRow({
   const { t, lang } = useShopLang();
   const pagesId = useId();
   const [pagesDraft, setPagesDraft] = useState<string>(e.pages != null ? String(e.pages) : "");
-  const size = shopPhotoSize(e.photo.size);
-  const dpi: number | null = mode === "photo" ? photoDpi(e.px, e.photo.size) : null;
-  const low: boolean = mode === "photo" && photoLowRes(e.px, e.photo.size);
-  const sizeLabel: string = size ? photoSizeText(size) : e.photo.size;
-  const crop: PhotoCrop | null = mode === "photo" ? photoCrop(e.px, e.photo.size) : null;
+  const photo: ShopPhotoItem = e.photo.photo;
+  const size = shopPhotoSize(photo.size);
+  const dpi: number | null = mode === "photo" ? photoDpi(e.px, photo.size) : null;
+  const low: boolean = mode === "photo" && photoLowRes(e.px, photo.size);
+  // A landscape photo goes on a landscape polaroid: «10×7,5».
+  const sizeLabel: string = size ? photoSizeText(photoCard(size, e.px)?.card ?? size) : photo.size;
+  const crop: PhotoCrop | null = mode === "photo" ? photoCrop(e.px, photo.size) : null;
   const cropShown: boolean = !!crop && crop.pct >= CROP_NOTE_PCT;
-  // The polaroid's square window always cuts: told, never as a warning.
-  const cropWarn: boolean = cropShown && crop!.pct >= CROP_WARN_PCT && !size?.imageCm;
-  const better = mode === "photo" ? shopPhotoSize(betterPhotoSize(e.px, e.photo.size) ?? "") : null;
+  // The polaroid's window cuts almost every photo: told, never as a warning.
+  const cropWarn: boolean = cropShown && crop!.pct >= CROP_WARN_PCT && !size?.cards;
+  const better = mode === "photo" ? shopPhotoSize(betterPhotoSize(e.px, photo.size, photo.magnet) ?? "") : null;
   const fit = mode === "doc" ? docFit(e.pageMm, !!e.pagesMixed, e.doc.format) : null;
   const fitFormat = fit?.kind === "other" ? fit.suggest : null;
   const docDpi: number | null = mode === "doc" && e.kind === "image" ? docImageDpi(e.px, e.doc.format) : null;
@@ -845,7 +881,7 @@ function FileRow({
         </>
       ) : (
         <>
-          <PhotoOptionFields value={e.photo} onChange={(p) => onPatch({ photo: { ...e.photo, ...p } })} t={t} idPrefix={e.id} />
+          <PhotoOptionFields value={e.photo} onChange={(p) => onPatch({ photo: patchPhotoChoice(e.photo, p) })} t={t} idPrefix={e.id} />
           {cropShown ? (
             <div className="flex items-center gap-3">
               {e.thumb ? <CropPreview src={e.thumb} keep={crop!.keep} /> : null}
@@ -854,7 +890,7 @@ function FileRow({
                 {better ? (
                   <SwitchButton
                     label={t("printChoose", { size: photoSizeText(better) })}
-                    onClick={() => onPatch({ photo: { ...e.photo, size: better.id } })}
+                    onClick={() => onPatch({ photo: patchPhotoChoice(e.photo, { size: better.id }) })}
                   />
                 ) : null}
               </span>
@@ -899,7 +935,23 @@ function CropPreview({ src, keep }: { src: string; keep: PhotoCrop["keep"] }) {
   );
 }
 
-function PriceList({ mode, t, lang }: { mode: ShopPrintMode; t: ShopT; lang: Parameters<typeof formatPrice>[1] }) {
+function PriceList({
+  mode,
+  magnetFirst,
+  t,
+  lang,
+}: {
+  mode: ShopPrintMode;
+  /** The magnets page: its price is the first column. */
+  magnetFirst: boolean;
+  t: ShopT;
+  lang: Parameters<typeof formatPrice>[1];
+}) {
+  const photoColumns = [
+    { label: t("printPhotoPrice"), price: (id: string): number | null => shopPhotoSize(id)?.tiers[0]?.priceMdl ?? null },
+    { label: t("printMagnet"), price: magnetUnitPrice },
+  ];
+  if (magnetFirst) photoColumns.reverse();
   return (
     <section aria-labelledby="print-prices" className="flex flex-col gap-2 rounded-[14px] border-[1.5px] border-(--line2) p-4 text-sm">
       <b id="print-prices" className="text-[15px]">
@@ -922,14 +974,37 @@ function PriceList({ mode, t, lang }: { mode: ShopPrintMode; t: ShopT; lang: Par
         </ul>
       ) : (
         <>
-          <ul className="m-0 grid list-none grid-cols-2 gap-x-4 gap-y-1 p-0">
-            {SHOP_PHOTO_SIZES.map((s) => (
-              <li key={s.id} className="flex justify-between gap-2">
-                <span>{s.id === "polaroid" ? "Polaroid" : photoSizeText(s)}</span>
-                <b>{formatPrice(s.tiers[0]!.priceMdl, lang)}</b>
-              </li>
-            ))}
-          </ul>
+          <table className="w-full border-collapse">
+            <thead>
+              <tr className="text-(--muted2)">
+                <th scope="col" className="py-1 text-left font-normal">
+                  {t("printPhotoSize")}
+                </th>
+                {photoColumns.map((c) => (
+                  <th key={c.label} scope="col" className="py-1 text-right font-normal">
+                    {c.label}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {SHOP_PHOTO_SIZES.map((s) => (
+                <tr key={s.id} className="border-t border-(--line)">
+                  <th scope="row" className="py-1 text-left font-normal">
+                    {s.id === "polaroid" ? "Polaroid" : photoSizeText(s)}
+                  </th>
+                  {photoColumns.map((c) => {
+                    const price: number | null = c.price(s.id);
+                    return (
+                      <td key={c.label} className="py-1 text-right font-bold">
+                        {price != null ? formatPrice(price, lang) : "—"}
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
           <span className="text-(--muted2)">{t("printPhotoCrop")}</span>
         </>
       )}
