@@ -68,7 +68,8 @@ type FileState =
     }
   | { status: "error"; name: string; message: string };
 
-type EyeletMode = "none" | "corners" | "spacing";
+/** «count» (an exact number) is set by the studio only; not offered here. */
+type EyeletMode = "none" | "corners" | "spacing" | "count";
 type PreviewView = "layout" | "scale" | "3d";
 
 function isPdf(file: File): boolean {
@@ -227,7 +228,10 @@ function LfEditor({ data, editLine }: { data: ShopLfPageData; editLine: CartLine
             ? { eyelets: { mode: "corners" as const } }
             : eyeletMode === "spacing"
               ? { eyelets: { mode: "spacing" as const, spacingCm: spacing } }
-              : {}),
+              : eyeletMode === "count" && ef?.eyelets?.mode === "count"
+                ? // An exact number set by the studio: kept until the customer picks another option.
+                  { eyelets: ef.eyelets }
+                : {}),
         };
         return Object.keys(f).length ? f : undefined;
       })()

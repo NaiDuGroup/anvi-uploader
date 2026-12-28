@@ -35,4 +35,12 @@ describe("dealer edit: does the studio price still apply?", () => {
     expect(storedLinePriceStillApplies(lf(60, 70, 2), lf(50, 70, 2), "lineTotal")).toBe(false);
     expect(storedLinePriceStillApplies(lf(50, 70, 2, "m2"), lf(50, 70, 2), "lineTotal")).toBe(false);
   });
+
+  it("banner finishing: the same choice in another key order is no change, another number of eyelets is", () => {
+    const banner = (input: object) => ({ ...lf(200, 100, 1), largeFormatLineData: { ...(lf(200, 100, 1).largeFormatLineData as object), finishing: { input } } });
+    const stored = banner({ eyelets: { count: 10, mode: "count" }, pockets: ["top"] });
+    expect(storedLinePriceStillApplies(banner({ pockets: ["top"], eyelets: { mode: "count", count: 10 } }), stored, "lineTotal")).toBe(true);
+    expect(storedLinePriceStillApplies(banner({ pockets: ["top"], eyelets: { mode: "count", count: 11 } }), stored, "lineTotal")).toBe(false);
+    expect(storedLinePriceStillApplies(lf(200, 100, 1), stored, "lineTotal")).toBe(false);
+  });
 });

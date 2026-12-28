@@ -95,6 +95,8 @@ const NOT_PRICED_KEYS: ReadonlySet<string> = new Set([
   "bcBackReuse",
   "bcStored",
   "lfCanvasEdge",
+  // Only the state of the eyelet question; the finishing itself (`lfExtras`) counts.
+  "lfEyeletsPick",
 ]);
 
 /**
