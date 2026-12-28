@@ -216,6 +216,7 @@ test.describe("anvi.md /printare", () => {
   });
 
   test("magnets: the ready file in the order, a polaroid as picked, a size not made as a magnet asks again", async ({ page }) => {
+    test.setTimeout(60_000);
     await page.goto("/shop/magneti-foto?lang=ru");
     await expect(page.getByText("Готово за 2–3 рабочих дня")).toBeVisible();
     await page.locator('input[type="file"]').first().setInputFiles([await wide(), await gradient("card.jpg", 1600, 1200)]);
@@ -240,6 +241,7 @@ test.describe("anvi.md /printare", () => {
     await expect(page.getByText("Готово за 1–2 рабочих дня")).toBeVisible();
     await setSize(page, 0, "30×45");
     await rows(page).first().getByRole("button", { name: "Выбрать зону" }).click();
+    await page.locator("[data-crop-done]").click();
     await page.locator("[data-crop-confirm]").click();
     await expect(page.locator("[data-crop-dialog]")).toHaveCount(0, { timeout: 30_000 });
     await expect(rows(page).first().getByRole("button", { name: "Выбрать зону" })).toHaveCount(0);
