@@ -159,7 +159,7 @@ export function OrderStatusClient({
   const o = state.order;
   const paid: boolean = isPaid(o);
   const onDelivery: boolean = o.payOnDelivery === true && !paid;
-  const steps = orderSteps(o.status, o.delivery.method, { payOnDelivery: onDelivery, paymentToAgree: o.paymentToAgree, readyForPickup: o.readyForPickup });
+  const steps = orderSteps(o.status, o.delivery.method, { payOnDelivery: onDelivery, readyForPickup: o.readyForPickup });
   const deliveryLabel: string =
     o.delivery.method === "pickup" ? t("pickup") : o.delivery.method === "courier_chisinau" ? t("courierCity") : t("courierCountry");
   const firstName: string = o.customerName.trim().split(/\s+/)[0] ?? "";

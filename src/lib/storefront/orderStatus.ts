@@ -65,26 +65,27 @@ const REACHED: Record<ShopOrderView["status"], number> = {
 };
 
 /**
- * Four progress steps (paid → printing → handed over → delivered) for a
+ * Four progress steps (paid → in work → handed over → delivered) for a
  * status; a pay-on-delivery order starts with «received» instead of «paid».
+ * Until the studio starts, no step is «in progress» (as in the account).
  */
 export function orderSteps(
   status: ShopOrderView["status"],
   method: ShopOrderView["delivery"]["method"],
-  opts: { payOnDelivery?: boolean; paymentToAgree?: boolean; readyForPickup?: boolean } = {},
+  opts: { payOnDelivery?: boolean; readyForPickup?: boolean } = {},
 ): OrderStep[] {
   const pickup: boolean = method === "pickup";
   const labels: ShopStringKey[] = [
     opts.payOnDelivery ? "stAccepted" : "stPaid",
-    "stPrinting",
+    "accStin_production",
     pickup ? "stPickupReady" : "stShipped",
     pickup ? "stPickedUp" : "stDelivered",
   ];
   const reached: number = pickup && opts.readyForPickup ? 1 : (REACHED[status] ?? -1);
+  const started: boolean = reached >= 0 && status !== "accepted" && status !== "paid";
   return labels.map((label, i) => ({
     label,
-    // Accepted with the payment still to be agreed: nothing is being printed yet.
-    state: i <= reached ? "done" : i === reached + 1 && reached >= 0 && !(opts.paymentToAgree && status === "accepted") ? "current" : "todo",
+    state: i <= reached ? "done" : started && i === reached + 1 ? "current" : "todo",
   }));
 }
 
