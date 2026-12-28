@@ -56,6 +56,7 @@ import {
   type PhotoCrop,
 } from "@/lib/storefront/printFit";
 import { clampPrintPagesInput, patchPhotoChoice, printProblem, type PhotoChoice, type PhotoChoicePatch } from "@/lib/storefront/printForm";
+import { leadTimeText, lineLeadTime, SHOP_BASE_LEAD_TIME, SHOP_MAGNET_LEAD_TIME, type ShopLeadTime } from "@/lib/storefront/leadTime";
 import { PRINT_ORIGIN } from "@/lib/storefront/shopHost";
 import type { ShopFileRef } from "@/lib/storefront/types";
 import { ShopUploadError, uploadArtwork } from "@/lib/storefront/upload";
@@ -351,6 +352,12 @@ function PrintEditor({ editLine, magnets }: { editLine: CartLine | null; magnets
   };
 
   const quote: ShopPrintQuote | null = buildQuote(mode, entries);
+  // Magnets take a day longer; an empty list promises what the next photo would be.
+  const lead: ShopLeadTime = quote
+    ? lineLeadTime(quote, null)
+    : mode === "photo" && photoAll.photo.magnet
+      ? SHOP_MAGNET_LEAD_TIME
+      : SHOP_BASE_LEAD_TIME;
   const price = quote ? shopPrintPrice(quote) : null;
   // Per-file prices also while another document still has no page count.
   const itemPrice = (e: Entry): number | null => {
@@ -594,7 +601,7 @@ function PrintEditor({ editLine, magnets }: { editLine: CartLine | null; magnets
             ) : null}
           </p>
           <div className="flex flex-col gap-2 text-sm text-(--muted)">
-            <span>{t("readyIn")}</span>
+            <span>{leadTimeText(lead, t, "product")}</span>
             <span>{t("deliveryLine")}</span>
             <span>{t(paymentLive ? "paymentLine" : payOnDelivery ? "paymentLineOnDelivery" : "paymentLineSoon")}</span>
           </div>

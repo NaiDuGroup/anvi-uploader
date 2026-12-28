@@ -18,6 +18,9 @@ export interface ShopLeadTime {
 /** The studio's usual lead time: 1–2 working days. */
 export const SHOP_BASE_LEAD_TIME: ShopLeadTime = { from: 1, to: 2 };
 
+/** Photo magnets (glued by hand the day after the print): 2–3 working days. */
+export const SHOP_MAGNET_LEAD_TIME: ShopLeadTime = { from: 2, to: 3 };
+
 /** The usual lead time plus `extraDays` (made to order). */
 export function leadTimeWithExtra(extraDays: number | null | undefined): ShopLeadTime {
   const n: number = extraDays != null && extraDays > 0 ? extraDays : 0;
@@ -32,13 +35,14 @@ export function maxLeadTime(times: readonly ShopLeadTime[]): ShopLeadTime {
   return { from, to: Math.max(from, ...times.map((x) => x.to!)) };
 }
 
-/** Lead time of one cart / order line: a print-shop product's own, else 1–2 days (+N made to order). */
+/** Lead time of one cart / order line: a print-shop product's own, 2–3 for photo magnets, else 1–2 days (+N made to order). */
 export function lineLeadTime(quote: ShopQuoteLine, labels: ShopLineLabels | null | undefined): ShopLeadTime {
   const times: ShopLeadTime[] = [leadTimeWithExtra(lineMadeToOrderDays(quote, labels))];
   if (quote.kind === "sheetShop") {
     const days: number | undefined = psProduct(quote.product)?.leadDays;
     if (days) times.push({ from: days, to: null });
   }
+  if (quote.kind === "print" && quote.mode === "photo" && quote.items.some((i) => i.magnet)) times.push(SHOP_MAGNET_LEAD_TIME);
   return maxLeadTime(times);
 }
 

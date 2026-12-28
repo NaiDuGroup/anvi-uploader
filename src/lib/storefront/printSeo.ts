@@ -2,6 +2,7 @@ import { shopBcTotalMdl } from "./businessCards";
 import { DELIVERY_DISPLAY_PRICE } from "./checkout";
 import { formatPrice } from "./format";
 import type { Localized, ShopLang } from "./i18n";
+import { SHOP_MAGNET_LEAD_TIME } from "./leadTime";
 import { magnetUnitPrice, SHOP_DOC_PRICES, SHOP_MAGNET_SIZES, SHOP_PHOTO_SIZES, SHOP_PRINT_MAX_FILES } from "./printPrices";
 import { psProduct } from "./printShop/config";
 import { psFromPerPiece } from "./printShop/pricing";
@@ -52,6 +53,12 @@ const DELIVERY_FAQ = {
     "Usually 1–2 working days; large runs can take longer. Pick up for free at our Chișinău workshop or use a courier: {courierChisinau} in Chișinău, {courierMoldova} elsewhere in Moldova.",
   ),
 };
+
+/** Magnets are glued by hand after the print: a day longer than paper (`SHOP_MAGNET_LEAD_TIME`). */
+const MAGNET_DAYS = `${SHOP_MAGNET_LEAD_TIME.from}–${SHOP_MAGNET_LEAD_TIME.to}`;
+function withMagnetTime(a: Localized): Localized {
+  return L(a.ro.replace("1–2", MAGNET_DAYS), a.ru.replace("1–2", MAGNET_DAYS), a.en.replace("1–2", MAGNET_DAYS));
+}
 
 /** The print-shop page also sells invitations, which take much longer than the rest. */
 const withInvitations = (a: Localized): Localized =>
@@ -226,7 +233,7 @@ export const PRINT_SEO: Record<PrintSeoPageId, PrintSeoPage> = {
           "Polaroid and from 9×13 to 30×42 cm. For a fridge, 9×13 and 10×15 work well.",
         ),
       },
-      DELIVERY_FAQ,
+      { q: DELIVERY_FAQ.q, a: withMagnetTime(DELIVERY_FAQ.a) },
     ],
   },
   largeFormat: {
