@@ -1,4 +1,5 @@
 import { isManualUnitPriceType, storedManualLineTotalMdl, storedManualUnitPriceMdl } from "@/lib/orderLines/manualLinePrice";
+import { photoMagnetsOfFiles } from "@/lib/shop/photoLineRecord";
 import { CUSTOM_ITEM_PRODUCT_TYPE, parseCustomItemLineData } from "@/lib/customItem";
 import { toPublicProductSnapshot } from "@/lib/cabinetOrderLineView";
 import { UV_DTF_WHITE_LAYERS } from "@/lib/uv/uvConstants";
@@ -226,11 +227,15 @@ export interface DealerEditLineSource {
   setData?: unknown;
   /** «Другое изделие»: the dealer's own name / comment / pieces (optional: older callers do not select it). */
   customItemData?: unknown;
+  /** Print record of a photo line: only size and finish of its magnets are passed on. */
+  shopLineData?: unknown;
   /** Studio «ручная цена» per piece (the dealer's price, shown read-only in the edit wizard). */
   manualUnitPriceMdl?: number | string | { toString(): string } | null;
   files: {
     id: string;
     fileName: string;
+    /** Never passed on (matches a file with the print record). */
+    fileUrl?: string;
     copies: number;
     color: string;
     paperType: string | null;
@@ -260,6 +265,7 @@ function dealerEditStudioPrice(line: DealerEditLineSource): { unitMdl: number | 
 
 /** One line for the dealer wizard's edit hydration (same shape as the admin GET, cost-free). */
 export function toDealerEditLine(line: DealerEditLineSource) {
+  const magnets = line.productType === "paper_print" ? photoMagnetsOfFiles(line.shopLineData, line.files.map((f) => ({ ...f, fileUrl: f.fileUrl ?? "" }))) : [];
   return {
     id: line.id,
     sortOrder: line.sortOrder,
@@ -286,13 +292,14 @@ export function toDealerEditLine(line: DealerEditLineSource) {
     // instead of «Цену назначит студия»; the server keeps them on save (`applyStoredLinePricesToResolved`).
     studioPrice: dealerEditStudioPrice(line),
     sheetSoldPrice: dealerEditSheetSoldPrice(line.businessCardLineData),
-    files: line.files.map((f) => ({
+    files: line.files.map((f, i) => ({
       id: f.id,
       fileName: f.fileName,
       copies: f.copies,
       color: f.color,
       paperType: f.paperType,
       pageCount: f.pageCount,
+      ...(magnets[i] ? { photoMagnet: magnets[i] } : {}),
       ...(f.stickerWidthMm != null && f.stickerHeightMm != null ? { stickerWidthMm: f.stickerWidthMm, stickerHeightMm: f.stickerHeightMm } : {}),
     })),
   };

@@ -353,6 +353,11 @@ export function printItemPaperType(mode: ShopPrintMode, item: ShopDocItem | Shop
   return s ? `other:${s.widthCm}x${s.heightCm}` : "other";
 }
 
+/** `File.paperType` of a photo of this size. */
+export function photoPaperType(size: string): string {
+  return printItemPaperType("photo", { size, finish: "glossy", copies: 1 });
+}
+
 // ─── Photo quality ───────────────────────────────────────────────────────────
 
 /**

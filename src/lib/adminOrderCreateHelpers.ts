@@ -134,6 +134,7 @@ import { consumeMugPrintStock, deductSublimationLineStock } from "@/lib/sublimat
 import { sublimationSideFromPaperType } from "@/lib/sublimation/sublimationConstants";
 import { resolveSublimationLine } from "@/lib/sublimation/resolveSublimationLine";
 import type { SublimationLineData } from "@/lib/sublimation/types";
+import { isMagnetCopies } from "@/lib/shop/photoLineRecord";
 import { buildCustomItemLineData, CUSTOM_ITEM_PRODUCT_TYPE, type CustomItemLineData } from "@/lib/customItem";
 
 /** Hard cap on positions after each file is split onto its own line. */
@@ -349,6 +350,11 @@ export async function resolveAdminOrderLineProducts(
   let dtfExtras: ResolvedAdminOrderLine["dtfExtras"];
   let uvExtras: ResolvedAdminOrderLine["uvExtras"];
   let sublimationExtras: ResolvedAdminOrderLine["sublimationExtras"];
+
+  // The print record of a photo magnet counts whole copies up to the site's limit.
+  if (line.productType === "paper_print" && line.files.some((f) => f.photoMagnet && !isMagnetCopies(f.copies))) {
+    throw new AdminOrderResolveError("magnet_copies_invalid");
+  }
 
   if (isMug) {
     if (line.mugOther) {

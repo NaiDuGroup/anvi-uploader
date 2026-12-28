@@ -72,6 +72,8 @@ function nameParts(name: unknown, type: string): string[] {
 function localized(part: string, t: T): string | null {
   const known = t.orderHistory.change.nameParts[part];
   if (known) return known;
+  // «10×15 см»: a size reads in every language.
+  if (/^[\d.,×]+ см$/.test(part) && !t.orderHistory.cyrillicLineNames) return part.replace(" см", " cm");
   return t.orderHistory.cyrillicLineNames || !CYRILLIC.test(part) ? part : null;
 }
 

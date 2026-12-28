@@ -65,6 +65,7 @@ import {
   productionCostsConfigSchema,
 } from "@/lib/accounting/types";
 import { LF_CANVAS_EDGES } from "@/lib/largeFormat/canvasEdge";
+import { isMagnetSize, photoPaperType, SHOP_PHOTO_FINISHES } from "@/lib/storefront/printPrices";
 import { hasDotSegment } from "@/lib/uploads/keyPath";
 
 /**
@@ -133,6 +134,23 @@ export const fileSchema = z.object({
   /** Sticker «Пакет файлов»: this design's own size; null / absent = the line's. */
   stickerSize: stickerFileSizeSchema.nullable().optional(),
 });
+
+/**
+ * «Фотомагнит» (staff and dealer wizard, `paper_print` files only): the photo is
+ * glued on a magnetic sheet. null = printed on paper; absent on an edit = as
+ * stored. The size decides `paperType` and the colour, whatever the client sent.
+ */
+export const photoMagnetSchema = z.object({
+  size: z.string().refine(isMagnetSize, "magnet_size_invalid"),
+  finish: z.enum(SHOP_PHOTO_FINISHES),
+});
+
+function withMagnetPaper<F extends { photoMagnet?: { size: string } | null; paperType?: string; color?: "bw" | "color" }>(file: F): F {
+  return file.photoMagnet ? { ...file, paperType: photoPaperType(file.photoMagnet.size), color: "color" as const } : file;
+}
+
+/** A new file in the staff / dealer order wizard; the public upload takes {@link fileSchema}. */
+export const wizardFileSchema = fileSchema.extend({ photoMagnet: photoMagnetSchema.nullable().optional() }).transform(withMagnetPaper);
 
 /**
  * Product types a guest upload / retail cabinet order may have: every
@@ -1073,7 +1091,7 @@ export const adminOrderLineSchema = z.object({
   /** «Другое изделие» (`custom_item`): free name + comment; the quantity is `quantity`. */
   customItem: customItemLineInputSchema.optional(),
   /** At least one file, except a set box line (none) and «Другое изделие» (optional; `refineLineFilesAtPath`). */
-  files: z.array(fileSchema),
+  files: z.array(wizardFileSchema),
 });
 
 export const createAdminOrderSchema = z
@@ -1237,7 +1255,8 @@ export const existingAdminOrderFilePatchSchema = z.object({
   pageCount: z.number().int().min(1).nullable().optional(),
   /** Sticker «Пакет файлов»: the design's own size; null = the line's, absent = as stored. */
   stickerSize: stickerFileSizeSchema.nullable().optional(),
-});
+  photoMagnet: photoMagnetSchema.nullable().optional(),
+}).transform(withMagnetPaper);
 
 export const adminOrderUpdateLineSchema = z.object({
   /** When omitted or unknown, server creates a new order line row. */
@@ -1304,7 +1323,7 @@ export const adminOrderUpdateLineSchema = z.object({
   /** «Другое изделие» (`custom_item`): free name + comment; the quantity is `quantity`. */
   customItem: customItemLineInputSchema.optional(),
   /** At least one file, except a set box line (none) and «Другое изделие» (optional; `refineLineFilesAtPath`). */
-  files: z.array(z.union([existingAdminOrderFilePatchSchema, fileSchema])),
+  files: z.array(z.union([existingAdminOrderFilePatchSchema, wizardFileSchema])),
 });
 
 export const updateAdminOrderSchema = z
@@ -1509,6 +1528,8 @@ export function zodIssuePaths(error: z.ZodError): string[] {
 }
 export type UpdateOrderInput = z.infer<typeof updateOrderSchema>;
 export type FileInput = z.infer<typeof fileSchema>;
+/** A file of an order line: the wizard fields too. */
+export type LineFileInput = z.infer<typeof wizardFileSchema>;
 
 export const ORDER_STATUSES = [
   "NEW",

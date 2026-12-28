@@ -20,12 +20,13 @@ import { orderLineHistorySnapshot } from "@/lib/orderEditSnapshot";
 import { logNameHintsLeft } from "@/lib/orderNameHintsLog";
 import type {
   AdminOrderLineInput,
-  FileInput,
+  LineFileInput,
   UpdateAdminOrderInput,
 } from "@/lib/validations";
 import type { MugLayoutData, NotebookLayoutData, PenLayoutData } from "@/lib/validations";
 import { returnMugStockForOrder } from "@/lib/mug/mugOrderStock";
 import { carryShopSheetFields, shopPackRunToKeep } from "@/lib/shop/shopOrderEdit";
+import { magnetAtPaperSize, photoMagnetsOfFiles, photoRecordAfterEdit, type PhotoMagnet, type PhotoRecordFile } from "@/lib/shop/photoLineRecord";
 import { returnMaterialStockForOrder } from "@/lib/stock/unified/materialOrderStock";
 import { applyGiftSetsToResolved } from "@/lib/giftSet/giftSetServer";
 import { storedGiftSetPrices } from "@/lib/giftSet/giftSet";
@@ -88,6 +89,16 @@ function collectFilesById(order: OrderWithLinesAndFiles): Map<string, DbFile> {
   return m;
 }
 
+/** What every stored file of the order is as a photo magnet (null = on paper), by file id. */
+function storedPhotoMagnets(order: OrderWithLinesAndFiles): Map<string, PhotoMagnet | null> {
+  return new Map(
+    order.orderLines.flatMap((l) => {
+      const magnets = l.productType === "paper_print" ? photoMagnetsOfFiles(l.shopLineData, l.files) : [];
+      return l.files.map((f, i) => [f.id, magnets[i] ?? null] as const);
+    }),
+  );
+}
+
 export function mergeExistingOrderFile(
   dbFile: DbFile,
   patch: {
@@ -97,8 +108,11 @@ export function mergeExistingOrderFile(
     paperType?: string;
     pageCount?: number | null;
     stickerSize?: { widthMm: number; heightMm: number } | null;
+    photoMagnet?: PhotoMagnet | null;
   },
-): FileInput {
+  /** The magnet the file is now ({@link storedPhotoMagnets}). */
+  storedMagnet: PhotoMagnet | null = null,
+): LineFileInput {
   return {
     fileName: dbFile.fileName,
     fileUrl: dbFile.fileUrl,
@@ -118,6 +132,11 @@ export function mergeExistingOrderFile(
         : dbFile.stickerWidthMm != null && dbFile.stickerHeightMm != null
           ? { widthMm: dbFile.stickerWidthMm, heightMm: dbFile.stickerHeightMm }
           : null,
+    // Photo magnet: absent = as stored, at the size the file has now.
+    photoMagnet:
+      patch.photoMagnet !== undefined
+        ? patch.photoMagnet
+        : magnetAtPaperSize(storedMagnet, patch.paperType ?? dbFile.paperType),
   };
 }
 
@@ -162,20 +181,21 @@ export function buildAdminOrderUpdateLineInputs(
 ): AdminOrderLineInput[] {
   const filesById = collectFilesById(order);
   const lineById = new Map(order.orderLines.map((l) => [l.id, l]));
+  const magnets = storedPhotoMagnets(order);
 
   const lineInputs: AdminOrderLineInput[] = [];
 
   for (const pl of validated.lines) {
     const dbLine = pl.orderLineId ? lineById.get(pl.orderLineId) ?? null : null;
 
-    const mergedFiles: FileInput[] = [];
+    const mergedFiles: LineFileInput[] = [];
     for (const spec of pl.files) {
       if ("fileId" in spec) {
         const dbf = filesById.get(spec.fileId);
         if (!dbf || dbf.orderId !== order.id) {
           throw new AdminOrderUpdateError(`Unknown file: ${spec.fileId}`);
         }
-        mergedFiles.push(mergeExistingOrderFile(dbf, spec));
+        mergedFiles.push(mergeExistingOrderFile(dbf, spec, magnets.get(dbf.id)));
       } else {
         mergedFiles.push(spec);
       }
@@ -389,7 +409,10 @@ function resolvedLineSpecSource(r: ResolvedAdminOrderLine): LineSpecSource {
 function dbLineSpecSource(l: OrderWithLinesAndFiles["orderLines"][number]): LineSpecSource {
   return {
     productType: l.productType,
-    files: l.files,
+    files:
+      l.productType === "paper_print"
+        ? photoMagnetsOfFiles(l.shopLineData, l.files).map((photoMagnet, i) => ({ ...l.files[i]!, photoMagnet }))
+        : l.files,
     stockVariantId: l.stockVariantId,
     customItemData: l.customItemData,
     largeFormatLineData: l.largeFormatLineData,
@@ -810,6 +833,7 @@ export async function syncAdminOrderStructureInTx(
     });
   }
 
+  const magnets = storedPhotoMagnets(order);
   const desiredFileIds = new Set<string>();
   /** File URLs each kept line ends up with (to spot a replaced file on a «Нужен макет» line). */
   const newUrlsByLine = new Map<string, string[]>();
@@ -821,6 +845,7 @@ export async function syncAdminOrderStructureInTx(
   for (let li = 0; li < validated.lines.length; li++) {
     const prismaLineId = targetLineIds[li]!;
     const lineUrls: string[] = newUrlsByLine.get(prismaLineId) ?? [];
+    const recordFiles: PhotoRecordFile[] = [];
     newUrlsByLine.set(prismaLineId, lineUrls);
     // Sticker «Пакет файлов» of mixed sizes: every design keeps its own size on its row.
     const lineData = resolved[li]?.businessCardExtras?.businessCardLineData;
@@ -835,7 +860,8 @@ export async function syncAdminOrderStructureInTx(
           throw new AdminOrderUpdateError(`Unknown file: ${spec.fileId}`);
         }
         desiredFileIds.add(spec.fileId);
-        const merged = mergeExistingOrderFile(dbf, spec);
+        const merged = mergeExistingOrderFile(dbf, spec, magnets.get(dbf.id));
+        recordFiles.push(merged);
         lineUrls.push(merged.fileUrl);
         const data = {
           orderLineId: prismaLineId,
@@ -854,6 +880,7 @@ export async function syncAdminOrderStructureInTx(
         written.add(spec.fileId);
       } else {
         lineUrls.push(spec.fileUrl);
+        recordFiles.push(spec);
         const id = randomUUID();
         newFiles.push({
           id,
@@ -869,6 +896,21 @@ export async function syncAdminOrderStructureInTx(
         });
         desiredFileIds.add(id);
       }
+    }
+    // Photo magnets: size, finish, copies and files of the print record follow the edit.
+    const record = photoRecordAfterEdit({
+      stored: storedLines.get(prismaLineId)?.shopLineData,
+      isPaper: validated.lines[li]!.productType === "paper_print",
+      files: recordFiles,
+      site: order.source === "shop",
+      manualUnitPriceMdl: resolved[li]!.manualUnitPriceMdl,
+      locale: order.shopLocale,
+    });
+    if (record !== undefined) {
+      await tx.orderLine.update({
+        where: { id: prismaLineId },
+        data: { shopLineData: record === null ? PrismaNs.DbNull : (record as Prisma.InputJsonValue) },
+      });
     }
   }
   if (newFiles.length > 0) await tx.file.createMany({ data: newFiles });

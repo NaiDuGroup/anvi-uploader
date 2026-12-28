@@ -12,7 +12,7 @@ export async function cabinetUnpricedLineTotals(
     id: string;
     price: unknown;
     cancelledAt: Date | null;
-    files: { orderLineId: string | null; copies: number; color: string; paperType: string | null; pageCount: number | null }[];
+    files: { orderLineId: string | null; fileName: string; fileUrl: string; copies: number; color: string; paperType: string | null; pageCount: number | null }[];
     orderLines: (Omit<StoredDealerPriceLine, "files"> & { id: string })[];
   }[],
   isDealer: boolean,

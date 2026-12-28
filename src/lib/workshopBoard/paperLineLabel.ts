@@ -35,7 +35,7 @@ export function shopPaperProductNameRu(shopLineData: unknown): string | null {
 
 /**
  * Photo magnets of a photo line (`shopLineData.kind = "print"`): every file a
- * magnet → «Фотомагниты · 10×15 см»; some of them → the format and which ones
+ * magnet → «Фотомагниты · 10×15 см · мат»; some of them → the format and which ones
  * («10×15 см + Фотомагниты: 3 шт. (10×15 мат ×3)»). Null for other lines.
  */
 function magnetLineLabelRu(format: string, shopLineData: unknown): string | null {
@@ -46,7 +46,12 @@ function magnetLineLabelRu(format: string, shopLineData: unknown): string | null
   if (kind === "photo") return null;
   // Several sizes on the line («mixed»): the full list instead of the bare word.
   if (format === "mixed") return printStaffSummaryRu(d.quote);
-  if (kind === "magnet") return `Фотомагниты · ${format}`;
+  if (kind === "magnet") {
+    const finishes = new Set(d.quote.items.map((i) => i.finish));
+    // Glossy and matte on one line: how many of each.
+    if (finishes.size > 1) return printStaffSummaryRu(d.quote);
+    return `Фотомагниты · ${format} · ${finishes.has("matte") ? "мат" : "глянец"}`;
+  }
   return `${format} + ${printStaffSummaryRu({ ...d.quote, items: d.quote.items.filter(isMagnetItem) })}`;
 }
 
