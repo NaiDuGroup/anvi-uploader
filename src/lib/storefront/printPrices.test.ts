@@ -173,6 +173,7 @@ describe("photo magnets", () => {
     expect(printQtyText(mixed, ro)).toBe("3 fotografii, 3 magneți");
     expect(printStaffSummaryRu(only)).toBe("Фотомагниты: 3 шт. (10×15 мат ×3)");
     expect(printStaffSummaryRu(mixed)).toBe("Фотопечать: 3 фото (10×15 ×3) + Фотомагниты: 3 шт. (10×15 мат ×3)");
+    expect(printStaffSummaryRu(photo([m("polaroid", 2, "matte")]))).toBe("Фотомагниты: 2 шт. (Polaroid 7,5×10 мат ×2)");
     expect(printStaffSummaryRu(mixed, { short: true })).toBe("Фотопечать: 3 фото + Фотомагниты: 3 шт.");
     expect(printLineImage(only)).toBe("/photo-magnet.svg");
     expect(printLineImage(mixed)).toBe("/photo-print.svg");
@@ -220,7 +221,7 @@ describe("photo quality at the chosen size", () => {
 
   it("polaroid: the card and its window add up with the margins; the photo chooses the card", () => {
     const size = SHOP_PHOTO_SIZES.find((s) => s.id === "polaroid")!;
-    expect(photoSizeText(size)).toBe("7,5×10");
+    expect(photoSizeText(size)).toBe("Polaroid 7,5×10");
     for (const c of Object.values(SHOP_POLAROID)) {
       expect(c.window.widthCm + c.margin.left + c.margin.right).toBe(c.card.widthCm);
       expect(c.window.heightCm + c.margin.top + c.margin.bottom).toBe(c.card.heightCm);

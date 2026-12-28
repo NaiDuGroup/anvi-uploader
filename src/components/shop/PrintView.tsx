@@ -710,7 +710,7 @@ function PhotoOptionFields({
           ariaDescribedBy={resizedFrom ? `${idPrefix}-resized` : undefined}
           options={SHOP_PHOTO_SIZES.map((s) => ({
             value: s.id,
-            label: s.id === "polaroid" ? `Polaroid (${photoSizeText(s)})` : photoSizeText(s),
+            label: photoSizeText(s),
             ...(magnet && !isMagnetSize(s.id) ? { disabled: true, hint: t("printMagnetNoSize") } : {}),
           }))}
         />
@@ -768,8 +768,8 @@ function FileRow({
   const size = shopPhotoSize(photo.size);
   const dpi: number | null = mode === "photo" ? photoDpi(e.px, photo.size) : null;
   const low: boolean = mode === "photo" && photoLowRes(e.px, photo.size);
-  // A landscape photo goes on a landscape polaroid: «10×7,5».
-  const sizeLabel: string = size ? photoSizeText(photoCard(size, e.px)?.card ?? size) : photo.size;
+  // A landscape photo goes on a landscape polaroid: «Polaroid 10×7,5».
+  const sizeLabel: string = size ? photoSizeText({ ...size, ...photoCard(size, e.px)?.card }) : photo.size;
   const crop: PhotoCrop | null = mode === "photo" ? photoCrop(e.px, photo.size) : null;
   const cropShown: boolean = !!crop && crop.pct >= CROP_NOTE_PCT;
   // The polaroid's window cuts almost every photo: told, never as a warning.
@@ -991,7 +991,7 @@ function PriceList({
               {SHOP_PHOTO_SIZES.map((s) => (
                 <tr key={s.id} className="border-t border-(--line)">
                   <th scope="row" className="py-1 text-left font-normal">
-                    {s.id === "polaroid" ? "Polaroid" : photoSizeText(s)}
+                    {photoSizeText(s)}
                   </th>
                   {photoColumns.map((c) => {
                     const price: number | null = c.price(s.id);

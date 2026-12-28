@@ -25,6 +25,11 @@ describe("paperLineLabelRu", () => {
     expect(paperLineLabelRu("other:10x15", line([magnet]))).toBe("Фотомагниты · 10×15 см");
     expect(paperLineLabelRu("other:10x15", line([photo, magnet]))).toBe("10×15 см + Фотомагниты: 3 шт. (10×15 мат ×3)");
     expect(paperLineLabelRu("other:10x15", line([photo]))).toBe("10×15 см");
+    // Several sizes on the line: the whole list, not «mixed».
+    const polaroid = { size: "polaroid", finish: "glossy", copies: 2, magnet: true };
+    expect(paperLineLabelRu("mixed", line([magnet, polaroid]))).toBe("Фотомагниты: 5 шт. (10×15 мат ×3, Polaroid 7,5×10 ×2)");
+    expect(paperLineLabelRu("mixed", line([photo, polaroid]))).toBe("Фотопечать: 2 фото (10×15 ×2) + Фотомагниты: 2 шт. (Polaroid 7,5×10 ×2)");
+    expect(paperLineLabelRu("mixed", line([photo]))).toBe("mixed");
   });
   it("studio lines, other kinds and unknown products: the format alone", () => {
     expect(paperLineLabelRu("other:21x14.8")).toBe("21×14,8 см");

@@ -192,10 +192,10 @@ export function magnetUnitPrice(id: string): number | null {
   return PHOTO_BY_ID.get(id)?.magnetTiers?.[0]?.priceMdl ?? null;
 }
 
-/** «10×15», «21×30 (A4)», «7,5×10» (decimal comma). */
-export function photoSizeText(size: Pick<ShopPhotoSize, "widthCm" | "heightCm" | "alias">): string {
+/** «10×15», «21×30 (A4)», «Polaroid 7,5×10» (decimal comma). */
+export function photoSizeText(size: Pick<ShopPhotoSize, "id" | "widthCm" | "heightCm" | "alias">): string {
   const n = (v: number) => String(v).replace(".", ",");
-  return `${n(size.widthCm)}×${n(size.heightCm)}${size.alias ? ` (${size.alias})` : ""}`;
+  return `${size.id === "polaroid" ? "Polaroid " : ""}${n(size.widthCm)}×${n(size.heightCm)}${size.alias ? ` (${size.alias})` : ""}`;
 }
 
 // ─── Validation ──────────────────────────────────────────────────────────────

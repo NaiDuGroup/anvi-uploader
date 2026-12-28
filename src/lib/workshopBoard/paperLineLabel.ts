@@ -44,6 +44,8 @@ function magnetLineLabelRu(format: string, shopLineData: unknown): string | null
   if (d.kind !== "print" || !isShopPrintQuote(d.quote) || d.quote.mode !== "photo") return null;
   const kind = photoLineKind(d.quote);
   if (kind === "photo") return null;
+  // Several sizes on the line («mixed»): the full list instead of the bare word.
+  if (format === "mixed") return printStaffSummaryRu(d.quote);
   if (kind === "magnet") return `Фотомагниты · ${format}`;
   return `${format} + ${printStaffSummaryRu({ ...d.quote, items: d.quote.items.filter(isMagnetItem) })}`;
 }
