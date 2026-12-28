@@ -110,7 +110,7 @@ export const MUG_ART_TEMPLATES: readonly StudioTemplate[] = [
   mug("cusatura", "family", L("Cusătură cu nume", "Вышиванка с именем", "Cross-stitch name"), "#faf5ea", [
     ground("stitch-wrap"),
     // Twenty-five crosses in the font size, as wide as those of the pattern.
-    ...both((x) => [text(x, 585, 375, 700, "Bebas Neue", "#b5121b", name("ELENA", "ЕЛЕНА", "HELEN"), { bind: "name", caps: true, fx: { k: "stitch" } })]),
+    ...both((x) => [text(x, 608, 375, 700, "Bebas Neue", "#b5121b", name("ELENA", "ЕЛЕНА", "HELEN"), { bind: "name", caps: true, fx: { k: "stitch" } })]),
   ]),
   mug("rabdare", "fun", L("Scara răbdării", "Шкала терпения", "Patience scale"), "#ffd23f", [
     ground("patience-wrap"),
@@ -138,7 +138,7 @@ export const MUG_ART_TEMPLATES: readonly StudioTemplate[] = [
       { ...figure("magazine-shade", x, 480, 600, 848), locked: true },
       text(x, 97, 27, 550, "Rubik", "#ffffff", L("NR. 1 · EDIȚIE DE COLECȚIE", "№ 1 · ОСОБЫЙ ВЫПУСК", "NO. 1 · COLLECTOR'S EDITION"), { bold: true, ls: 0.08 }),
       text(x, 296, 225, 550, "Bodoni Moda", "#ffffff", name("PUFI", "ПУШОК", "FLUFFY"), { bind: "name", caps: true }),
-      text(x - 95, 768, 50, 340, "Rubik Black", "#ffffff", L("ȘEFUL\nCASEI", "ГЛАВА\nСЕМЬИ", "HOUSE\nBOSS"), { align: "left", lh: 1.1, stroke: { color: "#111111", mm: 0.45 } }),
+      text(x - 95, 762, 50, 340, "Rubik Black", "#ffffff", L("ȘEFUL\nCASEI", "ГЛАВА\nСЕМЬИ", "HOUSE\nBOSS"), { align: "left", lh: 1.22, stroke: { color: "#111111", mm: 0.45 } }),
       text(x + 92, 868, 30, 390, "Rubik", "#ffffff", L("„Dorm 18 ore.\nȘi sunt obosit.”", "«Сплю 18 часов.\nИ всё равно устал.»", "“I sleep 18 hours.\nStill tired.”"), { align: "right", bold: true, lh: 1.18, stroke: { color: "#111111", mm: 0.35 } }),
     ]),
     text(FRONT, 560, 40, 330, "Rubik", "#c2184a", L("vedeta lunii", "звезда месяца", "star of the month"), { bold: true }),
