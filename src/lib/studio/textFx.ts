@@ -135,6 +135,15 @@ const TALL = 1.55;
 /** Open at the top between two stems: an eye on each stem, or they would close the letter (an M read as an H). */
 const TWO_STEMS = /[MNHUVWXYKИЙНЦШЩЧУХМЪЫЮК]/u;
 
+/** The M of the font has so shallow a notch that it reads as an H on a small picture: ours goes deep. `a` = half its width, `h` = its height. */
+function pathM(ctx: Ctx, a: number, h: number): void {
+  const half: readonly (readonly [number, number])[] = [[0, -0.46], [0.5, -1], [0.93, -1], [1, 0], [0.56, 0], [0.5, -0.5], [0, -0.04]];
+  ctx.beginPath();
+  half.forEach(([x, y], i) => (i ? ctx.lineTo(x * a, y * h) : ctx.moveTo(x * a, y * h)));
+  [...half].reverse().slice(1, -1).forEach(([x, y]) => ctx.lineTo(-x * a, y * h));
+  ctx.closePath();
+}
+
 /** A word drawn with its left end at x and its (mean) baseline at y; `size` = font size, px. The font is set. */
 export function paintBuddies(ctx: Ctx, line: string, x: number, y: number, size: number, fx: Extract<NonNullable<StudioTextLayer["fx"]>, { k: "buddies" }>): void {
   // Drawn in 1/300 of the font size.
@@ -173,13 +182,29 @@ export function paintBuddies(ctx: Ctx, line: string, x: number, y: number, size:
       }
       ctx.stroke();
     }
-    ctx.save();
-    ctx.scale(1, TALL);
-    ctx.lineWidth = 13 * k;
-    ctx.strokeText(c, 0, 0);
+    const m: boolean = /[MМ]/u.test(c);
     ctx.fillStyle = fill;
-    ctx.fillText(c, 0, 0);
-    ctx.restore();
+    if (m) {
+      // Round corners: a line of the letter's own colour round it.
+      const round: number = 22 * k;
+      pathM(ctx, w / 2 - round / 2 - 5 * k, ctx.measureText("H").actualBoundingBoxAscent * TALL - round / 2);
+      ctx.translate(0, -round / 2);
+      ctx.lineWidth = round + 13 * k;
+      ctx.stroke();
+      ctx.strokeStyle = fill;
+      ctx.lineWidth = round;
+      ctx.stroke();
+      ctx.fill();
+      ctx.translate(0, round / 2);
+      ctx.strokeStyle = fx.ink;
+    } else {
+      ctx.save();
+      ctx.scale(1, TALL);
+      ctx.lineWidth = 13 * k;
+      ctx.strokeText(c, 0, 0);
+      ctx.fillText(c, 0, 0);
+      ctx.restore();
+    }
     if (!/[\p{P}\p{S}]/u.test(c)) {
       const mark: boolean = markAbove(c);
       const stems: boolean = !mark && TWO_STEMS.test(c);
@@ -194,6 +219,11 @@ export function paintBuddies(ctx: Ctx, line: string, x: number, y: number, size:
         circle(s * ex + (odd ? -7 : 7) * k, ey + 5 * k, 12 * k);
         ctx.fillStyle = fx.ink;
         ctx.fill();
+      }
+      // (On an M a mouth would be the bar of an H.)
+      if (m) {
+        ctx.restore();
+        continue;
       }
       const my: number = -88 * TALL * k;
       ctx.beginPath();
