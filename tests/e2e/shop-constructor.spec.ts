@@ -152,6 +152,14 @@ test("graphics: a lost file can be asked for again; a drawing is found, kept in 
         });
       },
     );
+  // The flat picture in place of the 3D preview: without a graphics card (CI) its first frames are drawn by the
+  // processor and hold the page for 5–9 s, longer than the check for the alert waits.
+  await page.addInitScript(() => {
+    const own = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, kind: string, ...rest: unknown[]) {
+      return /webgl/.test(kind) ? null : (own as (...a: unknown[]) => unknown).call(this, kind, ...rest);
+    } as typeof own;
+  });
   let lost = true;
   await page.route("**/studio/graphics/*.json*", (r) => (lost ? r.abort() : r.continue()));
   await page.goto(`${studio}&new=1`);
