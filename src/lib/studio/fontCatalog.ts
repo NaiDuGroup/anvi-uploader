@@ -91,6 +91,9 @@ export const STUDIO_FONTS: readonly StudioFont[] = [
   ...STUDIO_ONLY_FONTS,
 ];
 
+/** Not offered any more, still drawn in the layouts that use it: Parisienne has no ș / ț. */
+const RETIRED_FONTS: ReadonlySet<string> = new Set(["parisienne"]);
+
 const MOOD_NAMES: Record<ShopLang, Record<StudioFontMood, string>> = {
   ro: { strict: "Simple", elegant: "Elegante", festive: "Festive", hand: "De mână", kids: "Pentru copii", poster: "De afiș" },
   ru: { strict: "Строгие", elegant: "Элегантные", festive: "Праздничные", hand: "Рукописные", kids: "Детские", poster: "Плакатные" },
@@ -125,6 +128,7 @@ const plain = (s: string): string => s.normalize("NFD").replace(/[\u0300-\u036f]
 export function pickStudioFonts(opts: { mood: StudioFontMood | null; query: string; text: string }): StudioFont[] {
   const words: string[] = plain(opts.query).split(/\s+/).filter(Boolean);
   const found = STUDIO_FONTS.filter((f) => {
+    if (RETIRED_FONTS.has(f.id)) return false;
     if (opts.mood && f.mood !== opts.mood) return false;
     if (words.length === 0) return true;
     const hay: string = plain([f.label, ...(["ro", "ru", "en"] as const).map((l) => MOOD_NAMES[l][f.mood])].join(" "));

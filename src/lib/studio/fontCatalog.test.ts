@@ -45,6 +45,13 @@ describe("studio fonts", () => {
     expect(pickStudioFonts({ mood: "festive", query: "", text: "La mulți ani" })).toHaveLength(list.length);
   });
 
+  it("does not offer Parisienne (no ș / ț), but still draws the layouts that use it", () => {
+    for (const text of ["", "С днём рождения"]) expect(pickStudioFonts({ mood: null, query: "", text }).map((f) => f.family)).not.toContain("Parisienne");
+    expect(pickStudioFonts({ mood: null, query: "parisienne", text: "" })).toEqual([]);
+    expect(studioFontByFamily("Parisienne")?.cssVar).toBe("var(--font-mug-parisienne)");
+    expect(STUDIO_FONT_PAIRS.flatMap((p) => [p.title, p.body])).not.toContain("Parisienne");
+  });
+
   it("pairs use known fonts with Cyrillic", () => {
     for (const p of STUDIO_FONT_PAIRS) for (const f of [p.title, p.body]) expect(studioFontByFamily(f)?.latinOnly, f).toBeFalsy();
     for (const p of STUDIO_FONT_PAIRS) for (const f of [p.title, p.body]) expect(studioFontByFamily(f), f).not.toBeNull();
