@@ -240,9 +240,10 @@ const flowers = (): ArtPath[] => [
 const STAR = "M0 -34L9 -11L34 -10L14 5L21 29L0 15L-21 29L-14 5L-34 -10L-9 -11Z";
 const magazine = (): ArtPath[] => [
   fill(rect(0, 0, W, H), "#ffd9dd"),
-  ...SIDES.map((x) => fill(rect(x - 300, 56, 600, 848), "#ff4f79")),
+  // (Half a millimetre inside the photo spot: no coloured hair round the photo.)
+  ...SIDES.map((x) => fill(rect(x - 295, 61, 590, 838), "#ff4f79")),
   // The sun of the cover, cut by its edges.
-  ...SIDES.map((x) => fill(`M${x - 300} 422.5A330 330 0 0 1 ${x + 300} 422.5V697.5A330 330 0 0 1 ${x - 300} 697.5Z`, "#ffd23f")),
+  ...SIDES.map((x) => fill(`M${x - 295} 412.1A330 330 0 0 1 ${x + 295} 412.1V707.9A330 330 0 0 1 ${x - 295} 707.9Z`, "#ffd23f")),
   fill(STAR, "#ff4f79", { at: [[1050, 445, 1.15]] }),
 ];
 
@@ -274,7 +275,7 @@ function song(): ArtPath[] {
   const out: ArtPath[] = [{ d: rect(0, 0, W, H), fill: { from: [313, -388], to: [1787, 1348], stops: [[0, "#2a1a5e"], [0.55, "#7b2d8b"], [1, "#ff6b6b"]] } }];
   for (const x of SIDES) {
     // Where the photo goes: a cover without one.
-    out.push(fill(roundRect(x - 215, 90, 430, 430, 77), "#ffffff", { opacity: 0.16 }), heart(x, 310, 170, "#ffffff"));
+    out.push(fill(roundRect(x - 210, 95, 420, 420, 72), "#ffffff", { opacity: 0.16 }), heart(x, 310, 170, "#ffffff"));
     out.push(fill(roundRect(x - 250, 705, 500, 10, 5), "#ffffff", { opacity: 0.33 }), fill(roundRect(x - 250, 705, 330, 10, 5), "#ffffff"), fill(circle(x + 80, 710, 17), "#ffffff"));
     out.push(fill(`${circle(x, 820, 56)}M${x - 150} 795l-44 25l44 25zM${x - 203} 795h9v50h-9zM${x + 150} 795l44 25l-44 25zM${x + 194} 795h9v50h-9z`, "#ffffff"));
     out.push(fill(`M${x - 15} 792v56l46 -28z`, "#7b2d8b"), heart(x + 292, 592, 52, "#ff4f79"));
