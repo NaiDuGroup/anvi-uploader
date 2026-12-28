@@ -88,6 +88,8 @@ const layerBase = {
   locked: z.boolean().optional(),
   hidden: z.boolean().optional(),
   name: z.string().max(80).optional(),
+  /** Layers of one surface with the same key are picked and moved as one (`group.ts`). */
+  group: z.string().min(1).max(40).optional(),
 };
 
 /** Drawn effects of a text (`textFx.ts`). */
@@ -513,9 +515,11 @@ export function duplicateLayer(doc: StudioDoc, layerId: string, offsetMm = 3): S
   for (const s of doc.surfaces) {
     const i: number = s.layers.findIndex((l) => l.id === layerId);
     if (i < 0) continue;
+    // One more than a design may have, and the saved draft could not be opened.
+    if (s.layers.length >= STUDIO_LIMITS.layers) return doc;
     const src = s.layers[i]!;
-    // A copy is on its own: it no longer follows the other side of the mug.
-    const copy = { ...src, id: studioId(), x: src.x + offsetMm, y: src.y + offsetMm, locked: false, ...("twin" in src ? { twin: undefined } : {}) } as StudioLayer;
+    // A copy is on its own: it no longer follows the other side of the mug, nor moves with a group.
+    const copy = { ...src, id: studioId(), x: src.x + offsetMm, y: src.y + offsetMm, locked: false, group: undefined, ...("twin" in src ? { twin: undefined } : {}) } as StudioLayer;
     return mapSurface(doc, s.id, (sf) => {
       const layers = [...sf.layers];
       layers.splice(i + 1, 0, copy);
@@ -559,7 +563,8 @@ export function fitDocToSurfaces(doc: StudioDoc, surfaces: readonly Omit<StudioS
 /** Copies of layers with ids of their own; what points at a copied layer points at its copy. */
 export function copyLayers(layers: readonly StudioLayer[]): StudioLayer[] {
   const ids = new Map<string, string>(layers.map((l) => [l.id, studioId()]));
-  return layers.map((l) => ({ ...l, id: ids.get(l.id)!, ...(l.kind === "text" && l.half ? { half: ids.get(l.half) ?? l.half } : {}) }) as StudioLayer);
+  const groups = new Map<string, string>(layers.flatMap((l) => (l.group ? [[l.group, studioId()] as const] : [])));
+  return layers.map((l) => ({ ...l, id: ids.get(l.id)!, ...(l.group ? { group: groups.get(l.group) } : {}), ...(l.kind === "text" && l.half ? { half: ids.get(l.half) ?? l.half } : {}) }) as StudioLayer);
 }
 
 /** A drawing over the whole print area: the design's ground, not an element on it. */

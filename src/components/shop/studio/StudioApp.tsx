@@ -17,7 +17,6 @@ import {
   fitDocToSurfaces,
   layerBounds,
   rectsIntersect,
-  removeLayer,
   updateLayer,
   type StudioDoc,
   type StudioImageLayer,
@@ -40,6 +39,7 @@ import { whiteOnMug } from "@/lib/studio/mugInk";
 import { contentBox, studioColorAt, studioInkFor } from "@/lib/studio/quality";
 import { sideMargin } from "@/lib/studio/adapt";
 import { fitFrame, frameFits } from "@/lib/studio/frameFit";
+import { allIds, groupLayers, isOneGroup, removeLayers, ungroupLayers } from "@/lib/studio/group";
 import { freeSpot, newTextPair } from "@/lib/studio/textPair";
 import type { StudioFields } from "@/lib/studio/smartFields";
 import type { StudioRenderAssets } from "@/lib/studio/render";
@@ -63,6 +63,7 @@ import {
   ImagesToolPanel,
   LayersList,
   PropertiesPanel,
+  useSelectionActions,
   QrToolPanel,
   TextToolPanel,
   layerName,
@@ -419,7 +420,6 @@ export function StudioApp({
   useEffect(() => {
     docRef.current = doc;
   }, [doc]);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
   const assets = useRef<StudioAssetStore>(null as unknown as StudioAssetStore);
   if (!assets.current) assets.current = new StudioAssetStore(host?.walkIn != null);
   const [assetsTick, setAssetsTick] = useState(0);
@@ -505,10 +505,20 @@ export function StudioApp({
 
   // ─── Edited surface (business cards: front / back) ─────────────────────
   const [surfaceKey, setSurfaceKey] = useState<string | null>(null);
+  const [pickedIds, setPickedIds] = useState<readonly string[]>([]);
+  /** Phones: taps add to what is picked. */
+  const [adding, setAdding] = useState(false);
+  const setSelectedId = useCallback((id: string | null) => setPickedIds(id ? [id] : []), []);
+  const editedSurface = doc ? (doc.surfaces.find((s) => s.id === surfaceKey) ?? doc.surfaces[0]!) : null;
+  /** In the order of the layers; those gone (undo, another template) are not picked any more. */
+  const selectedIds: readonly string[] = useMemo(() => (editedSurface?.layers ?? []).filter((l) => pickedIds.includes(l.id)).map((l) => l.id), [editedSurface, pickedIds]);
+  /** The one layer picked; null for none and for several. */
+  const selectedId: string | null = selectedIds.length === 1 ? selectedIds[0]! : null;
+  if (adding && selectedIds.length === 0) setAdding(false);
   const surfaceRef = useRef<string | null>(null);
 
   const setDoc = useCallback((next: StudioDoc, tag?: string) => {
-    setHist((h) => (h ? commitHistory(h, { ...syncTwins(h.present, next), updatedAt: Date.now() }, tag ?? null) : h));
+    setHist((h) => (h && next !== h.present ? commitHistory(h, { ...syncTwins(h.present, next), updatedAt: Date.now() }, tag ?? null) : h));
   }, []);
   const updateDoc = useCallback((change: (doc: StudioDoc) => StudioDoc, tag?: string) => {
     setHist((h) => (h ? commitHistory(h, { ...syncTwins(h.present, change(h.present)), updatedAt: Date.now() }, tag ?? null) : h));
@@ -606,17 +616,24 @@ export function StudioApp({
       } else if (mod && !typing && e.key.toLowerCase() === "y") {
         e.preventDefault();
         redo();
-      } else if (!typing && (e.key === "Delete" || e.key === "Backspace") && selectedId && doc) {
+      } else if (!typing && (e.key === "Delete" || e.key === "Backspace") && selectedIds.length > 0 && doc) {
         e.preventDefault();
-        setDoc(removeLayer(doc, selectedId));
+        setDoc(removeLayers(doc, selectedIds));
         setSelectedId(null);
+      } else if (mod && !typing && editedSurface && doc && document.querySelector("[data-studio-canvas]") && !document.querySelector('[aria-modal="true"]') && ["a", "g"].includes(e.key.toLowerCase())) {
+        e.preventDefault();
+        if (e.key.toLowerCase() === "a") setPickedIds(allIds(editedSurface.layers));
+        else if (e.shiftKey) {
+          if (editedSurface.layers.some((l) => l.group && selectedIds.includes(l.id))) setDoc(ungroupLayers(doc, editedSurface.id, selectedIds));
+        }
+        else if (selectedIds.length > 1 && !isOneGroup(editedSurface.layers, selectedIds)) setDoc(groupLayers(doc, editedSurface.id, selectedIds));
       } else if (e.key === "Escape") {
         setSelectedId(null);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [undo, redo, selectedId, doc, setDoc]);
+  }, [undo, redo, selectedIds, setSelectedId, editedSurface, doc, setDoc]);
 
   // ─── Tools / phone sheet ───────────────────────────────────────────────
   const [tool, setTool] = useState<StudioToolId | null>(extensions.initialTool ?? "text");
@@ -683,7 +700,7 @@ export function StudioApp({
         setPhotoError(t("uploadFailed"));
       }
     },
-    [setDoc, t],
+    [setDoc, setSelectedId, t],
   );
 
   // Upright thermos designs are 17 cm tall and 2.5 wide: the view opens on the design, not on the whole strip. With the
@@ -768,6 +785,10 @@ export function StudioApp({
     spec,
     surface,
     selected,
+    selectedIds,
+    selectMany: setPickedIds,
+    adding,
+    setAdding,
     commit: setDoc,
     addTextPair: (pair) => {
       const probe = newTextPair(surface, pair, { title: t("sampleTitle"), body: t("sampleSubtitle") }, (l) => l);
@@ -886,10 +907,11 @@ export function StudioApp({
       spec={spec}
       assets={renderAssets}
       redrawKey={assetsTick * 1000 + fontsTick}
-      selectedId={selectedId}
-      onSelect={(id) => {
-        setSelectedId(id);
-        if (isPhone && id == null && sheet === "props") setSheet(null);
+      selectedIds={selectedIds}
+      adding={adding}
+      onSelect={(ids) => {
+        setPickedIds(ids);
+        if (isPhone && ids.length === 0 && sheet === "props") setSheet(null);
       }}
       onChange={setDoc}
       productColor={productColor}
@@ -1028,8 +1050,8 @@ export function StudioApp({
                   {extensions.canvasOverlay(api)}
                 </div>
               ) : null}
-              {!selected && surface.layers.length > 0 ? (
-                <p className="pointer-events-none absolute bottom-2 left-1/2 m-0 -translate-x-1/2 rounded-full bg-white/90 px-3 py-1 text-[11px] font-bold whitespace-nowrap text-(--muted2)">{t("pinchHint")}</p>
+              {(adding || selectedIds.length === 0) && surface.layers.length > 0 ? (
+                <p className="pointer-events-none absolute bottom-2 left-1/2 m-0 -translate-x-1/2 rounded-full bg-white/90 px-3 py-1 text-[11px] font-bold whitespace-nowrap text-(--muted2)">{t(adding ? "addingHint" : "pinchHint")}</p>
               ) : null}
             </div>
             {sheet ? (
@@ -1043,7 +1065,8 @@ export function StudioApp({
                 <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-2 pb-4">
                   {sheet === "props" ? (
                     <div className="flex flex-col gap-4">
-                      {extensions.rightPanelTop?.(api)}
+                      {/* Several picked: what is done with them comes first, half a phone has no room for both. */}
+                      {selectedIds.length > 1 ? null : extensions.rightPanelTop?.(api)}
                       <PropertiesPanel ctx={ctx} />
                       <LayersList ctx={ctx} />
                     </div>
@@ -1053,7 +1076,7 @@ export function StudioApp({
                 </div>
               </section>
             ) : null}
-            {selected && sheet !== "props" ? <PhoneContextStrip ctx={ctx} onEdit={() => setSheet("props")} /> : null}
+            {selectedIds.length > 0 && sheet !== "props" ? <PhoneContextStrip ctx={ctx} onEdit={() => setSheet("props")} /> : null}
             <nav aria-label={t("tools")} className="flex flex-none items-stretch justify-between border-t border-(--line) bg-white px-1 max-[399px]:px-0 pb-[env(safe-area-inset-bottom)]">
               {(extensions.tools ?? DEFAULT_TOOLS).map((tl) => (
                 <button
@@ -1136,7 +1159,7 @@ export function StudioApp({
               <LayersList ctx={ctx} />
             </div>
           </aside>
-          {selected && !sideOpen ? (
+          {selectedIds.length > 0 && !sideOpen ? (
             <div className="absolute top-16 right-4 z-10 w-[300px] rounded-xl border border-(--line) bg-white p-3 shadow-lg xl:hidden" style={{ maxHeight: "60vh", overflowY: "auto" }}>
               <PropertiesPanel ctx={ctx} />
             </div>
@@ -1149,15 +1172,44 @@ export function StudioApp({
 
 /** Phone: quick actions for the selected layer, above the tool bar. */
 function PhoneContextStrip({ ctx, onEdit }: { ctx: StudioPanelCtx; onEdit: () => void }) {
-  const { t, selected } = ctx;
+  const { t, selected, selectedIds, adding, setAdding } = ctx;
   const a = useLayerActions(ctx);
-  if (!selected) return null;
+  const m = useSelectionActions(ctx);
   const btn = "flex h-12 min-w-12 items-center justify-center rounded-[10px] text-white";
+  const more = (
+    <button type="button" aria-label={t("pickMore")} aria-pressed={adding} onClick={() => setAdding(!adding)} className={`${btn} ${adding ? "!bg-white !text-(--ink)" : ""}`}>
+      <Icon d={STUDIO_ICONS.pickMore} size={18} />
+    </button>
+  );
+  if (!selected) {
+    const title: string = t(m.oneGroup ? "groupOf" : "picked", { n: selectedIds.length });
+    return (
+      <div role="toolbar" aria-label={title} className="flex flex-none items-center gap-1 overflow-x-auto bg-(--ink) px-2 py-1">
+        <button type="button" onClick={onEdit} className={`${btn} gap-1.5 px-3 text-sm font-bold max-[359px]:px-0`}>
+          <Icon d={STUDIO_ICONS.alignLeft} size={18} />
+          <span className="max-[359px]:sr-only">{t("lineUp")}</span>
+        </button>
+        <span className="flex min-w-0 flex-1">
+          <span aria-hidden="true" className="min-w-6 rounded-full bg-white/20 px-2 py-0.5 text-center text-xs font-bold text-white">{selectedIds.length}</span>
+        </span>
+        {more}
+        <button type="button" aria-label={t(m.oneGroup ? "ungroup" : "group")} onClick={m.oneGroup ? m.ungroup : m.group} className={btn}>
+          <Icon d={m.oneGroup ? STUDIO_ICONS.ungroup : STUDIO_ICONS.group} size={18} />
+        </button>
+        <button type="button" aria-label={t("duplicate")} onClick={m.duplicate} className={btn}>
+          <Icon d={STUDIO_ICONS.duplicate} size={18} />
+        </button>
+        <button type="button" aria-label={t("delete")} onClick={m.remove} className={`${btn} text-[#ff9d92]`}>
+          <Icon d={STUDIO_ICONS.trash} size={18} />
+        </button>
+      </div>
+    );
+  }
   return (
     <div role="toolbar" aria-label={layerName(t, selected)} className="flex flex-none items-center gap-1 overflow-x-auto bg-(--ink) px-2 py-1">
-      <button type="button" onClick={onEdit} className={`${btn} gap-1.5 px-3 text-sm font-bold`}>
+      <button type="button" onClick={onEdit} className={`${btn} gap-1.5 px-3 text-sm font-bold max-[359px]:px-0`}>
         <Icon d={STUDIO_ICONS.edit} size={18} />
-        {t("edit")}
+        <span className="max-[359px]:sr-only">{t("edit")}</span>
       </button>
       <span className="min-w-0 flex-1 truncate px-1 text-xs font-semibold text-white/70">{layerName(t, selected)}</span>
       <button type="button" aria-label={t("bringForward")} onClick={() => a.forward(selected.id)} className={btn}>
@@ -1166,9 +1218,14 @@ function PhoneContextStrip({ ctx, onEdit }: { ctx: StudioPanelCtx; onEdit: () =>
       <button type="button" aria-label={t("duplicate")} onClick={() => a.duplicate(selected.id)} className={btn}>
         <Icon d={STUDIO_ICONS.duplicate} size={18} />
       </button>
-      <button type="button" aria-label={selected.locked ? t("unlock") : t("lock")} onClick={() => a.toggleLock(selected)} className={btn}>
-        <Icon d={selected.locked ? STUDIO_ICONS.lock : STUDIO_ICONS.unlock} size={18} />
-      </button>
+      {/* «Lock» itself is under «Edit»: five buttons are what a phone has room for. */}
+      {selected.locked ? (
+        <button type="button" aria-label={t("unlock")} onClick={() => a.toggleLock(selected)} className={btn}>
+          <Icon d={STUDIO_ICONS.lock} size={18} />
+        </button>
+      ) : (
+        more
+      )}
       <button type="button" aria-label={t("delete")} onClick={() => a.remove(selected.id)} className={`${btn} text-[#ff9d92]`}>
         <Icon d={STUDIO_ICONS.trash} size={18} />
       </button>

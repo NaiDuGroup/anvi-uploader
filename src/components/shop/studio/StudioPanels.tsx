@@ -6,6 +6,7 @@ import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
 import { BG_COLOR_OPTIONS, TEXT_COLOR_OPTIONS, filterPaletteByBase } from "@/lib/editor/editorPalette";
 import {
+  MM_PER_PT,
   duplicateLayer,
   imageEffectiveDpi,
   mapSurface,
@@ -22,8 +23,26 @@ import {
   type StudioSurface,
   type StudioTextLayer,
 } from "@/lib/studio/document";
+import { sideMargin } from "@/lib/studio/adapt";
+import {
+  addToSelection,
+  alignLayers,
+  distributeLayers,
+  dropFromSelection,
+  duplicateLayers,
+  groupIds,
+  groupLayers,
+  isOneGroup,
+  lockLayers,
+  removeLayers,
+  reorderLayers,
+  ungroupLayers,
+  unitsOf,
+  type AlignTo,
+} from "@/lib/studio/group";
 import type { ShopLang } from "@/lib/storefront/i18n";
-import { fitTextBox } from "@/lib/studio/fonts";
+import { fitTextBox, measureText } from "@/lib/studio/fonts";
+import { TEXT_PAD } from "@/lib/studio/textFit";
 import { INITIAL_MARK, LETTERS_MARK } from "@/lib/studio/thermosText";
 import { studioPhotoT } from "@/lib/studio/i18n.photo";
 import { frameAfterTurn, orientedSize } from "@/lib/studio/photoEdit";
@@ -62,7 +81,14 @@ export interface StudioPanelCtx {
   doc: StudioDoc;
   spec: StudioSurfaceSpec;
   surface: StudioSurface;
+  /** The one layer picked; null for none and for several. */
   selected: StudioLayer | null;
+  /** All that is picked, bottom first (a group is all of its layers). */
+  selectedIds: readonly string[];
+  selectMany: (ids: readonly string[]) => void;
+  /** Taps add to what is picked (no Shift on touch screens). */
+  adding: boolean;
+  setAdding: (v: boolean) => void;
   /** Commit an edit (`tag` coalesces a gesture / typing into one undo step). */
   commit: (doc: StudioDoc, tag?: string) => void;
   /** Add a layer on top and select it (`autoInk`: a new text takes white / navy for what is under it). */
@@ -693,22 +719,166 @@ export function useLayerActions(ctx: StudioPanelCtx) {
   };
 }
 
+/** What is done with several picked layers (the panel and the phone's strip). */
+export function useSelectionActions(ctx: StudioPanelCtx) {
+  const { doc, surface, selectedIds: ids, selectMany, setAdding, commit } = ctx;
+  const layers = surface.layers.filter((l) => ids.includes(l.id));
+  return {
+    layers,
+    oneGroup: isOneGroup(surface.layers, ids),
+    locked: layers.some((l) => l.locked),
+    group: () => {
+      commit(groupLayers(doc, surface.id, ids));
+      setAdding(false);
+    },
+    ungroup: () => commit(ungroupLayers(doc, surface.id, ids)),
+    duplicate: () => {
+      const next = duplicateLayers(doc, surface.id, ids);
+      commit(next.doc);
+      selectMany(next.ids);
+    },
+    reorder: (to: 1 | -1) => commit(reorderLayers(doc, surface.id, ids, to)),
+    toggleLock: () => commit(lockLayers(doc, surface.id, ids, !layers.some((l) => l.locked))),
+    remove: () => {
+      commit(removeLayers(doc, ids));
+      selectMany([]);
+    },
+  };
+}
+
+const ALIGN: readonly (readonly [AlignTo, StudioEditorKey, keyof typeof STUDIO_ICONS])[] = [
+  ["left", "lineLeft", "alignLeft"],
+  ["centerX", "lineCenterX", "alignCenterX"],
+  ["right", "lineRight", "alignRight"],
+  ["top", "lineTop", "alignTop"],
+  ["centerY", "lineCenterY", "alignCenterY"],
+  ["bottom", "lineBottom", "alignBottom"],
+];
+
+/** The letters without the empty rim of their box. */
+const lettersWidth = (l: StudioTextLayer): number => measureText(l).w - 2 * TEXT_PAD * l.sizePt * MM_PER_PT;
+
+/** Lines up what is picked: one thing on the product, several with each other or on the product. */
+function AlignTools({ ctx }: { ctx: StudioPanelCtx }) {
+  const { t, doc, spec, surface, selectedIds: ids, commit } = ctx;
+  const units = unitsOf(surface, ids);
+  const [to, setTo] = useState<"each" | "area">("each");
+  const onArea = units.length < 2 || to === "area";
+  const held = surface.layers.some((l) => ids.includes(l.id) && l.locked);
+  // The safe zone, clear of the mug's handle.
+  const side = sideMargin(spec) - 1;
+  const area = { x: side, y: spec.safeMm, w: surface.widthMm - 2 * side, h: surface.heightMm - 2 * spec.safeMm };
+  const btn = "flex h-11 items-center justify-center rounded-[10px] border-[1.5px] border-(--line2) bg-white text-(--ink) disabled:opacity-40";
+  return (
+    <div className="flex flex-col gap-2" data-studio-align>
+      <FieldLabel>{t(units.length < 2 ? "lineOnProduct" : "lineUp")}</FieldLabel>
+      {units.length < 2 ? null : (
+        <Segmented
+          label={t("lineUp")}
+          value={to}
+          onChange={setTo}
+          options={[
+            { value: "each", label: t("lineEach") },
+            { value: "area", label: t("lineArea") },
+          ]}
+        />
+      )}
+      <div className="grid grid-cols-6 gap-1">
+        {ALIGN.map(([how, key, icon]) => (
+          <button key={how} type="button" aria-label={t(key)} title={t(key)} disabled={held} onClick={() => commit(alignLayers(doc, surface.id, ids, how, onArea ? area : null, lettersWidth))} className={btn}>
+            <Icon d={STUDIO_ICONS[icon]} size={18} />
+          </button>
+        ))}
+      </div>
+      {units.length < 3 ? null : (
+        <div className="grid grid-cols-2 gap-2">
+          <StudioButton disabled={held} onClick={() => commit(distributeLayers(doc, surface.id, ids, "x", lettersWidth))} title={t("spaceX")} ariaLabel={t("spaceX")}>
+            <Icon d={STUDIO_ICONS.spaceX} size={18} />
+            {t("spaceXShort")}
+          </StudioButton>
+          <StudioButton disabled={held} onClick={() => commit(distributeLayers(doc, surface.id, ids, "y", lettersWidth))} title={t("spaceY")} ariaLabel={t("spaceY")}>
+            <Icon d={STUDIO_ICONS.spaceY} size={18} />
+            {t("spaceYShort")}
+          </StudioButton>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function PickMore({ ctx }: { ctx: StudioPanelCtx }) {
+  const { t, adding, setAdding } = ctx;
+  return (
+    <>
+      <StudioButton pressed={adding} onClick={() => setAdding(!adding)}>
+        <Icon d={STUDIO_ICONS.pickMore} size={16} />
+        {t("pickMore")}
+      </StudioButton>
+      {adding ? <p className="m-0 text-[13px] text-(--muted2)">{t("addingHint")}</p> : null}
+    </>
+  );
+}
+
+/** Several layers picked, or a group. */
+function SelectionPanel({ ctx }: { ctx: StudioPanelCtx }) {
+  const { t, selectedIds } = ctx;
+  const a = useSelectionActions(ctx);
+  return (
+    <div className="flex flex-col gap-3" data-studio-several>
+      <h2 className="m-0 text-base font-extrabold">{t(a.oneGroup ? "groupOf" : "picked", { n: selectedIds.length })}</h2>
+      <StudioButton variant={a.oneGroup ? "outline" : "dark"} onClick={a.oneGroup ? a.ungroup : a.group}>
+        <Icon d={a.oneGroup ? STUDIO_ICONS.ungroup : STUDIO_ICONS.group} size={16} />
+        {t(a.oneGroup ? "ungroup" : "group")}
+      </StudioButton>
+      <AlignTools ctx={ctx} />
+      <PickMore ctx={ctx} />
+      {a.oneGroup ? <p className="m-0 text-[13px] text-(--muted2)">{t("groupHint")}</p> : null}
+      <div className="grid grid-cols-2 gap-2 border-t border-(--line) pt-3">
+        <StudioButton onClick={() => a.reorder(1)}>{t("bringForward")}</StudioButton>
+        <StudioButton onClick={() => a.reorder(-1)}>{t("sendBackward")}</StudioButton>
+        <StudioButton onClick={a.duplicate}>
+          <Icon d={STUDIO_ICONS.duplicate} size={16} />
+          {t("duplicate")}
+        </StudioButton>
+        <StudioButton onClick={a.toggleLock}>
+          <Icon d={a.locked ? STUDIO_ICONS.unlock : STUDIO_ICONS.lock} size={16} />
+          {a.locked ? t("unlock") : t("lock")}
+        </StudioButton>
+      </div>
+      <StudioButton variant="danger" onClick={a.remove}>
+        <Icon d={STUDIO_ICONS.trash} size={16} />
+        {t("delete")}
+      </StudioButton>
+    </div>
+  );
+}
+
 export function PropertiesPanel({ ctx }: { ctx: StudioPanelCtx }) {
-  const { t, selected: l, doc, commit } = ctx;
+  const { t, selected: l, doc, commit, surface, selectedIds, selectMany } = ctx;
   const a = useLayerActions(ctx);
+  if (selectedIds.length > 1) return <SelectionPanel ctx={ctx} />;
   if (!l) return <p className="m-0 text-sm text-(--muted2)">{t("nothingSelected")}</p>;
+  const mates = groupIds(surface.layers, l.id);
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-center justify-between gap-2">
         <h2 className="m-0 min-w-0 truncate text-base font-extrabold">{layerName(t, l)}</h2>
         <span className="flex-none text-xs font-bold text-(--muted2)">{t("sizeMm", { w: fmtCm(l.w), h: fmtCm(l.h) })}</span>
       </div>
+      {mates.length > 1 ? (
+        <StudioButton variant="soft" onClick={() => selectMany(mates)}>
+          <Icon d={STUDIO_ICONS.group} size={16} />
+          {t("pickGroup")}
+        </StudioButton>
+      ) : null}
       {l.kind === "text" ? <TextProps ctx={ctx} l={l} /> : null}
       {l.kind === "image" ? <ImageProps ctx={ctx} l={l} /> : null}
       {l.kind === "shape" ? <ShapeProps ctx={ctx} l={l} /> : null}
       {l.kind === "qr" ? <QrProps ctx={ctx} l={l} /> : null}
       {l.kind === "art" ? <ArtProps key={l.id} ctx={ctx} l={l} /> : null}
       <div className="flex flex-col gap-2 border-t border-(--line) pt-2">
+        <AlignTools ctx={ctx} />
+        {surface.layers.length > 1 && !l.locked ? <PickMore ctx={ctx} /> : null}
         <Slider label={t("rotation")} value={Math.round(l.rotation)} min={-180} max={180} step={1} onChange={(v) => commit(updateLayer(doc, l.id, { rotation: v }), `rot:${l.id}`)} format={(v) => `${v}°`} />
         <Slider
           label={t("opacity")}
@@ -741,9 +911,12 @@ export function PropertiesPanel({ ctx }: { ctx: StudioPanelCtx }) {
 }
 
 export function LayersList({ ctx }: { ctx: StudioPanelCtx }) {
-  const { t, surface, selected, select } = ctx;
+  const { t, surface, selectedIds, selectMany, adding } = ctx;
   const a = useLayerActions(ctx);
   const layers = [...surface.layers].reverse();
+  /** The list picks a layer of a group on its own; with Shift (or «pick more») the whole group joins in. */
+  const pick = (l: StudioLayer, more: boolean) =>
+    selectMany(!more ? [l.id] : selectedIds.includes(l.id) ? dropFromSelection(surface.layers, selectedIds, l.id) : addToSelection(surface.layers, selectedIds, l.id));
   return (
     <div className="flex flex-col gap-1.5">
       <FieldLabel>{t("layers")}</FieldLabel>
@@ -752,11 +925,17 @@ export function LayersList({ ctx }: { ctx: StudioPanelCtx }) {
         {layers.map((l, i) => (
           <li
             key={l.id}
-            className={`flex min-h-10 items-center gap-1 rounded-lg pl-2 text-[13px] ${selected?.id === l.id ? "bg-[#e8efff] font-extrabold" : "font-semibold"}`}
+            className={`flex min-h-10 items-center gap-1 rounded-lg pl-2 text-[13px] ${selectedIds.includes(l.id) ? "bg-[#e8efff] font-extrabold" : "font-semibold"}`}
           >
-            <button type="button" onClick={() => select(l.id)} className={`flex min-h-10 min-w-0 flex-1 items-center gap-2 text-left ${l.hidden ? "opacity-50" : ""}`}>
+            <button type="button" aria-pressed={selectedIds.includes(l.id)} onClick={(e) => pick(l, adding || e.shiftKey || e.ctrlKey || e.metaKey)} className={`flex min-h-10 min-w-0 flex-1 items-center gap-2 text-left ${l.hidden ? "opacity-50" : ""}`}>
+              {groupIds(surface.layers, l.id).length > 1 ? (
+                <span title={t("inGroup")} className="flex-none text-(--muted2)">
+                  <Icon d={STUDIO_ICONS.group} size={14} />
+                  <span className="sr-only">{t("inGroup")}</span>
+                </span>
+              ) : null}
               <span className="min-w-0 flex-1 truncate">{layerName(t, l)}</span>
-              <span className="flex-none text-[11px] font-semibold text-(--muted2)">{t(l.kind === "text" ? "layerText" : l.kind === "image" ? "layerImage" : l.kind === "qr" ? "layerQr" : l.kind === "art" ? "layerArt" : "layerShape")}</span>
+              {groupIds(surface.layers, l.id).length > 1 ? null : <span className="flex-none text-[11px] font-semibold text-(--muted2)">{t(l.kind === "text" ? "layerText" : l.kind === "image" ? "layerImage" : l.kind === "qr" ? "layerQr" : l.kind === "art" ? "layerArt" : "layerShape")}</span>}
             </button>
             <button type="button" aria-label={t("bringForward")} title={t("bringForward")} disabled={i === 0} onClick={() => a.forward(l.id)} className="flex h-9 w-8 items-center justify-center disabled:opacity-30">
               <Icon d={STUDIO_ICONS.up} size={16} />

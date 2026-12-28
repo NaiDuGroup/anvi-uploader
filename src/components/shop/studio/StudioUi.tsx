@@ -34,12 +34,23 @@ export const STUDIO_ICONS = {
   back: "M15 18l-6-6 6-6",
   // Drawn, not typed: iOS fonts have no «✥» and «✦».
   move: "M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3",
+  alignLeft: "M4 4v16M8 6h12v4H8zM8 14h7v4H8z",
+  alignCenterX: "M12 3v3M12 10v4M12 18v3M4 6h16v4H4zM8 14h8v4H8z",
+  alignRight: "M20 4v16M4 6h12v4H4zM9 14h7v4H9z",
+  alignTop: "M4 4h16M6 8v12h4V8zM14 8v7h4V8z",
+  alignCenterY: "M3 12h3M10 12h4M18 12h3M6 4v16h4V4zM14 8v8h4V8z",
+  alignBottom: "M4 20h16M6 4v12h4V4zM14 9v7h4V9z",
+  spaceX: "M4 4v16M20 4v16M9 8h6v8H9z",
+  spaceY: "M4 4h16M4 20h16M8 9h8v6H8z",
+  group: "M4 4h10v10H4zM10 10h10v10H10z",
+  ungroup: "M3 3h7v7H3zM14 14h7v7h-7zM14 3h7M21 3v7M3 14v7M3 21h7",
+  pickMore: "M20 10V4H4v16h6M17 13v8M13 17h8",
   adjust: "M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4",
 } as const;
 
 export function Icon({ d, size = 20, className = "", strokeWidth = 2 }: { d: string; size?: number; className?: string; strokeWidth?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={className}>
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={`flex-none ${className}`}>
       <path d={d} />
     </svg>
   );

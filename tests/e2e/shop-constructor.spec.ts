@@ -183,6 +183,63 @@ test("graphics: a lost file can be asked for again; a drawing is found, kept in 
   await expect.poll(drawings).toEqual(["Красное сердце"]);
 });
 
+test("several elements: picked by taps, grouped, lined up; the group is kept in the draft, one undo takes a step back", async ({ page }) => {
+  test.setTimeout(120_000);
+  type L = { id: string; kind: string; group?: string; y: number; h: number; text?: string };
+  const layers = (): Promise<L[]> =>
+    page.evaluate(async () => {
+      if (!(await indexedDB.databases()).some((d) => d.name === "anvi_studio")) return [];
+      return new Promise<L[]>((resolve) => {
+        const open = indexedDB.open("anvi_studio");
+        open.onsuccess = () => {
+          const all = open.result.transaction("docs").objectStore("docs").getAll();
+          all.onsuccess = () => {
+            const last = (all.result as { at: number; doc: { surfaces: { layers: L[] }[] } }[]).sort((a, b) => b.at - a.at)[0];
+            open.result.close();
+            resolve(last?.doc.surfaces[0]!.layers ?? []);
+          };
+        };
+      });
+    });
+  const grouped = async () => (await layers()).filter((l) => l.group).length;
+  await page.goto(`${studio}&new=1`);
+  await page.locator("[data-studio-start-name]").fill("Анна");
+  await page.locator('[data-studio-template="band-name"]').tap({ timeout: 30_000 });
+  await next(page).tap();
+  await page.locator("[data-studio-personalise-edit]").tap();
+  await page.getByRole("button", { name: "Элементы", exact: true }).tap();
+  await page.locator('[data-studio-graphics]:visible [data-graphic="red-heart"]:enabled').tap();
+  await expect.poll(async () => (await layers()).some((l) => l.kind === "art")).toBe(true);
+
+  const bar = page.getByRole("toolbar");
+  await bar.getByRole("button", { name: "Выбрать ещё" }).tap();
+  const text = (await layers()).find((l) => l.kind === "text")!;
+  const at = await page.evaluate((id) => {
+    const stage = (window as unknown as { Konva: { stages: { container(): HTMLElement; findOne(s: string): { getClientRect(): { x: number; y: number; width: number; height: number } } | undefined }[] } }).Konva.stages.find((s) => s.findOne(`#${id}`))!;
+    const [r, box] = [stage.findOne(`#${id}`)!.getClientRect(), stage.container().getBoundingClientRect()];
+    return { x: box.x + r.x + r.width / 2, y: box.y + r.y + r.height / 2 };
+  }, text.id);
+  await page.touchscreen.tap(at.x, at.y);
+  await expect(page.getByRole("toolbar", { name: "Выбрано: 2" })).toBeVisible();
+  await bar.getByRole("button", { name: "Сгруппировать" }).tap();
+  await expect(page.getByRole("toolbar", { name: "Группа: 2" })).toBeVisible();
+  await expect.poll(grouped).toBe(2);
+
+  await bar.getByRole("button", { name: "Выровнять" }).tap();
+  await expect(page.getByRole("button", { name: "По нижнему краю" })).toBeInViewport();
+  const was = await layers();
+  await page.getByRole("button", { name: "По нижнему краю" }).tap();
+  const moved = async () => (await layers()).filter((l) => l.group).map((l) => Math.round((l.y - was.find((x) => x.id === l.id)!.y) * 100) / 100);
+  await expect.poll(async () => new Set(await moved()).size === 1 && (await moved())[0] !== 0).toBe(true);
+  await page.getByRole("button", { name: "Отменить", exact: true }).tap();
+  await expect.poll(moved).toEqual([0, 0]);
+
+  // Opened again: still one group.
+  await page.goto(studio);
+  await page.getByRole("button", { name: "Да, продолжить" }).tap();
+  await expect.poll(grouped).toBe(2);
+});
+
 // A slow phone: the last letters reach the design after «Назад» has opened «Дизайн» (it showed the name of before).
 test("thermos: «back» right after typing keeps the new name on a slow phone", async ({ page }) => {
   test.setTimeout(90_000);
