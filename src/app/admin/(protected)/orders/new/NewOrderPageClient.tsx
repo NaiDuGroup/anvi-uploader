@@ -347,6 +347,17 @@ import {
 import { isLfCanvasMaterial, type LfCanvasEdge } from "@/lib/largeFormat/canvasEdge";
 import { whiteEdgeReminder } from "@/lib/orderTypeHint/whiteEdgeHint";
 import { CanvasEdgeField } from "@/components/orders/CanvasEdgeChoice";
+import { BannerFinishingField } from "@/components/orders/BannerFinishingField";
+import { LF_EYELET_COUNT_MAX } from "@/lib/largeFormat/lfFinishing";
+import {
+  isLfBannerMaterial,
+  lfExtrasUpdateFields,
+  lfFinishingAfterMaterial,
+  lfFinishingRowFromStored,
+  lfFinishingRowProblem,
+  lfFinishingRowText,
+  type LfEyeletsPick,
+} from "@/lib/largeFormat/lfFinishingWizard";
 import { lfMaterialFamilyKey } from "@/lib/largeFormat/lfMaterialFamily";
 import {
   LF_CUT_FRAME_DEFAULT_LENGTH_MM,
@@ -1221,10 +1232,12 @@ interface SlotAssign {
   /** «Край холста» (canvas only); null / absent = mirror. */
   lfCanvasEdge?: LfCanvasEdge | null;
   /**
-   * Banner finishing / roll-up set of a loaded line (storefront orders): not
-   * edited here, kept by the server on save; counted in the line price.
+   * Banner finishing (`BannerFinishingField`) or the roll-up set of a loaded
+   * storefront line (not edited here); counted in the line price.
    */
   lfExtras?: LfLineExtrasInput | null;
+  /** Banner: «Без люверсов» chosen, or «Своё количество» being typed; null / absent with no eyelets = not answered. */
+  lfEyeletsPick?: LfEyeletsPick | null;
   /** Business cards / flyers: sheet paper the run is imposed on. */
   bcSheetPaperId: string | null;
   bcSides: BusinessCardSides;
@@ -2349,11 +2362,12 @@ function lfSlotPresetId(a: Pick<SlotAssign, "lfCustomerType" | "lfSizePresetId">
  * Dealer mode: the `/api/large-format-quote` request that prices this row (or a
  * merged cut line on `quantity` pieces) — the server price, so the preview
  * matches what is stored without the bundle carrying ink costs. Null when the
- * row is incomplete, has a manual price or storefront extras (priced locally).
+ * row is incomplete, has a manual price or a roll-up set (fixed price). Banner
+ * finishing is not sent: it goes on top of this print price (`withRowLfExtrasMdl`).
  */
 function dealerLfQuoteRequest(a: SlotAssign, quantity?: number): Record<string, unknown> | null {
   if (a.productType !== "large_format_print") return null;
-  if (a.linePriceStr.trim() !== "" || hasLfLineExtras(a.lfExtras)) return null;
+  if (a.linePriceStr.trim() !== "" || a.lfExtras?.kit) return null;
   const sel = parseSelectionValue(a.lfSelectionValue ?? (a.lfMaterialId ? `material:${a.lfMaterialId}` : null));
   if (!sel.id || (sel.type !== "material" && sel.type !== "family")) return null;
   const q = quantity ?? parseAdminCopiesInput(a.copiesStr);
@@ -2368,6 +2382,19 @@ function dealerLfQuoteRequest(a: SlotAssign, quantity?: number): Record<string, 
     lfSizePresetId: lfSlotPresetId(a),
     ...(a.lfContourCut ? { contourCut: a.lfContourCut } : {}),
   };
+}
+
+/** Print price of a row (shared roll layout / server quote) + its banner finishing. */
+function withRowLfExtrasMdl(a: SlotAssign, printTotalMdl: number): number {
+  return lfLineTotalWithExtrasMdl(
+    printTotalMdl,
+    {
+      widthCm: parseFloat(a.lfPrintWidthCmStr.replace(",", ".")),
+      heightCm: parseFloat(a.lfPrintHeightCmStr.replace(",", ".")),
+      quantity: parseAdminCopiesInput(a.copiesStr) ?? 1,
+    },
+    a.lfExtras,
+  );
 }
 
 function lfComputedLineTotalMdl(
@@ -3598,10 +3625,8 @@ async function buildAdminOrderUpdateLines(
         baseAssign.productType === "large_format_print"
           ? lfSlotPresetId(baseAssign)
           : undefined,
-      // Storefront finishing / roll-up set: sent as loaded (the server keeps it either way).
-      ...(baseAssign.productType === "large_format_print" && hasLfLineExtras(baseAssign.lfExtras)
-        ? { lfFinishing: baseAssign.lfExtras!.finishing ?? null, lfKit: baseAssign.lfExtras!.kit ?? null }
-        : {}),
+      // Banner finishing / roll-up set: always sent, `null` clears what the line had.
+      ...(baseAssign.productType === "large_format_print" ? lfExtrasUpdateFields(baseAssign.lfExtras) : {}),
       sheetPaperId:
         isSheetProductType(baseAssign.productType)
           ? (baseAssign.bcSheetPaperId ?? undefined)
@@ -4678,8 +4703,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                 base.lfPrintHeightCmStr = String(lfd.printHeightCm);
                 base.lfCustomerType = lfd.customerType;
                 base.lfSizePresetId = lfd.sizePresetSnapshot?.presetId ?? null;
-                base.lfExtras =
-                  lfd.finishing || lfd.kit ? { finishing: lfd.finishing?.input ?? null, kit: lfd.kit?.id ?? null } : null;
+                Object.assign(base, lfFinishingRowFromStored(lfd));
                 // The cut as chosen only (no stored frames / metres / fee).
                 base.lfContourCut = storedLfContourCutInput(lfd.contourCut);
                 base.lfCanvasEdge = lfd.canvasEdge ?? null;
@@ -5345,6 +5369,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       if (concrete && (lfSlotPresetId(a) || lfActivePresetForSlot({ ...a, lfMaterialId: sel.id }, lfById))) continue;
       // «Резка по контуру»: priced by its own cut frames (server `groupLinesForPacking`).
       if (a.lfContourCut) continue;
+      // Roll-up / X-banner sets have a fixed price.
+      if (a.lfExtras?.kit) continue;
 
       const w = parseFloat(a.lfPrintWidthCmStr.replace(",", "."));
       const h = parseFloat(a.lfPrintHeightCmStr.replace(",", "."));
@@ -5764,14 +5790,14 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       // Dealer: the server's price of the line (shared roll layouts included), once loaded.
       if (a.productType === "large_format_print") {
         const serverTotal = dealerLfServerTotal(slotId);
-        if (serverTotal !== undefined) return serverTotal;
+        if (serverTotal !== undefined) return withRowLfExtrasMdl(a, serverTotal);
       }
       if (
         groupData &&
         a.productType === "large_format_print" &&
         !parsedLinePriceMdl(a.linePriceStr)
       ) {
-        return groupData.slotTotalPriceMdl;
+        return withRowLfExtrasMdl(a, groupData.slotTotalPriceMdl);
       }
       return effectiveLineTotalMdl(
         a,
@@ -7405,6 +7431,11 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       if (mat.materialForm === "sheet" ? !lfMatFitsPiece(mat, w, h) : !lfPieceFitsAcrossPrintableWidthCm(w, h, printableCm)) {
         return np.blockLfDoesNotFit;
       }
+      if (isLfBannerMaterial(mat.name)) {
+        const problem = lfFinishingRowProblem(a);
+        if (problem === "eyelets_required") return t.bannerFinishing.required;
+        if (problem) return t.bannerFinishing.countRequired(LF_EYELET_COUNT_MAX);
+      }
       const presetForCheck = lfActivePresetForSlot(
         { ...a, lfMaterialId: mat.id },
         lfById,
@@ -8106,7 +8137,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
           quantity: qty,
           customerType: a.lfCustomerType,
           lfSizePresetId: lfSlotPresetId(a),
-          ...(hasLfLineExtras(a.lfExtras) ? { lfFinishing: a.lfExtras!.finishing ?? null, lfKit: a.lfExtras!.kit ?? null } : {}),
+          ...(hasLfLineExtras(a.lfExtras) ? lfExtrasUpdateFields(a.lfExtras) : {}),
           ...(a.lfContourCut ? { contourCut: a.lfContourCut } : {}),
           ...(a.lfCanvasEdge === "white" ? { canvasEdge: "white" } : {}),
           ...(bulkCount > 0 ? { lfFileBatch: true } : {}),
@@ -9145,6 +9176,9 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
             : t.admin.productTypeLargeFormat;
         if (a.lfContourCut) product = `${product} · ${lfContourCutLabel(a.lfContourCut, t.admin.newOrderPage.lfContourCut)}`;
         if (a.lfCanvasEdge === "white") product = `${product} · ${t.canvasEdge.whiteBadge}`;
+        if (lfSheet && !a.lfExtras?.kit && isLfBannerMaterial(lfAdminPreviewMaterial(a, lfMaterialItems)?.name)) {
+          product = `${product} · ${lfFinishingRowText(a, { widthCm: lfSheet.w, heightCm: lfSheet.h }, t.bannerFinishing)}`;
+        }
         if (isBulkSlot(s)) cop = String(slotBulkCount(s));
       } else if (a?.productType === "business_card")
         product = t.admin.productTypeBusinessCard;
@@ -9815,9 +9849,9 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                           const autoLf = cutGroupSlot
                             ? cutGroupSlot.slotTotalPriceMdl
                             : dealerServerLf !== undefined
-                            ? dealerServerLf
+                            ? withRowLfExtrasMdl(a, dealerServerLf)
                             : familyGroupSlot
-                            ? familyGroupSlot.slotTotalPriceMdl
+                            ? withRowLfExtrasMdl(a, familyGroupSlot.slotTotalPriceMdl)
                             : lfComputedLineTotalMdl(
                                 a,
                                 lfById,
@@ -10499,6 +10533,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                               a.lfExtras,
                                             )
                                           : null;
+                                      const isBanner = isLfBannerMaterial(matForLayout.name);
                                       const activePresets = (matForLayout.sizePresets ?? []).filter(
                                         (p) => p.isActive,
                                       );
@@ -10550,6 +10585,12 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                                   ...(isLfCanvasMaterial(lfById.get(matId ?? "")?.name)
                                                     ? {}
                                                     : { lfCanvasEdge: null }),
+                                                  // Finishing belongs to the banner: another material forgets it.
+                                                  ...lfFinishingAfterMaterial(
+                                                    a,
+                                                    matForLayout.name,
+                                                    lfById.get(matId ?? "")?.name,
+                                                  ),
                                                 });
                                               }}
                                             />
@@ -10572,8 +10613,15 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                               onChange={(lfCanvasEdge) => updateSlot(s.id, { lfCanvasEdge })}
                                             />
                                           ) : null}
-                                          {hasLfLineExtras(a.lfExtras) ? (
-                                            // Finishing / roll-up set from the storefront: kept on save, priced on top.
+                                          {isBanner && !a.lfExtras?.kit ? (
+                                            <BannerFinishingField
+                                              row={a}
+                                              size={dimsOk ? { widthCm: wp, heightCm: hp } : null}
+                                              quantity={qCop ?? 1}
+                                              onChange={(next) => updateSlot(s.id, next)}
+                                            />
+                                          ) : hasLfLineExtras(a.lfExtras) ? (
+                                            // Roll-up set of a storefront line (or finishing on another material): kept on save.
                                             <p className="rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-medium text-amber-900">
                                               Отделка:{" "}
                                               {lfLineExtrasInputRu(
@@ -10905,7 +10953,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                                             >
                                                               {t.admin.newOrderPage.lfPooledShareNote(
                                                                 familyGroupSlot.groupSize,
-                                                                pooledStandaloneMdl,
+                                                                pooledStandaloneMdl + (lfTotals?.extrasMdl ?? 0),
                                                                 t.admin.currency,
                                                               )}
                                                             </span>
@@ -11118,7 +11166,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                                             >
                                                               {t.admin.newOrderPage.lfPooledShareNote(
                                                                 familyGroupSlot.groupSize,
-                                                                pooledStandaloneMdl,
+                                                                pooledStandaloneMdl + (lfTotals?.extrasMdl ?? 0),
                                                                 t.admin.currency,
                                                               )}
                                                             </span>

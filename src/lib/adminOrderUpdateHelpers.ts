@@ -327,7 +327,7 @@ export function buildAdminOrderUpdateLineInputs(
         pl.lfSizePresetId !== undefined
           ? pl.lfSizePresetId
           : (prevLf?.sizePresetSnapshot?.presetId ?? null),
-      // Finishing / roll-up set the wizard does not edit: kept from the line (`undefined` keeps, `null` clears).
+      // Banner finishing / roll-up set: `undefined` keeps the stored one, `null` clears it.
       lfFinishing: pl.lfFinishing !== undefined ? pl.lfFinishing : (prevLf?.finishing?.input ?? null),
       lfKit: pl.lfKit !== undefined ? pl.lfKit : (prevLf?.kit?.id ?? null),
       // «Резка по контуру»: the payload's option when sent (`null` clears), else the stored one.

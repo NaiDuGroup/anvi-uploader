@@ -69,6 +69,7 @@ export function patchPhotoChoice(prev: PhotoChoice, patch: PhotoChoicePatch): Ph
   const size: string = magnet ? nearestMagnetSize(wanted) : wanted;
   return {
     photo: { ...rest, ...fields, size, ...(magnet ? { magnet: true as const } : {}) },
-    ...(size !== wanted ? { resizedFrom: wanted } : {}),
+    // Always there: spread over a list entry it clears the old note.
+    resizedFrom: size !== wanted ? wanted : undefined,
   };
 }

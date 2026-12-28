@@ -27,6 +27,7 @@ import { lfFillersEn } from "./lfFillers/en";
 import { postcardPackEn } from "./postcardPack/en";
 import { postcardPackBoardEn } from "./postcardPackBoard/en";
 import { announcementsEn } from "./announcements/en";
+import { photoCropEn } from "./photoCrop/en";
 import { ProductPickerGroup } from "../productPickerGroup";
 
 export const en: TranslationDictionary = {
@@ -66,6 +67,7 @@ export const en: TranslationDictionary = {
     close: "Close",
     photo: (n, total) => `Photo ${n} of ${total}`,
   },
+  photoCrop: photoCropEn,
   upload: {
     title: "Print Upload",
     subtitle: "Upload your files and we'll handle the rest",
@@ -3215,6 +3217,30 @@ export const en: TranslationDictionary = {
   layoutIssue: layoutIssueEn,
   postcardPack: postcardPackEn,
   postcardPackBoard: postcardPackBoardEn,
+  bannerFinishing: {
+    eyelets: "Eyelets",
+    none: "No eyelets",
+    corners: "Corners (4)",
+    perimeter: "All around",
+    count: "Exact number",
+    spacing: "Max distance:",
+    cm: (n) => `${n} cm`,
+    countLabel: "Eyelets on one banner:",
+    required: "Choose: with or without eyelets",
+    countRequired: (max) => `Enter the number of eyelets: 1 to ${max}`,
+    pcs: (n) => `${n} pcs`,
+    pieces: (n) => `${n} banners`,
+    meters: (m) => `${m} m`,
+    perMeter: (mdl) => `${mdl} MDL per metre`,
+    hem: "Welded hem",
+    pockets: "Pockets",
+    edges: { top: "top", bottom: "bottom", left: "left", right: "right" },
+    total: (mdl) => `Finishing: ${mdl} MDL`,
+    textNone: "No eyelets",
+    textCorners: (n) => `Corner eyelets (${n} pcs)`,
+    textSpacing: (cm, n) => `Eyelets every ≤${cm} cm (${n} pcs)`,
+    textCount: (n) => `Eyelets: ${n} pcs`,
+  },
   canvasEdge: {
     label: "Canvas edge",
     mirror: "Mirror",

@@ -4,6 +4,7 @@ import { useEffect, useCallback, useRef } from "react";
 import { X, Download, Printer } from "lucide-react";
 import { FileMetaLine } from "@/components/FileMetaLine";
 import { ThermosLidHint } from "@/components/ThermosLidHint";
+import { PrintCleanButton } from "@/components/printClean/PrintCleanDialog";
 import { lockBodyScroll } from "@/hooks/useBodyScrollLock";
 import { claimEscape } from "@/lib/dialogStack";
 
@@ -33,10 +34,13 @@ export function FileLightbox({ fileId, fileName, onClose }: FileLightboxProps) {
   const previewUrl = `/api/preview/${fileId}`;
   const downloadUrl = `/api/download/${fileId}`;
   const pdfIframeRef = useRef<HTMLIFrameElement>(null);
+  /** The clean-copy window is open on top: Esc is for it. */
+  const cleanOpenRef = useRef(false);
 
   const handleKeyDown = useCallback(
     (e: KeyboardEvent) => {
       // Above everything: a window or a form under the file must not close by the same key.
+      if (cleanOpenRef.current) return;
       if (claimEscape(e)) onClose();
     },
     [onClose],
@@ -95,6 +99,14 @@ export function FileLightbox({ fileId, fileName, onClose }: FileLightboxProps) {
             <ThermosLidHint fileId={fileId} className="mt-1" />
           </div>
           <div className="flex items-center gap-2 flex-shrink-0">
+            <PrintCleanButton
+              fileId={fileId}
+              fileName={fileName}
+              tone="dark"
+              onOpenChange={(next) => {
+                cleanOpenRef.current = next;
+              }}
+            />
             {isPrintable(fileName) && (
               <button
                 onClick={handlePrint}

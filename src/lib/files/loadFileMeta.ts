@@ -36,7 +36,7 @@ const SELECT = {
  */
 export async function loadFileMeta(
   where: Prisma.FileWhereInput,
-  /** Staff only: marks the files printed on a thermos. */
+  /** Staff only: marks the files printed on a thermos and those of a UV line. */
   opts: { thermos?: boolean } = {},
 ): Promise<Record<string, FileMetaJson>> {
   const files = await prisma.file.findMany({ where, select: SELECT });
@@ -77,6 +77,7 @@ export async function loadFileMeta(
     if (!f.metaReadAt && !thermos) continue;
     meta[f.id] = {
       ...(thermos ? { thermos: true } : {}),
+      ...(opts.thermos === true && f.orderLine.uvLineData ? { uv: true } : {}),
       sizeBytes: f.sizeBytes,
       pixelWidth: f.pixelWidth,
       pixelHeight: f.pixelHeight,

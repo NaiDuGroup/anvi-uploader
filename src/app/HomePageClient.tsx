@@ -57,8 +57,14 @@ import { GUEST_MAX_COPIES, isValidOrderPhone } from "@/lib/guestOrderLimits";
 import { OrderConsentCheckbox } from "@/components/upload/OrderConsentCheckbox";
 import { orderConsentPayload, privacyPolicyUrl } from "@/lib/orderConsent";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
+import { PhotoCropStep } from "@/components/upload/PhotoCropStep";
+import { isPhotoFile, makeReadyPhoto, readPhoto } from "@/lib/photoCrop/browser";
+import { choiceKey, type PhotoDecision } from "@/lib/photoCrop/decision";
+import type { PhotoPx } from "@/lib/photoCrop/geometry";
+import { walkInCropDecision } from "@/lib/walkIn/photoCropFiles";
 
 interface FileEntry {
+  id: string;
   file: File;
   copies: number;
   color: "bw" | "color";
@@ -68,7 +74,18 @@ interface FileEntry {
   pageCount?: number;
   previewUrl?: string;
   linkUrl?: string;
+  /** A picture: being opened, its pixels, or null when the browser cannot open it. */
+  px?: PhotoPx | "reading" | null;
+  /** What is printed of it (`PhotoCropStep`). */
+  crop?: PhotoDecision;
 }
+
+type Step = 1 | "crop" | 2 | 3;
+
+const newFileId = (): string => Math.random().toString(36).slice(2, 10);
+
+/** The ready file of a framed photo could not be made: the photo's own file is never sent instead. */
+class PrepareError extends Error {}
 
 interface OrderResult {
   id: string;
@@ -112,7 +129,7 @@ function CopyQuickPresets({
 function StepIndicator({ current, labels }: { current: number; labels: string[] }) {
   return (
     <div className="mb-5">
-      <div className="grid grid-cols-3">
+      <div className={`grid ${labels.length === 4 ? "grid-cols-4" : "grid-cols-3"}`}>
         {labels.map((label, i) => {
           const stepNum = i + 1;
           const isActive = stepNum === current;
@@ -294,7 +311,7 @@ export default function HomePageClient({
   contactInfo?: OrderContactInfo;
 }) {
   const { t, locale } = useLanguageStore();
-  const [step, setStep] = useState(1);
+  const [step, setStep] = useState<Step>(1);
   const cardRef = useRef<HTMLDivElement>(null);
 
   // Navigating to /mug or /notebook can take 1–2 s on first paint
@@ -356,6 +373,9 @@ export default function HomePageClient({
   const [submitting, setSubmitting] = useState(false);
   /** Reason the last submit failed, shown above the submit button. */
   const [submitError, setSubmitError] = useState<"rateLimited" | "fileTooLarge" | "failed" | Exclude<OrderSendFailure, "rejected"> | null>(null);
+  const [prepareFailed, setPrepareFailed] = useState<string | null>(null);
+  /** «Next» was pressed while pictures were still being opened. */
+  const [triedNext, setTriedNext] = useState(false);
   const [uploadProgress, setUploadProgress] = useState({ current: 0, total: 0 });
   const [orderResult, setOrderResult] = useState<OrderResult | null>(null);
   const [copied, setCopied] = useState(false);
@@ -388,8 +408,11 @@ export default function HomePageClient({
             pageCount = doc.getPageCount();
           } catch { /* non-countable PDF */ }
         }
-        const previewUrl = await generatePreview(file);
+        // Pictures are opened one by one below: many at once can run a phone out of memory.
+        const photo = isPhotoFile(file);
+        const previewUrl = photo ? undefined : await generatePreview(file);
         return {
+          id: newFileId(),
           file,
           copies: 1,
           color: "bw" as const,
@@ -398,10 +421,17 @@ export default function HomePageClient({
           customHeight: "",
           pageCount,
           previewUrl,
+          ...(photo ? { px: "reading" as const } : {}),
         };
       }),
     );
     setFiles((prev) => [...prev, ...entries]);
+    for (const e of entries) {
+      if (e.px !== "reading") continue;
+      void readPhoto(e.file).then((facts) =>
+        setFiles((prev) => prev.map((f) => (f.id === e.id ? { ...f, px: facts?.px ?? null, previewUrl: facts?.preview } : f))),
+      );
+    }
   }, []);
 
   const addLink = useCallback(() => {
@@ -413,6 +443,7 @@ export default function HomePageClient({
     }
     setLinkError(false);
     const entry: FileEntry = {
+      id: newFileId(),
       file: new File([], url),
       copies: 1,
       color: "bw" as const,
@@ -487,8 +518,17 @@ export default function HomePageClient({
     }));
   };
 
+  const reading: boolean = files.some((f) => f.px === "reading");
+  const toCrop = getResolvedFiles().flatMap((f) => {
+    const decision = walkInCropDecision(f);
+    return decision ? [{ ...f, decision }] : [];
+  });
+
   const goToStep2 = () => {
-    if (files.length > 0) setStep(2);
+    if (files.length === 0) return;
+    setTriedNext(reading);
+    if (reading) return;
+    setStep(toCrop.some((f) => !f.decision.confirmed) ? "crop" : 2);
   };
 
   const goToStep3 = () => {
@@ -503,8 +543,13 @@ export default function HomePageClient({
 
   const handleSubmit = async () => {
     if (!gdprAccepted || files.length === 0) return;
+    if (toCrop.some((f) => !f.decision.confirmed)) {
+      setStep("crop");
+      return;
+    }
     setSubmitting(true);
     setSubmitError(null);
+    setPrepareFailed(null);
 
     try {
       // Anti-bot check (no-op unless TURNSTILE_PROTECT_UPLOADER=1).
@@ -513,7 +558,10 @@ export default function HomePageClient({
       const submitId = submitIds.for({
         phone,
         notes: notes.trim(),
-        files: resolvedFiles.map((f) => ({ file: f.linkUrl ?? f.file, copies: f.copies, color: f.color, paperType: f.paperType })),
+        files: resolvedFiles.map((f) => {
+          const d = walkInCropDecision(f);
+          return { file: f.linkUrl ?? f.file, copies: f.copies, color: f.color, paperType: f.paperType, ...(d ? { crop: choiceKey(d.paperType, d.choice) } : {}) };
+        }),
       });
       const total = resolvedFiles.length;
       setUploadProgress({ current: 0, total });
@@ -542,13 +590,24 @@ export default function HomePageClient({
           continue;
         }
 
+        // Made right before it is sent and let go after: many ready files at once are too much for a phone.
+        const decision = walkInCropDecision(entry);
+        const file: File = decision
+          ? await makeReadyPhoto(entry.file, decision.paperType, decision.choice).then(
+              (made) => made.file,
+              () => {
+                throw new PrepareError(entry.file.name);
+              },
+            )
+          : entry.file;
+
         const res = await fetch("/api/upload-url", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            fileName: entry.file.name,
-            contentType: entry.file.type || "application/octet-stream",
-            fileSize: entry.file.size,
+            fileName: file.name,
+            contentType: file.type || "application/octet-stream",
+            fileSize: file.size,
           }),
         });
         if (!res.ok) {
@@ -561,13 +620,13 @@ export default function HomePageClient({
         const uploadRes = await fetch(uploadUrl, {
           method: "PUT",
           // The server may sign a safer type than the browser reported.
-          headers: { "Content-Type": contentType || entry.file.type || "application/octet-stream" },
-          body: entry.file,
+          headers: { "Content-Type": contentType || file.type || "application/octet-stream" },
+          body: file,
         });
         if (!uploadRes.ok) throw new Error("Failed to upload file");
 
         fileData.push({
-          fileName: entry.file.name,
+          fileName: file.name,
           fileUrl: fileKey,
           copies: entry.copies,
           color: entry.color,
@@ -591,6 +650,10 @@ export default function HomePageClient({
       });
     } catch (err) {
       console.error("Submission error:", err);
+      if (err instanceof PrepareError) {
+        setPrepareFailed(err.message);
+        return;
+      }
       const message = err instanceof Error ? err.message : "";
       const sent = orderSendFailure(err);
       setSubmitError(
@@ -661,7 +724,7 @@ export default function HomePageClient({
     );
   }
 
-  const stepLabels = [t.upload.stepFiles, t.upload.stepDetails, t.upload.stepConfirm];
+  const stepLabels = [t.upload.stepFiles, ...(toCrop.length ? [t.photoCrop.step] : []), t.upload.stepDetails, t.upload.stepConfirm];
 
   return (
     <div className="min-h-dvh bg-gray-50 flex flex-col items-center justify-center gap-4 px-4 py-4">
@@ -677,7 +740,7 @@ export default function HomePageClient({
           <p className="text-sm text-gray-500 mb-3">{t.upload.subtitle}</p>
         )}
 
-        {step === 2 && <StepIndicator current={step} labels={stepLabels} />}
+        {(step === "crop" || step === 2) && <StepIndicator current={stepLabels.indexOf(step === 2 ? t.upload.stepDetails : t.photoCrop.step) + 1} labels={stepLabels} />}
 
         {/* Step 1: Files & Settings */}
         {step === 1 && (
@@ -887,6 +950,7 @@ export default function HomePageClient({
                               {(entry.file.size / 1024).toFixed(1)} KB
                               {entry.pageCount !== undefined && ` · ${entry.pageCount} p.`}
                             </p>
+                            {entry.px === null && <p className="text-xs leading-snug text-amber-700">{t.photoCrop.notOpened}</p>}
                           </>
                         )}
                       </div>
@@ -1158,6 +1222,12 @@ export default function HomePageClient({
               </p>
             </div>
 
+            {triedNext && reading && (
+              <p role="status" className="text-sm text-gray-600">
+                {t.photoCrop.reading}
+              </p>
+            )}
+
             <Button
               onClick={goToStep2}
               className="w-full"
@@ -1168,6 +1238,15 @@ export default function HomePageClient({
               {t.upload.next} <ChevronRight className="w-4 h-4" />
             </Button>
           </div>
+        )}
+
+        {step === "crop" && (
+          <PhotoCropStep
+            files={toCrop}
+            onChange={(changes) => setFiles((prev) => prev.map((f) => (changes.has(f.id) ? { ...f, crop: changes.get(f.id) } : f)))}
+            onBack={() => setStep(1)}
+            onConfirm={() => setStep(2)}
+          />
         )}
 
         {/* Step 2: Contact & Notes */}
@@ -1214,7 +1293,7 @@ export default function HomePageClient({
             </div>
 
             <div className="flex gap-3">
-              <Button variant="outline" onClick={() => setStep(1)} className="flex-1" size="lg">
+              <Button variant="outline" onClick={() => setStep(toCrop.length ? "crop" : 1)} className="flex-1" size="lg">
                 <ChevronLeft className="w-4 h-4" /> {t.upload.back}
               </Button>
               <Button onClick={goToStep3} className="flex-1" size="lg" data-testid="upload-step2-next">
@@ -1268,6 +1347,12 @@ export default function HomePageClient({
                   />
                 </div>
               </div>
+            )}
+
+            {prepareFailed && !submitting && (
+              <p role="alert" className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg p-3" data-testid="upload-prepare-error">
+                {t.photoCrop.prepareFailed(prepareFailed)}
+              </p>
             )}
 
             {submitError && !submitting && (

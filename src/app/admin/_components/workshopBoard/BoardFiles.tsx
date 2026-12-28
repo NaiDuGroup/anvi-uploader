@@ -4,6 +4,7 @@ import { createContext, useContext, useState } from "react";
 import { FileThumb } from "@/components/FileThumb";
 import { FileMetaLine } from "@/components/FileMetaLine";
 import { ThermosLidHint } from "@/components/ThermosLidHint";
+import { PrintCleanButton } from "@/components/printClean/PrintCleanDialog";
 import type { WorkshopBoardFile } from "@/lib/workshopBoard/types";
 import { printSideFromPaperType } from "@/lib/printSides";
 import { lineFileCopiesSummary } from "@/lib/workshopBoard/fileCopiesSummary";
@@ -86,6 +87,7 @@ export function FileThumbnailStrip({
             </p>
             {!isExternalUrl(f.fileUrl) && <FileMetaLine fileId={f.id} className="block truncate" />}
             <ThermosLidHint fileId={f.id} link={isExternalUrl(f.fileUrl)} thermos={thermos} className="mt-0.5" />
+            {!isExternalUrl(f.fileUrl) && <PrintCleanButton fileId={f.id} fileName={f.fileName} />}
           </li>
           );
         })}

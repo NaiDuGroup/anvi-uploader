@@ -730,6 +730,8 @@ export const cabinetOrderLineSchema = z.object({
   printHeightCm: z.number().optional(),
   quantity: z.number().int().min(1).max(SHARED_QUANTITY_MAX).optional(),
   lfSizePresetId: z.string().uuid().nullable().optional(),
+  /** Banner finishing (eyelets, hem, pockets), priced on the server; outdoor banner only (`assertLfFinishingOnBanner`). */
+  lfFinishing: lfFinishingInputSchema.nullable().optional(),
   /** «Край холста»: canvas only (ignored for other materials); absent = mirror. */
   canvasEdge: z.enum(LF_CANVAS_EDGES).optional(),
   sheetPaperId: z.string().uuid().optional(),

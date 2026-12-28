@@ -12,6 +12,7 @@ import type { LfFillersDictionary } from "./lfFillers/types";
 import type { PostcardPackDictionary } from "./postcardPack/types";
 import type { PostcardPackBoardDictionary } from "./postcardPackBoard/types";
 import type { AnnouncementsDictionary } from "./announcements/types";
+import type { PhotoCropDictionary } from "./photoCrop/types";
 import type { SublimationDictionary } from "./sublimation/types";
 import type { PrintMethodsDictionary } from "./printMethods/types";
 import type { ImportsDictionary } from "./imports/types";
@@ -95,6 +96,7 @@ export interface TranslationDictionary {
     close: string;
     photo: (n: number, total: number) => string;
   },
+  photoCrop: PhotoCropDictionary;
   upload: {
     title: string;
     subtitle: string;
@@ -3581,6 +3583,31 @@ export interface TranslationDictionary {
   postcardPack: PostcardPackDictionary;
   /** «Пакет файлов» of cards on the board, in order lists and the cabinet. */
   postcardPackBoard: PostcardPackBoardDictionary;
+  /** «Отделка баннера» of the order wizard (`BannerFinishingField`) and its texts (`LfFinishingWords`). */
+  bannerFinishing: {
+    eyelets: string;
+    none: string;
+    corners: string;
+    perimeter: string;
+    count: string;
+    spacing: string;
+    cm: (n: number) => string;
+    countLabel: string;
+    required: string;
+    countRequired: (max: number) => string;
+    pcs: (n: number) => string;
+    pieces: (n: number) => string;
+    meters: (m: string) => string;
+    perMeter: (mdl: number) => string;
+    hem: string;
+    pockets: string;
+    edges: Record<"top" | "bottom" | "left" | "right", string>;
+    total: (mdl: number) => string;
+    textNone: string;
+    textCorners: (count: number) => string;
+    textSpacing: (cm: number, count: number) => string;
+    textCount: (count: number) => string;
+  };
   /** «Край холста»: mirrored or white folded sides of a canvas print. */
   canvasEdge: {
     label: string;

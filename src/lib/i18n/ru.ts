@@ -27,6 +27,7 @@ import { lfFillersRu } from "./lfFillers/ru";
 import { postcardPackRu } from "./postcardPack/ru";
 import { postcardPackBoardRu } from "./postcardPackBoard/ru";
 import { announcementsRu } from "./announcements/ru";
+import { photoCropRu } from "./photoCrop/ru";
 import { ProductPickerGroup } from "../productPickerGroup";
 
 /** Centimetres with a decimal comma: 9.6 → "9,6". */
@@ -95,6 +96,7 @@ export const ru: TranslationDictionary = {
     close: "Закрыть",
     photo: (n, total) => `Фото ${n} из ${total}`,
   },
+  photoCrop: photoCropRu,
   upload: {
     title: "Загрузка на печать",
     subtitle: "Загрузите файлы, а мы позаботимся об остальном",
@@ -3453,6 +3455,30 @@ export const ru: TranslationDictionary = {
   layoutIssue: layoutIssueRu,
   postcardPack: postcardPackRu,
   postcardPackBoard: postcardPackBoardRu,
+  bannerFinishing: {
+    eyelets: "Люверсы",
+    none: "Без люверсов",
+    corners: "По углам (4)",
+    perimeter: "По периметру",
+    count: "Своё количество",
+    spacing: "Шаг, не больше:",
+    cm: (n) => `${n} см`,
+    countLabel: "Люверсов на одном баннере:",
+    required: "Выберите: с люверсами или без",
+    countRequired: (max) => `Укажите количество люверсов: от 1 до ${max}`,
+    pcs: (n) => `${n} шт.`,
+    pieces: (n) => `${n} изд.`,
+    meters: (m) => `${m} м`,
+    perMeter: (mdl) => `${mdl} MDL за метр`,
+    hem: "Проклейка края",
+    pockets: "Карманы",
+    edges: { top: "верх", bottom: "низ", left: "лево", right: "право" },
+    total: (mdl) => `Отделка: ${mdl} MDL`,
+    textNone: "Без люверсов",
+    textCorners: (n) => `Люверсы по углам (${n} шт.)`,
+    textSpacing: (cm, n) => `Люверсы, шаг ≤${cm} см (${n} шт.)`,
+    textCount: (n) => `Люверсы ${n} шт.`,
+  },
   canvasEdge: {
     label: "Край холста",
     mirror: "Зеркало",

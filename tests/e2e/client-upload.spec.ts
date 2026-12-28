@@ -14,6 +14,8 @@ test.describe("client upload flow", () => {
     // Hidden file input is OK for setInputFiles in Playwright.
     await page.getByTestId("upload-file-input").setInputFiles(fixturePng);
     await page.getByTestId("upload-step1-next").click();
+    // The square picture does not fit A4: what is printed is confirmed first.
+    await page.getByTestId("upload-crop-confirm").click();
 
     const phone = `+3737${Date.now().toString().slice(-8)}`;
     await page.getByTestId("upload-phone").fill(phone);

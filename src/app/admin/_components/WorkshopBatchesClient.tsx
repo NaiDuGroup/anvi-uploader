@@ -13,7 +13,8 @@
 import { useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { ArrowLeft, BookOpen, BookOpenText, Coffee, Layers, Mouse, Package, Pencil, Puzzle, Square, TreePine } from "lucide-react";
+import { ArrowLeft, BookOpen, BookOpenText, Coffee, Eraser, Layers, Mouse, Package, Pencil, Puzzle, Square, TreePine } from "lucide-react";
+import { printCleanDict } from "@/lib/i18n/printClean";
 import { exactSheetDict, puzzlesDict } from "@/lib/i18n/puzzles";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import { cn } from "@/lib/utils";
@@ -43,9 +44,14 @@ const BookletA5LayoutTool = dynamic(
   { ssr: false },
 );
 
-type Tab = "notebook" | "pen" | "freepack" | "mug" | "booklet" | "pillow" | "puzzle" | "xmas_ball" | "mouse_pad";
+const PrintCleanTool = dynamic(
+  () => import("./PrintCleanTool").then((m) => m.PrintCleanTool),
+  { ssr: false },
+);
 
-const TAB_ORDER: readonly Tab[] = ["notebook", "pen", "freepack", "mug", "booklet", "pillow", "puzzle", "xmas_ball", "mouse_pad"];
+type Tab = "notebook" | "pen" | "freepack" | "mug" | "booklet" | "pillow" | "puzzle" | "xmas_ball" | "mouse_pad" | "print_clean";
+
+const TAB_ORDER: readonly Tab[] = ["notebook", "pen", "freepack", "mug", "booklet", "pillow", "puzzle", "xmas_ball", "mouse_pad", "print_clean"];
 
 const TAB_ACCENT: Record<
   Tab,
@@ -90,6 +96,10 @@ const TAB_ACCENT: Record<
     icon: Mouse,
     active: "border-violet-500 bg-violet-50 text-violet-900",
   },
+  print_clean: {
+    icon: Eraser,
+    active: "border-fuchsia-500 bg-fuchsia-50 text-fuchsia-900",
+  },
 };
 
 export default function WorkshopBatchesClient() {
@@ -119,6 +129,7 @@ export default function WorkshopBatchesClient() {
     puzzle: puzzleText.historyTab,
     xmas_ball: ballText.historyTab,
     mouse_pad: padText.historyTab,
+    print_clean: printCleanDict(locale).toolTab,
   };
 
   return (
@@ -292,6 +303,16 @@ export default function WorkshopBatchesClient() {
       >
         <p className="mb-4 max-w-[70ch] text-sm text-gray-600">{padText.historyHint}</p>
         <WorkshopBatchHistoryList kind="mouse_pad" refreshKey={0} />
+      </section>
+
+      {/* Clean a transparent file from an e-mail: no history, nothing is stored */}
+      <section
+        role="tabpanel"
+        id="workshop-batches-panel-print_clean"
+        aria-labelledby="workshop-batches-tab-print_clean"
+        hidden={activeTab !== "print_clean"}
+      >
+        <PrintCleanTool />
       </section>
     </main>
   );
