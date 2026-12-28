@@ -19,7 +19,7 @@ import { stitchGrid } from "./textFx";
 import { syncTwins } from "./twins";
 
 const LANGS = ["ro", "ru", "en"] as const;
-const SIZES = [{ widthCm: 21, heightCm: 9.6, dpi: 300 }, { widthCm: 21, heightCm: 7, dpi: 300 }];
+const SIZES = [{ widthCm: 21, heightCm: 9.6, dpi: 300 }, { widthCm: 21, heightCm: 7, dpi: 300 }, { widthCm: 17, heightCm: 7, dpi: 300 }];
 const specs = studioSurfaces("mug", SIZES[0]);
 const make = (id: string, lang: (typeof LANGS)[number] = "ro", name = "", on = specs): StudioDoc =>
   fitDocTexts(instantiateStudioTemplate(studioTemplateById(id)!, "mug", on, lang, name ? { name } : {}, "#ffffff"), nodeMeasure, "all", on);
