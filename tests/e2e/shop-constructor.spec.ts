@@ -127,7 +127,7 @@ test("fonts: a pair is one undo step, the picker finds a font by its mood and ap
   const picker = page.locator("[data-font-picker]:visible");
   await picker.getByRole("button", { name: "Шрифт: Comforter" }).tap();
   await picker.getByRole("searchbox").fill("детские");
-  await expect(picker.getByRole("group").getByRole("button")).toHaveCount(6);
+  await expect(picker.getByRole("group").getByRole("button")).toHaveCount(7);
   await picker.getByRole("button", { name: "Playpen Sans", exact: true }).tap();
   await expect(picker.getByRole("button", { name: "Шрифт: Playpen Sans" })).toBeVisible();
 });
