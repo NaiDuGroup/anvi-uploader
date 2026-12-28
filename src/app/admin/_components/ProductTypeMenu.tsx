@@ -168,7 +168,7 @@ export function ProductTypeMenu({
       close();
       triggerRef.current?.focus();
     };
-    const typed: MenuGroup[] = buildProductPickerSections(
+    const typeGroups: MenuGroup[] = buildProductPickerSections(
       options.filter((o) => !serviceTypes.has(o)),
       t,
       query,
@@ -185,21 +185,29 @@ export function ProductTypeMenu({
         pick: done(() => onChange(item.config.dbProductType)),
       })),
     }));
-    const magnet = photoMagnetEntry && { title: t.photoMagnet.title, hint: t.photoMagnet.hint };
-    if (magnet && matches(magnet)) {
-      const entry: MenuEntry = {
+    // «Фотомагнит» right after «Печать на бумаге» (alone in its group when the search leaves only it).
+    const magnetEntries: MenuEntry[] = (photoMagnetEntry ? [photoMagnetEntry] : [])
+      .map((m) => ({
         id: "photo_magnet",
-        ...magnet,
+        title: t.photoMagnet.title,
+        hint: t.photoMagnet.hint,
         icon: Magnet,
-        selected: photoMagnetEntry.selected,
-        pick: done(() => photoMagnetEntry.onPick()),
-      };
-      const group: ProductPickerGroup = getProductTypeConfig("paper_print")!.pickerGroup;
-      const own = typed.find((g) => g.key === group);
-      const at = own ? own.entries.findIndex((e) => e.id === "type:paper_print") : -1;
-      if (own) own.entries.splice(at < 0 ? own.entries.length : at + 1, 0, entry);
-      else typed.unshift({ key: group, label: t.productPicker.groups[group], entries: [entry] });
-    }
+        selected: m.selected,
+        pick: done(() => m.onPick()),
+      }))
+      .filter(matches);
+    const paperGroup: ProductPickerGroup = getProductTypeConfig("paper_print")!.pickerGroup;
+    const typed: MenuGroup[] =
+      magnetEntries.length === 0
+        ? typeGroups
+        : typeGroups.some((g) => g.key === paperGroup)
+          ? typeGroups.map((g) => {
+              if (g.key !== paperGroup) return g;
+              const at = g.entries.findIndex((e) => e.id === "type:paper_print");
+              const cut = at < 0 ? g.entries.length : at + 1;
+              return { ...g, entries: [...g.entries.slice(0, cut), ...magnetEntries, ...g.entries.slice(cut)] };
+            })
+          : [{ key: paperGroup, label: t.productPicker.groups[paperGroup], entries: magnetEntries }, ...typeGroups];
     const giftSet: MenuEntry[] = (giftSetEntry ? [giftSetEntry] : [])
       .map((g) => ({
         id: "gift_set",
