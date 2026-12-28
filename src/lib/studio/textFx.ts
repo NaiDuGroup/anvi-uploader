@@ -120,7 +120,7 @@ export function paintCrosses(ctx: Ctx, cells: StitchGrid["cells"], cell: number,
 // ─── Letters with eyes and legs ───────────────────────────────────────────
 
 /** Height of the box of such a word (shares of the font size): eyes above, legs below, the up-and-down of the letters. */
-export const BUDDIES_TOP = 1.06;
+export const BUDDIES_TOP = 1.48;
 export const BUDDIES_BOTTOM = 0.44;
 export const BUDDIES_SIDE = 0.12;
 
@@ -128,6 +128,12 @@ export const BUDDIES_SIDE = 0.12;
 function markAbove(c: string): boolean {
   return /[\u0300-\u0315\u031a-\u0322]/.test(c.normalize("NFD"));
 }
+
+/** The letters are drawn this much taller than the font has them: a name as wide as its side is still a big one. */
+const TALL = 1.55;
+
+/** Open at the top between two stems: an eye on each stem, or they would close the letter (an M read as an H). */
+const TWO_STEMS = /[MNHUVWXYKИЙНЦШЩЧУХМЪЫЮК]/u;
 
 /** A word drawn with its left end at x and its (mean) baseline at y; `size` = font size, px. The font is set. */
 export function paintBuddies(ctx: Ctx, line: string, x: number, y: number, size: number, fx: Extract<NonNullable<StudioTextLayer["fx"]>, { k: "buddies" }>): void {
@@ -167,25 +173,32 @@ export function paintBuddies(ctx: Ctx, line: string, x: number, y: number, size:
       }
       ctx.stroke();
     }
-    ctx.lineWidth = 14 * k;
+    ctx.save();
+    ctx.scale(1, TALL);
+    ctx.lineWidth = 13 * k;
     ctx.strokeText(c, 0, 0);
     ctx.fillStyle = fill;
     ctx.fillText(c, 0, 0);
+    ctx.restore();
     if (!/[\p{P}\p{S}]/u.test(c)) {
-      const ey: number = (markAbove(c) ? -150 : -228) * k;
+      const mark: boolean = markAbove(c);
+      const stems: boolean = !mark && TWO_STEMS.test(c);
+      const ey: number = (mark ? -150 : stems ? -212 : -224) * TALL * k;
+      const ex: number = stems ? Math.max(27 * k, w / 2 - 42 * k) : 27 * k;
       for (const s of [-1, 1]) {
-        circle(s * 27 * k, ey, 28 * k);
+        circle(s * ex, ey, 28 * k);
         ctx.fillStyle = "#ffffff";
         ctx.fill();
         ctx.lineWidth = 7 * k;
         ctx.stroke();
-        circle((s * 27 + (odd ? -7 : 7)) * k, ey + 5 * k, 12 * k);
+        circle(s * ex + (odd ? -7 : 7) * k, ey + 5 * k, 12 * k);
         ctx.fillStyle = fx.ink;
         ctx.fill();
       }
+      const my: number = -88 * TALL * k;
       ctx.beginPath();
-      ctx.moveTo(-24 * k, -88 * k);
-      ctx.quadraticCurveTo(0, -54 * k, 24 * k, -88 * k);
+      ctx.moveTo(-24 * k, my);
+      ctx.quadraticCurveTo(0, my + 34 * k, 24 * k, my);
       ctx.closePath();
       ctx.fillStyle = fx.ink;
       ctx.fill();

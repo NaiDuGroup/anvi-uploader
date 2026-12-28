@@ -18,6 +18,7 @@ import {
   type StudioTextFx,
   type StudioTextLayer,
   isFlatFileKind,
+  isWrapArt,
 } from "./document";
 import { recolorForProduct } from "./adapt";
 import { INK_DARK, isNearWhite, readableInk } from "./contrast";
@@ -244,6 +245,8 @@ export type TplShape = {
   locked?: boolean;
   /** Box [x, y, w, h] in shares of the area, or a square. */
   box?: readonly [number, number, number, number];
+  /** Keeps its proportions on a print area of another shape (drawn mug templates, 2100 × 960). */
+  keep?: boolean;
   sq?: Sq;
   fill: string | null;
   stroke?: string;
@@ -265,6 +268,8 @@ export type TplShape = {
 export type TplPhoto = {
   k: "photo";
   box?: readonly [number, number, number, number];
+  /** Keeps its proportions on a print area of another shape (drawn mug templates, 2100 × 960). */
+  keep?: boolean;
   sq?: Sq;
   mask: StudioImageLayer["mask"];
   frame?: { color: string; mm: number };
@@ -919,6 +924,12 @@ export function fitsBody(tpl: StudioTemplate, bodyHex: string | null | undefined
   return !tpl.whiteOnly || !bodyHex || isNearWhite(bodyHex);
 }
 
+/** A design begun from a white-mug template: on a coloured body its full wrap would be printed over the colour. */
+export function designFitsBody(doc: StudioDoc, body: string | null | undefined): boolean {
+  const tpl: StudioTemplate | null = studioTemplateById(doc.templateId);
+  return (!tpl || fitsBody(tpl, body)) && (!body || isNearWhite(body) || !doc.surfaces.some((s) => s.layers.some((l) => isWrapArt(l, s))));
+}
+
 /** The occasions a product has templates for: no chip that opens an empty list. */
 export function studioOccasionsFor(kind: StudioKind, body?: string | null): StudioOccasion[] {
   const has = new Set<StudioOccasion>(studioTemplatesFor(kind, { body }).map((t) => t.occasion));
@@ -963,6 +974,16 @@ function relBox(b: readonly [number, number, number, number], W: number, H: numb
   return { x: b[0] * W, y: b[1] * H, w: b[2] * W, h: b[3] * H };
 }
 
+/** Width of the drawn mug templates' 21 × 9.6 cm field that fits into this print area (`scaleLayer` scales the same way). */
+const artWidth = (W: number, H: number): number => Math.min(W, (H * 210) / 96);
+
+/** The box round its own middle, in its own proportions on a print area of any shape. */
+function keptBox(b: readonly [number, number, number, number], W: number, H: number) {
+  const w: number = b[2] * artWidth(W, H);
+  const h: number = (b[3] * artWidth(W, H) * 96) / 210;
+  return { x: (b[0] + b[2] / 2) * W - w / 2, y: (b[1] + b[3] / 2) * H - h / 2, w, h };
+}
+
 function buildLayer(l: TplLayer, W: number, H: number, lang: ShopLang): StudioLayer {
   const m: number = Math.min(W, H);
   switch (l.k) {
@@ -972,7 +993,8 @@ function buildLayer(l: TplLayer, W: number, H: number, lang: ShopLang): StudioLa
       const lines: number = l.text[lang].split("\n").length;
       const lh: number = l.lh ?? 1.2;
       const h: number = l.h != null ? l.h * H : lines * sizeMm * lh + sizeMm * TEXT_PAD * 2;
-      const w: number = l.w * W;
+      // (A drawn mug template keeps its proportions on a mug of another shape, like the figures of its ground.)
+      const w: number = l.fit ? l.w * artWidth(W, H) : l.w * W;
       // The drawn mug templates give their outlines for a wrap 96 mm high.
       const drawn: number = l.fit ? m / 96 : 1;
       const t: StudioTextLayer = {
@@ -1004,14 +1026,14 @@ function buildLayer(l: TplLayer, W: number, H: number, lang: ShopLang): StudioLa
         ...(l.room ? { room: { w: l.room[0], h: l.room[1], cx: l.cx, cy: l.cy } } : {}),
         ...(l.needed ? { needed: true } : {}),
         ...(l.twin ? { twin: l.twin } : {}),
-        ...(l.fit ? { fitMm: l.fit * W } : {}),
+        ...(l.fit ? { fitMm: l.fit * artWidth(W, H) } : {}),
         ...(l.caps ? { caps: true } : {}),
         ...(l.fx ? { fx: l.fx.k === "extrude" ? { ...l.fx, mm: Math.max(0.1, l.fx.mm * drawn) } : l.fx } : {}),
       };
       return t;
     }
     case "shape": {
-      const b = l.sq ? sqBox(l.sq, W, H) : relBox(l.box!, W, H);
+      const b = l.sq ? sqBox(l.sq, W, H) : l.keep ? keptBox(l.box!, W, H) : relBox(l.box!, W, H);
       return {
         id: studioId(),
         kind: "shape",
@@ -1030,7 +1052,7 @@ function buildLayer(l: TplLayer, W: number, H: number, lang: ShopLang): StudioLa
       };
     }
     case "photo": {
-      const b = l.sq ? sqBox(l.sq, W, H) : relBox(l.box!, W, H);
+      const b = l.sq ? sqBox(l.sq, W, H) : l.keep ? keptBox(l.box!, W, H) : relBox(l.box!, W, H);
       return {
         id: studioId(),
         kind: "image",

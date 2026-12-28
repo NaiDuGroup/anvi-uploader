@@ -37,8 +37,8 @@ function both(make: (x: number) => TplLayer[]): TplLayer[] {
 }
 
 const ground = (art: string): TplShape => ({ k: "shape", shape: "art", art, box: [0, 0, 1, 1], fill: null, locked: true });
-const figure = (art: string, x: number, y: number, w: number, h: number): TplShape => ({ k: "shape", shape: "art", art, box: [(x - w / 2) / W, (y - h / 2) / H, w / W, h / H], fill: null });
-const photo = (x: number, y: number, w: number, h: number, mask: TplPhoto["mask"], sampleArt: string): TplPhoto => ({ k: "photo", box: [(x - w / 2) / W, (y - h / 2) / H, w / W, h / H], mask, sampleArt });
+const figure = (art: string, x: number, y: number, w: number, h: number): TplShape => ({ k: "shape", shape: "art", art, box: [(x - w / 2) / W, (y - h / 2) / H, w / W, h / H], keep: true, fill: null });
+const photo = (x: number, y: number, w: number, h: number, mask: TplPhoto["mask"], sampleArt: string): TplPhoto => ({ k: "photo", box: [(x - w / 2) / W, (y - h / 2) / H, w / W, h / H], keep: true, mask, sampleArt });
 const extrude = (color: string, units: number): StudioTextFx => ({ k: "extrude", color, mm: units / 10 });
 
 const name = (ro: string, ru: string, en: string): StudioLocalized => L(ro, ru, en);
@@ -153,7 +153,7 @@ export const MUG_ART_TEMPLATES: readonly StudioTemplate[] = [
   ]),
   mug("litere", "birthday", L("Litere cu ochi", "Буквы с глазами", "Letters with eyes"), "#e6f6ff", [
     ground("confetti-wrap"),
-    ...both((x) => [text(x, 480, 350, 740, "Titan One", BUDDY_COLORS[3], name("MATEI", "МАТВЕЙ", "OLIVER"), { mid: true, bind: "name", caps: true, h: ((BUDDIES_TOP + BUDDIES_BOTTOM) * 350) / H, fx: { k: "buddies", colors: [...BUDDY_COLORS], ink: "#22223b" } })]),
+    ...both((x) => [text(x, 480, 420, 800, "Titan One", BUDDY_COLORS[3], name("MATEI", "МАТВЕЙ", "OLIVER"), { mid: true, bind: "name", caps: true, h: ((BUDDIES_TOP + BUDDIES_BOTTOM) * 420) / H, fx: { k: "buddies", colors: [...BUDDY_COLORS], ink: "#22223b" } })]),
   ]),
   mug("iubire", "love", L("Mai mult ca pe cafea", "Больше, чем кофе", "More than coffee"), "#fff0f0", [
     ground("love-wrap"),

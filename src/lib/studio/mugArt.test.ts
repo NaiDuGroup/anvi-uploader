@@ -4,16 +4,16 @@ import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { beforeAll, describe, expect, it } from "vitest";
 import { FONT_OPTIONS } from "@/lib/editor/editorPalette";
 import { adaptStudioDoc } from "./adapt";
-import { artColorAt, STUDIO_ART_IDS, studioArt } from "./art";
+import { artColorAt, drawArt, STUDIO_ART_IDS, studioArt } from "./art";
 import { STUDIO_ART_FONTS } from "./artFonts";
 import { nodeMeasure, registerCardFonts, renderCardSide } from "./cardTestKit";
-import { duplicateLayer, fitDocToSurfaces, parseStudioDoc, removeLayer, studioTextLayerSchema, updateLayer, type StudioDoc, type StudioImageLayer, type StudioTextLayer } from "./document";
+import { duplicateLayer, fitDocToSurfaces, isWrapArt, parseStudioDoc, removeLayer, studioTextLayerSchema, updateLayer, type StudioDoc, type StudioImageLayer, type StudioTextLayer } from "./document";
 import { MUG_ART_TEMPLATES } from "./mugArtTemplates";
 import { mugOpeningU } from "./mugViews";
 import { fillStarterPhotos, personaliseSlots, removePhotoSpot, setSlotPhoto, setSlotText, switchTemplateKeepTyped, templatePhotoSlots } from "./personalise";
 import { evaluateStudioQuality } from "./quality";
 import { MUG_HANDLE_ZONE_MM, studioSurfaces, surfaceBase } from "./surfaces";
-import { instantiateStudioTemplate, studioOccasionsFor, studioTemplateById, studioTemplatesFor, templateKinds, type TplLayer } from "./templates";
+import { designFitsBody, instantiateStudioTemplate, studioOccasionsFor, studioTemplateById, studioTemplatesFor, templateKinds, type TplLayer } from "./templates";
 import { fitDocTexts, textInkBox } from "./textFit";
 import { stitchGrid } from "./textFx";
 import { syncTwins } from "./twins";
@@ -243,5 +243,65 @@ describe("text effects", () => {
     expect(artColorAt("love-wrap", 0.5, 0.5)).toBe("#fff0f0");
     expect(artColorAt("patience-wrap", 0.1, 0.1)).toBe("#ff5a36");
     expect(artColorAt("bow", 0.5, 0.5)).toBeNull();
+  });
+});
+
+describe("a mug of another colour or shape", () => {
+  const print = (widthCm: number, heightCm: number) => studioSurfaces("mug", { widthCm, heightCm, dpi: 300 });
+
+  it("a finished white-mug design does not fit a coloured body, with or without its template's name", () => {
+    for (const t of MUG_ART_TEMPLATES) {
+      const doc = instantiateStudioTemplate(t, "mug", print(21, 9.6), "ro", { name: "Ion" }, "#ffffff");
+      expect(designFitsBody(doc, "#ffffff"), t.id).toBe(true);
+      expect(designFitsBody(doc, "#c9a33a"), t.id).toBe(false);
+    }
+    const retro = instantiateStudioTemplate(studioTemplateById("mug-retro")!, "mug", print(21, 9.6), "ro", {}, "#ffffff");
+    expect(designFitsBody({ ...retro, templateId: null }, "#1c1c1c")).toBe(false);
+    const old = instantiateStudioTemplate(studioTemplateById("xmas-snow")!, "mug", print(21, 9.6), "ro", {}, "#1c1c1c");
+    expect(designFitsBody(old, "#1c1c1c")).toBe(true);
+  });
+
+  it("figures stay round on the 17 × 7 cm wrap: a spot drawn round comes out as wide as high", () => {
+    const [w, h] = [1700, 700];
+    const c = createCanvas(w, h);
+    const ctx = c.getContext("2d");
+    drawArt(ctx as unknown as CanvasRenderingContext2D, "flowers-wrap", w, h);
+    // The blue middle of the pink flower (r 45 units at 330 × 190).
+    const d = ctx.getImageData(0, 0, w, h).data;
+    const [cx, cy] = [Math.round((330 / 2100) * w), Math.round((190 / 960) * h)];
+    const blue = (x: number, y: number): boolean => d[(y * w + x) * 4]! < 60 && d[(y * w + x) * 4 + 2]! > 180;
+    let [across, up] = [0, 0];
+    for (let i = -80; i <= 80; i++) {
+      if (blue(cx + i, cy)) across++;
+      if (blue(cx, cy + i)) up++;
+    }
+    expect(across).toBeGreaterThan(50);
+    expect(Math.abs(across - up)).toBeLessThanOrEqual(2);
+  });
+
+  it("photo spots, drawn covers and figures keep their proportions there, as a design moved onto it does", () => {
+    for (const id of ["mug-revista", "mug-melodie", "mug-funda", "mug-bunica"]) {
+      const boxes = (d: StudioDoc) => d.surfaces[0]!.layers.filter((l) => l.kind === "image" || (l.kind === "shape" && l.shape === "art" && !isWrapArt(l, d.surfaces[0]!)));
+      const tpl = studioTemplateById(id)!;
+      const big = instantiateStudioTemplate(tpl, "mug", print(21, 9.6), "ro", {}, "#ffffff");
+      const small = instantiateStudioTemplate(tpl, "mug", print(17, 7), "ro", {}, "#ffffff");
+      const moved = fitDocToSurfaces(big, print(17, 7).map(surfaceBase));
+      expect(boxes(big).length).toBeGreaterThan(0);
+      boxes(small).forEach((l, i) => {
+        expect(l.w / l.h).toBeCloseTo(boxes(big)[i]!.w / boxes(big)[i]!.h, 5);
+        for (const k of ["x", "y", "w", "h"] as const) expect(boxes(moved)[i]![k]).toBeCloseTo(l[k], 5);
+      });
+    }
+  });
+
+  it("the letters with eyes fill their side with a name of five or six letters and stay inside with a long one", () => {
+    const specs = print(21, 9.6);
+    for (const [who, least] of [["MATEI", 65], ["Матвей", 70], ["Alexandrina", 70], ["Maximilian", 70]] as const) {
+      const doc = fitDocTexts(instantiateStudioTemplate(studioTemplateById("mug-litere")!, "mug", specs, "ro", { name: who }, "#ffffff"), nodeMeasure, "all", specs);
+      const l = doc.surfaces[0]!.layers.find((x) => x.kind === "text")!;
+      expect(l.w, who).toBeGreaterThan(least);
+      expect(l.x, who).toBeGreaterThanOrEqual(15);
+      expect(l.x + l.w, who).toBeLessThanOrEqual(105);
+    }
   });
 });

@@ -1,4 +1,4 @@
-import { circle, ellipse, place, rect, roundRect, seeded, type ArtPath, type ArtPlace, type StudioArt } from "./types";
+import { circle, ellipse, figures, place, rect, roundRect, seeded, type ArtPath, type ArtPlace, type StudioArt } from "./types";
 
 /**
  * Drawings of the mug templates (`mugArtTemplates.ts`), our own. The `*-wrap` ones go round the whole mug: 2100 × 960
@@ -7,13 +7,14 @@ import { circle, ellipse, place, rect, roundRect, seeded, type ArtPath, type Art
 const W = 2100;
 const H = 960;
 const SIDES = [560, 1540] as const;
+const FRONT = 1050;
 
 const flat = (color: string) => (): string => color;
 const wrap = (paths: () => readonly ArtPath[], under: (x: number, y: number) => string | null): StudioArt => ({ w: W, h: H, paths, under });
 const fill = (d: string, color: string, more: Partial<ArtPath> = {}): ArtPath => ({ d, fill: color, ...more });
 const line = (d: string, stroke: string, sw: number, more: Partial<ArtPath> = {}): ArtPath => ({ d, stroke, sw, ...more });
 const HEART = "M0 38C-62 -4 -46 -48 -20 -46C-8 -45 -2 -36 0 -28C2 -36 8 -45 20 -46C46 -48 62 -4 0 38Z";
-const heart = (x: number, y: number, s: number, color: string, rot = 0): ArtPath => fill(HEART, color, { at: [[x, y, s / 100, rot]] });
+const heart = (x: number, y: number, s: number, color: string, rot = 0): ArtPath => fill(HEART, color, { at: [[x, y, s / 100, rot]], keep: true });
 
 // ─── Retro waves ──────────────────────────────────────────────────────────
 
@@ -93,8 +94,8 @@ function pitch(): ArtPath[] {
   return [
     fill(rect(0, 0, W, H), "#0d7a3f"),
     fill(stripes, "#0f8a48"),
-    line(`M1050 -10V970${circle(1050, 480, 200)}M-10 170H250V790H-10M2110 170H1850V790H2110`, "#ffffff", 10, { opacity: 0.85 }),
-    fill(circle(1050, 480, 14), "#ffffff"),
+    line(`M1050 -10V970M-10 170H250V790H-10M2110 170H1850V790H2110`, "#ffffff", 10, { opacity: 0.85 }),
+    ...figures([line(circle(0, 0, 200), "#ffffff", 10, { opacity: 0.85 }), fill(circle(0, 0, 14), "#ffffff")], [FRONT, 480]),
   ];
 }
 
@@ -137,7 +138,7 @@ function cat(x: number, y: number, k: number, coat: string, mood: number): ArtPa
       : mood === 1
         ? [line("M-50 4q16 -16 32 0M18 4q16 -16 32 0", eye, 8)]
         : [line("M-54 -8h38M16 -8h38", eye, 8), fill(circle(-34, 4, 9) + circle(34, 4, 9), eye)];
-  return place(
+  return figures(
     [
       fill("M-82 78C-108 10 -94 -40 -86 -104C-62 -98 -44 -82 -32 -70Q0 -78 32 -70C44 -82 62 -98 86 -104C94 -40 108 10 82 78Q0 118 -82 78Z", coat),
       ...eyes,
@@ -205,16 +206,16 @@ export const PATIENCE_BANDS = [
 ] as const;
 
 const patience = (): ArtPath[] =>
-  PATIENCE_BANDS.flatMap(([band, ink], i) => [fill(rect(0, (i * H) / 5, W, i === 4 ? H / 5 : H / 5 + 2), band), fill(circle(1050, ((i + 0.5) * H) / 5, 13), ink)]);
+  PATIENCE_BANDS.flatMap(([band, ink], i) => [fill(rect(0, (i * H) / 5, W, i === 4 ? H / 5 : H / 5 + 2), band), ...figures([fill(circle(0, 0, 13), ink)], [FRONT, ((i + 0.5) * H) / 5])]);
 
 // ─── Cut-out flowers ──────────────────────────────────────────────────────
 
 function flower(x: number, y: number, r: number, petals: number, color: string, middle: string, rot = 0): ArtPath[] {
   const petal: string = ellipse(0, -r * 0.6, r * 0.36, r * 0.5);
-  return [...Array.from({ length: petals }, (_, i) => fill(petal, color, { at: [[x, y, 1, rot + (360 / petals) * i]] })), fill(circle(x, y, r * 0.3), middle)];
+  return figures([...Array.from({ length: petals }, (_, i) => fill(petal, color, { at: [[0, 0, 1, rot + (360 / petals) * i]] })), fill(circle(0, 0, r * 0.3), middle)], [x, y]);
 }
 const leaf = (x: number, y: number, k: number, color: string, rot: number): ArtPath =>
-  fill("M0 0C-70 -30 -80 -90 -50 -120C-30 -110 -20 -90 -18 -70C-36 -130 -20 -190 0 -230C20 -190 36 -130 18 -70C20 -90 30 -110 50 -120C80 -90 70 -30 0 0Z", color, { at: [[x, y, k, rot]] });
+  fill("M0 0C-70 -30 -80 -90 -50 -120C-30 -110 -20 -90 -18 -70C-36 -130 -20 -190 0 -230C20 -190 36 -130 18 -70C20 -90 30 -110 50 -120C80 -90 70 -30 0 0Z", color, { at: [[x, y, k, rot]], keep: true });
 
 const flowers = (): ArtPath[] => [
   fill(rect(0, 0, W, H), "#f7e3d4"),
@@ -241,10 +242,10 @@ const STAR = "M0 -34L9 -11L34 -10L14 5L21 29L0 15L-21 29L-14 5L-34 -10L-9 -11Z";
 const magazine = (): ArtPath[] => [
   fill(rect(0, 0, W, H), "#ffd9dd"),
   // (Half a millimetre inside the photo spot: no coloured hair round the photo.)
-  ...SIDES.map((x) => fill(rect(x - 295, 61, 590, 838), "#ff4f79")),
+  ...SIDES.flatMap((x) => figures([fill(rect(-295, -419, 590, 838), "#ff4f79")], [x, 480])),
   // The sun of the cover, cut by its edges.
-  ...SIDES.map((x) => fill(`M${x - 295} 412.1A330 330 0 0 1 ${x + 295} 412.1V707.9A330 330 0 0 1 ${x - 295} 707.9Z`, "#ffd23f")),
-  fill(STAR, "#ff4f79", { at: [[1050, 445, 1.15]] }),
+  ...SIDES.flatMap((x) => figures([fill("M-295 -67.9A330 330 0 0 1 295 -67.9V227.9A330 330 0 0 1 -295 227.9Z", "#ffd23f")], [x, 480])),
+  fill(STAR, "#ff4f79", { at: [[FRONT, 445, 1.15]], keep: true }),
 ];
 
 /** Over the photo of the cover: colour behind the title and the lines at the foot. */
@@ -275,10 +276,9 @@ function song(): ArtPath[] {
   const out: ArtPath[] = [{ d: rect(0, 0, W, H), fill: { from: [313, -388], to: [1787, 1348], stops: [[0, "#2a1a5e"], [0.55, "#7b2d8b"], [1, "#ff6b6b"]] } }];
   for (const x of SIDES) {
     // Where the photo goes: a cover without one.
-    out.push(fill(roundRect(x - 210, 95, 420, 420, 72), "#ffffff", { opacity: 0.16 }), heart(x, 310, 170, "#ffffff"));
-    out.push(fill(roundRect(x - 250, 705, 500, 10, 5), "#ffffff", { opacity: 0.33 }), fill(roundRect(x - 250, 705, 330, 10, 5), "#ffffff"), fill(circle(x + 80, 710, 17), "#ffffff"));
-    out.push(fill(`${circle(x, 820, 56)}M${x - 150} 795l-44 25l44 25zM${x - 203} 795h9v50h-9zM${x + 150} 795l44 25l-44 25zM${x + 194} 795h9v50h-9z`, "#ffffff"));
-    out.push(fill(`M${x - 15} 792v56l46 -28z`, "#7b2d8b"), heart(x + 292, 592, 52, "#ff4f79"));
+    out.push(...figures([fill(roundRect(-210, -210, 420, 420, 72), "#ffffff", { opacity: 0.16 })], [x, 305]), heart(x, 310, 170, "#ffffff"));
+    out.push(fill(roundRect(x - 250, 705, 500, 10, 5), "#ffffff", { opacity: 0.33 }), fill(roundRect(x - 250, 705, 330, 10, 5), "#ffffff"), ...figures([fill(circle(0, 0, 17), "#ffffff")], [x + 80, 710]));
+    out.push(...figures([fill(`${circle(0, 0, 56)}M-150 -25l-44 25l44 25zM-203 -25h9v50h-9zM150 -25l44 25l-44 25zM194 -25h9v50h-9z`, "#ffffff"), fill("M-15 -28v56l46 -28z", "#7b2d8b")], [x, 820]), heart(x + 292, 592, 52, "#ff4f79"));
   }
   let wave = "";
   for (let i = 0; i < 13; i++) {
@@ -309,9 +309,10 @@ function confetti(): ArtPath[] {
   const out: ArtPath[] = [fill(rect(0, 0, W, H), "#e6f6ff")];
   for (let i = 0; i < 64; i++) {
     const x: number = Math.round((i * 331 + r() * 90) % W);
-    const y: number = Math.round(i % 4 < 2 ? 30 + r() * 150 : 780 + r() * 150);
+    // Along the edges: the letters have the rest.
+    const y: number = Math.round(i % 4 < 2 ? 22 + r() * 80 : 862 + r() * 72);
     const c: string = BUDDY_COLORS[i % 6]!;
-    out.push(i % 2 ? fill(circle(x, y, 8 + r() * 10), c, { opacity: 0.55 }) : line(`M${x} ${y}q14 -20 28 0t28 0`, c, 8, { opacity: 0.55 }));
+    out.push(...figures([i % 2 ? fill(circle(0, 0, 8 + r() * 10), c, { opacity: 0.55 }) : line("M-28 0q14 -20 28 0t28 0", c, 8, { opacity: 0.55 })], [x, y]));
   }
   return out;
 }

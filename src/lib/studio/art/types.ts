@@ -15,6 +15,8 @@ export interface ArtPath {
   /** Dash and gap, units of the path. */
   dash?: readonly number[];
   opacity?: number;
+  /** Keeps its proportions round its (outermost) place when the drawing is stretched over a wrap of another shape. */
+  keep?: boolean;
   /** Moved, scaled and turned (degrees), outermost first; `flat`: height share of a thing seen at an angle. */
   at?: readonly ArtPlace[];
 }
@@ -41,6 +43,9 @@ export const roundRect = (x: number, y: number, w: number, h: number, r: number)
 
 /** The same drawing moved: every path gets one more place around it. */
 export const place = (paths: readonly ArtPath[], ...at: ArtPlace[]): ArtPath[] => paths.map((p) => ({ ...p, at: [...at, ...(p.at ?? [])] }));
+
+/** Figures of a ground: moved, and never stretched with it (`keep`). */
+export const figures = (paths: readonly ArtPath[], ...at: ArtPlace[]): ArtPath[] => place(paths, ...at).map((p) => ({ ...p, keep: true }));
 
 /** Repeatable «random» numbers 0…1: a drawing is the same every time. */
 export function seeded(seed: number): () => number {

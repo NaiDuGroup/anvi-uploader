@@ -41,13 +41,16 @@ export function drawArt(ctx: Ctx, id: string | undefined, w: number, h: number):
   ctx.beginPath();
   ctx.rect(0, 0, w, h);
   ctx.clip();
-  ctx.scale(w / art.w, h / art.h);
+  const [sx, sy]: [number, number] = [w / art.w, h / art.h];
+  ctx.scale(sx, sy);
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
   for (const p of pathsOf(id!, art)) {
     ctx.save();
-    for (const [x, y, s = 1, rot = 0, flat = 1] of p.at ?? []) {
+    for (const [i, [x, y, s = 1, rot = 0, flat = 1]] of (p.at ?? []).entries()) {
       ctx.translate(x, y);
+      // The ground fills the wrap, a figure on it stays round.
+      if (p.keep && i === 0) ctx.scale(Math.min(sx, sy) / sx, Math.min(sx, sy) / sy);
       if (rot) ctx.rotate((rot * Math.PI) / 180);
       if (s !== 1 || flat !== 1) ctx.scale(s, s * flat);
     }
