@@ -1,4 +1,4 @@
-import { PHOTO_EDGE_SHAPE, layerBounds } from "./document";
+import { PHOTO_EDGE_SHAPE, instead, layerBounds } from "./document";
 import type { SmartTextKey, StudioDoc, StudioImageLayer, StudioImageSrc, StudioKind, StudioLayer, StudioTextLayer } from "./document";
 import { applyStudioFields, carryOverTemplate, fieldsFromDoc, STUDIO_TEXT_FIELD_KEYS } from "./smartFields";
 import { looksLikeDate, textRole } from "./textRole";
@@ -9,6 +9,7 @@ import { puzzleIntoSafe, puzzleToSize } from "./pillowFormat";
 import type { PuzzleShape } from "@/lib/puzzle/puzzleShape";
 import type { ShopLang } from "@/lib/storefront/i18n";
 import { typedText } from "./typedText";
+import { twinIds, twinOf, withoutSecondTwins } from "./twins";
 import { INITIAL_MARK, plainSlotText } from "./thermosText";
 
 /**
@@ -53,9 +54,13 @@ const isPhoto = (l: StudioLayer): l is StudioImageLayer => l.kind === "image" &&
 
 export { looksLikeDate } from "./textRole";
 
+/** A small text of the template the short form does not ask for. */
+export const isLeftToEditor = (l: StudioLayer): boolean => l.kind === "text" && !l.hidden && l.extra === true && l.by !== "visitor";
+
 /** The slots of the first surface, photos first, texts top-down; one entry per bound field. */
 export function personaliseSlots(doc: StudioDoc): StudioSlot[] {
-  const layers: StudioLayer[] = doc.surfaces[0]?.layers ?? [];
+  // The two sides of a mug with the same words / photo are asked for once.
+  const layers: StudioLayer[] = withoutSecondTwins(doc.surfaces[0]?.layers ?? []);
   const out: StudioSlot[] = [];
   let pi = 0;
   for (const l of layers) {
@@ -68,9 +73,12 @@ export function personaliseSlots(doc: StudioDoc): StudioSlot[] {
       filled: l.src != null,
     });
   }
-  const texts: StudioTextLayer[] = layers
+  const all: StudioTextLayer[] = layers
     .filter((l): l is StudioTextLayer => l.kind === "text" && !l.hidden && l.name !== INITIAL_MARK)
     .sort((a, b) => a.y + a.h / 2 - (b.y + b.h / 2) || a.x - b.x);
+  // A design of many small texts (a receipt, a newspaper): the name first, the small ones in the full editor.
+  const many: boolean = all.some((l) => l.extra);
+  const texts: StudioTextLayer[] = many ? [...all.filter((l) => l.bind === "name"), ...all.filter((l) => l.bind !== "name" && !isLeftToEditor(l))] : all;
   const seen = new Set<string>();
   let ti = 0;
   for (const l of texts) {
@@ -98,8 +106,13 @@ export function templatePhotoSlots(tpl: StudioTemplate, kind: StudioKind): { pho
   const layout = templateLayout(tpl, kind) ?? [];
   let photos = 0;
   let logos = 0;
+  const pairs = new Set<string>();
   for (const l of layout) {
     if (l.k !== "photo") continue;
+    if (l.twin) {
+      if (pairs.has(l.twin)) continue;
+      pairs.add(l.twin);
+    }
     if (l.logo) logos++;
     else photos++;
   }
@@ -152,8 +165,12 @@ export function fillStarterPhotos(doc: StudioDoc, photos: readonly StudioImageSr
   if (!s0) return doc;
   const plain: boolean = s0.layers.some((l) => isPhoto(l) && l.bind !== "logo");
   let i = 0;
+  /** What the first spot of a pair got: the other side shows the same. */
+  const paired = new Map<string, StudioImageSrc>();
   const layers: StudioLayer[] = s0.layers.map((l) => {
+    if (isPhoto(l) && !l.src && l.twin && paired.has(l.twin)) return { ...l, src: paired.get(l.twin)!, crop: { zoom: 1, ox: 0, oy: 0 } };
     if (!isPhoto(l) || l.src || i >= photos.length) return l;
+    if (l.twin) paired.set(l.twin, photos[i]!);
     if (l.bind === "logo") {
       if (plain || opts.hasLogo) return l;
       const { bind: _bind, name: _name, ...rest } = l;
@@ -181,12 +198,13 @@ export function setSlotText(doc: StudioDoc, layerId: string, text: string): Stud
   const target: StudioLayer | undefined = doc.surfaces.flatMap((s) => s.layers).find((l) => l.id === layerId);
   if (!target || target.kind !== "text") return doc;
   const bind = target.bind;
+  const { twin } = target;
   const v: string = text.slice(0, 400);
   return {
     ...doc,
     surfaces: doc.surfaces.map((s) => ({
       ...s,
-      layers: s.layers.map((l) => (l.kind === "text" && (l.id === layerId || (bind && l.bind === bind)) ? typedText(l, v) : l)),
+      layers: s.layers.map((l) => (l.kind === "text" && (l.id === layerId || (bind && l.bind === bind) || (twin && l.twin === twin)) ? typedText(l, v) : l)),
     })),
   };
 }
@@ -195,22 +213,27 @@ export function setSlotText(doc: StudioDoc, layerId: string, text: string): Stud
 export function setSlotPhoto(doc: StudioDoc, layerId: string, patch: Partial<Pick<StudioImageLayer, "src" | "crop" | "fit">>): StudioDoc {
   return {
     ...doc,
-    surfaces: doc.surfaces.map((s) => ({
-      ...s,
-      layers: s.layers.map((l) => (l.kind === "image" && l.id === layerId ? { ...l, ...patch } : l)),
-    })),
+    surfaces: doc.surfaces.map((s) => {
+      const ids: Set<string> = twinIds(s.layers, layerId);
+      return { ...s, layers: s.layers.map((l) => (l.kind === "image" && ids.has(l.id) ? { ...l, ...patch } : l)) };
+    }),
   };
 }
 
 /** «Без этого фото»: the spot stays empty in print, with the card it would lie on. */
 export function removePhotoSpot(doc: StudioDoc, layerId: string): StudioDoc {
+  const pair: string[] = doc.surfaces.flatMap((s) => (s.layers.some((l) => l.id === layerId) ? [...twinIds(s.layers, layerId)] : []));
+  return pair.reduce(removeOneSpot, doc);
+}
+
+function removeOneSpot(doc: StudioDoc, layerId: string): StudioDoc {
   return {
     ...doc,
     surfaces: doc.surfaces.map((s) => {
       const at: number = s.layers.findIndex((l) => l.id === layerId);
       if (at < 0) return s;
       const edge: boolean = s.layers[at - 1]?.kind === "shape" && s.layers[at - 1]!.name === PHOTO_EDGE_SHAPE;
-      return { ...s, layers: s.layers.filter((_, i) => i !== at && !(edge && i === at - 1)) };
+      return { ...s, layers: s.layers.flatMap((l, i) => (i === at ? instead(l) : edge && i === at - 1 ? [] : [l])) };
     }),
   };
 }
@@ -397,7 +420,7 @@ function nameIntoSample(doc: StudioDoc, tpl: StudioDoc, name: string | undefined
   const ids = new Set<string>(tpl.surfaces[0]?.layers.map((l) => l.id) ?? []);
   const sample = texts.find((l) => ids.has(l.id) && !l.bind && l.placeholder === true && l.name !== INITIAL_MARK && textRole(l.text) === "name" && /\p{L}{2}/u.test(l.text));
   if (!sample) return doc;
-  return { ...doc, surfaces: [{ ...s, layers: s.layers.map((l) => (l.id === sample.id ? typedText(sample, n) : l)) }, ...doc.surfaces.slice(1)] };
+  return { ...doc, surfaces: [{ ...s, layers: s.layers.map((l) => (l.kind === "text" && (l.id === sample.id || (sample.twin && twinOf(l) === sample.twin)) ? typedText(l, n) : l)) }, ...doc.surfaces.slice(1)] };
 }
 
 const photoKey = (p: StudioImageSrc): string => p.localId ?? p.key ?? "";

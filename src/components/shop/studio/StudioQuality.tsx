@@ -12,7 +12,7 @@ import {
 } from "@/lib/studio/quality";
 import { isPhotoLayoutId, layoutOwnLayers } from "@/lib/studio/walkInPrint";
 import { studioLogoSampler } from "@/lib/studio/logoSampler";
-import { artCovers } from "@/lib/studio/art";
+import { artCovers } from "@/lib/studio/graphicDraw";
 import { studioPhotoSampler } from "@/lib/studio/photoSampler";
 import type { StudioEditorApi } from "./StudioApp";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";

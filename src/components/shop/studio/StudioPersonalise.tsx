@@ -13,7 +13,7 @@ import { studioQuoteLine } from "@/lib/studio/productLine";
 import { initSlotDraft, syncSlotDraft, typeSlotDraft } from "@/lib/studio/slotDraft";
 import { mugTurnCenters } from "@/lib/studio/productMockup";
 import { mugPhotoAdded, mugPhotoFills } from "@/lib/studio/mugViews";
-import { isTemplateWords, personaliseSlots, removePhotoSpot, setSlotPhoto, setSlotText, type StudioSlot } from "@/lib/studio/personalise";
+import { isLeftToEditor, isTemplateWords, personaliseSlots, removePhotoSpot, setSlotPhoto, setSlotText, type StudioSlot } from "@/lib/studio/personalise";
 import { drawLayerLocal, type StudioRenderAssets } from "@/lib/studio/render";
 import { thermosTwinTemplateId } from "@/lib/studio/tallTemplates";
 import { instantiateStudioTemplate, studioTemplateById } from "@/lib/studio/templates";
@@ -137,7 +137,7 @@ export function StudioPersonalise({
     if (pillow && it.surfaceId) {
       const there: boolean = it.surfaceId === api.spec.id;
       api.setSurface(it.surfaceId);
-      if (!there || it.code === "photoEmpty" || it.code === "textPlaceholder") return;
+      if (!there || it.code === "photoEmpty" || it.code === "textPlaceholder" || it.code === "nameEmpty") return;
     }
     onEdit(it.layerId ?? null);
   };
@@ -297,7 +297,7 @@ export function StudioPersonalise({
             className={`flex min-h-12 flex-col items-center justify-center rounded-xl border-[1.5px] border-(--line2) px-4 py-1.5 font-bold ${"mb-4 w-full"}`}
           >
             <span>{ts("editMore")}</span>
-            <span className="text-xs font-semibold text-(--muted)">{ts("editMoreSub")}</span>
+            <span className="text-xs font-semibold text-(--muted)">{ts(layers?.some(isLeftToEditor) ? "editMoreTexts" : "editMoreSub")}</span>
           </button>
         </div>
       </div>

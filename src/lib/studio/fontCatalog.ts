@@ -58,10 +58,14 @@ export const STUDIO_ONLY_FONTS: readonly StudioFont[] = [
   { id: "gabriela", label: "Gabriela", family: "Gabriela", cssVar: "var(--font-studio-gabriela)", fallback: "serif", mood: "elegant" },
   { id: "yesevaOne", label: "Yeseva One", family: "Yeseva One", cssVar: "var(--font-studio-yeseva-one)", fallback: "serif", mood: "elegant" },
   { id: "poiretOne", label: "Poiret One", family: "Poiret One", cssVar: "var(--font-studio-poiret-one)", fallback: "sans-serif", mood: "elegant" },
+  { id: "dmSerifDisplay", label: "DM Serif Display", family: "DM Serif Display", cssVar: "var(--font-studio-dm-serif-display)", fallback: "serif", mood: "elegant", latinOnly: true },
+  { id: "bodoniModa", label: "Bodoni Moda", family: "Bodoni Moda", cssVar: "var(--font-studio-bodoni-moda)", fallback: "serif", mood: "elegant", latinOnly: true },
   { id: "comforter", label: "Comforter", family: "Comforter", cssVar: "var(--font-studio-comforter)", fallback: "cursive", mood: "festive" },
   { id: "comforterBrush", label: "Comforter Brush", family: "Comforter Brush", cssVar: "var(--font-studio-comforter-brush)", fallback: "cursive", mood: "festive" },
   { id: "pattaya", label: "Pattaya", family: "Pattaya", cssVar: "var(--font-studio-pattaya)", fallback: "cursive", mood: "festive" },
   { id: "allura", label: "Allura", family: "Allura", cssVar: "var(--font-studio-allura)", fallback: "cursive", mood: "festive", latinOnly: true },
+  { id: "pinyonScript", label: "Pinyon Script", family: "Pinyon Script", cssVar: "var(--font-studio-pinyon-script)", fallback: "cursive", mood: "festive", latinOnly: true },
+  { id: "shrikhand", label: "Shrikhand", family: "Shrikhand", cssVar: "var(--font-studio-shrikhand)", fallback: "cursive", mood: "festive", latinOnly: true },
   { id: "badScript", label: "Bad Script", family: "Bad Script", cssVar: "var(--font-studio-bad-script)", fallback: "cursive", mood: "hand" },
   { id: "amaticSc", label: "Amatic SC", family: "Amatic SC", cssVar: "var(--font-studio-amatic-sc)", fallback: "cursive", mood: "hand" },
   { id: "shantellSans", label: "Shantell Sans", family: "Shantell Sans", cssVar: "var(--font-studio-shantell-sans)", fallback: "cursive", mood: "hand" },
@@ -69,6 +73,7 @@ export const STUDIO_ONLY_FONTS: readonly StudioFont[] = [
   { id: "balsamiqSans", label: "Balsamiq Sans", family: "Balsamiq Sans", cssVar: "var(--font-studio-balsamiq-sans)", fallback: "cursive", mood: "kids" },
   { id: "playpenSans", label: "Playpen Sans", family: "Playpen Sans", cssVar: "var(--font-studio-playpen-sans)", fallback: "cursive", mood: "kids" },
   { id: "rubikBubbles", label: "Rubik Bubbles", family: "Rubik Bubbles", cssVar: "var(--font-studio-rubik-bubbles)", fallback: "sans-serif", mood: "kids" },
+  { id: "titanOne", label: "Titan One", family: "Titan One", cssVar: "var(--font-studio-titan-one)", fallback: "sans-serif", mood: "kids", latinOnly: true },
   { id: "unbounded", label: "Unbounded", family: "Unbounded", cssVar: "var(--font-studio-unbounded)", fallback: "sans-serif", mood: "poster" },
   { id: "bebasNeue", label: "Bebas Neue", family: "Bebas Neue", cssVar: "var(--font-studio-bebas-neue)", fallback: "sans-serif", mood: "poster", latinOnly: true },
   { id: "rubikMonoOne", label: "Rubik Mono One", family: "Rubik Mono One", cssVar: "var(--font-studio-rubik-mono-one)", fallback: "sans-serif", mood: "poster" },
@@ -76,6 +81,8 @@ export const STUDIO_ONLY_FONTS: readonly StudioFont[] = [
   { id: "tektur", label: "Tektur", family: "Tektur", cssVar: "var(--font-studio-tektur)", fallback: "sans-serif", mood: "poster" },
   { id: "seymourOne", label: "Seymour One", family: "Seymour One", cssVar: "var(--font-studio-seymour-one)", fallback: "sans-serif", mood: "poster" },
   { id: "rubikWetPaint", label: "Rubik Wet Paint", family: "Rubik Wet Paint", cssVar: "var(--font-studio-rubik-wet-paint)", fallback: "sans-serif", mood: "poster" },
+  { id: "rubikBlack", label: "Rubik Black", family: "Rubik Black", cssVar: "var(--font-studio-rubik-black)", fallback: "sans-serif", mood: "poster" },
+  { id: "graduate", label: "Graduate", family: "Graduate", cssVar: "var(--font-studio-graduate)", fallback: "serif", mood: "poster", latinOnly: true },
 ];
 
 export const STUDIO_FONTS: readonly StudioFont[] = [

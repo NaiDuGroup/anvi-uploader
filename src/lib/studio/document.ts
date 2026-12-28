@@ -90,6 +90,21 @@ const layerBase = {
   name: z.string().max(80).optional(),
 };
 
+/** Drawn effects of a text (`textFx.ts`). */
+export const studioTextFxSchema = z.discriminatedUnion("k", [
+  /** A solid side down and to the right. */
+  z.object({ k: z.literal("extrude"), color: hex, mm: num(0.001, 10) }),
+  /** Cross-stitch: the letters on a grid of small crosses. */
+  z.object({ k: z.literal("stitch") }),
+  /** Cartoon letters with eyes and legs, in turn in these colours. */
+  z.object({ k: z.literal("buddies"), colors: z.array(hex).min(1).max(8), ink: hex }),
+  /** Lines that begin with «1.»: the number in this colour, the words beside it in a column. */
+  z.object({ k: z.literal("list"), color: hex }),
+  /** A receipt: «words = amount», the words at the left edge of the place, the amount at its right one, the sign not drawn. */
+  z.object({ k: z.literal("columns") }),
+]);
+export type StudioTextFx = z.infer<typeof studioTextFxSchema>;
+
 export const studioTextLayerSchema = z.object({
   ...layerBase,
   kind: z.literal("text"),
@@ -104,7 +119,7 @@ export const studioTextLayerSchema = z.object({
   letterSpacingEm: num(-0.2, 1).optional(),
   /** Arc bend in degrees of the circle the baseline follows: 0 straight, + arches up (∩), − down (∪). */
   arcDeg: num(-330, 330).optional(),
-  stroke: z.object({ color: hex, widthMm: num(0.05, 5) }).optional(),
+  stroke: z.object({ color: hex, widthMm: num(0.001, 5) }).optional(),
   shadow: z.object({ color: hex, blurMm: num(0, 10), dxMm: num(-20, 20), dyMm: num(-20, 20) }).optional(),
   /** Smart field this text shows («Datele mele»). */
   bind: z.enum(SMART_FIELD_KEYS).optional(),
@@ -135,6 +150,15 @@ export const studioTextLayerSchema = z.object({
   half: z.string().max(80).optional(),
   /** Upright thermos texts and captions with a `room`: what the customer typed, when the Studio broke it into lines or wrote it in capitals (`plainSlotText`). */
   typed: z.string().max(STUDIO_LIMITS.text).optional(),
+  /** Same words on the other side of the mug: texts with one key change together (`twins.ts`). */
+  twin: z.string().min(1).max(40).optional(),
+  /** Widest box it may have (mm): a longer text takes a smaller size, a shorter one its own size again (`fitToPlace`). */
+  fitMm: sizeMm.optional(),
+  /** Drawn in capitals, kept as typed. */
+  caps: z.boolean().optional(),
+  fx: studioTextFxSchema.optional(),
+  /** A small text of its template: the short form leaves it to the full editor until the customer wrote it. */
+  extra: z.boolean().optional(),
 });
 
 export const studioImageSrcSchema = z.object({
@@ -163,6 +187,10 @@ export const studioImageLayerSchema = z.object({
   slot: z.object({ x: mm, y: mm, w: sizeMm, h: sizeMm }).optional(),
   frame: z.object({ color: hex, widthMm: num(0.1, 20) }).optional(),
   bind: z.literal("logo").optional(),
+  /** Same photo on the other side of the mug (`twins.ts`). */
+  twin: z.string().min(1).max(40).optional(),
+  /** Drawing (`art/`) the gallery shows in the empty spot; never in the editor or the print. */
+  sampleArt: z.string().max(60).optional(),
 });
 
 /** Shapes; the `icon*` ones are the small contact pictograms of business-card templates. */
@@ -188,12 +216,15 @@ export const STUDIO_SHAPES = [
   "iconMail",
   "iconWeb",
   "iconPin",
+  /** A drawing of the library (`art/`), its colours its own: named by `art`. */
+  "art",
 ] as const;
 
 export const studioShapeLayerSchema = z.object({
   ...layerBase,
   kind: z.literal("shape"),
   shape: z.enum(STUDIO_SHAPES),
+  art: z.string().max(60).optional(),
   fill: hex.nullable(),
   stroke: hex.nullable().optional(),
   strokeMm: num(0, 20).optional(),
@@ -221,7 +252,7 @@ export const studioQrLayerSchema = z.object({
   bind: z.literal("vcard").optional(),
 });
 
-/** A library graphic (`graphics/`): the drawing itself travels with the design (`art.ts`). */
+/** A library graphic (`graphics/`): the drawing itself travels with the design (`graphicDraw.ts`). */
 export const studioArtLayerSchema = z.object({
   ...layerBase,
   kind: z.literal("art"),
@@ -445,7 +476,20 @@ export function addLayer(doc: StudioDoc, surfaceId: string, layer: StudioLayer):
 }
 
 export function removeLayer(doc: StudioDoc, layerId: string): StudioDoc {
-  return { ...doc, surfaces: doc.surfaces.map((s) => ({ ...s, layers: s.layers.filter((l) => l.id !== layerId) })) };
+  return { ...doc, surfaces: doc.surfaces.map((s) => ({ ...s, layers: s.layers.flatMap((l) => (l.id === layerId ? instead(l) : [l])) })) };
+}
+
+/** Photo spots whose place is bare without a photo: taken away, the template's own drawing stands there (and goes when removed in its turn). */
+const DRAWN_INSTEAD: ReadonlySet<string> = new Set(["magazine-cat"]);
+
+/** What stays where a layer is taken away: nothing, or the drawing of a cover without its star. */
+export function instead(l: StudioLayer): StudioLayer[] {
+  return l.kind === "image" && l.sampleArt && DRAWN_INSTEAD.has(l.sampleArt) ? [sampleDrawing(l, l.sampleArt)] : [];
+}
+
+/** The template's own drawing in the place of a photo. */
+export function sampleDrawing(l: StudioImageLayer, art: string): StudioShapeLayer {
+  return { id: l.id, kind: "shape", shape: "art", art, x: l.x, y: l.y, w: l.w, h: l.h, rotation: l.rotation, fill: null };
 }
 
 /** Move a layer up (+1, towards the front) or down (−1); `"top"` / `"bottom"` jump to the end. */
@@ -470,7 +514,8 @@ export function duplicateLayer(doc: StudioDoc, layerId: string, offsetMm = 3): S
     const i: number = s.layers.findIndex((l) => l.id === layerId);
     if (i < 0) continue;
     const src = s.layers[i]!;
-    const copy = { ...src, id: studioId(), x: src.x + offsetMm, y: src.y + offsetMm, locked: false } as StudioLayer;
+    // A copy is on its own: it no longer follows the other side of the mug.
+    const copy = { ...src, id: studioId(), x: src.x + offsetMm, y: src.y + offsetMm, locked: false, ...("twin" in src ? { twin: undefined } : {}) } as StudioLayer;
     return mapSurface(doc, s.id, (sf) => {
       const layers = [...sf.layers];
       layers.splice(i + 1, 0, copy);
@@ -517,6 +562,19 @@ export function copyLayers(layers: readonly StudioLayer[]): StudioLayer[] {
   return layers.map((l) => ({ ...l, id: ids.get(l.id)!, ...(l.kind === "text" && l.half ? { half: ids.get(l.half) ?? l.half } : {}) }) as StudioLayer);
 }
 
+/** A drawing over the whole print area: the design's ground, not an element on it. */
+export function isWrapArt(l: StudioLayer, s: Pick<StudioSurface, "widthMm" | "heightMm">): l is StudioShapeLayer {
+  return l.kind === "shape" && l.shape === "art" && l.w >= s.widthMm * 0.9 && l.h >= s.heightMm * 0.9;
+}
+
+/** The place and effect of a text drawn `k` times larger. */
+export function scaledPlace(l: StudioTextLayer, k: number): Partial<StudioTextLayer> {
+  return {
+    ...(l.fitMm != null ? { fitMm: l.fitMm * k, ...(l.autoSize ? { autoSize: { ...l.autoSize, base: Math.max(2, l.autoSize.base * k), shown: Math.max(2, l.autoSize.shown * k) } } : {}) } : {}),
+    ...(l.fx?.k === "extrude" ? { fx: { ...l.fx, mm: Math.max(0.1, l.fx.mm * k) } } : {}),
+  };
+}
+
 /**
  * A layer moved onto another surface size: positions follow the area
  * proportionally, sizes scale uniformly (by the smaller ratio) so text and
@@ -526,6 +584,8 @@ export function scaleLayer(l: StudioLayer, from: Pick<StudioSurface, "widthMm" |
   const sx: number = to.widthMm / from.widthMm;
   const sy: number = to.heightMm / from.heightMm;
   if (Math.abs(sx - 1) < 1e-9 && Math.abs(sy - 1) < 1e-9) return l;
+  // A drawing round the whole mug covers the new wrap too.
+  if (isWrapArt(l, from)) return { ...l, x: l.x * sx, y: l.y * sy, w: l.w * sx, h: l.h * sy };
   const k: number = Math.min(sx, sy);
   const cx: number = (l.x + l.w / 2) * sx;
   const cy: number = (l.y + l.h / 2) * sy;
@@ -538,6 +598,7 @@ export function scaleLayer(l: StudioLayer, from: Pick<StudioSurface, "widthMm" |
       kind: "text",
       sizePt: Math.max(2, l.sizePt * k),
       ...(l.stroke ? { stroke: { ...l.stroke, widthMm: Math.max(0.05, l.stroke.widthMm * k) } } : {}),
+      ...scaledPlace(l, k),
     } as StudioTextLayer;
   }
   return base as StudioLayer;

@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { FONT_OPTIONS } from "@/lib/editor/editorPalette";
 import { STUDIO_FONTS, STUDIO_FONT_MOODS, STUDIO_FONT_PAIRS, STUDIO_ONLY_FONTS, pickStudioFonts, studioFontByFamily } from "./fontCatalog";
+import { STUDIO_PARTNER_FONTS, cyrillicPartner } from "./artFonts";
 import type { StudioTextLayer } from "./document";
 import { newTextPair } from "./textPair";
 
@@ -10,19 +11,31 @@ const FONT_DIR = join(process.cwd(), "src/fonts");
 const REG = readFileSync(join(process.cwd(), "src/lib/studio/studioNextFonts.ts"), "utf8");
 
 describe("studio fonts", () => {
-  it("50 fonts, the shared ones first and unchanged, no id / family / variable twice", () => {
-    expect(STUDIO_FONTS).toHaveLength(50);
+  it("57 fonts, the shared ones first and unchanged, no id / family / variable twice", () => {
+    expect(STUDIO_FONTS).toHaveLength(57);
     expect(STUDIO_FONTS.slice(0, FONT_OPTIONS.length).map((f) => f.family)).toEqual(FONT_OPTIONS.map((f) => f.family));
-    for (const key of ["id", "family", "cssVar"] as const) expect(new Set(STUDIO_FONTS.map((f) => f[key])).size).toBe(50);
+    for (const key of ["id", "family", "cssVar"] as const) expect(new Set(STUDIO_FONTS.map((f) => f[key])).size).toBe(57);
   });
 
   it("every Studio font is registered, and its files and licence are in the repository", () => {
     for (const f of STUDIO_ONLY_FONTS) expect(REG, f.id).toContain(`variable: "${f.cssVar.slice(4, -1)}"`);
-    expect(REG.match(/localFont\(/g)).toHaveLength(STUDIO_ONLY_FONTS.length);
+    // The Cyrillic partners are registered too, but are no choice of the picker.
+    for (const p of STUDIO_PARTNER_FONTS) {
+      expect(REG, p.family).toContain(`variable: "${p.cssVar.slice(4, -1)}"`);
+      expect(studioFontByFamily(p.family), p.family).toBeNull();
+    }
+    expect(REG.match(/localFont\(/g)).toHaveLength(STUDIO_ONLY_FONTS.length + STUDIO_PARTNER_FONTS.length);
     const files = [...REG.matchAll(/fonts\/([a-z0-9]+)\/([\w-]+\.woff2)/g)];
     expect(files.length).toBeGreaterThanOrEqual(STUDIO_ONLY_FONTS.length);
     for (const [, dir, file] of files) expect(existsSync(join(FONT_DIR, dir!, file!)), `${dir}/${file}`).toBe(true);
     for (const dir of readdirSync(FONT_DIR)) if (!dir.startsWith(".")) expect(existsSync(join(FONT_DIR, dir, "OFL.txt")), dir).toBe(true);
+  });
+
+  it("the display fonts of the drawn mugs are found in the picker; a partner stands in only for a font without Cyrillic", () => {
+    for (const [f, mood] of [["Shrikhand", "festive"], ["Pinyon Script", "festive"], ["DM Serif Display", "elegant"], ["Bodoni Moda", "elegant"], ["Titan One", "kids"], ["Rubik Black", "poster"], ["Graduate", "poster"]] as const) {
+      expect(pickStudioFonts({ mood, query: "", text: "Ștefania" }).map((x) => x.family)).toContain(f);
+    }
+    for (const f of STUDIO_FONTS) if (cyrillicPartner(f.family)) expect(f.latinOnly, f.family).toBe(true);
   });
 
   it("every mood has a choice for a Cyrillic text", () => {

@@ -42,7 +42,10 @@ export function printedSurface(surface: StudioSurface): StudioSurface {
     if (anyPhoto && captioned) return true;
     return anyPhoto && words.some((w) => w.x < b.x + b.w && b.x < w.x + w.w && w.y < b.y + b.h && b.y < w.y + w.h);
   };
-  const layers = surface.layers.filter((l, i) => !isSampleText(l, surface) && !(l.name === PHOTO_EDGE_SHAPE && !hasPhoto(surface.layers[i + 1])) && !(l.name === PHOTO_BAND_SHAPE && !serves(l)));
+  // The small texts of a template («loyal customer:») are nothing by themselves.
+  const small = (l: StudioLayer): boolean => l.kind === "text" && l.extra === true && l.by !== "visitor";
+  const alone: boolean = !anyPhoto && !surface.layers.some((l) => l.kind === "text" && !l.hidden && !small(l) && !isSampleText(l, surface));
+  const layers = surface.layers.filter((l, i) => !isSampleText(l, surface) && !(alone && small(l)) && !(l.name === PHOTO_EDGE_SHAPE && !hasPhoto(surface.layers[i + 1])) && !(l.name === PHOTO_BAND_SHAPE && !serves(l)));
   return layers.length === surface.layers.length ? surface : { ...surface, layers };
 }
 

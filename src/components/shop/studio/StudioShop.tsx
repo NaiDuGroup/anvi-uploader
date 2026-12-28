@@ -29,7 +29,7 @@ import { deleteDoc, listDocs, loadDoc, resumableDrafts, saveDoc, type StoredStud
 import { initialSurfaceBases, isSheetKind, printOfItem, studioSurfaces } from "@/lib/studio/surfaces";
 import { FLYER_DEFAULT_FORMAT, flyerDefaultOptions, flyerFormatOfDoc, flyerListTotal, flyerOptionsOfQuote, flyerPrint, flyerProduct, flyerQuoteLine, type FlyerFormatId } from "@/lib/studio/flyer";
 import { flyerFormatOfSpecs } from "./StudioFlyer";
-import type { StudioOccasion } from "@/lib/studio/templates";
+import { designFitsBody, type StudioOccasion } from "@/lib/studio/templates";
 import { cardQuoteLine } from "@/lib/studio/cardLine";
 import { cardShortStart, parseCardShortState, type CardShortState } from "@/lib/studio/cardFlow";
 import { cardShortDocMeasured } from "@/lib/studio/cardFlowClient";
@@ -57,7 +57,7 @@ import { pillowCanvasBackdrop } from "./pillowBackdrop";
 import { StudioPillowSides } from "./StudioPillowSides";
 import { StudioPersonalise } from "./StudioPersonalise";
 import { StudioPreviewDock } from "./StudioPreviewDock";
-import { StudioLivePicture, useStableAssets, useStudioProductLook } from "./StudioProductPicture";
+import { StudioLivePicture, pictureCenterMm, useStableAssets, useStudioProductLook } from "./StudioProductPicture";
 import { StudioQualityChip, StudioQualityDialog, StudioQualityList, useStudioQuality } from "./StudioQuality";
 import { StudioStartScreen, StudioTemplatesPanel } from "./StudioStart";
 import { StudioVerifyScreen } from "./StudioVerify";
@@ -583,6 +583,10 @@ function StudioShopBody({
         />
       ) : null,
     screen: (api) => {
+      // Finished for a white mug, now on a coloured one (another colour or model, a draft, the browser's «forward»):
+      // back to «Дизайн», where the templates of this colour are; the name goes with it.
+      const misfit: boolean = kind === "mug" && !designFitsBody(api.doc, api.bodyColor);
+      if (misfit && (phase === "personalise" || phase === "edit" || phase === "verify")) return <BackToStart onBack={() => setPhase("start")} />;
       switch (phase) {
         case "loading":
           return null;
@@ -663,6 +667,7 @@ function StudioShopBody({
           return (
             <>
               {note ? <p className="m-0 bg-[#faf3dc] px-4 py-2 text-sm font-semibold text-[#7a6512]">{note}</p> : null}
+              {misfit ? <p role="status" data-studio-white-only className="m-0 bg-[#faf3dc] px-4 py-2 text-sm font-semibold text-[#7a6512]">{constructorT(lang)("whiteOnly")}</p> : null}
               <StudioStartScreen
                 api={api}
                 fields={fields}
@@ -1020,13 +1025,28 @@ function PrimaryAction({ api, onContinue, hidePrice = false }: { api: StudioEdit
   );
 }
 
+/** A step this design has no business on: straight back to «Дизайн». */
+function BackToStart({ onBack }: { onBack: () => void }) {
+  const go = useRef(onBack);
+  useEffect(() => go.current(), []);
+  return null;
+}
+
 /** The saved design on the product, on «Continui designul început?». */
 function ResumePicture({ api }: { api: StudioEditorApi }) {
   const look = useStudioProductLook(api);
   const assets = useStableAssets(api.renderAssets);
   return (
     <div className="overflow-hidden rounded-xl" data-studio-resume-picture>
-      <StudioLivePicture doc={api.doc} spec={api.spec} assets={assets} look={look} version={api.version} label={studioStartT(api.lang)("previewAlt")} />
+      <StudioLivePicture
+        doc={api.doc}
+        spec={api.spec}
+        assets={assets}
+        look={look}
+        version={api.version}
+        label={studioStartT(api.lang)("previewAlt")}
+        centerMm={pictureCenterMm(api.doc, api.spec, look)}
+      />
     </div>
   );
 }

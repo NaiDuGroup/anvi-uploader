@@ -40,7 +40,7 @@ function onBody(surface: StudioSurface, index: number): boolean {
   const y: number = b.y + b.h / 2;
   return !surface.layers.slice(0, index).some((l) => {
     if (l.hidden || (l.opacity ?? 1) < 0.5 || !covers(layerBounds(l), x, y)) return false;
-    return (l.kind === "image" && l.src != null) || (l.kind === "shape" && l.fill != null && l.shape !== "line");
+    return (l.kind === "image" && l.src != null) || (l.kind === "shape" && (l.shape === "art" || l.fill != null) && l.shape !== "line");
   });
 }
 

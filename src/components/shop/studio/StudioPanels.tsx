@@ -472,7 +472,7 @@ function TextProps({ ctx, l }: { ctx: StudioPanelCtx; l: StudioTextLayer }) {
       </div>
       <div className="flex flex-col gap-1.5">
         <FieldLabel>{t("color")}</FieldLabel>
-        <Swatches colors={colors} value={l.color} onChange={(c) => c && patch({ color: c, autoInk: undefined }, "color")} otherLabel={t("otherColor")} />
+        <Swatches colors={colors} value={l.color} onChange={(c) => c && patch({ color: c, autoInk: undefined, ...(l.fx?.k === "buddies" ? { fx: { ...l.fx, colors: [c] } } : {}) }, "color")} otherLabel={t("otherColor")} />
       </div>
       <div className="flex flex-col gap-2 border-t border-(--line) pt-2">
         <Slider label={t("arc")} value={l.arcDeg ?? 0} min={-180} max={180} step={5} onChange={(v) => patch({ arcDeg: v === 0 ? undefined : v }, "arc")} format={(v) => `${v}°`} />
@@ -601,6 +601,8 @@ function ImageProps({ ctx, l }: { ctx: StudioPanelCtx; l: StudioImageLayer }) {
 function ShapeProps({ ctx, l }: { ctx: StudioPanelCtx; l: StudioShapeLayer }) {
   const { t, doc, commit } = ctx;
   const set = (p: Partial<StudioShapeLayer>, f: string) => commit(updateLayer(doc, l.id, p), `shape:${l.id}:${f}`);
+  // A drawing has its own colours.
+  if (l.shape === "art") return null;
   const palette = printableColors([...(ctx.extraColors ?? []), "#14213d", "#c9a227", "#c0392b", "#1f6b3a", "#2f6fed", "#ffffff", "#000000", "#f2bfcf"], ctx.spec);
   return (
     <div className="flex flex-col gap-3">

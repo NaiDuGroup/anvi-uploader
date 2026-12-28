@@ -76,6 +76,7 @@ export const constructorT = defineStudioStrings({
     writeHere: "Scrie textul tău",
     pdfFirst: "Din PDF folosim doar prima pagină din {n}.",
     whiteNote: "Albul nu se tipărește: locurile deschise iau culoarea cănii, fotografia arată mai închisă.",
+    whiteOnly: "Designul tău este doar pentru căni albe. Alege altul pentru această culoare: numele rămâne.",
   },
   ru: {
     stepModel: "Модель",
@@ -151,6 +152,7 @@ export const constructorT = defineStudioStrings({
     writeHere: "Напишите свой текст",
     pdfFirst: "Из PDF берём только первую страницу, всего их {n}.",
     whiteNote: "Белый не печатается: светлые места станут цвета кружки, фото будет темнее.",
+    whiteOnly: "Ваш дизайн только для белых кружек. Выберите другой для этого цвета: имя сохранится.",
   },
   en: {
     stepModel: "Model",
@@ -226,5 +228,6 @@ export const constructorT = defineStudioStrings({
     writeHere: "Type your text",
     pdfFirst: "We use only the first page of the PDF (it has {n}).",
     whiteNote: "White is not printed: light places take the colour of the mug, the photo looks darker.",
+    whiteOnly: "Your design is for white mugs only. Pick another one for this colour: the name stays.",
   },
 });

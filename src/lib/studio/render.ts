@@ -2,6 +2,7 @@ import { buildLocalMaskPath } from "@/lib/design/canvasPrimitives";
 import {
   STUDIO_SAMPLE_SHAPE,
   imageDrawRect,
+  mmToPt,
   ptToMm,
   type StudioImageLayer,
   type StudioLayer,
@@ -10,11 +11,14 @@ import {
   type StudioSurface,
   type StudioTextLayer,
 } from "./document";
+import { cyrillicPartner } from "./artFonts";
 import { drawArt } from "./art";
+import { drawGraphic } from "./graphicDraw";
 import { isIdentityEdit, orientedSize } from "./photoEdit";
 import { editedImage } from "./photoEditCanvas";
 import { QR_QUIET_MODULES, layerQrMatrix } from "./qr";
 import { TEXT_ASCENT, TEXT_DESCENT, TEXT_PAD } from "./textFit";
+import { BUDDIES_BOTTOM, BUDDIES_SIDE, BUDDIES_TOP, COLUMN_GAP_EM, LIST_INDENT_EM, STITCH_CELLS, columnsLine, listLine, paintBuddies, paintCrosses, paintExtrude, shownText, stitchGrid } from "./textFx";
 
 /**
  * One Canvas 2D renderer for every Studio output: the editor (each Konva node
@@ -55,7 +59,9 @@ export { TEXT_ASCENT, TEXT_DESCENT };
 
 export function textFont(layer: Pick<StudioTextLayer, "bold" | "italic" | "sizePt" | "fontFamily">, pxPerMm: number, resolveFamily: (f: string) => string): string {
   const px: number = ptToMm(layer.sizePt) * pxPerMm;
-  return `${layer.italic ? "italic " : ""}${layer.bold ? 700 : 400} ${px}px "${resolveFamily(layer.fontFamily)}", sans-serif`;
+  // A Latin-only font: Russian letters come from its partner, the next in the stack.
+  const partner: string | null = cyrillicPartner(layer.fontFamily);
+  return `${layer.italic ? "italic " : ""}${layer.bold ? 700 : 400} ${px}px "${resolveFamily(layer.fontFamily)}", ${partner ? `"${resolveFamily(partner)}", ` : ""}sans-serif`;
 }
 
 function setLetterSpacing(ctx: Ctx, px: number): void {
@@ -74,16 +80,30 @@ export function measureTextBox(ctx: Ctx, layer: StudioTextLayer, resolveFamily: 
   ctx.font = textFont(layer, k, resolveFamily);
   const sizeMm: number = ptToMm(layer.sizePt);
   setLetterSpacing(ctx, (layer.letterSpacingEm ?? 0) * sizeMm * k);
-  const lines: string[] = (layer.text || " ").split("\n");
-  const widest: number = Math.max(...lines.map((l) => ctx.measureText(l || " ").width)) / k;
+  const lines: string[] = (shownText(layer) || " ").split("\n");
+  const fx = layer.fx;
+  const width = (l: string): number => {
+    if (fx?.k === "stitch") return (stitchGrid(l, (px) => textFont({ ...layer, sizePt: mmToPt(px) }, 1, resolveFamily)).cols * sizeMm * k) / STITCH_CELLS;
+    if (fx?.k === "list") return ctx.measureText(listLine(l).rest || " ").width + LIST_INDENT_EM * sizeMm * k;
+    if (fx?.k === "columns") {
+      const { left, right } = columnsLine(l);
+      return right == null ? ctx.measureText(left || " ").width : ctx.measureText(left).width + ctx.measureText(right).width + COLUMN_GAP_EM * sizeMm * k;
+    }
+    return ctx.measureText(l || " ").width;
+  };
+  const widest: number = Math.max(...lines.map(width)) / k;
   ctx.restore();
-  const pad: number = sizeMm * TEXT_PAD * 2 + (layer.stroke?.widthMm ?? 0) * 2;
+  if (fx?.k === "buddies") return { w: widest + 2 * BUDDIES_SIDE * sizeMm, h: ((lines.length - 1) * layer.lineHeight * 1.3 + BUDDIES_TOP + BUDDIES_BOTTOM) * sizeMm };
+  // The side of the letters goes down and to the right; the box grows all round, the letters stay in its middle.
+  const pad: number = sizeMm * TEXT_PAD * 2 + (layer.stroke?.widthMm ?? 0) * 2 + (fx?.k === "extrude" ? fx.mm * 2 : 0);
   const arc: number = layer.arcDeg ?? 0;
   if (Math.abs(arc) >= 1 && lines.length === 1) {
     const g = arcGeometry(widest, sizeMm, arc);
     return { w: g.w + pad, h: g.h + pad };
   }
-  return { w: widest + pad, h: lines.length * sizeMm * layer.lineHeight + pad };
+  // Columns always take the whole place: the amounts of all the texts stand under each other.
+  const w: number = fx?.k === "columns" ? Math.max(widest + pad, layer.fitMm ?? 0) : widest + pad;
+  return { w, h: lines.length * sizeMm * layer.lineHeight + pad };
 }
 
 /** Bent-line geometry: radius R of the baseline circle and the box around it (mm). */
@@ -136,13 +156,15 @@ function drawText(ctx: Ctx, layer: StudioTextLayer, k: number, resolveFamily: (f
   ctx.font = textFont(layer, k, resolveFamily);
   const spacing: number = (layer.letterSpacingEm ?? 0) * sizeMm * k;
   setLetterSpacing(ctx, spacing);
-  const lines: string[] = layer.text.split("\n");
+  const words: string = shownText(layer);
+  const lines: string[] = words.split("\n");
   const arc: number = layer.arcDeg ?? 0;
+  const fx = layer.fx;
 
-  if (Math.abs(arc) >= 1 && lines.length === 1 && layer.text.length > 0) {
+  if (Math.abs(arc) >= 1 && lines.length === 1 && words.length > 0) {
     // Text on an arc: each glyph placed and turned along the baseline circle, centred in the box.
     setLetterSpacing(ctx, 0);
-    const chars: string[] = Array.from(layer.text);
+    const chars: string[] = Array.from(words);
     const widths: number[] = chars.map((c) => ctx.measureText(c).width + spacing);
     const total: number = widths.reduce((a, b) => a + b, 0);
     const g = arcGeometry(total / k, sizeMm, arc);
@@ -180,12 +202,55 @@ function drawText(ctx: Ctx, layer: StudioTextLayer, k: number, resolveFamily: (f
 
   const lineH: number = sizeMm * layer.lineHeight * k;
   const blockH: number = lines.length * lineH;
-  const pad: number = (sizeMm * TEXT_PAD + (layer.stroke?.widthMm ?? 0)) * k;
+  const pad: number = (sizeMm * TEXT_PAD + (layer.stroke?.widthMm ?? 0) + (fx?.k === "extrude" ? fx.mm : 0)) * k;
   const x: number = layer.align === "left" ? pad : layer.align === "right" ? W - pad : W / 2;
   ctx.textAlign = layer.align;
   ctx.textBaseline = "alphabetic";
   // Baseline of each line: the line box centred, glyphs centred in the line box.
   const y0: number = (H - blockH) / 2 + (lineH - (TEXT_ASCENT + TEXT_DESCENT) * sizeMm * k) / 2 + TEXT_ASCENT * sizeMm * k;
+  /** Left end of a line this wide. */
+  const leftOf = (w: number): number => (layer.align === "left" ? pad : layer.align === "right" ? W - pad - w : (W - w) / 2);
+  if (fx?.k === "stitch") {
+    const cell: number = (sizeMm * k) / STITCH_CELLS;
+    lines.forEach((line, i) => {
+      const g = stitchGrid(line, (px) => textFont({ ...layer, sizePt: mmToPt(px) }, 1, resolveFamily));
+      paintCrosses(ctx, g.cells, cell, leftOf(g.cols * cell), y0 + i * lineH - g.base * cell, layer.color);
+    });
+    return;
+  }
+  if (fx?.k === "buddies") {
+    const step: number = lineH * 1.3;
+    const top: number = (H - (lines.length - 1) * step - (BUDDIES_TOP + BUDDIES_BOTTOM) * sizeMm * k) / 2 + BUDDIES_TOP * sizeMm * k;
+    lines.forEach((line, i) => paintBuddies(ctx, line, leftOf(ctx.measureText(line).width), top + i * step, sizeMm * k, fx));
+    return;
+  }
+  if (fx?.k === "list") {
+    ctx.textAlign = "left";
+    const indent: number = LIST_INDENT_EM * sizeMm * k;
+    const parts = lines.map(listLine);
+    const left: number = leftOf(Math.max(...parts.map((p) => ctx.measureText(p.rest).width)) + indent);
+    ctx.fillStyle = layer.color;
+    parts.forEach((p, i) => ctx.fillText(p.rest, left + indent, y0 + i * lineH));
+    ctx.font = textFont({ ...layer, bold: true }, k, resolveFamily);
+    ctx.fillStyle = fx.color;
+    parts.forEach((p, i) => ctx.fillText(p.mark, left, y0 + i * lineH));
+    return;
+  }
+  if (fx?.k === "columns") {
+    paintGlyphs(ctx, layer, k, (mode) => {
+      const put = (s: string, at: number, y: number): void => (mode === "stroke" ? ctx.strokeText(s, at, y) : ctx.fillText(s, at, y));
+      lines.forEach((line, i) => {
+        const { left, right } = columnsLine(line);
+        ctx.textAlign = "left";
+        put(left, pad, y0 + i * lineH);
+        if (right == null) return;
+        ctx.textAlign = "right";
+        put(right, W - pad, y0 + i * lineH);
+      });
+    });
+    return;
+  }
+  if (fx?.k === "extrude") paintExtrude(ctx, fx.color, fx.mm * k, () => lines.forEach((line, i) => ctx.fillText(line, x, y0 + i * lineH)));
   paintGlyphs(ctx, layer, k, (mode) => {
     lines.forEach((line, i) => {
       if (mode === "stroke") ctx.strokeText(line, x, y0 + i * lineH);
@@ -264,6 +329,8 @@ function drawImage(ctx: Ctx, layer: StudioImageLayer, k: number, assets: StudioR
 export function shapePath(shape: StudioShapeLayer["shape"], w: number, h: number): Path2D {
   const p = new Path2D();
   switch (shape) {
+    // (A drawing paints itself, `drawArt`; its box stands for it.)
+    case "art":
     case "rect":
     case "line":
       p.rect(0, 0, w, h);
@@ -440,6 +507,7 @@ function iconPath(p: Path2D, shape: "iconPhone" | "iconMail" | "iconWeb" | "icon
 }
 
 function drawShape(ctx: Ctx, layer: StudioShapeLayer, k: number): void {
+  if (layer.shape === "art") return drawArt(ctx, layer.art, layer.w * k, layer.h * k);
   const path: Path2D = shapePath(layer.shape, layer.w * k, layer.h * k);
   if (layer.fill) {
     ctx.fillStyle = layer.fill;
@@ -513,7 +581,7 @@ export function drawLayerLocal(ctx: Ctx, layer: StudioLayer, assets: StudioRende
       drawQr(ctx, layer, k, opts);
       break;
     case "art":
-      drawArt(ctx, layer, k);
+      drawGraphic(ctx, layer, k);
       break;
   }
   ctx.restore();

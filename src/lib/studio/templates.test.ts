@@ -21,12 +21,13 @@ const texts = (d: { surfaces: { layers: unknown[] }[] }) =>
   d.surfaces[0]!.layers.filter((l): l is StudioTextLayer => (l as StudioTextLayer).kind === "text");
 
 describe("studio templates", () => {
-  it("has about 20 templates with unique ids, Christmas first, every product covered", () => {
+  it("has about 20 templates with unique ids, every product covered", () => {
     expect(STUDIO_TEMPLATES.length).toBeGreaterThanOrEqual(20);
     expect(new Set(STUDIO_TEMPLATES.map((t) => t.id)).size).toBe(STUDIO_TEMPLATES.length);
-    // The notebook covers lead (notebook only); every other product starts with Christmas.
-    expect(STUDIO_TEMPLATES.find((t) => !t.id.startsWith("nb-"))!.occasion).toBe("xmas");
-    for (const k of ["mug", "pen"] as const) expect(studioTemplatesFor(k)[0]!.occasion, k).toBe("xmas");
+    // The notebook covers and the drawn mugs lead on their product; the rest starts with Christmas.
+    expect(STUDIO_TEMPLATES.find((t) => !t.id.startsWith("nb-") && !t.id.startsWith("mug-"))!.occasion).toBe("xmas");
+    expect(studioTemplatesFor("mug").find((t) => !t.whiteOnly)!.occasion).toBe("xmas");
+    expect(studioTemplatesFor("pen")[0]!.occasion).toBe("xmas");
     expect(studioTemplatesFor("mug").length).toBeGreaterThanOrEqual(20);
     expect(studioTemplatesFor("notebook").length).toBeGreaterThanOrEqual(20);
     expect(studioTemplatesFor("pen").length).toBeGreaterThanOrEqual(8);
@@ -129,7 +130,7 @@ describe("studio templates", () => {
 
   it("on a coloured mug (BUKS black / navy) no template paints a full-wrap background: the body colour shows", () => {
     const specs = studioSurfaces("mug", { widthCm: 21, heightCm: 9.6, dpi: 300 });
-    for (const tpl of STUDIO_TEMPLATES.filter((t) => templateKinds(t).includes("mug"))) {
+    for (const tpl of STUDIO_TEMPLATES.filter((t) => templateKinds(t).includes("mug") && !t.whiteOnly)) {
       for (const body of ["#000000", "#001d43", "#dc002e"]) {
         const d = instantiateStudioTemplate(tpl, "mug", specs, "ro", {}, body);
         expect(d.surfaces[0]!.background, `${tpl.id} on ${body}`).toBeNull();

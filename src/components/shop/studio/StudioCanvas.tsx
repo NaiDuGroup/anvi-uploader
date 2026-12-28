@@ -18,7 +18,7 @@ import { orientedSize } from "@/lib/studio/photoEdit";
 import { readableInk } from "@/lib/studio/contrast";
 import { printedSurface, samplesNotPrinted } from "@/lib/studio/walkInPrint";
 import { fitTextBox } from "@/lib/studio/fonts";
-import { drawArtHit } from "@/lib/studio/art";
+import { drawArtHit } from "@/lib/studio/graphicDraw";
 import { drawLayerLocal, type StudioRenderAssets } from "@/lib/studio/render";
 import { canvasMargin, fitCanvas, selectionPadding, type CanvasReserve } from "@/lib/studio/canvasFit";
 import { mugViewZones } from "@/lib/studio/mugViews";
@@ -531,6 +531,8 @@ export function StudioCanvas(props: StudioCanvasProps) {
                     width={l.w}
                     height={l.h}
                     rotation={l.rotation}
+                    // A locked drawing is the ground of the design: a tap goes to what lies on or under it (the layer list still has it).
+                    listening={!(l.kind === "shape" && l.shape === "art" && l.locked)}
                     draggable={!l.locked && !(cropMode && l.id === selectedId)}
                     data-redraw={redrawKey}
                     sceneFunc={(ctx, shape) => {

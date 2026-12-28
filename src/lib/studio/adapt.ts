@@ -6,6 +6,8 @@ import {
   ptToMm,
   studioId,
   copyLayers,
+  isWrapArt,
+  scaledPlace,
   type Rect,
   type StudioDoc,
   type StudioImageLayer,
@@ -14,6 +16,8 @@ import {
   type StudioSurface,
   type StudioTextLayer,
 } from "./document";
+import { artColorAt } from "./art";
+import { twinSideCenter, withoutSecondTwins } from "./twins";
 import { inkForSublimation } from "./mugInk";
 import { INK_LIGHT, isHardToRead, isNearWhite, readableInk } from "./contrast";
 import { restartInk, withoutAutoInk } from "./productInk";
@@ -62,6 +66,7 @@ function moveScale(l: StudioLayer, from: { x: number; y: number }, o: { x: numbe
       sizePt: l.sizePt * k,
       ...(l.stroke ? { stroke: { ...l.stroke, widthMm: Math.max(0.1, l.stroke.widthMm * k) } } : {}),
       ...(l.shadow ? { shadow: { ...l.shadow, blurMm: l.shadow.blurMm * k, dxMm: l.shadow.dxMm * k, dyMm: l.shadow.dyMm * k } } : {}),
+      ...scaledPlace(l, k),
     };
     // Never shrink text below the readable minimum: grow the box around its centre with it.
     const floor: number = Math.min(l.sizePt, ADAPT_MIN_PT);
@@ -133,11 +138,35 @@ function regroup(src: StudioSurface, spec: StudioSurfaceSpec): StudioLayer[] {
 function colourUnder(surface: StudioSurface, index: number, x: number, y: number): string | null {
   for (let i = index - 1; i >= 0; i--) {
     const l = surface.layers[i]!;
-    if (l.hidden || l.kind !== "shape" || !l.fill || (l.opacity ?? 1) < 0.5) continue;
+    if (l.hidden || l.kind !== "shape" || (l.opacity ?? 1) < 0.5) continue;
     const b: Rect = layerBounds(l);
-    if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) return l.fill;
+    const fill: string | null = l.shape === "art" ? artColorAt(l.art, (x - b.x) / b.w, (y - b.y) / b.h) : l.fill;
+    if (fill && x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) return fill;
   }
   return surface.background;
+}
+
+/**
+ * A drawn mug design for a product of another shape: one of its two sides, on the ground colour. The drawing round the
+ * mug belongs to that wrap and stays behind; words that stood on it take an ink that reads on the plain colour.
+ */
+function oneSide(src: StudioSurface): StudioSurface {
+  if (!src.layers.some((l) => isWrapArt(l, src))) return src;
+  const mid: number | null = twinSideCenter(src.layers);
+  const near = (l: StudioLayer): boolean => mid == null || Math.abs(l.x + l.w / 2 - mid) < src.widthMm * 0.18;
+  const kept: StudioLayer[] = withoutSecondTwins(src.layers).filter((l) => !isWrapArt(l, src) && near(l));
+  const plain: StudioSurface = { ...src, layers: kept };
+  return {
+    ...src,
+    layers: kept.map((l, i) => {
+      if (l.kind === "image") return { ...l, twin: undefined };
+      if (l.kind !== "text") return l;
+      const under: string | null = colourUnder(plain, i, l.x + l.w / 2, l.y + l.h / 2);
+      // (`fitMm` was the place on the mug.)
+      const t: StudioTextLayer = { ...l, twin: undefined, fitMm: undefined, autoSize: undefined };
+      return under && !l.stroke && isHardToRead(l.color, under) ? { ...t, color: readableInk(under) } : t;
+    }),
+  };
 }
 
 const PEN_PRIORITY: readonly (StudioTextLayer["bind"] | undefined)[] = ["name", "company", "site", "phone", "title"];
@@ -196,6 +225,7 @@ function onPen(src: StudioSurface, spec: StudioSurfaceSpec): { layers: StudioLay
       lineHeight: 1.2,
       arcDeg: undefined,
       shadow: undefined,
+      fx: undefined,
       ...(t.stroke ? { stroke: { ...t.stroke, widthMm: Math.max(0.1, Math.min(t.stroke.widthMm, sizeMm * 0.06)) } } : {}),
     });
     // White text that sat on a coloured band: the band colour becomes the pen background.
@@ -205,7 +235,7 @@ function onPen(src: StudioSurface, spec: StudioSurfaceSpec): { layers: StudioLay
     }
   });
   // The band colour became the background: any picked text that is now hard to read takes white / navy.
-  if (background && background !== src.background) {
+  if (background) {
     const bg: string = background;
     for (let k = 0; k < layers.length; k++) {
       const l: StudioLayer = layers[k]!;
@@ -280,13 +310,14 @@ export function adaptStudioDoc(
   opts: AdaptOptions = {},
 ): StudioDoc {
   // Automatic ink belongs to the body it was picked for (white on the red thermos): start from the design's own colours.
-  const src: StudioSurface = withoutAutoInk(doc.surfaces[0]!);
+  let src: StudioSurface = withoutAutoInk(doc.surfaces[0]!);
   // …and picks it again on the new body (white on a black notebook, navy on a white mug).
   const autoIds = new Set<string>(doc.surfaces[0]!.layers.flatMap((l) => ((l.kind === "text" || l.kind === "shape") && l.autoInk ? [l.id] : [])));
   const spec: StudioSurfaceSpec = toSpecs[0]!;
   const from: Orientation = orientation(doc.kind, src.widthMm, src.heightMm);
   const to: Orientation = orientation(toKind, spec.widthMm, spec.heightMm);
   let surfaces: StudioSurface[];
+  if (from !== to) src = oneSide(src);
   if (from === to) {
     surfaces = fitDocToSurfaces(doc, toSpecs.map(surfaceBase)).surfaces;
   } else if (to === "strip") {

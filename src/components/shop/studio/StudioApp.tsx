@@ -30,10 +30,12 @@ import {
 import { thermosViewArea, type CanvasReserve } from "@/lib/studio/canvasFit";
 import { fitAllTextBoxes, fitTextBox, loadTextFonts, onStudioFontsLoaded, textFontsReady } from "@/lib/studio/fonts";
 import { inkForProduct } from "@/lib/studio/productInk";
+import { syncTwins } from "@/lib/studio/twins";
 import { commit as commitHistory, initHistory, mapHistory, redo as redoHistory, replacePresent, resetHistory, undo as undoHistory, type History } from "@/lib/studio/history";
 import { studioEditorT, type StudioEditorKey } from "@/lib/studio/i18n.editor";
 import type { StudioT } from "@/lib/studio/i18n";
 import { artPlace, newArtLayer, newImageLayer, placeFree, placePhotoOnStrip } from "@/lib/studio/layerFactory";
+import { patchMugShell } from "@/lib/studio/patchMug";
 import { whiteOnMug } from "@/lib/studio/mugInk";
 import { contentBox, studioColorAt, studioInkFor } from "@/lib/studio/quality";
 import { sideMargin } from "@/lib/studio/adapt";
@@ -181,7 +183,10 @@ export interface StudioEditorApi {
   history: { canUndo: boolean; canRedo: boolean; undo: () => void; redo: () => void };
   /** Bumps on every document / photo / font change: refresh a 3D texture only when it changes. */
   version: number;
+  /** What the design is made on. */
   productColor: string | null;
+  /** The product round it: another colour only on a mug with a white print patch (`patchMug.ts`). */
+  bodyColor: string | null;
   /** Open a tool panel (null closes the phone sheet). */
   openTool: (tool: StudioToolId | null) => void;
   isPhone: boolean;
@@ -369,6 +374,10 @@ export function StudioApp({
       : "default";
   // A magic mug prints on white ceramic (the black coating clears when hot): design on white.
   const productColor = colorOverride ? colorOverride : kind === "mug" && isMagicMug(product.slug, product.name, typeof item?.sku === "string" ? item.sku : null) ? "#ffffff" : itemColor(kind, item, variant);
+  // A mug coloured outside round a white print patch: designs on white, templates and looks by its own colour.
+  const patchShell: string | null = kind === "mug" && !colorOverride ? patchMugShell(item) : null;
+  const bodyColor: string | null = patchShell ?? productColor;
+  const whitePatch: boolean = patchShell != null;
   const whiteAs: string | undefined = whiteOnMug(kind, product, productColor);
   const walkIn: boolean = host?.walkIn != null;
   const productSpecs: StudioSurfaceSpec[] = useMemo(() => {
@@ -382,9 +391,9 @@ export function StudioApp({
             shape: isPuzzleShape(item.puzzleShape) ? item.puzzleShape : null,
           })
         : own;
-    return whiteAs || walkIn ? base.map((s) => ({ ...s, ...(whiteAs ? { whiteAs } : {}), ...(walkIn ? { walkIn } : {}) })) : base;
+    return whiteAs || walkIn || whitePatch ? base.map((s) => ({ ...s, ...(whiteAs ? { whiteAs } : {}), ...(whitePatch ? { whitePatch } : {}), ...(walkIn ? { walkIn } : {}) })) : base;
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by the print area numbers
-  }, [kind, printKey, whiteAs, walkIn]);
+  }, [kind, printKey, whiteAs, whitePatch, walkIn]);
 
   // ─── Document + history ────────────────────────────────────────────────
   const [hist, setHist] = useState<History<StudioDoc> | null>(null);
@@ -499,10 +508,10 @@ export function StudioApp({
   const surfaceRef = useRef<string | null>(null);
 
   const setDoc = useCallback((next: StudioDoc, tag?: string) => {
-    setHist((h) => (h ? commitHistory(h, { ...next, updatedAt: Date.now() }, tag ?? null) : h));
+    setHist((h) => (h ? commitHistory(h, { ...syncTwins(h.present, next), updatedAt: Date.now() }, tag ?? null) : h));
   }, []);
   const updateDoc = useCallback((change: (doc: StudioDoc) => StudioDoc, tag?: string) => {
-    setHist((h) => (h ? commitHistory(h, { ...change(h.present), updatedAt: Date.now() }, tag ?? null) : h));
+    setHist((h) => (h ? commitHistory(h, { ...syncTwins(h.present, change(h.present)), updatedAt: Date.now() }, tag ?? null) : h));
   }, []);
   const replaceDoc = useCallback((next: StudioDoc, opts?: { resetHistory?: boolean }) => {
     setHist((h) => (opts?.resetHistory || !h ? resetHistory(next) : replacePresent(h, next)));
@@ -731,6 +740,7 @@ export function StudioApp({
     history: { canUndo, canRedo, undo, redo },
     version,
     productColor,
+    bodyColor,
     openTool,
     isPhone,
     editId,

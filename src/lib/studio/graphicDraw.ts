@@ -29,7 +29,7 @@ function toArt(ctx: Ctx, l: StudioArtLayer, k: number): void {
   ctx.scale((l.w * k) / l.art.w, (l.h * k) / l.art.h);
 }
 
-export function drawArt(ctx: Ctx, l: StudioArtLayer, k: number): void {
+export function drawGraphic(ctx: Ctx, l: StudioArtLayer, k: number): void {
   ctx.save();
   toArt(ctx, l, k);
   for (const p of l.art.paths) {

@@ -36,7 +36,7 @@ describe("white on mugs", () => {
   it("no template puts white straight on such a body, and its texts can be read there", () => {
     for (const body of BODIES) {
       const specs = specsOn(body);
-      for (const tpl of [...photoLayoutsFor("mug"), ...studioTemplatesFor("mug")]) {
+      for (const tpl of [...photoLayoutsFor("mug"), ...studioTemplatesFor("mug", { body })]) {
         const doc = instantiateStudioTemplate(tpl, "mug", specs, "ru", {}, body);
         expect(doc.surfaces[0]!.background, tpl.id).toBeNull();
         for (const i of evaluateStudioQuality(doc, specs, { productColorHex: body })) expect(i.code === "lowContrast" && i.level === "red", `${tpl.id} on ${body}`).toBe(false);
@@ -71,7 +71,7 @@ describe("white on mugs", () => {
 
   it("a UV mug's templates are drawn as before", () => {
     const uv = studioSurfaces("mug");
-    for (const tpl of studioTemplatesFor("mug")) {
+    for (const tpl of studioTemplatesFor("mug", { body: "#1b1b1f" })) {
       const shape = (d: StudioDoc) => d.surfaces[0]!.layers.map((l) => (l.kind === "text" ? l.color : l.kind === "shape" ? l.fill : null));
       const on = instantiateStudioTemplate(tpl, "mug", uv, "ru", {}, "#1b1b1f");
       expect(shape(on)).toEqual(shape(instantiateStudioTemplate(tpl, "mug", uv.map((s) => ({ ...s, whiteAs: undefined })), "ru", {}, "#1b1b1f")));

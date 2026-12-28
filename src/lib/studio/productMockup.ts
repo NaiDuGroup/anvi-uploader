@@ -1,6 +1,9 @@
 import { PEN_CASE_SCENE_MM, drawPenCase } from "./penPreview";
 import type { StudioPenShape } from "./penZone";
 import type { StudioMugLook } from "./mugLook";
+import type { StudioLayer } from "./document";
+import { wrapOpening } from "./art";
+import { twinSideCenter } from "./twins";
 
 /**
  * 2D product pictures of a design (template thumbnails, «Personalizează»
@@ -423,11 +426,17 @@ export function bestMugViewCenter(
     hidden?: boolean;
     src?: unknown;
     bind?: string;
+    twin?: string;
   }[],
   wrapWidthMm: number,
   radiusMm: number,
 ): number {
   const mid: number = wrapWidthMm / 2;
+  const open: number | null = wrapOpening(layers);
+  if (open != null) return open * wrapWidthMm;
+  // The same design on both sides of the mug: the middle of the first.
+  const side: number | null = twinSideCenter(layers as readonly StudioLayer[]);
+  if (side != null) return side;
   const half: number = (Math.PI / 2) * radiusMm * 0.7;
   const items = layers
     .filter((l) => !l.hidden && ((l.kind === "image" && l.src) || l.kind === "text") && l.w < wrapWidthMm * 0.8)

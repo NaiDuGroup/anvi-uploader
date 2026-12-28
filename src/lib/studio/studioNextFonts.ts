@@ -1,12 +1,13 @@
 /**
  * `next/font/local` registrations of the fonts only the Studio offers, on top
  * of the shared editor fonts (`editorNextFonts.ts`). The files in `src/fonts/`
- * hold latin, latin-ext and cyrillic (Allura and Bebas Neue have no Cyrillic).
+ * hold latin, latin-ext and cyrillic (the `latinOnly` ones have no Cyrillic).
  * Families with a Reserved Font Name (Raleway, Lora, Tenor Sans, Forum,
  * Yeseva One, Gabriela, Pattaya) are the whole original font,
  * only compressed to woff2.
  *
- * Keep in sync with `STUDIO_ONLY_FONTS` in `fontCatalog.ts` (tested).
+ * Keep in sync with `STUDIO_ONLY_FONTS` in `fontCatalog.ts` and
+ * `STUDIO_PARTNER_FONTS` in `artFonts.ts` (tested).
  * `preload: false`: a file is fetched when a design or a sample draws it.
  */
 import localFont from "next/font/local";
@@ -216,6 +217,79 @@ const rubikWetPaint = localFont({
   preload: false,
 });
 
+// Display fonts of the drawn mug templates: one weight a file, declared 400 whatever it is.
+const rubikBlack = localFont({
+  src: "../../fonts/rubik/Rubik-900.woff2",
+  weight: "400",
+  variable: "--font-studio-rubik-black",
+  preload: false,
+});
+const graduate = localFont({
+  src: "../../fonts/graduate/Graduate-Regular.woff2",
+  weight: "400",
+  variable: "--font-studio-graduate",
+  preload: false,
+});
+const bodoniModa = localFont({
+  src: "../../fonts/bodonimoda/BodoniModa-800.woff2",
+  weight: "400",
+  variable: "--font-studio-bodoni-moda",
+  preload: false,
+});
+const shrikhand = localFont({
+  src: "../../fonts/shrikhand/Shrikhand-ro.woff2",
+  weight: "400",
+  variable: "--font-studio-shrikhand",
+  preload: false,
+});
+const titanOne = localFont({
+  src: "../../fonts/titanone/TitanOne-ro.woff2",
+  weight: "400",
+  variable: "--font-studio-titan-one",
+  preload: false,
+});
+const pinyonScript = localFont({
+  src: "../../fonts/pinyonscript/PinyonScript-Regular.woff2",
+  weight: "400",
+  variable: "--font-studio-pinyon-script",
+  preload: false,
+});
+const dmSerifDisplay = localFont({
+  src: [
+    { path: "../../fonts/dmserifdisplay/DMSerifDisplay-Regular.woff2", weight: "400", style: "normal" },
+    { path: "../../fonts/dmserifdisplay/DMSerifDisplay-Italic.woff2", weight: "400", style: "italic" },
+  ],
+  variable: "--font-studio-dm-serif-display",
+  preload: false,
+});
+// Cyrillic-only partners of the Latin-only ones (`STUDIO_PARTNER_FONTS` in `artFonts.ts`), never in the picker.
+const oswaldCyr = localFont({
+  src: "../../fonts/oswald/Oswald-700-cyr.woff2",
+  weight: "400",
+  variable: "--font-studio-oswald-cyr",
+  preload: false,
+});
+const kellyCyr = localFont({
+  src: "../../fonts/kellyslab/KellySlab-cyr.woff2",
+  weight: "400",
+  variable: "--font-studio-kelly-cyr",
+  preload: false,
+});
+const vibesCyr = localFont({
+  src: "../../fonts/greatvibes/GreatVibes-cyr.woff2",
+  weight: "400",
+  variable: "--font-studio-vibes-cyr",
+  preload: false,
+});
+const serifCyr = localFont({
+  src: [
+    { path: "../../fonts/playfairdisplay/PlayfairDisplay-800-cyr.woff2", weight: "400", style: "normal" },
+    { path: "../../fonts/playfairdisplay/PlayfairDisplay-Italic-700-cyr.woff2", weight: "400", style: "italic" },
+  ],
+  variable: "--font-studio-serif-cyr",
+  preload: false,
+});
+
 /** Class names that expose every Studio font CSS variable (shared editor fonts included). */
 export const STUDIO_FONT_VARIABLE_CLASSES: readonly string[] = [
   ...EDITOR_FONT_VARIABLE_CLASSES,
@@ -250,4 +324,15 @@ export const STUDIO_FONT_VARIABLE_CLASSES: readonly string[] = [
   tektur.variable,
   seymourOne.variable,
   rubikWetPaint.variable,
+  rubikBlack.variable,
+  graduate.variable,
+  bodoniModa.variable,
+  shrikhand.variable,
+  titanOne.variable,
+  pinyonScript.variable,
+  dmSerifDisplay.variable,
+  oswaldCyr.variable,
+  kellyCyr.variable,
+  vibesCyr.variable,
+  serifCyr.variable,
 ];
