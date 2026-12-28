@@ -543,9 +543,9 @@ export function StudioCanvas(props: StudioCanvasProps) {
                       if (unprinted.has(l.id)) c.globalAlpha *= l.id === selectedId || overPhoto(l) ? 0.8 : 0.35;
                       if (Math.abs(abs.x - abs.y) < 1e-3 && abs.x > 0) {
                         c.scale(1 / abs.x, 1 / abs.y);
-                        drawLayerLocal(c, l, assets, { pxPerMm: abs.x, placeholders: true, placeholderLabel });
+                        drawLayerLocal(c, l, assets, { pxPerMm: abs.x, placeholders: true, placeholderLabel, noShadow: spec.whiteInk });
                       } else {
-                        drawLayerLocal(c, l, assets, { pxPerMm: 1, placeholders: true, placeholderLabel });
+                        drawLayerLocal(c, l, assets, { pxPerMm: 1, placeholders: true, placeholderLabel, noShadow: spec.whiteInk });
                       }
                       c.restore();
                     }}

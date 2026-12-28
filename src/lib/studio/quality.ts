@@ -16,7 +16,7 @@ import {
   type StudioTextLayer,
   isFlatFileKind,
 } from "./document";
-import { INK_DARK, qrContrastLevel, readableInk, textContrastLevel } from "./contrast";
+import { INK_DARK, MIN_TEXT_CONTRAST, isNearWhite, qrContrastLevel, readableInk, textContrastLevel } from "./contrast";
 import { artColorAt } from "./art";
 import { withoutSecondTwins } from "./twins";
 import { defineStudioStrings } from "./i18n";
@@ -122,7 +122,7 @@ export const LOGO_LOST_SHARE = 0.7;
  * a colour the customer picked is hard to read.
  */
 export const THERMOS_SMALL_PT = 9;
-const THERMOS_TEXT_RATIO = 3;
+const THERMOS_TEXT_RATIO = MIN_TEXT_CONTRAST;
 /** Upright on the thermos (a line has ~2 cm): below this the same text reads far better along it. */
 export const THERMOS_UPRIGHT_SMALL_PT = 11;
 
@@ -359,16 +359,21 @@ export function evaluateStudioQuality(
   const base: string = opts.productColorHex ?? "#ffffff";
   const thermos: boolean = doc.kind === "thermos";
   const smallPt: number = thermos ? THERMOS_SMALL_PT : TEXT_YELLOW_PT;
-  const textRatio: number | undefined = thermos ? THERMOS_TEXT_RATIO : undefined;
   for (const drawn of doc.surfaces) {
     const spec: StudioSurfaceSpec | undefined = specs.find((s) => s.id === drawn.id) ?? specs[0];
     // Judged as it is printed: the colours over the body of a coloured mug, a walk-in page without its samples.
     const inked: StudioSurface = spec?.whiteAs ? surfaceOver(drawn, spec.whiteAs) : drawn;
     const hideSamples: boolean = samplesNotPrinted(spec, doc.templateId);
     const surface: StudioSurface = hideSamples ? printedSurface(inked) : inked;
+    // Letters straight on a coloured cover, pen or UV mug (navy on blue, order #12322): the same limit. Only there: the
+    // panels of a template are its designer's choice (apparel has checks of its own, `apparelQuality.ts`).
+    const onColour: boolean = spec?.whiteInk === true && doc.kind !== "apparel" && !surface.background && !isNearWhite(base);
+    const textRatioOn = (under: string): number | undefined => (thermos ? THERMOS_TEXT_RATIO : onColour && under === base ? MIN_TEXT_CONTRAST : undefined);
     /** Walk-in: the empty photo spots that stop the order; null = every one does. */
     const layout: boolean = isPhotoLayoutId(doc.templateId);
     const stops: ReadonlySet<string> | null = spec?.walkIn ? new Set(blockingPhotoSpots(inked, layout).map((l) => l.id)) : null;
+    // An empty spot the order may go without prints nothing: what is behind it is under the letters (`hidden` keeps the order of the layers).
+    const behind: StudioSurface = stops ? { ...surface, layers: surface.layers.map((l) => (l.kind === "image" && !l.src && !stops.has(l.id) ? { ...l, hidden: true } : l)) } : surface;
     const add = (level: StudioQualityLevel, code: StudioQualityCode, l: StudioLayer, vars?: StudioQualityItem["vars"]) => {
       const id = `${code}:${l.id}`;
       if (seen.has(id)) return;
@@ -492,10 +497,11 @@ export function evaluateStudioQuality(
         // The same rule whatever is under the letters (product, «Fundal», a shape): the worst spot counts.
         let level: StudioQualityLevel | null = null;
         for (const [px, py] of samplePoints(b, "line")) {
-          const known: string | null = backgroundAt(surface, index, px, py, base);
+          const known: string | null = backgroundAt(behind, index, px, py, base);
           // Over a photo: its colour there, when the editor can tell (yellow at most).
-          const under: string | null = known ?? opts.photoColorAt?.(surface.id, px, py) ?? backgroundAt(surface, index, px, py, base, true);
+          const under: string | null = known ?? opts.photoColorAt?.(surface.id, px, py) ?? backgroundAt(behind, index, px, py, base, true);
           if (!under) continue;
+          const textRatio: number | undefined = textRatioOn(under);
           // A strong outline keeps the text readable.
           if (l.stroke && l.stroke.widthMm >= 0.2 && textContrastLevel(l.stroke.color, under, textRatio) == null) continue;
           // So does the solid side of the letters.

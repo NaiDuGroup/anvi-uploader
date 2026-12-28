@@ -1,6 +1,6 @@
 import { PALETTE_MIN_DISTANCE, colorDistance } from "@/lib/editor/editorPalette";
 import { isHardToRead, readableInk } from "./contrast";
-import { layerBounds, type Rect, type StudioDoc, type StudioLayer, type StudioSurface } from "./document";
+import { PHOTO_BAND_SHAPE, layerBounds, type Rect, type StudioDoc, type StudioLayer, type StudioSurface, type StudioTextLayer } from "./document";
 
 /**
  * Automatic ink of a design printed straight on a coloured body (thermos:
@@ -14,6 +14,8 @@ import { layerBounds, type Rect, type StudioDoc, type StudioLayer, type StudioSu
  * panels drop the mark (and a colour other than `shown` counts as picked), it
  * never changes by itself, and the quality check says when it is hard to read.
  * Layers without the mark — older drafts and cart designs — are never touched.
+ * The caption of a photo layout has its two inks in `room.inks` instead (over
+ * the photo / on the body, `placeCaption`): the second one follows the body.
  *
  * Runs where the colour changes (`StudioApp.setVariant`), never on load. The
  * result depends only on the layer and the new body colour. Pure.
@@ -38,7 +40,10 @@ function onBody(surface: StudioSurface, index: number): boolean {
   const b: Rect = layerBounds(surface.layers[index]!);
   const x: number = b.x + b.w / 2;
   const y: number = b.y + b.h / 2;
+  // The band under a caption is printed only with a photo (`printedSurface`).
+  const noPhoto: boolean = !surface.layers.some((l) => l.kind === "image" && !l.hidden && l.src);
   return !surface.layers.slice(0, index).some((l) => {
+    if (l.name === PHOTO_BAND_SHAPE && noPhoto) return false;
     if (l.hidden || (l.opacity ?? 1) < 0.5 || !covers(layerBounds(l), x, y)) return false;
     return (l.kind === "image" && l.src != null) || (l.kind === "shape" && (l.shape === "art" || l.fill != null) && l.shape !== "line");
   });
@@ -104,13 +109,23 @@ export function restartInk(surface: StudioSurface, ids: ReadonlySet<string>, bod
   return { ...surface, layers: surface.layers.map((l, i) => (ids.has(l.id) && onBody(surface, i) ? startInk(l, bodyHex) : l)) };
 }
 
+/** A caption with two inks: the one for the bare body follows the body, the letters with it while they wear it there. */
+function inkCaption(surface: StudioSurface, index: number, l: StudioTextLayer, body: string): StudioTextLayer {
+  const inks = l.room!.inks!;
+  const bare: string = readableInk(body);
+  // On a background the body is not seen.
+  if (surface.background || bare === inks.bare) return l;
+  return { ...l, color: l.color === inks.bare && onBody(surface, index) ? bare : l.color, room: { ...l.room!, inks: { ...inks, bare } } };
+}
+
 /** A surface moved to this body colour: its automatic inks follow; the same object when nothing changes. */
 export function inkSurface(surface: StudioSurface, bodyHex: string | null | undefined): StudioSurface {
   if (!bodyHex) return surface;
   let changed = false;
   const layers: StudioLayer[] = surface.layers.map((l, i) => {
-    if (!onBody(surface, i)) return l;
-    const next: StudioLayer = inkLayer(l, bodyHex);
+    const caption: boolean = l.kind === "text" && l.room?.inks != null;
+    if (!caption && !onBody(surface, i)) return l;
+    const next: StudioLayer = caption ? inkCaption(surface, i, l as StudioTextLayer, bodyHex) : inkLayer(l, bodyHex);
     if (next !== l) changed = true;
     return next;
   });
@@ -121,6 +136,45 @@ export function inkSurface(surface: StudioSurface, bodyHex: string | null | unde
 export function inkForProduct(doc: StudioDoc, bodyHex: string | null | undefined): StudioDoc {
   const surfaces: StudioSurface[] = doc.surfaces.map((s) => inkSurface(s, bodyHex));
   return surfaces.some((s, i) => s !== doc.surfaces[i]) ? { ...doc, surfaces } : doc;
+}
+
+/**
+ * Texts dragged off a photo onto the bare body, or back (`next` made from
+ * `prev` on the canvas): one that still wears its automatic ink takes the one
+ * that reads there. `photoColorAt`: colour of the photo under a point, null
+ * when unknown (the ink stays). The same object when nothing changes.
+ */
+export function inkAfterMove(prev: StudioDoc, next: StudioDoc, bodyHex: string, photoColorAt: (surface: StudioSurface, x: number, y: number) => string | null): StudioDoc {
+  const surfaces: StudioSurface[] = next.surfaces.map((s) => {
+    const was: StudioSurface | undefined = prev.surfaces.find((x) => x.id === s.id);
+    if (!was || was === s) return s;
+    let changed = false;
+    const layers: StudioLayer[] = s.layers.map((l, i) => {
+      const j: number = was.layers.findIndex((x) => x.id === l.id);
+      const old: StudioLayer | undefined = was.layers[j];
+      if (l.kind !== "text" || !old || (old.x === l.x && old.y === l.y)) return l;
+      const body: boolean = onBody(s, i);
+      if (body === onBody(was, j)) return l;
+      const t: StudioTextLayer = body ? inkOnBody(l, bodyHex) : inkOnPhoto(l, () => photoColorAt(s, l.x + l.w / 2, l.y + l.h / 2));
+      if (t !== l) changed = true;
+      return t;
+    });
+    return changed ? { ...s, layers } : s;
+  });
+  return surfaces.some((s, i) => s !== next.surfaces[i]) ? { ...next, surfaces } : next;
+}
+
+function inkOnBody(l: StudioTextLayer, body: string): StudioTextLayer {
+  const inks = l.room?.inks;
+  if (inks) return l.color === inks.photo && inks.bare !== inks.photo ? { ...l, color: inks.bare } : l;
+  return inkLayer(l, body) as StudioTextLayer;
+}
+
+function inkOnPhoto(l: StudioTextLayer, photo: () => string | null): StudioTextLayer {
+  const inks = l.room?.inks;
+  if (inks) return l.color === inks.bare && inks.bare !== inks.photo ? { ...l, color: inks.photo } : l;
+  const under: string | null = isAuto(l, l.color) ? photo() : null;
+  return under && readableInk(under) !== l.color ? (withInk(l, l.autoInk!.base, readableInk(under)) as StudioTextLayer) : l;
 }
 
 /** The design in its own colours again (moving it to another product, which picks its own ink). */

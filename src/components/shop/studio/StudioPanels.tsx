@@ -472,7 +472,7 @@ function TextProps({ ctx, l }: { ctx: StudioPanelCtx; l: StudioTextLayer }) {
       </div>
       <div className="flex flex-col gap-1.5">
         <FieldLabel>{t("color")}</FieldLabel>
-        <Swatches colors={colors} value={l.color} onChange={(c) => c && patch({ color: c, autoInk: undefined, ...(l.fx?.k === "buddies" ? { fx: { ...l.fx, colors: [c] } } : {}) }, "color")} otherLabel={t("otherColor")} />
+        <Swatches colors={colors} value={l.color} onChange={(c) => c && patch({ color: c, autoInk: undefined, ...(l.room?.inks ? { room: { ...l.room, inks: undefined } } : {}), ...(l.fx?.k === "buddies" ? { fx: { ...l.fx, colors: [c] } } : {}) }, "color")} otherLabel={t("otherColor")} />
       </div>
       <div className="flex flex-col gap-2 border-t border-(--line) pt-2">
         <Slider label={t("arc")} value={l.arcDeg ?? 0} min={-180} max={180} step={5} onChange={(v) => patch({ arcDeg: v === 0 ? undefined : v }, "arc")} format={(v) => `${v}°`} />
@@ -499,29 +499,34 @@ function TextProps({ ctx, l }: { ctx: StudioPanelCtx; l: StudioTextLayer }) {
             <Slider label={t("outlineWidth")} value={l.stroke.widthMm} min={0.1} max={2} step={0.05} onChange={(v) => patch({ stroke: { ...l.stroke!, widthMm: v } }, "strokew")} format={(v) => v.toFixed(2)} />
           </>
         ) : null}
-        <FieldLabel>{t("shadow")}</FieldLabel>
-        <Segmented
-          label={t("shadow")}
-          value={shadowMode}
-          onChange={(m) =>
-            patch(
-              {
-                shadow:
-                  m === "off"
-                    ? undefined
-                    : m === "light"
-                      ? { color: "#000000", blurMm: 0.8, dxMm: 0.3, dyMm: 0.4 }
-                      : { color: "#000000", blurMm: 2, dxMm: 0.7, dyMm: 0.9 },
-              },
-              "shadow",
-            )
-          }
-          options={[
-            { value: "off", label: t("shadowOff") },
-            { value: "light", label: t("shadowLight") },
-            { value: "strong", label: t("shadowStrong") },
-          ]}
-        />
+        {/* Printed over white ink a shadow comes out as a white halo: not offered there. */}
+        {ctx.spec.whiteInk ? null : (
+          <>
+            <FieldLabel>{t("shadow")}</FieldLabel>
+            <Segmented
+              label={t("shadow")}
+              value={shadowMode}
+              onChange={(m) =>
+                patch(
+                  {
+                    shadow:
+                      m === "off"
+                        ? undefined
+                        : m === "light"
+                          ? { color: "#000000", blurMm: 0.8, dxMm: 0.3, dyMm: 0.4 }
+                          : { color: "#000000", blurMm: 2, dxMm: 0.7, dyMm: 0.9 },
+                  },
+                  "shadow",
+                )
+              }
+              options={[
+                { value: "off", label: t("shadowOff") },
+                { value: "light", label: t("shadowLight") },
+                { value: "strong", label: t("shadowStrong") },
+              ]}
+            />
+          </>
+        )}
       </div>
     </div>
   );
