@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { AdminOrderLineInput } from "@/lib/validations";
 import { groupLinesForPacking } from "./lfCrossLinePacking";
-import { applyLfLineExtras, hasLfLineExtras, lfLineExtrasInputRu, lfLineTotalWithExtrasMdl, lfWizardLineTotalBreakdownMdl } from "./lfLineExtras";
+import { applyLfLineExtras, hasLfLineExtras, lfExtrasDirectCostMdl, lfLineExtrasInputRu, lfLineTotalWithExtrasMdl, lfWizardLineTotalBreakdownMdl } from "./lfLineExtras";
 import { lfLineExtrasRu } from "./lfLineSummaryLabel";
 import type { LargeFormatLineData } from "./types";
 
@@ -116,6 +116,31 @@ describe("wizard line price with extras (shop line opened for editing)", () => {
     expect(lfLineTotalWithExtrasMdl(300, { widthCm: 80, heightCm: 210, quantity: 3 }, { kit: "rollup_80x200" })).toBe(3300);
     expect(lfLineExtrasInputRu(l, { finishing: { hem: true } })).toBe("проклейка по периметру (6 м)");
     expect(lfLineExtrasInputRu(l, { kit: "rollup_100x200" })).toBe("Roll-up 100×200 со стойкой");
+  });
+});
+
+describe("lfExtrasDirectCostMdl", () => {
+  it("total, direct cost and margin of the wizard are those of the saved line", () => {
+    const size = { widthCm: 200, heightCm: 100, quantity: 2 };
+    const saved = line({ printWidthCm: 200, printHeightCm: 100, quantity: 2 });
+    for (const extras of [
+      null,
+      { finishing: { hem: true } },
+      { finishing: { hem: true, pockets: ["top" as const], eyelets: { mode: "count" as const, count: 18 } } },
+    ]) {
+      const res = applyLfLineExtras(saved, extras);
+      if (!res.ok) throw new Error(res.code);
+      expect(lfWizardLineTotalBreakdownMdl(saved.totalSellPrice, size, extras).totalMdl).toBe(res.data.totalSellPrice);
+      expect((saved.totalDirectCostMdl ?? saved.materialCost) + lfExtrasDirectCostMdl(size, extras)).toBe(
+        res.data.totalDirectCostMdl ?? res.data.materialCost,
+      );
+    }
+    const kit = applyLfLineExtras(line({ printWidthCm: 80, printHeightCm: 210, quantity: 3 }), { kit: "rollup_80x200" });
+    if (!kit.ok) throw new Error(kit.code);
+    const base = line({ printWidthCm: 80, printHeightCm: 210, quantity: 3 });
+    expect((base.totalDirectCostMdl ?? base.materialCost) + lfExtrasDirectCostMdl({ widthCm: 80, heightCm: 210, quantity: 3 }, { kit: "rollup_80x200" })).toBe(
+      kit.data.totalDirectCostMdl,
+    );
   });
 });
 

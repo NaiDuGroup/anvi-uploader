@@ -5,6 +5,7 @@ import { uvZoneIdFromPaperType } from "@/lib/uv/uvConstants";
 import type { CartLine } from "@/lib/storefront/cart";
 import { studioFileOfOrderLine, type ShopStudioFile } from "@/lib/storefront/design";
 import type { ShopFileRef, ShopQuoteLine } from "@/lib/storefront/types";
+import { isShopLfQuote } from "@/lib/storefront/largeFormat";
 import { isShopPrintQuote } from "@/lib/storefront/printPrices";
 import { SHOP_ORDER_FILE_PREFIX } from "../constants";
 
@@ -139,7 +140,8 @@ export function buildRepeatLines(
       });
       continue;
     }
-    const where = lookup(quote);
+    // A wide-format line the studio changed into something the shop does not sell (another material, too long…).
+    const where = quote.kind === "largeFormat" && !isShopLfQuote(quote) ? null : lookup(quote);
     if (!where) {
       skipped++;
       continue;

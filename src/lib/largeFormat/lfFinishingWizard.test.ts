@@ -60,13 +60,15 @@ describe("the eyelet question", () => {
   it("«Своё количество» waits for a number 1…200 and is never priced without it", () => {
     let row: LfFinishingRow = withLfEyeletsMode(withLfEyeletsMode({}, "spacing"), "count");
     expect([lfEyeletsMode(row), lfFinishingRowProblem(row), row.lfExtras]).toEqual(["count", "eyelet_count", null]);
-    row = withLfEyeletCountText(row, "1a0");
+    row = withLfEyeletCountText(row, "10");
     expect(lfEyeletsCountText(row)).toBe("10");
     expect(row.lfExtras?.finishing?.eyelets).toEqual({ mode: "count", count: 10 });
     expect(lfFinishingRowProblem(row)).toBeNull();
-    for (const bad of ["", "0", "201"]) {
+    // What was typed stays: «1.5» is not 15, «-5» is not 5, «00101» cut short is not 10.
+    for (const bad of ["", "0", "201", "1.5", "1,5", "-5", "+5", "1a0", "1e2", "5 0", "20000"]) {
       const r = withLfEyeletCountText(row, bad);
       expect([lfEyeletsMode(r), lfEyeletsCountText(r), lfFinishingRowProblem(r)]).toEqual(["count", bad, "eyelet_count"]);
+      expect(r.lfExtras).toBeNull();
     }
   });
 

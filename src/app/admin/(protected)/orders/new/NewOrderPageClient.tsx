@@ -179,6 +179,7 @@ import {
 } from "@/lib/largeFormat/largeFormatLinePricing";
 import {
   hasLfLineExtras,
+  lfExtrasDirectCostMdl,
   lfLineExtrasInputRu,
   lfLineTotalWithExtrasMdl,
   lfWizardLineTotalBreakdownMdl,
@@ -5322,6 +5323,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     slotTotalPriceMdl: number;
     /** Two or more rows: this row's price alone (its share never exceeds it). */
     standaloneTotalMdl?: number;
+    /** This row's share of the shared layout's direct cost, roll + ink (staff only). */
+    slotDirectCostMdl?: number;
     /**
      * The concrete roll picked for this group (cheapest total sell). Wizard
      * uses this to render "рассчитано по рулону X м" so the label always
@@ -5492,6 +5495,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       });
 
       const pe = lfPrintEconomicsPayload;
+      const directCosts: number[] = [];
       const slotPricings: LfMaterialPricingResult[] = infos.map((info, idx) => {
         const slotArea = pack.placements
           .filter((p) => p.tileId.startsWith(`S${idx}::`))
@@ -5526,6 +5530,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
           avgInkCostPerMlMdl: pe.avgInkCostPerMlMdl,
           totalSellPriceMdl: pricingMat.materialSellPrice,
         });
+        directCosts[idx] = econ.totalDirectCostMdl;
         return mergeLfPricingWithInkSell(
           pricingMat,
           computeLfInkSellPriceMdl(econ.inkCostMdl, customerType, pe),
@@ -5535,7 +5540,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         slotPricings,
         customerType === "dealer" ? 0 : lfMinimumLineTotalMdlEffective,
       );
-      return { best, pricings };
+      return { best, pricings, directCosts };
     };
 
     for (const [, { infos, members, concrete }] of familyGroupsMap) {
@@ -5547,7 +5552,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
 
       const priced = priceGroup(infos, members);
       if (!priced) continue;
-      const { best, pricings: pooledPricings } = priced;
+      const { best, pricings: pooledPricings, directCosts } = priced;
       const { mat: groupMat, printableCm, pack } = best;
 
       // Two or more rows: the pooled total split by each row's price alone, never
@@ -5595,6 +5600,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
           groupSize: infos.length,
           slotTotalPriceMdl: slotPrice,
           ...(typeof alone === "number" ? { standaloneTotalMdl: alone } : {}),
+          ...(!dealerMode && directCosts[idx] != null ? { slotDirectCostMdl: directCosts[idx] } : {}),
           billingMaterialId: groupMat.id,
           billingMaterialName: groupMat.name,
           billingRollWidthMeters: Number(groupMat.rollWidthMeters),
@@ -5610,6 +5616,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     lfById,
     lfPrintEconomicsPayload,
     lfMinimumLineTotalMdlEffective,
+    dealerMode,
   ]);
 
   /**
@@ -10533,6 +10540,11 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                               a.lfExtras,
                                             )
                                           : null;
+                                      // Rings / stands of the extras: the margin below counts them, as the saved line does (super admin only).
+                                      const extrasCostMdl: number =
+                                        lfBreakdownFullDetail && dimsOk && qCop !== null
+                                          ? lfExtrasDirectCostMdl({ widthCm: wp, heightCm: hp, quantity: qCop }, a.lfExtras)
+                                          : 0;
                                       const isBanner = isLfBannerMaterial(matForLayout.name);
                                       const activePresets = (matForLayout.sizePresets ?? []).filter(
                                         (p) => p.isActive,
@@ -10971,15 +10983,20 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                                                     printEconomics.lfInkDealerMarkupMultiplier,
                                                                 },
                                                               );
+                                                              // The line total above and its direct cost: finishing / set included, a pooled row its share.
+                                                              const lineTotalMdl: number =
+                                                                lfTotals?.totalMdl ?? lfResult.pricing.totalSellPrice;
+                                                              const directCostMdl: number =
+                                                                (familyGroupSlot?.slotDirectCostMdl ?? econ.totalDirectCostMdl) + extrasCostMdl;
                                                               const estProfit =
                                                                 sellOnCostBasis(
-                                                                  lfResult.pricing.totalSellPrice,
+                                                                  lineTotalMdl,
                                                                   printEconomics.purchaseCostsIncludeVat,
-                                                                ) - econ.totalDirectCostMdl;
+                                                                ) - directCostMdl;
                                                               const marginPercent: number =
                                                                 marginPercentOnCostBasis(
-                                                                  lfResult.pricing.totalSellPrice,
-                                                                  econ.totalDirectCostMdl,
+                                                                  lineTotalMdl,
+                                                                  directCostMdl,
                                                                   printEconomics.purchaseCostsIncludeVat,
                                                                 );
                                                               return (
@@ -11040,7 +11057,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                                                       : t.admin.newOrderPage.lfDirectCostLabel}
                                                                   </span>
                                                                   <span className="text-right font-medium tabular-nums">
-                                                                    {econ.totalDirectCostMdl}{" "}
+                                                                    {directCostMdl}{" "}
                                                                     {t.admin.currency}
                                                                   </span>
                                                                   <span>
@@ -11078,7 +11095,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                                             <>
                                                               <span>{t.admin.newOrderPage.lfProfit}</span>
                                                               <span className="text-right tabular-nums text-emerald-800">
-                                                                {lfResult.pricing.estimatedProfit}{" "}
+                                                                {round2(lfResult.pricing.estimatedProfit + (lfTotals?.extrasMdl ?? 0) - extrasCostMdl)}{" "}
                                                                 {t.admin.currency}
                                                               </span>
                                                             </>
