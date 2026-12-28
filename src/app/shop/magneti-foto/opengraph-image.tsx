@@ -9,6 +9,6 @@ export default function Image() {
   return shopOgImage({
     eyebrow: "Cadouri cu poza ta",
     title: "Magneți foto",
-    subtitle: "Polaroid și de la 9×13 până la 30×40 cm · ridicare din atelier sau livrare prin curier",
+    subtitle: "Polaroid și de la 9×13 până la 30×42 cm · ridicare din atelier sau livrare prin curier",
   });
 }

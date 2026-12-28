@@ -127,8 +127,7 @@ const one = (priceMdl: number): GarmentPriceTier[] => [{ minQty: 1, priceMdl }];
  *
  * Photo magnets: the same print glued on an adhesive magnetic sheet and cut —
  * the price list per piece, no quantity discounts, one price for both finishes.
- * The list also has 20×25 and 20×30 (110 lei) and 30×42 (200 lei): there is no
- * such photo size here, so they are not offered. 30×45 and up are not made.
+ * 30×45 and up are not made as magnets.
  */
 export const SHOP_PHOTO_SIZES: readonly ShopPhotoSize[] = [
   { id: "polaroid", ...SHOP_POLAROID.portrait.card, cards: SHOP_POLAROID, tiers: one(8), magnetTiers: one(35) },
@@ -137,11 +136,14 @@ export const SHOP_PHOTO_SIZES: readonly ShopPhotoSize[] = [
   { id: "13x18", widthCm: 13, heightCm: 18, tiers: one(10), magnetTiers: one(60) },
   { id: "15x21", widthCm: 15, heightCm: 21, tiers: one(15), magnetTiers: one(70) },
   { id: "18x24", widthCm: 18, heightCm: 24, tiers: one(25), magnetTiers: one(80) },
-  // The list's «20×25 / 20×30 / 21×30» row; A4 photo = 21×30.
+  { id: "20x25", widthCm: 20, heightCm: 25, tiers: one(30), magnetTiers: one(110) },
+  { id: "20x30", widthCm: 20, heightCm: 30, tiers: one(30), magnetTiers: one(110) },
+  // A4 photo = 21×30.
   { id: "21x30", widthCm: 21, heightCm: 30, tiers: one(30), magnetTiers: one(110), alias: "A4" },
   { id: "25x30", widthCm: 25, heightCm: 30, tiers: one(35), magnetTiers: one(140) },
   { id: "25x38", widthCm: 25, heightCm: 38, tiers: one(40), magnetTiers: one(150) },
   { id: "30x40", widthCm: 30, heightCm: 40, tiers: one(70), magnetTiers: one(200) },
+  { id: "30x42", widthCm: 30, heightCm: 42, tiers: one(70), magnetTiers: one(200) },
   { id: "30x45", widthCm: 30, heightCm: 45, tiers: one(70) },
 ];
 

@@ -35,6 +35,7 @@ import {
   SHOP_PRINT_MAX_COPIES,
   SHOP_PRINT_MAX_FILES,
   SHOP_PRINT_SLUG,
+  type PhotoCard,
   type ShopDocItem,
   type ShopPhotoItem,
   type ShopPrintMode,
@@ -769,7 +770,8 @@ function FileRow({
   const dpi: number | null = mode === "photo" ? photoDpi(e.px, photo.size) : null;
   const low: boolean = mode === "photo" && photoLowRes(e.px, photo.size);
   // A landscape photo goes on a landscape polaroid: «Polaroid 10×7,5».
-  const sizeLabel: string = size ? photoSizeText({ ...size, ...photoCard(size, e.px)?.card }) : photo.size;
+  const card: PhotoCard | null = mode === "photo" && size ? photoCard(size, e.px) : null;
+  const sizeLabel: string = size ? photoSizeText({ ...size, ...card?.card }) : photo.size;
   const crop: PhotoCrop | null = mode === "photo" ? photoCrop(e.px, photo.size) : null;
   const cropShown: boolean = !!crop && crop.pct >= CROP_NOTE_PCT;
   // The polaroid's window cuts almost every photo: told, never as a warning.
@@ -882,7 +884,15 @@ function FileRow({
       ) : (
         <>
           <PhotoOptionFields value={e.photo} onChange={(p) => onPatch({ photo: patchPhotoChoice(e.photo, p) })} t={t} idPrefix={e.id} />
-          {cropShown ? (
+          {card && e.thumb ? (
+            <div className="flex items-center gap-3">
+              <PolaroidPreview src={e.thumb} card={card} />
+              <span className="text-sm text-(--muted)">
+                {t("printPolaroidLook", { size: sizeLabel })}
+                {cropShown ? ` ${t("printCrop", { size: sizeLabel, pct: crop!.pct })}` : null}
+              </span>
+            </div>
+          ) : cropShown ? (
             <div className="flex items-center gap-3">
               {e.thumb ? <CropPreview src={e.thumb} keep={crop!.keep} /> : null}
               <span role={cropWarn ? "alert" : undefined} className={`text-sm ${cropWarn ? "font-semibold text-(--warn)" : "text-(--muted)"}`}>
@@ -929,6 +939,32 @@ function CropPreview({ src, keep }: { src: string; keep: PhotoCrop["keep"] }) {
           top: `${(1 - keep.height) * 50}%`,
           width: `${keep.width * 100}%`,
           height: `${keep.height * 100}%`,
+        }}
+      />
+    </span>
+  );
+}
+
+/** The polaroid as it is made: a white card, wider at the bottom, with the photo filling its window. */
+function PolaroidPreview({ src, card: { card, window: win, margin } }: { src: string; card: PhotoCard }) {
+  const pct = (part: number, whole: number): string => `${(part / whole) * 100}%`;
+  return (
+    <span
+      data-testid="polaroid-preview"
+      aria-hidden="true"
+      className="relative block shrink-0 rounded-[2px] bg-white shadow-[0_1px_6px_rgba(20,33,61,0.35)]"
+      style={{ width: card.widthCm * 13, height: card.heightCm * 13 }}
+    >
+      {/* eslint-disable-next-line @next/next/no-img-element -- local thumbnail data URL */}
+      <img
+        src={src}
+        alt=""
+        className="absolute object-cover"
+        style={{
+          left: pct(margin.left, card.widthCm),
+          top: pct(margin.top, card.heightCm),
+          width: pct(win.widthCm, card.widthCm),
+          height: pct(win.heightCm, card.heightCm),
         }}
       />
     </span>

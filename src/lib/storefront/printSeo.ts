@@ -197,9 +197,9 @@ export const PRINT_SEO: Record<PrintSeoPageId, PrintSeoPage> = {
   magnets: {
     title: L("Magneți foto cu pozele tale în Chișinău — de la {magnetFrom}", "Фотомагниты на холодильник в Кишинёве — от {magnetFrom}", "Photo magnets in Chișinău — from {magnetFrom} each"),
     description: L(
-      "Magneți de frigider cu pozele tale: polaroid, 9×13 și 10×15 la {magnet10x15}, până la 30×40 cm. Încarci pozele de pe telefon și vezi prețul pe loc. Ridicare din Chișinău sau curier.",
-      "Магниты на холодильник с вашими фото: полароид, 9×13 и 10×15 по {magnet10x15}, до 30×40 см. Загрузите снимки с телефона и сразу увидите цену. Самовывоз в Кишинёве или курьер.",
-      "Fridge magnets with your photos: polaroid, 9×13 and 10×15 for {magnet10x15}, up to 30×40 cm. Upload from your phone and see the price at once. Pickup in Chișinău or courier.",
+      "Magneți de frigider cu pozele tale: polaroid, 9×13 și 10×15 la {magnet10x15}, până la 30×42 cm. Încarci pozele de pe telefon și vezi prețul pe loc. Ridicare din Chișinău sau curier.",
+      "Магниты на холодильник с вашими фото: полароид, 9×13 и 10×15 по {magnet10x15}, до 30×42 см. Загрузите снимки с телефона и сразу увидите цену. Самовывоз в Кишинёве или курьер.",
+      "Fridge magnets with your photos: polaroid, 9×13 and 10×15 for {magnet10x15}, up to 30×42 cm. Upload from your phone and see the price at once. Pickup in Chișinău or courier.",
     ),
     heading: L("Magneți foto personalizați în Chișinău", "Фотомагниты на заказ в Кишинёве", "Custom photo magnets in Chișinău"),
     text: [
@@ -221,9 +221,9 @@ export const PRINT_SEO: Record<PrintSeoPageId, PrintSeoPage> = {
       {
         q: L("Ce dimensiuni faceți?", "Какие есть размеры?", "Which sizes do you make?"),
         a: L(
-          "Polaroid și de la 9×13 până la 30×40 cm. Pentru frigider se potrivesc bine 9×13 și 10×15.",
-          "Полароид и от 9×13 до 30×40 см. Для холодильника удобны 9×13 и 10×15.",
-          "Polaroid and from 9×13 to 30×40 cm. For a fridge, 9×13 and 10×15 work well.",
+          "Polaroid și de la 9×13 până la 30×42 cm. Pentru frigider se potrivesc bine 9×13 și 10×15.",
+          "Полароид и от 9×13 до 30×42 см. Для холодильника удобны 9×13 и 10×15.",
+          "Polaroid and from 9×13 to 30×42 cm. For a fridge, 9×13 and 10×15 work well.",
         ),
       },
       DELIVERY_FAQ,

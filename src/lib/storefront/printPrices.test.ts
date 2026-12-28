@@ -78,10 +78,13 @@ describe("print price list (PDF pages 6 and 9)", () => {
       "13x18": 10,
       "15x21": 15,
       "18x24": 25,
+      "20x25": 30,
+      "20x30": 30,
       "21x30": 30,
       "25x30": 35,
       "25x38": 40,
       "30x40": 70,
+      "30x42": 70,
       "30x45": 70,
     });
     const p = shopPrintPrice(photo([{ copies: 10 }, { size: "13x18", finish: "matte", copies: 2 }, { size: "21x30" }]))!;
@@ -129,7 +132,7 @@ describe("photo magnets", () => {
   const m = (size: string, copies = 1, finish: "glossy" | "matte" = "glossy") => ({ size, copies, finish, magnet: true as const });
 
   it("price of every size, the same for both finishes; 30×45 is not made", () => {
-    const prices = { polaroid: 35, "9x13": 35, "10x15": 35, "13x18": 60, "15x21": 70, "18x24": 80, "21x30": 110, "25x30": 140, "25x38": 150, "30x40": 200 };
+    const prices = { polaroid: 35, "9x13": 35, "10x15": 35, "13x18": 60, "15x21": 70, "18x24": 80, "20x25": 110, "20x30": 110, "21x30": 110, "25x30": 140, "25x38": 150, "30x40": 200, "30x42": 200 };
     for (const s of SHOP_PHOTO_SIZES) {
       const want: number | undefined = (prices as Record<string, number>)[s.id];
       expect(isMagnetSize(s.id), s.id).toBe(want != null);
@@ -184,11 +187,11 @@ describe("photo magnets", () => {
   });
 
   it("the form: a size that is not made as a magnet changes visibly and comes back on paper", () => {
-    expect(nearestMagnetSize("30x45")).toBe("30x40");
+    expect(nearestMagnetSize("30x45")).toBe("30x42");
     expect(nearestMagnetSize("polaroid")).toBe("polaroid");
     const start = { photo: { size: "30x45", finish: "matte" as const, copies: 2 } };
     const on = patchPhotoChoice(start, { magnet: true });
-    expect(on).toEqual({ photo: { size: "30x40", finish: "matte", copies: 2, magnet: true }, resizedFrom: "30x45" });
+    expect(on).toEqual({ photo: { size: "30x42", finish: "matte", copies: 2, magnet: true }, resizedFrom: "30x45" });
     // Other fields keep the message, a new size clears it.
     expect(patchPhotoChoice(on, { copies: 5 }).resizedFrom).toBe("30x45");
     expect(patchPhotoChoice(on, { size: "10x15" })).toEqual({ photo: { size: "10x15", finish: "matte", copies: 2, magnet: true } });

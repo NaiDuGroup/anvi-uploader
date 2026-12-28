@@ -23,6 +23,19 @@ describe("orderProductLabels", () => {
     expect([pillow.ro, pillow.ru, pillow.en]).toEqual(["Pernă satin", "Подушка сатиновая", "Satin pillow"]);
     expect(orderProductLabels("sublimation_print", [sublimation("medals")]).ru).not.toContain("Подушка");
   });
+  it("photo magnets are named; photos on paper keep the paper label", () => {
+    const photo = (...magnets: boolean[]) => ({
+      productType: "paper_print",
+      shopLineData: {
+        kind: "print",
+        quote: { kind: "print", mode: "photo", items: magnets.map((m) => ({ size: "10x15", finish: "matte", copies: 1, ...(m ? { magnet: true } : {}) })) },
+      },
+    });
+    const magnet = orderProductLabels("paper_print", [photo(true), photo(true, true)]);
+    expect([magnet.ro, magnet.ru, magnet.en]).toEqual(["Magnet foto", "Фотомагнит", "Photo magnet"]);
+    expect(orderProductLabels("paper_print", [photo(false)]).ru).toBe("Печать на бумаге");
+    expect(orderProductLabels("paper_print", [photo(true, false)]).ru).toBe("Печать на бумаге, Фотомагнит");
+  });
   it("a mixed order lists its products once; the box of a set is left out", () => {
     const l = orderProductLabels("mixed", [{ productType: "mug" }, { productType: "mug" }, { productType: "notebook" }, { productType: "set_box" }]);
     expect(l.ru).toBe("Печать на кружке, Печать на блокноте");

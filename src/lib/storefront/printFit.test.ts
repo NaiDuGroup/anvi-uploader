@@ -35,8 +35,9 @@ describe("photoCrop", () => {
 });
 
 describe("betterPhotoSize", () => {
-  it("3:2 on 25×30 → 25×38; a fitting photo, the polaroid and a strip get none", () => {
-    expect(betterPhotoSize({ width: 6000, height: 4000 }, "25x30")).toBe("25x38");
+  it("3:2 on 25×30 → 20×30 (nothing cut), 16:9 → 25×38; a fitting photo, the polaroid and a strip get none", () => {
+    expect(betterPhotoSize({ width: 6000, height: 4000 }, "25x30")).toBe("20x30");
+    expect(betterPhotoSize({ width: 6400, height: 3600 }, "25x30", true)).toBe("25x38");
     expect(betterPhotoSize({ width: 6000, height: 4000 }, "10x15")).toBeNull();
     expect(betterPhotoSize({ width: 3024, height: 4032 }, "10x15")).toBeNull();
     expect(betterPhotoSize({ width: 6000, height: 4000 }, "polaroid")).toBeNull();
