@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Download, Loader2, X } from "lucide-react";
+import { Download, Eraser, Loader2, X } from "lucide-react";
 import { BodyPortal } from "@/components/BodyPortal";
 import { Button } from "@/components/ui/button";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
@@ -122,6 +122,8 @@ export function PrintCleanButton({
       <button
         type="button"
         data-testid="print-clean-open"
+        aria-label={copy.downloadClean}
+        title={copy.downloadClean}
         onClick={() => change(true)}
         className={cn(
           "inline-flex items-center gap-1 text-left text-[11px] font-medium",
@@ -130,8 +132,18 @@ export function PrintCleanButton({
             : "mt-0.5 text-blue-600 hover:underline",
         )}
       >
-        <Download className="h-3.5 w-3.5 shrink-0" aria-hidden />
-        {copy.downloadClean}
+        {tone === "dark" ? (
+          <>
+            {/* On a phone the icon alone: the file name needs the room. */}
+            <Eraser className="h-4 w-4 shrink-0" aria-hidden />
+            <span className="hidden sm:inline">{copy.downloadClean}</span>
+          </>
+        ) : (
+          <>
+            <Download className="h-3.5 w-3.5 shrink-0" aria-hidden />
+            {copy.downloadClean}
+          </>
+        )}
       </button>
       {open && <PrintCleanDialog fileId={fileId} fileName={fileName} onClose={() => change(false)} />}
     </>
