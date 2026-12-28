@@ -6,6 +6,10 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { printLineTitle, printOptionsText } from "@/lib/shop/printLine";
 import { newLineId, type CartLine } from "@/lib/storefront/cart";
 import { dispatchCart, useCart, useHydrated } from "@/lib/storefront/cartStore";
+import { readPhoto } from "@/lib/photoCrop/browser";
+import type { PhotoDecision } from "@/lib/photoCrop/decision";
+import { keepOriginal, originalOf } from "@/lib/storefront/photoOriginals";
+import { cropDpi, cropPaper, cropProblem, cropState, entryDecision, type ReadyRef } from "@/lib/storefront/photoCropEntry";
 import { formatPrice } from "@/lib/storefront/format";
 import type { ShopT } from "@/lib/storefront/i18n";
 import {
@@ -37,11 +41,10 @@ import {
   type ShopPrintMode,
   type ShopPrintQuote,
 } from "@/lib/storefront/printPrices";
+import { SHOP_LOW_DPI } from "@/lib/storefront/dtfPrint";
 import { SHOP_PHOTO_PRINT_IMAGE } from "@/lib/storefront/links";
 import {
-  betterPhotoSize,
   CROP_NOTE_PCT,
-  CROP_WARN_PCT,
   DOC_IMAGE_LOW_DPI,
   docFit,
   docImageDpi,
@@ -52,8 +55,10 @@ import {
 import { clampPrintPagesInput, printProblem } from "@/lib/storefront/printForm";
 import { PRINT_ORIGIN } from "@/lib/storefront/shopHost";
 import type { ShopFileRef } from "@/lib/storefront/types";
-import { readImageSize, ShopUploadError, uploadArtwork } from "@/lib/storefront/upload";
+import { ShopUploadError, uploadArtwork } from "@/lib/storefront/upload";
 import { AddedToast } from "./AddedToast";
+import { PhotoCropDialog, type ShopCropPhoto } from "./PhotoCropDialog";
+import { PhotoCropRow } from "./PhotoCropRow";
 import { QtyStepper, StickyCtaLabel } from "./ProductBits";
 import { UploadIcon } from "./ShopIcons";
 import { useShopLang } from "./ShopLangProvider";
@@ -89,6 +94,11 @@ interface Entry {
   pageMm?: { width: number; height: number };
   pagesMixed?: boolean;
   thumb?: string;
+  /** Photos: what is printed (`photoCropEntry.ts`). */
+  preview?: string;
+  crop?: PhotoDecision;
+  ready?: ReadyRef;
+  storedSize?: string;
   doc: DocOptions;
   photo: PhotoOptions;
 }
@@ -97,33 +107,6 @@ type Lists = Record<ShopPrintMode, Entry[]>;
 
 function entryId(): string {
   return Math.random().toString(36).slice(2, 10);
-}
-
-/** Small JPEG of a photo (longest side 120 px) for the list and the cart. */
-async function makeThumb(file: File): Promise<string | undefined> {
-  const url = URL.createObjectURL(file);
-  try {
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const i = new Image();
-      i.onload = () => resolve(i);
-      i.onerror = () => reject(new Error("image"));
-      i.src = url;
-    });
-    const s: number = Math.min(1, 120 / Math.max(img.naturalWidth, img.naturalHeight));
-    const w: number = Math.max(1, Math.round(img.naturalWidth * s));
-    const h: number = Math.max(1, Math.round(img.naturalHeight * s));
-    const canvas = document.createElement("canvas");
-    canvas.width = w;
-    canvas.height = h;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return undefined;
-    ctx.drawImage(img, 0, 0, w, h);
-    return canvas.toDataURL("image/jpeg", 0.7);
-  } catch {
-    return undefined;
-  } finally {
-    URL.revokeObjectURL(url);
-  }
 }
 
 /** The line's quote from the list; null while a document has no page count. */
@@ -143,12 +126,14 @@ function initialLists(editLine: CartLine | null): { mode: ShopPrintMode; lists: 
   lists[q.mode] = q.items.map((item, i): Entry => {
     const ref = editLine.files[i];
     const px = ref?.pixelWidth && ref.pixelHeight ? { width: ref.pixelWidth, height: ref.pixelHeight } : null;
-    const name: string = ref?.fileName ?? `#${i + 1}`;
+    // A framed photo of this visit: its picture is still here, so the frame can be changed.
+    const kept = q.mode === "photo" && ref ? originalOf(ref.fileKey) : null;
+    const name: string = kept?.file.name ?? ref?.fileName ?? `#${i + 1}`;
     const kind: PrintFileKind = q.mode === "photo" ? "image" : (printFileKind({ name }, "doc") ?? "pdf");
     return {
       id: entryId(),
       name,
-      sizeBytes: ref?.sizeBytes ?? 0,
+      sizeBytes: kept?.file.size ?? ref?.sizeBytes ?? 0,
       kind,
       status: ref ? "done" : "error",
       pct: 100,
@@ -162,6 +147,8 @@ function initialLists(editLine: CartLine | null): { mode: ShopPrintMode; lists: 
       ...(ref?.thumb ? { thumb: ref.thumb } : {}),
       doc: q.mode === "doc" ? { ...DOC_DEFAULTS, ...(item as ShopDocItem) } : DOC_DEFAULTS,
       photo: q.mode === "photo" ? { ...(item as ShopPhotoItem) } : PHOTO_DEFAULTS,
+      ...(q.mode === "photo" ? { storedSize: (item as ShopPhotoItem).size } : {}),
+      ...(kept ? { status: "queued", pct: 0, ref: undefined, file: kept.file, px: kept.px, thumb: kept.thumb, preview: kept.preview, crop: kept.decision, ready: kept.ready } : {}),
     };
   });
   return { mode: q.mode, lists };
@@ -195,13 +182,18 @@ function PrintEditor({ editLine }: { editLine: CartLine | null }) {
   /** «Adaugă în coș» was pressed with a problem: the message shows while the problem lasts (it clears itself). */
   const [tried, setTried] = useState(false);
   const [added, setAdded] = useState(false);
+  /** The crop dialog: opened by the cart button, or from one photo's row (`id`). */
+  const [cropping, setCropping] = useState<{ id: string | null } | null>(null);
   const inputId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const running = useRef(0);
   // Latest lists for the upload queue (callbacks outlive renders).
   const listsRef = useRef<Lists>(lists);
+  const pumpRef = useRef<() => void>(() => undefined);
   useEffect(() => {
     listsRef.current = lists;
+    // A photo's own file is uploaded only once it is known to be printed as it is.
+    pumpRef.current();
   }, [lists]);
 
   const entries: Entry[] = lists[mode];
@@ -214,7 +206,7 @@ function PrintEditor({ editLine }: { editLine: CartLine | null }) {
     for (const m of ["doc", "photo"] as const) {
       for (const e of listsRef.current[m]) {
         if (running.current >= UPLOAD_CONCURRENCY) return;
-        if (e.status !== "queued" || !e.file) continue;
+        if (e.status !== "queued" || !e.file || (m === "photo" && cropState(e) !== "plain")) continue;
         running.current++;
         const file = e.file;
         // Mark it now so the next pass does not start it again.
@@ -235,6 +227,10 @@ function PrintEditor({ editLine }: { editLine: CartLine | null }) {
       }
     }
   };
+
+  useEffect(() => {
+    pumpRef.current = pump;
+  });
 
   const addFiles = (picked: FileList | readonly File[] | null, m: ShopPrintMode = mode) => {
     if (!picked?.length) return;
@@ -301,9 +297,7 @@ function PrintEditor({ editLine }: { editLine: CartLine | null }) {
           );
       }
       if (e.kind === "image") {
-        void Promise.all([readImageSize(file), makeThumb(file)]).then(([px, thumb]) =>
-          patch(m, e.id, { px, pxFailed: !px, ...(thumb ? { thumb } : {}) }),
-        );
+        void readPhoto(file).then((facts) => patch(m, e.id, facts ?? { pxFailed: true }));
       }
     }
     pump();
@@ -326,6 +320,12 @@ function PrintEditor({ editLine }: { editLine: CartLine | null }) {
     setLists((s) => ({ ...s, photo: s.photo.map((e) => ({ ...e, photo: { ...e.photo, ...p } })) }));
   };
 
+  /** The picture again for a cart line whose file was made for another size. */
+  const pickAgain = (id: string, file: File) => {
+    patch("photo", id, { file, name: file.name, sizeBytes: file.size, status: "queued", pct: 0, error: undefined, ref: undefined, px: null, pxFailed: false, thumb: undefined, preview: undefined, crop: undefined, ready: undefined });
+    void readPhoto(file).then((facts) => patch("photo", id, facts ?? { pxFailed: true }));
+  };
+
   const quote: ShopPrintQuote | null = buildQuote(mode, entries);
   const price = quote ? shopPrintPrice(quote) : null;
   // Per-file prices also while another document still has no page count.
@@ -333,27 +333,33 @@ function PrintEditor({ editLine }: { editLine: CartLine | null }) {
     const q = buildQuote(mode, [e]);
     return q ? (shopPrintPrice(q)?.total ?? null) : null;
   };
-  const uploading: boolean = entries.some((e) => e.status === "queued" || e.status === "uploading");
-  const failed: boolean = entries.some((e) => e.status === "error");
-  const noPages: boolean = mode === "doc" && entries.some((e) => e.pages == null);
-  const problemKey = printProblem({ count: entries.length, uploading, failed, noPages, priced: !!quote && !!price });
+  const problemOf = (list: readonly Entry[]) => {
+    // Only files that go into the order as picked have to be uploaded.
+    const own = mode === "photo" ? list.filter((e) => cropState(e) === "plain") : list;
+    const uploading: boolean = own.some((e) => e.status === "queued" || e.status === "uploading");
+    const failed: boolean = own.some((e) => e.status === "error");
+    const noPages: boolean = mode === "doc" && list.some((e) => e.pages == null);
+    return (mode === "photo" ? cropProblem(list) : null) ?? printProblem({ count: list.length, uploading, failed, noPages, priced: !!quote && !!price });
+  };
+  const problemKey = problemOf(entries);
   // Shown after a press, while the problem lasts: typing the missing pages clears it.
   const hint: string | null = tried && problemKey ? t(problemKey) : null;
 
-  const addToCart = async () => {
-    if (problemKey || !quote || !price) {
-      setTried(true);
+  const cropPhotos: ShopCropPhoto[] = mode === "photo" && cropping ? entries.flatMap(toCropPhoto) : [];
+
+  const addToCart = (list: readonly Entry[] = entries) => {
+    const toConfirm: boolean = mode === "photo" && list.some((e) => cropState(e) === "ask" || cropState(e) === "prepare");
+    if (toConfirm && !cropProblem(list)) {
+      setCropping({ id: null });
       return;
     }
-    // Photos: the cart thumbnail of the first photo (made now if it was not ready yet).
-    let firstThumb: string | undefined;
-    if (mode === "photo") {
-      const first = entries[0]!;
-      firstThumb = first.thumb ?? (first.file ? await makeThumb(first.file) : undefined);
-      if (firstThumb && !first.thumb) patch(mode, first.id, { thumb: firstThumb });
+    if (toConfirm || problemOf(list) || !quote || !price) {
+      setTried(true);
+      document.querySelector("[data-crop-again]")?.scrollIntoView({ block: "center", behavior: "smooth" });
+      return;
     }
     // Client-only hints kept with the cart line (the checkout sends key, name and size only).
-    const files: ShopFileRef[] = entries.map((e) => ({
+    const files: ShopFileRef[] = list.map(orderedEntry).map((e) => ({
       ...e.ref!,
       ...(e.thumb ? { thumb: e.thumb } : {}),
       ...(e.px ? { pixelWidth: e.px.width, pixelHeight: e.px.height } : {}),
@@ -369,7 +375,7 @@ function PrintEditor({ editLine }: { editLine: CartLine | null }) {
       slug: SHOP_PRINT_SLUG,
       title: printLineTitle(quote, t),
       optionsText: printOptionsText(quote, t),
-      image: mode === "photo" ? (firstThumb ?? SHOP_PHOTO_PRINT_IMAGE) : printDocThumbUrl(docLabel),
+      image: mode === "photo" ? (files[0]!.thumb ?? SHOP_PHOTO_PRINT_IMAGE) : printDocThumbUrl(docLabel),
       quote,
       files,
       lastTotal: price.total,
@@ -522,6 +528,8 @@ function PrintEditor({ editLine }: { editLine: CartLine | null }) {
                   onPatch={(p) => patch(mode, e.id, p)}
                   onRemove={() => remove(mode, e.id)}
                   onRetry={() => retry(e.id)}
+                  onCrop={() => setCropping({ id: e.id })}
+                  onPickAgain={(file) => pickAgain(e.id, file)}
                 />
               ))}
             </ul>
@@ -547,7 +555,7 @@ function PrintEditor({ editLine }: { editLine: CartLine | null }) {
           </div>
           <button
             type="button"
-            onClick={() => void addToCart()}
+            onClick={() => addToCart()}
             className="shop-btn-dark hidden rounded-xl bg-(--ink) py-4 text-[17px] font-extrabold disabled:opacity-50 md:block"
           >
             {added ? `✓ ${t("addedToCart")}` : addLabel}
@@ -569,12 +577,26 @@ function PrintEditor({ editLine }: { editLine: CartLine | null }) {
       </div>
 
       <AddedToast show={added} />
+      {cropping && cropPhotos.length ? (
+        <PhotoCropDialog
+          photos={cropPhotos}
+          startWith={cropping.id}
+          confirm={cropping.id ? "only" : editLine ? "save" : "add"}
+          onChange={(changes) => setLists((s) => ({ ...s, photo: s.photo.map((e) => (changes.has(e.id) ? { ...e, crop: changes.get(e.id) } : e)) }))}
+          onReady={(id, ready) => patch("photo", id, { ready })}
+          onDone={(ready) => {
+            setCropping(null);
+            if (!cropping.id) addToCart(entries.map((e) => (ready.has(e.id) ? { ...e, crop: { ...entryDecision(e), confirmed: true }, ready: ready.get(e.id) } : e)));
+          }}
+          onClose={() => setCropping(null)}
+        />
+      ) : null}
 
       {/* Phone: sticky add-to-cart bar */}
       <div className="fixed inset-x-0 bottom-0 z-40 flex items-center gap-3 border-t border-(--line) bg-white px-4 pt-3 pb-[max(12px,env(safe-area-inset-bottom))] md:hidden">
         <button
           type="button"
-          onClick={() => void addToCart()}
+          onClick={() => addToCart()}
           className="shop-btn-dark @container min-h-12 flex-1 rounded-xl bg-(--ink) px-3 py-1 text-base font-extrabold disabled:opacity-50"
         >
           <StickyCtaLabel
@@ -585,6 +607,20 @@ function PrintEditor({ editLine }: { editLine: CartLine | null }) {
       </div>
     </div>
   );
+}
+
+/** The entry with the file that is ordered: a framed photo goes as its ready file. */
+function orderedEntry(e: Entry): Entry {
+  if (!e.ready || !e.file || !e.px || !e.crop || cropState(e) !== "ready") return e;
+  keepOriginal(e.ready.ref.fileKey, { file: e.file, px: e.px, preview: e.preview, thumb: e.thumb, decision: e.crop, ready: e.ready });
+  return { ...e, ref: { ...e.ready.ref, printReady: true }, px: e.ready.px, thumb: e.ready.thumb };
+}
+
+function toCropPhoto(e: Entry): ShopCropPhoto[] {
+  const paper = cropPaper(e.photo.size);
+  const src = e.preview ?? e.thumb;
+  if (!paper || !e.file || !e.px || !src || !["ask", "prepare", "ready"].includes(cropState(e))) return [];
+  return [{ id: e.id, name: e.name, file: e.file, px: e.px, preview: src, paper, sizeText: photoSizeText(shopPhotoSize(e.photo.size)!), decision: entryDecision(e), ready: e.ready }];
 }
 
 const SELECT =
@@ -719,6 +755,8 @@ function FileRow({
   onPatch,
   onRemove,
   onRetry,
+  onCrop,
+  onPickAgain,
 }: {
   mode: ShopPrintMode;
   entry: Entry;
@@ -726,19 +764,21 @@ function FileRow({
   onPatch: (p: Partial<Entry>) => void;
   onRemove: () => void;
   onRetry: () => void;
+  onCrop: () => void;
+  onPickAgain: (file: File) => void;
 }) {
   const { t, lang } = useShopLang();
   const pagesId = useId();
   const [pagesDraft, setPagesDraft] = useState<string>(e.pages != null ? String(e.pages) : "");
   const size = shopPhotoSize(e.photo.size);
-  const dpi: number | null = mode === "photo" ? photoDpi(e.px, e.photo.size) : null;
-  const low: boolean = mode === "photo" && photoLowRes(e.px, e.photo.size);
+  const state = mode === "photo" ? cropState(e) : "plain";
+  const chosen: boolean = state === "ask" || state === "prepare" || state === "ready";
+  const dpi: number | null = mode !== "photo" || state === "pick_again" ? null : chosen ? cropDpi(e) : photoDpi(e.px, e.photo.size);
+  const low: boolean = dpi != null && dpi < SHOP_LOW_DPI;
+  const sending: boolean = state === "plain" && (e.status === "queued" || e.status === "uploading");
   const sizeLabel: string = size ? photoSizeText(size) : e.photo.size;
-  const crop: PhotoCrop | null = mode === "photo" ? photoCrop(e.px, e.photo.size) : null;
-  const cropShown: boolean = !!crop && crop.pct >= CROP_NOTE_PCT;
-  // The polaroid's square window always cuts: told, never as a warning.
-  const cropWarn: boolean = cropShown && crop!.pct >= CROP_WARN_PCT && !size?.imageCm;
-  const better = mode === "photo" ? shopPhotoSize(betterPhotoSize(e.px, e.photo.size) ?? "") : null;
+  // The polaroid's square window always cuts: told, nothing to choose.
+  const crop: PhotoCrop | null = mode === "photo" && size?.imageCm ? photoCrop(e.px, e.photo.size) : null;
   const fit = mode === "doc" ? docFit(e.pageMm, !!e.pagesMixed, e.doc.format) : null;
   const fitFormat = fit?.kind === "other" ? fit.suggest : null;
   const docDpi: number | null = mode === "doc" && e.kind === "image" ? docImageDpi(e.px, e.doc.format) : null;
@@ -764,12 +804,12 @@ function FileRow({
             {mode === "doc" && e.pages != null && e.pagesState === "auto" ? ` · ${t("printPagesN", { n: e.pages })}` : ""}
             {e.px ? ` · ${e.px.width}×${e.px.height} px` : ""}
           </span>
-          {e.status === "queued" || e.status === "uploading" ? (
+          {sending ? (
             <span className="text-sm text-(--muted)" aria-live="polite">
               {t("uploading", { pct: e.pct })}
             </span>
           ) : null}
-          {e.status === "error" ? (
+          {e.status === "error" && state === "plain" ? (
             <span role="alert" className="text-sm text-(--err)">
               {e.error ?? t("uploadFailed")}{" "}
               {e.file ? (
@@ -795,7 +835,7 @@ function FileRow({
           </button>
         </div>
       </div>
-      {e.status === "queued" || e.status === "uploading" ? (
+      {sending ? (
         <div className="h-1.5 overflow-hidden rounded-full bg-(--soft)" aria-hidden>
           <div className="h-full bg-(--gold) transition-[width]" style={{ width: `${e.pct}%` }} />
         </div>
@@ -846,18 +886,11 @@ function FileRow({
       ) : (
         <>
           <PhotoOptionFields value={e.photo} onChange={(p) => onPatch({ photo: { ...e.photo, ...p } })} t={t} idPrefix={e.id} />
-          {cropShown ? (
+          <PhotoCropRow entry={e} onChoose={onCrop} onSize={(id) => onPatch({ photo: { ...e.photo, size: id } })} onPickAgain={onPickAgain} />
+          {crop && crop.pct >= CROP_NOTE_PCT ? (
             <div className="flex items-center gap-3">
-              {e.thumb ? <CropPreview src={e.thumb} keep={crop!.keep} /> : null}
-              <span role={cropWarn ? "alert" : undefined} className={`text-sm ${cropWarn ? "font-semibold text-(--warn)" : "text-(--muted)"}`}>
-                {t(e.thumb ? "printCropFrame" : "printCrop", { size: sizeLabel, pct: crop!.pct })}{" "}
-                {better ? (
-                  <SwitchButton
-                    label={t("printChoose", { size: photoSizeText(better) })}
-                    onClick={() => onPatch({ photo: { ...e.photo, size: better.id } })}
-                  />
-                ) : null}
-              </span>
+              {e.thumb ? <CropPreview src={e.thumb} keep={crop.keep} /> : null}
+              <span className="text-sm text-(--muted)">{t(e.thumb ? "printCropFrame" : "printCrop", { size: sizeLabel, pct: crop.pct })}</span>
             </div>
           ) : null}
           {e.pxFailed ? <span className="text-sm text-(--muted)">{t("printNotChecked")}</span> : null}

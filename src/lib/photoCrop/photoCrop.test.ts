@@ -1,0 +1,228 @@
+import sharp from "sharp";
+import { describe, expect, it } from "vitest";
+import { rasterMeta } from "@/lib/files/fileMeta";
+import { parseJpegHead } from "@/lib/files/localFileMeta";
+import { photoCrop } from "@/lib/storefront/printFit";
+import { SHOP_PHOTO_SIZES } from "@/lib/storefront/printPrices";
+import { choiceKey, decisionFor, needsLook, withChoice, withMode } from "./decision";
+import {
+  CROP_MAX_ZOOM,
+  clampChoice,
+  cutPct,
+  moveChoice,
+  photoNeedsChoice,
+  placeOnSheet,
+  printedDpi,
+  printedRect,
+  READY_MAX_PIXELS,
+  readySize,
+  startChoice,
+  turnPaper,
+  zoomChoice,
+} from "./geometry";
+import { withJpegDensity } from "./jfif";
+import { defaultCropMode, paperOfType, readyFileName } from "./paper";
+
+const p18x24 = paperOfType("other:18x24")!;
+const landscape = { width: 6000, height: 4000 };
+const tall = { width: 1170, height: 2532 };
+const fill = startChoice("fill");
+
+describe("which pictures need a choice", () => {
+  it("not when the proportions match, either way up, within about 2 %", () => {
+    expect(photoNeedsChoice({ width: 3000, height: 4000 }, p18x24)).toBe(false);
+    expect(photoNeedsChoice({ width: 4000, height: 3000 }, p18x24)).toBe(false);
+    expect(photoNeedsChoice({ width: 3050, height: 4000 }, p18x24)).toBe(false);
+    expect(photoNeedsChoice({ width: 3100, height: 4000 }, p18x24)).toBe(true);
+    // A 300 dpi scan of an A4 page, and one a few pixels off.
+    expect(photoNeedsChoice({ width: 2480, height: 3508 }, paperOfType("A4"))).toBe(false);
+    expect(photoNeedsChoice({ width: 2496, height: 3500 }, paperOfType("A4"))).toBe(false);
+  });
+
+  it("not when the paper or the pixels are unknown", () => {
+    expect(photoNeedsChoice(null, p18x24)).toBe(false);
+    for (const type of ["other", "other:x24", "other:0x24", "business_card_front"]) expect(photoNeedsChoice(landscape, paperOfType(type))).toBe(false);
+  });
+
+  it("custom sizes with a decimal comma", () => {
+    expect(paperOfType("other:10,5x15")).toEqual({ widthCm: 10.5, heightCm: 15 });
+  });
+});
+
+describe("the frame", () => {
+  it("starts centred and cuts what the page always said it cuts", () => {
+    for (const px of [landscape, tall, { width: 5000, height: 1000 }, { width: 2000, height: 2000 }]) {
+      for (const s of SHOP_PHOTO_SIZES.filter((x) => !x.imageCm)) {
+        const old = photoCrop(px, s.id)!;
+        const r = printedRect(px, s, fill);
+        expect(cutPct(px, s, fill)).toBe(old.pct);
+        expect(r.width).toBeCloseTo(old.keep.width, 6);
+        expect(r.height).toBeCloseTo(old.keep.height, 6);
+        expect(r.x + r.width / 2).toBeCloseTo(0.5, 6);
+      }
+    }
+  });
+
+  it("always has the paper's proportions and stays inside the picture", () => {
+    let c = fill;
+    for (let i = 0; i < 200; i++) {
+      c = i % 3 === 0 ? zoomChoice(landscape, p18x24, c, c.zoom * (i % 2 ? 1.4 : 0.6), { x: (i % 7) / 7, y: (i % 5) / 5 }) : moveChoice(landscape, p18x24, c, Math.sin(i) * 0.6, Math.cos(i) * 0.6);
+      const r = printedRect(landscape, p18x24, c);
+      expect((r.width * landscape.width) / (r.height * landscape.height)).toBeCloseTo(24 / 18, 6);
+      expect(r.x).toBeGreaterThanOrEqual(0);
+      expect(r.y).toBeGreaterThanOrEqual(0);
+      expect(r.x + r.width).toBeLessThanOrEqual(1 + 1e-9);
+      expect(r.y + r.height).toBeLessThanOrEqual(1 + 1e-9);
+      expect(c.zoom).toBeGreaterThanOrEqual(1);
+      expect(c.zoom).toBeLessThanOrEqual(CROP_MAX_ZOOM);
+    }
+  });
+
+  it("goes to the very edge and no further", () => {
+    expect(printedRect(landscape, p18x24, moveChoice(landscape, p18x24, fill, -9, 0)).x).toBe(0);
+    const right = printedRect(landscape, p18x24, moveChoice(landscape, p18x24, fill, 9, 0));
+    expect(right.x + right.width).toBeCloseTo(1, 9);
+  });
+
+  it("zooms around the point under the finger", () => {
+    const at = { x: 0.7, y: 0.4 };
+    const point = (r: ReturnType<typeof printedRect>) => ({ x: r.x + r.width * at.x, y: r.y + r.height * at.y });
+    const before = point(printedRect(landscape, p18x24, fill));
+    const after = point(printedRect(landscape, p18x24, zoomChoice(landscape, p18x24, fill, 2, at)));
+    expect(after.x).toBeCloseTo(before.x, 9);
+    expect(after.y).toBeCloseTo(before.y, 9);
+  });
+
+  it("whole: nothing is cut", () => {
+    expect(cutPct(tall, p18x24, { ...fill, mode: "whole", zoom: 3 })).toBe(0);
+  });
+
+  it("survives broken numbers", () => {
+    expect(clampChoice(landscape, p18x24, { mode: "fill", zoom: NaN, cx: 0.5, cy: 0.5 }).zoom).toBe(1);
+  });
+});
+
+describe("defaults and names", () => {
+  it("photo and custom sizes fill the sheet, A4 and larger are printed whole", () => {
+    for (const type of ["A6", "A5", "other:18x24", "other:30x45"]) expect(defaultCropMode(type)).toBe("fill");
+    for (const type of ["A4", "A3", "A2", "A1", "A0"]) expect(defaultCropMode(type)).toBe("whole");
+  });
+
+  it("names the ready file by its size", () => {
+    expect(readyFileName("33323.jpg", "other:18x24")).toBe("33323_18x24.jpg");
+    expect(readyFileName("IMG_1.2.HEIC", "A4")).toBe("IMG_1.2_A4.jpg");
+    expect(readyFileName("fără extensie", "other:10,5x15")).toBe("fără extensie_10,5x15.jpg");
+    expect(readyFileName(".jpg", "A5")).toBe("photo_A5.jpg");
+  });
+});
+
+describe("decisions", () => {
+  const paper = "other:18x24";
+  it("another size starts over, the same one is kept", () => {
+    const d = { ...decisionFor(null, paper), confirmed: true };
+    expect(decisionFor(d, paper)).toBe(d);
+    expect(decisionFor(d, "A4")).toMatchObject({ confirmed: false, seen: false, choice: { mode: "whole" } });
+  });
+
+  it("a changed frame or way is confirmed again; looking at it is not a change", () => {
+    const d = { ...decisionFor(null, paper), confirmed: true };
+    expect(withChoice(d, d.choice)).toMatchObject({ confirmed: true, seen: true });
+    expect(withChoice(d, { ...d.choice, zoom: 1.5 }).confirmed).toBe(false);
+    expect(withMode(d, "whole").confirmed).toBe(false);
+    expect(withMode(d, "fill")).toBe(d);
+  });
+
+  it("asks to look at a big cut until it was opened or is printed whole", () => {
+    const d = decisionFor(null, paper);
+    expect(cutPct(tall, p18x24, d.choice)).toBeGreaterThanOrEqual(20);
+    expect(needsLook(tall, p18x24, d)).toBe(true);
+    expect(needsLook(tall, p18x24, { ...d, seen: true })).toBe(false);
+    expect(needsLook(tall, p18x24, withMode(d, "whole"))).toBe(false);
+    expect(needsLook(landscape, p18x24, d)).toBe(false); // 11 %
+  });
+
+  it("the ready file depends on the paper, the way and the frame", () => {
+    const keys = [choiceKey(paper, fill), choiceKey("A4", fill), choiceKey(paper, { ...fill, mode: "whole" }), choiceKey(paper, { ...fill, cx: 0.4 })];
+    expect(new Set(keys).size).toBe(4);
+    expect(choiceKey(paper, { ...fill, mode: "whole", zoom: 2 })).toBe(keys[2]);
+  });
+});
+
+describe("the ready file's size", () => {
+  it("300 dpi at most, the picture's own dpi below it", () => {
+    expect(readySize({ width: 12000, height: 8000 }, p18x24, fill)).toEqual({ dpi: 300, width: 2835, height: 2126 });
+    const px = { width: 1600, height: 1067 };
+    const s = readySize(px, p18x24, fill);
+    expect(s.dpi).toBe(Math.floor(printedDpi(px, p18x24, fill)));
+    expect(s.width).toBeLessThanOrEqual(1600);
+    expect(s.height).toBeLessThanOrEqual(1067);
+  });
+
+  it("an exact 300 stays 300", () => {
+    // 12.7 × 25.4 cm = 5 × 10 inches
+    expect(readySize({ width: 3000, height: 3000 }, { widthCm: 25.4, heightCm: 12.7 }, fill).dpi).toBe(300);
+  });
+
+  it("zoom lowers the dpi, never under 72", () => {
+    const at = (zoom: number) => readySize(landscape, p18x24, { ...fill, zoom }).dpi;
+    expect(at(1)).toBe(300);
+    expect(at(4)).toBeLessThan(150);
+    expect(readySize({ width: 300, height: 200 }, p18x24, fill).dpi).toBe(72);
+  });
+
+  it("never more than 16 million pixels", () => {
+    for (const type of ["A3", "A2", "A1", "A0", "other:300x500", "other:30x45"]) {
+      const s = readySize({ width: 20000, height: 13000 }, paperOfType(type)!, startChoice("whole"));
+      expect(s.width * s.height).toBeLessThanOrEqual(READY_MAX_PIXELS);
+      expect(s.dpi).toBeGreaterThan(0);
+    }
+  });
+
+  it("whole: the picture is centred, untouched proportions", () => {
+    const size = readySize(tall, p18x24, startChoice("whole"));
+    const to = placeOnSheet(tall, size, "whole");
+    expect(to.height).toBe(size.height);
+    expect(to.width / to.height).toBeCloseTo(tall.width / tall.height, 2);
+    expect(Math.abs(to.x * 2 + to.width - size.width)).toBeLessThanOrEqual(1);
+  });
+});
+
+describe("the density written in the JPEG", () => {
+  const jpeg = async (width: number, height: number, exif = false): Promise<Uint8Array> => {
+    const img = sharp({ create: { width, height, channels: 3, background: "#a33" } }).jpeg();
+    return new Uint8Array(await (exif ? img.withExif({ IFD0: { XResolution: "72/1", YResolution: "72/1", ResolutionUnit: "2" } }) : img).toBuffer());
+  };
+
+  it("measures exactly the paper, as the server reads it", async () => {
+    for (const [type, px] of [["other:18x24", landscape], ["A4", tall], ["other:10x15", { width: 9000, height: 2000 }]] as const) {
+      const paper = paperOfType(type)!;
+      const s = readySize(px, paper, startChoice(defaultCropMode(type)));
+      const out = withJpegDensity(await jpeg(s.width, s.height), s.dpi)!;
+      const meta = await rasterMeta(Buffer.from(out));
+      const t = turnPaper(px, paper);
+      expect(meta.dpi).toBe(s.dpi);
+      // Half a pixel is the most a whole number of pixels can be off.
+      expect(Math.abs(meta.widthMm! - t.widthCm * 10)).toBeLessThanOrEqual(0.05 + 12.7 / s.dpi);
+      expect(Math.abs(meta.heightMm! - t.heightCm * 10)).toBeLessThanOrEqual(0.05 + 12.7 / s.dpi);
+    }
+    const s = readySize({ width: 12000, height: 8000 }, p18x24, fill);
+    const meta = await rasterMeta(Buffer.from(withJpegDensity(await jpeg(s.width, s.height), s.dpi)!));
+    expect([meta.widthMm, meta.heightMm]).toEqual([240, 180]);
+  });
+
+  it("replaces another density, in JFIF and in EXIF, and keeps the picture", async () => {
+    for (const exif of [false, true]) {
+      const src = await jpeg(400, 300, exif);
+      const out = withJpegDensity(src, 211)!;
+      expect(parseJpegHead(out)).toMatchObject({ width: 400, height: 300, dpi: 211 });
+      const meta = await sharp(Buffer.from(out)).metadata();
+      expect(meta).toMatchObject({ width: 400, height: 300, density: 211 });
+      expect(meta.exif).toBeUndefined();
+      expect(await sharp(Buffer.from(out)).raw().toBuffer()).toEqual(await sharp(Buffer.from(src)).raw().toBuffer());
+    }
+  });
+
+  it("is not for other files", () => {
+    expect(withJpegDensity(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0]), 300)).toBeNull();
+  });
+});

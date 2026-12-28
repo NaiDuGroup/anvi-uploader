@@ -1,0 +1,181 @@
+"use client";
+
+import { placeOnSheet, printedRect, readySize, type CropChoice, type PhotoPx } from "./geometry";
+import { withJpegDensity } from "./jfif";
+import { paperOfType, readyFileName } from "./paper";
+
+/**
+ * Pictures in the browser: facts + small preview, the editor's preview and the
+ * ready-to-print JPEG. One picture is decoded at a time and let go at once:
+ * fifty phone photos must not run a phone out of memory.
+ */
+
+const PREVIEW_SIDE = 640;
+const THUMB_SIDE = 120;
+const EDITOR_SIDE = 2048;
+
+let queue: Promise<unknown> = Promise.resolve();
+function inTurn<T>(job: () => Promise<T>): Promise<T> {
+  const run = queue.then(job, job);
+  queue = run.catch(() => undefined);
+  return run;
+}
+
+/** A picture the crop step works with (vector and non-image files go as they are). */
+export function isPhotoFile(file: { name: string; type?: string }): boolean {
+  if (/svg/i.test(file.type ?? "") || /\.svg$/i.test(file.name)) return false;
+  return (file.type ?? "").startsWith("image/") || /\.(jpe?g|png|webp|heic|heif|tiff?|gif|bmp|avif)$/i.test(file.name);
+}
+
+async function withImage<T>(file: Blob, work: (img: HTMLImageElement) => T | Promise<T>): Promise<T> {
+  const url: string = URL.createObjectURL(file);
+  const img = new Image();
+  try {
+    // Not `decode()`: Chromium keeps its results for a while and refuses new ones after some twenty large photos.
+    await new Promise<void>((resolve, reject) => {
+      img.onload = () => resolve();
+      img.onerror = () => reject(new Error("not a picture"));
+      img.src = url;
+    });
+    if (!img.naturalWidth || !img.naturalHeight) throw new Error("empty picture");
+    return await work(img);
+  } finally {
+    img.removeAttribute("src");
+    URL.revokeObjectURL(url);
+  }
+}
+
+function sheet(width: number, height: number): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; free: () => void } {
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("no canvas");
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  return {
+    canvas,
+    ctx,
+    free: () => {
+      canvas.width = 0;
+      canvas.height = 0;
+    },
+  };
+}
+
+/** White under the picture. A browser short of memory can draw nothing without an error: that is a failure, not a blank photo. */
+function onWhite(s: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D }): void {
+  const probe = sheet(16, 16);
+  probe.ctx.drawImage(s.canvas, 0, 0, 16, 16);
+  const drawn: boolean = probe.ctx.getImageData(0, 0, 16, 16).data.some((v, i) => i % 4 === 3 && v > 0);
+  probe.free();
+  if (!drawn) throw new Error("the picture was not drawn");
+  s.ctx.globalCompositeOperation = "destination-over";
+  s.ctx.fillStyle = "#ffffff";
+  s.ctx.fillRect(0, 0, s.canvas.width, s.canvas.height);
+}
+
+function toJpeg(canvas: HTMLCanvasElement, quality: number): Promise<Blob> {
+  return new Promise((resolve, reject) =>
+    canvas.toBlob((b) => (b && b.size > 0 ? resolve(b) : reject(new Error("no jpeg"))), "image/jpeg", quality),
+  );
+}
+
+function smaller(src: HTMLImageElement | HTMLCanvasElement, w: number, h: number, side: number) {
+  const k: number = Math.min(1, side / Math.max(w, h));
+  const s = sheet(Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k)));
+  s.ctx.drawImage(src, 0, 0, s.canvas.width, s.canvas.height);
+  onWhite(s);
+  return s;
+}
+
+export interface PhotoFacts {
+  /** Pixels as seen (EXIF rotation applied). */
+  px: PhotoPx;
+  /** JPEG data URL, longest side 640 px. */
+  preview: string;
+  /** JPEG data URL, longest side 120 px (lists, the cart). */
+  thumb: string;
+}
+
+/** Null when the browser cannot open the picture (HEIC outside Safari, TIFF). */
+export function readPhoto(file: File): Promise<PhotoFacts | null> {
+  return inTurn(async () => {
+    try {
+      return await withImage(file, (img) => {
+        const px: PhotoPx = { width: img.naturalWidth, height: img.naturalHeight };
+        const big = smaller(img, px.width, px.height, PREVIEW_SIDE);
+        const small = smaller(big.canvas, big.canvas.width, big.canvas.height, THUMB_SIDE);
+        const facts: PhotoFacts = {
+          px,
+          preview: big.canvas.toDataURL("image/jpeg", 0.75),
+          thumb: small.canvas.toDataURL("image/jpeg", 0.7),
+        };
+        big.free();
+        small.free();
+        return facts;
+      });
+    } catch {
+      return null;
+    }
+  });
+}
+
+/** A sharper preview for the large editor; the caller revokes the URL. */
+export function editorPreview(file: File): Promise<string | null> {
+  return inTurn(async () => {
+    try {
+      return await withImage(file, async (img) => {
+        const s = smaller(img, img.naturalWidth, img.naturalHeight, EDITOR_SIDE);
+        try {
+          return URL.createObjectURL(await toJpeg(s.canvas, 0.85));
+        } finally {
+          s.free();
+        }
+      });
+    } catch {
+      return null;
+    }
+  });
+}
+
+export interface ReadyPhoto {
+  file: File;
+  px: PhotoPx;
+  dpi: number;
+  /** Small JPEG data URL of the ready picture. */
+  thumb: string;
+}
+
+/** The file that is printed: exactly the paper's size, only what the customer chose. Throws when it cannot be made. */
+export function makeReadyPhoto(file: File, paperType: string, choice: CropChoice): Promise<ReadyPhoto> {
+  return inTurn(async () => {
+    const paper = paperOfType(paperType);
+    if (!paper) throw new Error("no paper size");
+    return withImage(file, async (img) => {
+      const px: PhotoPx = { width: img.naturalWidth, height: img.naturalHeight };
+      const size = readySize(px, paper, choice);
+      const r = printedRect(px, paper, choice);
+      const to = placeOnSheet(px, size, choice.mode);
+      const s = sheet(size.width, size.height);
+      try {
+        s.ctx.drawImage(img, r.x * px.width, r.y * px.height, r.width * px.width, r.height * px.height, to.x, to.y, to.width, to.height);
+        onWhite(s);
+        const small = smaller(s.canvas, size.width, size.height, THUMB_SIDE);
+        const thumb: string = small.canvas.toDataURL("image/jpeg", 0.7);
+        small.free();
+        const blob = await toJpeg(s.canvas, 0.95);
+        const bytes = withJpegDensity(new Uint8Array(await blob.arrayBuffer()), size.dpi);
+        if (!bytes) throw new Error("no jpeg");
+        return {
+          file: new File([bytes as BlobPart], readyFileName(file.name, paperType), { type: "image/jpeg" }),
+          px: { width: size.width, height: size.height },
+          dpi: size.dpi,
+          thumb,
+        };
+      } finally {
+        s.free();
+      }
+    });
+  });
+}

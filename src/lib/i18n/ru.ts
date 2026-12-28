@@ -26,6 +26,7 @@ import { lfFillersRu } from "./lfFillers/ru";
 import { postcardPackRu } from "./postcardPack/ru";
 import { postcardPackBoardRu } from "./postcardPackBoard/ru";
 import { announcementsRu } from "./announcements/ru";
+import { photoCropRu } from "./photoCrop/ru";
 import { ProductPickerGroup } from "../productPickerGroup";
 
 /** Centimetres with a decimal comma: 9.6 → "9,6". */
@@ -94,6 +95,7 @@ export const ru: TranslationDictionary = {
     close: "Закрыть",
     photo: (n, total) => `Фото ${n} из ${total}`,
   },
+  photoCrop: photoCropRu,
   upload: {
     title: "Загрузка на печать",
     subtitle: "Загрузите файлы, а мы позаботимся об остальном",

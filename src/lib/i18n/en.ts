@@ -26,6 +26,7 @@ import { lfFillersEn } from "./lfFillers/en";
 import { postcardPackEn } from "./postcardPack/en";
 import { postcardPackBoardEn } from "./postcardPackBoard/en";
 import { announcementsEn } from "./announcements/en";
+import { photoCropEn } from "./photoCrop/en";
 import { ProductPickerGroup } from "../productPickerGroup";
 
 export const en: TranslationDictionary = {
@@ -65,6 +66,7 @@ export const en: TranslationDictionary = {
     close: "Close",
     photo: (n, total) => `Photo ${n} of ${total}`,
   },
+  photoCrop: photoCropEn,
   upload: {
     title: "Print Upload",
     subtitle: "Upload your files and we'll handle the rest",

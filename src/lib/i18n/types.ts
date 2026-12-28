@@ -12,6 +12,7 @@ import type { LfFillersDictionary } from "./lfFillers/types";
 import type { PostcardPackDictionary } from "./postcardPack/types";
 import type { PostcardPackBoardDictionary } from "./postcardPackBoard/types";
 import type { AnnouncementsDictionary } from "./announcements/types";
+import type { PhotoCropDictionary } from "./photoCrop/types";
 import type { SublimationDictionary } from "./sublimation/types";
 import type { PrintMethodsDictionary } from "./printMethods/types";
 import type { ImportsDictionary } from "./imports/types";
@@ -95,6 +96,7 @@ export interface TranslationDictionary {
     close: string;
     photo: (n: number, total: number) => string;
   },
+  photoCrop: PhotoCropDictionary;
   upload: {
     title: string;
     subtitle: string;

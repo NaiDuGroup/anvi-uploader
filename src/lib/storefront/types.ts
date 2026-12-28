@@ -350,6 +350,8 @@ export interface ShopFileRef {
   lowRes?: boolean;
   /** Business cards / photos: a small image data URL (client-only, for the preview and the cart). */
   thumb?: string;
+  /** Photo printing: made in the browser for exactly this size (framed by the customer) — never cut again (client-only). */
+  printReady?: boolean;
   /** Photo / document printing: pixel size of an image and the page count read in the browser (client-only). */
   pixelWidth?: number;
   pixelHeight?: number;
