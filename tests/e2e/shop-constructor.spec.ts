@@ -136,8 +136,10 @@ test("graphics: a lost file can be asked for again; a drawing is found, kept in 
   test.setTimeout(120_000);
   const drawings = (): Promise<string[]> =>
     page.evaluate(
-      () =>
-        new Promise<string[]>((resolve) => {
+      async () => {
+        // Opened before the page has made it, the store would be left empty for good.
+        if (!(await indexedDB.databases()).some((d) => d.name === "anvi_studio")) return [];
+        return new Promise<string[]>((resolve) => {
           const open = indexedDB.open("anvi_studio");
           open.onsuccess = () => {
             const all = open.result.transaction("docs").objectStore("docs").getAll();
@@ -147,7 +149,8 @@ test("graphics: a lost file can be asked for again; a drawing is found, kept in 
               resolve((last?.doc.surfaces ?? []).flatMap((s) => s.layers).filter((l) => l.kind === "art").map((l) => l.name ?? ""));
             };
           };
-        }),
+        });
+      },
     );
   let lost = true;
   await page.route("**/studio/graphics/*.json*", (r) => (lost ? r.abort() : r.continue()));
@@ -171,8 +174,9 @@ test("graphics: a lost file can be asked for again; a drawing is found, kept in 
   await page.getByRole("button", { name: "Да, продолжить" }).tap();
   const done = page.getByRole("button", { name: /^Готово/ });
   await expect(done.or(next(page)).first()).toBeVisible();
+  // «Готово» of the editor leads to the words, and those to the check.
   if (await done.isVisible()) await done.tap();
-  else await next(page).tap();
+  await next(page).tap();
   await toCart(page);
   await page.locator("[data-studio-added-edit]").tap();
   await expect(page.locator("[data-studio-personalise-edit]")).toBeVisible();

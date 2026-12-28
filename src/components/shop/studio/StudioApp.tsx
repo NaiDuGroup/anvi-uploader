@@ -788,8 +788,8 @@ export function StudioApp({
           return k === "text" || k === "qr" || !(k === "image" ? wide && tall : wide || tall);
         })
         .map(({ b }) => ({ x: b.x - gap, y: b.y - gap, w: b.w + 2 * gap, h: b.h + 2 * gap }));
-      // Not under the mug's handle.
-      const free = { widthMm: surface.widthMm - 2 * Math.max(0, sideMargin(spec) - spec.safeMm), heightMm: surface.heightMm };
+      // Inside the safe zone and not under the mug's handle.
+      const free = { widthMm: surface.widthMm - 2 * sideMargin(spec), heightMm: surface.heightMm - 2 * spec.safeMm };
       const spot = place === "around" ? null : [1, 0.8, 0.6, 0.45].reduce<ReturnType<typeof freeSpot>>((at, k) => at ?? freeSpot({ x: (surface.widthMm - raw.w * k) / 2, y: (surface.heightMm - raw.h * k) / 2, w: raw.w * k, h: raw.h * k }, others, free), null);
       let l = spot ? { ...raw, ...spot } : raw;
       // One colour and lost on what is under it (a dark icon on a dark cover): in the ink that shows.
