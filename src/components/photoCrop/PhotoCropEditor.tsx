@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 import { useDialogFocus, useEscapeToClose } from "@/hooks/useDialogFocus";
@@ -45,6 +45,12 @@ export function PhotoCropEditor({
   useBodyScrollLock();
   useDialogFocus(cardRef, { initialFocus: "[data-crop-stage]" });
   useEscapeToClose(onClose, { topMost: true });
+
+  // A button switched off by its own press (the last picture, the largest zoom, «reset») would drop the focus out of the dialog.
+  const focused = useRef<Element | null>(null);
+  useLayoutEffect(() => {
+    if (focused.current instanceof HTMLButtonElement && focused.current.disabled) stageRef.current?.focus({ preventScroll: true });
+  });
 
   // Several moves can arrive before a render: they add up on the latest decision.
   const latest = useRef(decision);
@@ -166,7 +172,7 @@ export function PhotoCropEditor({
   return createPortal(
     <div className={skin.root}>
       <div role="dialog" aria-modal="true" aria-labelledby={titleId} className="fixed inset-0 z-[95] flex items-center justify-center bg-[rgba(20,33,61,0.55)] md:p-4" data-crop-editor>
-        <div ref={cardRef} onKeyDown={onKeyDown} className={`flex h-dvh w-full flex-col bg-white md:h-[min(860px,94dvh)] md:max-w-[820px] md:overflow-hidden md:rounded-2xl ${skin.text}`}>
+        <div ref={cardRef} onKeyDown={onKeyDown} onFocus={(e) => (focused.current = e.target)} className={`flex h-dvh w-full flex-col bg-white md:h-[min(860px,94dvh)] md:max-w-[820px] md:overflow-hidden md:rounded-2xl ${skin.text}`}>
           <div className="flex items-center gap-3 px-4 pt-[max(12px,env(safe-area-inset-top))] pb-2.5">
             <div className="min-w-0 flex-1">
               <h2 id={titleId} className="m-0 text-lg leading-tight font-bold">
@@ -234,7 +240,7 @@ export function PhotoCropEditor({
               </span>
             </div>
             <div className="flex flex-col gap-2.5 md:flex-row md:items-center md:gap-4">
-              <div className="flex flex-1 items-center gap-2.5">
+              <div className="flex min-w-0 flex-1 items-center gap-2.5">
                 <button type="button" className={round} disabled={!fill || choice.zoom <= 1} onClick={() => zoomTo((z) => z / ZOOM_STEP)} aria-label={t.zoomOut}>
                   <Sign />
                 </button>

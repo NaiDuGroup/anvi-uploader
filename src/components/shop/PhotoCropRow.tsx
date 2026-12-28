@@ -46,6 +46,13 @@ export function PhotoCropRow({
       </span>
     );
   }
+  if (state === "reading" && !e.file) {
+    return (
+      <span role="status" className="text-sm text-(--muted)">
+        {t("cropReading")}
+      </span>
+    );
+  }
   if (!e.px || !paper || state === "plain" || state === "reading") return null;
   const { choice, confirmed } = entryDecision(e);
   const pct: number = cutPct(e.px, paper, choice);

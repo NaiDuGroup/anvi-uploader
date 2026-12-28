@@ -141,7 +141,7 @@ export function ModeSwitch({
   onChange: (m: CropMode) => void;
 }) {
   return (
-    <div role="group" aria-label={label} className={`flex overflow-hidden rounded-lg border ${skin.line}`}>
+    <div role="group" aria-label={label} className={`flex overflow-hidden rounded-lg border md:shrink-0 ${skin.line}`}>
       {(["fill", "whole"] as const).map((m) => (
         <button
           key={m}
@@ -159,12 +159,12 @@ export function ModeSwitch({
 }
 
 /** Progress of the ready files while they are made and sent. */
-export function CropProgress({ done, total, texts, skin }: { done: number; total: number; texts: PhotoCropTexts; skin: CropSkin }) {
+export function CropProgress({ label, share, skin }: { label: string; share: number; skin: CropSkin }) {
   return (
     <div className="flex flex-col gap-1.5" role="status">
-      <span className="text-sm font-semibold">{texts.preparing(done, total)}</span>
+      <span className="text-sm font-semibold">{label}</span>
       <span className={`block h-2 overflow-hidden rounded-full ${skin.soft}`} aria-hidden="true">
-        <span className={`block h-full transition-[width] ${skin.bar}`} style={{ width: `${total ? Math.max(4, (done / total) * 100) : 0}%` }} />
+        <span className={`block h-full transition-[width] ${skin.bar}`} style={{ width: `${Math.max(4, share * 100)}%` }} />
       </span>
     </div>
   );

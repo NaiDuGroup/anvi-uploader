@@ -29,6 +29,8 @@ export interface CropEntry {
   ready?: ReadyRef;
   /** The size the line in the cart was saved with (editing it). */
   storedSize?: string;
+  /** The picked file of a cart line could not be read back from the storage. */
+  missing?: boolean;
 }
 
 /** The sheet of a photo size; null for the polaroid card (its own layout, no choice). */
@@ -48,11 +50,11 @@ export function entryDecision(e: CropEntry): PhotoDecision {
 
 /**
  * - `plain`: the picked file goes as it is;
- * - `reading`: the browser is still opening it;
+ * - `reading`: the browser is still opening it (or getting it back, `needsOriginal`);
  * - `ask`: the customer has to confirm what is printed;
  * - `prepare`: confirmed, the ready file is still to be made;
  * - `ready`: the ready file goes into the order;
- * - `pick_again`: a cart file made for another size, and the picture itself is gone.
+ * - `pick_again`: a cart line needs another file for its new size, and the picture itself is gone.
  */
 export type CropState = "plain" | "reading" | "ask" | "prepare" | "ready" | "pick_again";
 
@@ -61,14 +63,19 @@ export function cropState(e: CropEntry): CropState {
   if (!e.file) {
     if (!e.storedSize || e.storedSize === e.photo.size) return "plain";
     if (e.ref?.printReady) return "pick_again";
-    if (!e.px) return /\.(hei[cf]|tiff?)$/i.test(e.name) ? "plain" : "pick_again";
-    return paper && photoNeedsChoice(e.px, paper) ? "pick_again" : "plain";
+    if (!paper || (e.px ? !photoNeedsChoice(e.px, paper) : /\.(hei[cf]|tiff?)$/i.test(e.name))) return "plain";
+    return e.ref?.fileKey.startsWith("uploads/") && !e.missing ? "reading" : "pick_again";
   }
   if (!e.px) return e.pxFailed ? "plain" : "reading";
   if (!photoNeedsChoice(e.px, paper)) return "plain";
   const d = entryDecision(e);
   if (!d.confirmed) return "ask";
   return e.ready?.key === choiceKey(d.paperType, d.choice) ? "ready" : "prepare";
+}
+
+/** A cart line's picture went out untouched and now needs a choice: the stored file is the original. */
+export function needsOriginal(e: CropEntry): boolean {
+  return !e.file && cropState(e) === "reading";
 }
 
 /** Dpi of a photo with a choice, as it is printed now. */

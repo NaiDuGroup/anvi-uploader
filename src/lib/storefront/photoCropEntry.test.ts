@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { choiceKey } from "@/lib/photoCrop/decision";
 import { shopCropTexts } from "./cropTexts";
 import { shopT } from "./i18n";
-import { cropDpi, cropPaperType, cropProblem, cropState, entryDecision, type CropEntry } from "./photoCropEntry";
+import { cropDpi, cropPaperType, cropProblem, cropState, entryDecision, needsOriginal, type CropEntry } from "./photoCropEntry";
 import { printItemPaperType, SHOP_PHOTO_SIZES } from "./printPrices";
 
 const file = { name: "a.jpg" } as File;
@@ -54,6 +54,21 @@ describe("which file of a photo is ordered", () => {
     // A repeated order: the pixels are not known.
     expect(cropState(entry({ ...plain, px: null }))).toBe("pick_again");
     expect(cropState(entry({ ...plain, px: null, name: "IMG.HEIC" }))).toBe("plain");
+  });
+
+  it("a cart line that went out untouched gets its picture back from the storage", () => {
+    const sent: CropEntry = entry({ file: undefined, storedSize: "10x15", ref: { fileKey: "uploads/1-a.jpg", fileName: "a.jpg" } });
+    expect(needsOriginal(sent)).toBe(true);
+    expect(cropProblem([sent])).toBe("cropReading");
+    // Its own size, or one of the same proportions, needs nothing.
+    expect(needsOriginal({ ...sent, photo: { size: "10x15" } })).toBe(false);
+    expect(needsOriginal({ ...sent, photo: { size: "polaroid" }, px: null })).toBe(false);
+    // Back again: the usual choice; not there any more: picked again.
+    expect(cropState({ ...sent, file })).toBe("ask");
+    expect(cropState({ ...sent, missing: true })).toBe("pick_again");
+    // A framed file is not the original, a repeated order's copy is not public.
+    expect(cropState({ ...sent, ref: { ...sent.ref!, printReady: true } })).toBe("pick_again");
+    expect(cropState({ ...sent, ref: { ...sent.ref!, fileKey: "shop-orders/1-a.jpg" } })).toBe("pick_again");
   });
 
   it("the dpi follows the zoom", () => {

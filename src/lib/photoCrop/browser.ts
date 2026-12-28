@@ -63,13 +63,28 @@ function sheet(width: number, height: number): { canvas: HTMLCanvasElement; ctx:
   };
 }
 
-/** White under the picture. A browser short of memory can draw nothing without an error: that is a failure, not a blank photo. */
-function onWhite(s: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D }): void {
-  const probe = sheet(16, 16);
-  probe.ctx.drawImage(s.canvas, 0, 0, 16, 16);
-  const drawn: boolean = probe.ctx.getImageData(0, 0, 16, 16).data.some((v, i) => i % 4 === 3 && v > 0);
+/** Whether anything is there but transparency, looked at on `side` × `side`. */
+function hasInk(src: HTMLImageElement | HTMLCanvasElement, side: number): boolean {
+  const probe = sheet(side, side);
+  probe.ctx.drawImage(src, 0, 0, side, side);
+  const ink: boolean = probe.ctx.getImageData(0, 0, side, side).data.some((v, i) => i % 4 === 3 && v > 0);
   probe.free();
-  if (!drawn) throw new Error("the picture was not drawn");
+  return ink;
+}
+
+/**
+ * A browser short of memory can draw nothing without an error. A blank result is a failure then, unless the
+ * picture can be transparent (not a JPEG) and does show when drawn whole: the chosen part is just empty.
+ */
+async function drawSurely(img: HTMLImageElement, file: Blob, canvas: HTMLCanvasElement, draw: () => void): Promise<void> {
+  draw();
+  if (hasInk(canvas, 16)) return;
+  const head = new Uint8Array(await file.slice(0, 2).arrayBuffer());
+  if ((head[0] === 0xff && head[1] === 0xd8) || !hasInk(img, 256)) throw new Error("the picture was not drawn");
+  draw();
+}
+
+function whiteUnder(s: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D }): void {
   s.ctx.globalCompositeOperation = "destination-over";
   s.ctx.fillStyle = "#ffffff";
   s.ctx.fillRect(0, 0, s.canvas.width, s.canvas.height);
@@ -85,7 +100,11 @@ function smaller(src: HTMLImageElement | HTMLCanvasElement, w: number, h: number
   const k: number = Math.min(1, side / Math.max(w, h));
   const s = sheet(Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k)));
   s.ctx.drawImage(src, 0, 0, s.canvas.width, s.canvas.height);
-  onWhite(s);
+  if (!hasInk(s.canvas, 16)) {
+    s.free();
+    throw new Error("the picture was not drawn");
+  }
+  whiteUnder(s);
   return s;
 }
 
@@ -159,8 +178,10 @@ export function makeReadyPhoto(file: File, paperType: string, choice: CropChoice
       const to = placeOnSheet(px, size, choice.mode);
       const s = sheet(size.width, size.height);
       try {
-        s.ctx.drawImage(img, r.x * px.width, r.y * px.height, r.width * px.width, r.height * px.height, to.x, to.y, to.width, to.height);
-        onWhite(s);
+        await drawSurely(img, file, s.canvas, () =>
+          s.ctx.drawImage(img, r.x * px.width, r.y * px.height, r.width * px.width, r.height * px.height, to.x, to.y, to.width, to.height),
+        );
+        whiteUnder(s);
         const small = smaller(s.canvas, size.width, size.height, THUMB_SIDE);
         const thumb: string = small.canvas.toDataURL("image/jpeg", 0.7);
         small.free();
