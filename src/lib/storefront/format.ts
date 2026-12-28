@@ -27,3 +27,16 @@ export function formatOrderDate(iso: string, lang: ShopLang): string {
     timeZone: "Europe/Chisinau",
   }).format(d);
 }
+
+/** Short day and time of an order stage («26 дек., 14:20»), Chisinau time. */
+export function formatOrderMoment(iso: string, lang: ShopLang): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return new Intl.DateTimeFormat(DATE_LOCALE[lang], {
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Europe/Chisinau",
+  }).format(d);
+}

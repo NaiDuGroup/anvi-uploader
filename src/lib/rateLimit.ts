@@ -45,6 +45,8 @@ export const RATE_LIMITS = {
   shopLoginVerify: { name: "shop-login-verify", limit: 20, windowMs: TEN_MINUTES },
   /** Storefront account pages' API (profile, files, repeat), per client IP. */
   shopAccount: { name: "shop-account", limit: 120, windowMs: TEN_MINUTES },
+  /** Thumbnails of the account's own files (one request per picture), per client IP. */
+  shopFileThumb: { name: "shop-file-thumb", limit: 600, windowMs: TEN_MINUTES },
   /** «Pentru companii» quote request form, per client IP. */
   corporateRequest: { name: "corporate-request", limit: 5, windowMs: TEN_MINUTES },
   /** Storefront checkout «Aplică» promo code (guessing codes), per client IP. */

@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getObjectBytesIfSmall } from "@/lib/r2";
 import { ownsReusableShopFile } from "@/lib/shop/account/data";
 import { getShopCustomer } from "@/lib/shop/account/session";
+import { readShopFileIfSmall } from "@/lib/shop/shopFiles";
 import { parseStudioFields } from "@/lib/studio/smartFields";
 
 const NO_STORE = { "Cache-Control": "no-store" };
@@ -22,7 +22,7 @@ export async function GET() {
   const row = await prisma.shopCustomer.findUnique({ where: { id: me.id }, select: { studioFields: true } });
   const key: string | undefined = row?.studioFields == null ? undefined : parseStudioFields(row.studioFields).logo?.key;
   if (!key || !(await ownsReusableShopFile(me.id, key))) return NextResponse.json({ error: "not_found" }, { status: 404, headers: NO_STORE });
-  const got = await getObjectBytesIfSmall(key, MAX_BYTES).catch(() => null);
+  const got = await readShopFileIfSmall(key, MAX_BYTES).catch(() => null);
   if (!got || "tooBig" in got) return NextResponse.json({ error: "not_found" }, { status: 404, headers: NO_STORE });
   const ext: string = key.split(".").pop()?.toLowerCase() ?? "";
   if (!IMAGE_TYPE[ext]) return NextResponse.json({ error: "not_found" }, { status: 404, headers: NO_STORE });

@@ -34,6 +34,15 @@ export function shopOrderPaysOnDelivery(order: ShopCustomerStatusInput): boolean
 }
 
 /**
+ * A pickup order back in the studio, waiting for its owner (the «ready for
+ * pickup» e-mail goes out then): in work for the status, a stage of its own.
+ */
+export function orderReadyForPickup(order: ShopCustomerStatusInput & { deliveryMethod: string | null }): boolean {
+  if (order.deliveryMethod === "courier_chisinau" || order.deliveryMethod === "courier_moldova") return false;
+  return order.status === "READY_IN_STUDIO" && shopCustomerStatus(order) === "in_production";
+}
+
+/**
  * Internal status → customer status. Order of precedence:
  * ISSUE → issue; DELIVERED → delivered; not paid → pending_payment (pay on
  * delivery: NEW → accepted, then shipped / in_production as if paid);
