@@ -344,7 +344,13 @@ describe("receipt and newspaper", () => {
   });
 
   it("the newspaper without a photo prints its cake once the spot is taken away, and waits for a photo until then", () => {
-    const d = make("mug-ziar");
+    const opened = make("mug-ziar", "ro", "Ana");
+    const age = texts(opened).find((t) => t.text === "împlinește 30 de ani!")!;
+    // On a page where samples are not printed, half a headline is never ordered.
+    const walkIn = specs.map((x) => ({ ...x, walkIn: true }));
+    const reds = (x: StudioDoc) => evaluateStudioQuality(x, walkIn).filter((i) => i.level === "red").map((i) => i.layerId);
+    expect(reds(removePhotoSpot(opened, photos(opened)[0]!.id))).toEqual([age.id]);
+    const d = setSlotText(opened, age.id, "împlinește 40 de ani!");
     expect(evaluateStudioQuality(d, specs).filter((i) => i.code === "photoEmpty" && i.level === "red")).toHaveLength(1);
     const bare = removePhotoSpot(d, photos(d)[0]!.id);
     expect(photos(bare)).toHaveLength(0);

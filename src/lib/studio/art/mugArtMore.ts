@@ -185,13 +185,13 @@ function dachshund(): ArtPath[] {
   for (let i = 0; i < 41; i++) grass += `M${i * 52 + 10} 830q6 -30 16 -36M${i * 52 + 18} 830q2 -24 -4 -34`;
   const leg = (x: number, color: string): ArtPath => fill(`M${x - 34} 700V800Q${x - 34} 826 ${x - 8} 826H${x + 44}Q${x + 48} 790 ${x + 34} 784V700Z`, color);
   // The tail and the head keep their shape on every mug; only the back between the two sides gets longer or shorter.
-  const back: ArtPath[] = [fill("M555 556H1545V744H555Z", coat), fill("M555 712L1545 693V744H555Z", "#c77b43")];
+  const back: ArtPath[] = [fill("M555 556H1440V744H555Z", coat), fill("M555 712L1440 695.5V744H1060Q800 744 555 727Z", "#c77b43")];
   const tail: ArtPath[] = [
     line("M262 600C200 580 176 520 206 462", coat, 34),
     leg(330, dark),
     leg(440, coat),
     fill("M330 556H560V744H340C220 744 220 556 330 556Z", coat),
-    fill("M360 716L560 712V744Q460 734 360 716Z", "#c77b43"),
+    fill("M360 716L560 712V727.4Q450 723 360 716Z", "#c77b43"),
   ];
   const head: ArtPath[] = [
     leg(1390, dark),

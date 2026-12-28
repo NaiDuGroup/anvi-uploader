@@ -225,9 +225,9 @@ const DRAWN: readonly StudioTemplate[] = [
       photo(x, 581, 540, 282, "rect", "news-cake"),
       text(x, 122, 74, 590, "Playfair Display", "#1f1c18", L("Gazeta Familiei", "Семейная газета", "The Family Times"), { bold: true, extra: true }),
       text(x, 181, 34, 580, "Rubik", "#1f1c18", L("14 mai 2027 · preț: un pupic", "14 мая 2027 · цена: поцелуй", "14 May 2027 · price: one kiss"), { ph: true }),
-      // The name is a line of its own and the news the next one: a sentence whatever the name is.
-      text(x, 284, 104, 590, "Playfair Display", "#1f1c18", name("Andrei", "Андрей", "Andrew"), { bind: "name", bold: true }),
-      text(x, 366, 64, 590, "Playfair Display", "#1f1c18", L("împlinește 30 de ani!", "празднует 30 лет!", "turns 30!"), { bold: true, ph: true }),
+      // The name is a line of its own and the news the next one: a sentence whatever the name is, and no half of it is printed.
+      text(x, 284, 104, 590, "Playfair Display", "#1f1c18", name("Andrei", "Андрей", "Andrew"), { bind: "name", bold: true, needed: true }),
+      text(x, 366, 64, 590, "Playfair Display", "#1f1c18", L("împlinește 30 de ani!", "празднует 30 лет!", "turns 30!"), { bold: true, ph: true, needed: true }),
       text(x, 420, 38, 590, "DM Serif Display", "#1f1c18", L("Martorii confirmă: arată tot de 20", "Свидетели: выглядит на 20", "Witnesses agree: still looks 20"), { italic: true }),
     ]),
   ]),
