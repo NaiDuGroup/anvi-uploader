@@ -335,18 +335,15 @@ describe("account rules", () => {
   const st = (o: Partial<Parameters<typeof orderNeedsFiles>[0]> = {}) => ({
     orderNumber: 1,
     status: "NEW",
-    paymentStatus: "paid",
-    isPaid: true,
     deletedAt: null,
     ...o,
   });
 
-  it("an order needs its files while paid / pending and not delivered or trashed", () => {
+  it("an order needs its files until delivered or trashed, whatever its payment", () => {
     expect(orderNeedsFiles(st())).toBe(true);
-    expect(orderNeedsFiles(st({ paymentStatus: "pending", isPaid: false }))).toBe(true);
+    expect(orderNeedsFiles(st({ status: "WORKSHOP_PRINTING" }))).toBe(true);
     expect(orderNeedsFiles(st({ status: "DELIVERED" }))).toBe(false);
     expect(orderNeedsFiles(st({ deletedAt: new Date() }))).toBe(false);
-    expect(orderNeedsFiles(st({ paymentStatus: "failed", isPaid: false }))).toBe(false);
   });
 
   it("groups one stored object used by several orders", () => {

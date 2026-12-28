@@ -13,6 +13,7 @@ import type { ShopQuoteLine } from "@/lib/storefront/types";
 import type { ShopPaymentProvider } from "./constants";
 import { countPromoUseOnPaid } from "./promo/promoServer";
 import { buildShopOrderView, type ShopLineDescriber, type ShopOrderView } from "./orderView";
+import { SHOP_STUDIO_LINE_TITLE } from "./shopOrderEdit";
 
 function isStoredQuoteLine(q: unknown): q is ShopQuoteLine {
   if (q == null || typeof q !== "object") return false;
@@ -32,6 +33,7 @@ export function shopLineDescriber(labels: ShopLineLabels, lang: ShopLang): ShopL
   const t = shopT(lang);
   const describe: ShopLineDescriber = (quote) => (isStoredQuoteLine(quote) ? describeQuoteLine(quote, labels, t) : null);
   describe.leadTime = (quote) => (isStoredQuoteLine(quote) ? lineLeadTime(quote, labels) : null);
+  describe.studioTitle = SHOP_STUDIO_LINE_TITLE[lang];
   return describe;
 }
 

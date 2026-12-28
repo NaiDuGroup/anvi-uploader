@@ -17,13 +17,20 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: shopT(await getShopLang())("myOrders"), robots: SHOP_PRIVATE_ROBOTS };
 }
 
+const ORDERS_SHOWN = 50;
+/** `?all=1`: more than any customer has, still a bounded query. */
+const ORDERS_MAX = 500;
+
 /** `/cont/comenzi`: the signed-in customer's storefront orders, newest first. */
-export default async function ShopAccountOrdersPage() {
+export default async function ShopAccountOrdersPage({ searchParams }: { searchParams: Promise<{ all?: string }> }) {
   const me = await requireShopCustomer("/cont/comenzi");
   const lang = await getShopLang();
   const t = shopT(lang);
   const href = await getShopHref();
-  const orders = await listAccountOrders(me.id, lang);
+  const all: boolean = (await searchParams).all === "1";
+  const max: number = all ? ORDERS_MAX : ORDERS_SHOWN;
+  const found = await listAccountOrders(me.id, lang, max + 1);
+  const orders = found.slice(0, max);
   return (
     <AccountShell current="orders">
       <h1 className="m-0 text-[28px] font-extrabold sm:text-4xl">{t("myOrders")}</h1>
@@ -76,6 +83,15 @@ export default async function ShopAccountOrdersPage() {
           ))}
         </ul>
       )}
+      {!all && found.length > max ? (
+        <Link
+          href={href("/shop/cont/comenzi?all=1")}
+          scroll={false}
+          className="inline-flex min-h-12 items-center self-center rounded-xl border-[1.5px] border-(--line2) px-6 font-bold no-underline hover:border-(--ink)"
+        >
+          {t("accShowAllOrders")}
+        </Link>
+      ) : null}
     </AccountShell>
   );
 }

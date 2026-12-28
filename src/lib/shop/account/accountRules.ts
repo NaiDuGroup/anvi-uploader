@@ -16,18 +16,17 @@ import { SHOP_ORDER_FILE_PREFIX } from "../constants";
 export interface FileOrderState {
   orderNumber: number;
   status: string;
-  paymentStatus: string;
-  isPaid: boolean;
   deletedAt: Date | null;
 }
 
 /**
- * The studio still needs this order's files: not trashed, not delivered,
- * and paid or waiting for payment. While so, the customer cannot delete them.
+ * The studio still needs this order's files: not trashed, not delivered. The
+ * payment does not matter: an order whose online payment failed may be paid
+ * again, or be in work already and paid at hand-over. While so, the customer
+ * cannot delete them.
  */
 export function orderNeedsFiles(o: FileOrderState): boolean {
-  if (o.deletedAt != null || o.status === "DELIVERED") return false;
-  return o.isPaid || o.paymentStatus === "paid" || o.paymentStatus === "pending";
+  return o.deletedAt == null && o.status !== "DELIVERED";
 }
 
 export interface CustomerFileRow {
