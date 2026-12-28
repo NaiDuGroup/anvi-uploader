@@ -5,7 +5,7 @@ import { CatalogError } from "@/components/shop/CatalogError";
 import type { StudioCrossSellProduct } from "@/components/shop/studio/StudioShop";
 import { StudioShopLazy } from "@/components/shop/studio/StudioShopLazy";
 import type { StudioAlsoProduct } from "@/components/shop/studio/StudioAdded";
-import { EDITOR_FONT_VARIABLE_CLASSES } from "@/lib/editor/editorNextFonts";
+import { STUDIO_FONT_VARIABLE_CLASSES } from "@/lib/studio/studioNextFonts";
 import { tryLoadShopCatalog } from "@/lib/storefront/catalog";
 import { productStudioKind, studioEditorPath } from "@/lib/storefront/design";
 import { inStock } from "@/lib/storefront/stock";
@@ -97,7 +97,7 @@ export default async function StudioPage({ params, searchParams }: Props) {
   if (kind === "card") {
     // Not a catalog item: the one business-card product (packs priced by `businessCards.ts`).
     return (
-      <main data-studio-fonts className={EDITOR_FONT_VARIABLE_CLASSES.join(" ")}>
+      <main data-studio-fonts className={STUDIO_FONT_VARIABLE_CLASSES.join(" ")}>
         <StudioShopLazy
           kind="card"
           product={shopBusinessCardProduct(lang)}
@@ -114,7 +114,7 @@ export default async function StudioPage({ params, searchParams }: Props) {
   if (kind === "flyer") {
     // Not a catalog item either: the print-shop flyer product (formats / papers / packs priced by `printShop/pricing.ts`).
     return (
-      <main data-studio-fonts className={EDITOR_FONT_VARIABLE_CLASSES.join(" ")}>
+      <main data-studio-fonts className={STUDIO_FONT_VARIABLE_CLASSES.join(" ")}>
         <StudioShopLazy
           kind="flyer"
           product={flyerShopProduct(lang)}
@@ -151,7 +151,7 @@ export default async function StudioPage({ params, searchParams }: Props) {
     }
     const pricing = await loadApparelPricing(picked);
     return (
-      <main data-studio-fonts className={EDITOR_FONT_VARIABLE_CLASSES.join(" ")}>
+      <main data-studio-fonts className={STUDIO_FONT_VARIABLE_CLASSES.join(" ")}>
         <StudioShopLazy
           kind="apparel"
           product={picked}
@@ -180,7 +180,7 @@ export default async function StudioPage({ params, searchParams }: Props) {
     );
   }
   return (
-    <main data-studio-fonts className={EDITOR_FONT_VARIABLE_CLASSES.join(" ")}>
+    <main data-studio-fonts className={STUDIO_FONT_VARIABLE_CLASSES.join(" ")}>
       <StudioShopLazy
         kind={kind}
         product={product}

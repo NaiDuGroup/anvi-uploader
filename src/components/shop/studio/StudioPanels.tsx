@@ -3,7 +3,7 @@
 import { printableColors } from "@/lib/studio/mugInk";
 import { photoDpiNorm } from "@/lib/studio/quality";
 import { useEffect, useRef, useState } from "react";
-import { BG_COLOR_OPTIONS, FONT_OPTIONS, TEXT_COLOR_OPTIONS, filterPaletteByBase } from "@/lib/editor/editorPalette";
+import { BG_COLOR_OPTIONS, TEXT_COLOR_OPTIONS, filterPaletteByBase } from "@/lib/editor/editorPalette";
 import {
   duplicateLayer,
   imageEffectiveDpi,
@@ -47,6 +47,8 @@ import {
 } from "./StudioUi";
 import { StudioPhotoTools } from "./StudioPhotoTools";
 import { ShopSelect } from "../ShopSelect";
+import { StudioFontPicker } from "./StudioFontPicker";
+import { STUDIO_FONT_PAIRS, studioFontByFamily, studioFontCss, type StudioFontPair } from "@/lib/studio/fontCatalog";
 
 /** What every Studio panel gets from the editor. */
 export interface StudioPanelCtx {
@@ -59,6 +61,8 @@ export interface StudioPanelCtx {
   commit: (doc: StudioDoc, tag?: string) => void;
   /** Add a layer on top and select it (`autoInk`: a new text takes white / navy for what is under it). */
   addLayer: (layer: StudioLayer, opts?: { autoInk?: boolean }) => void;
+  /** Add a ready pair of texts (one undo step); the heading gets selected. */
+  addTextPair: (pair: StudioFontPair) => void;
   select: (id: string | null) => void;
   /** Open the photo picker; the photo fills `targetId` (an image layer) or becomes a new layer. */
   requestPhoto: (targetId: string | null) => void;
@@ -85,7 +89,7 @@ const fmtCm = (mm: number) => (Math.round(mm) / 10).toLocaleString("ro-RO", { ma
 // ─── Tool panels ──────────────────────────────────────────────────────────
 
 export function TextToolPanel({ ctx }: { ctx: StudioPanelCtx }) {
-  const { t, surface, addLayer } = ctx;
+  const { t, surface, addLayer, addTextPair } = ctx;
   const add = (preset: TextPreset) => {
     const sample = preset === "title" ? t("sampleTitle") : preset === "subtitle" ? t("sampleSubtitle") : preset === "arc" ? t("sampleArc") : t("sampleBody");
     addLayer(fitTextBox(newTextLayer(surface, preset, sample)), { autoInk: true });
@@ -115,8 +119,32 @@ export function TextToolPanel({ ctx }: { ctx: StudioPanelCtx }) {
         </svg>
         {t("presetArc")}
       </button>
+      <FieldLabel>{t("pairsTitle")}</FieldLabel>
+      <div className="grid grid-cols-2 gap-2">
+        {STUDIO_FONT_PAIRS.map((p) => (
+          <button
+            key={p.id}
+            type="button"
+            aria-label={t("pairAdd", { title: p.title, body: p.body })}
+            onClick={() => addTextPair(p)}
+            className="flex min-h-16 min-w-0 flex-col items-center justify-center overflow-hidden rounded-[10px] border-[1.5px] border-(--line) bg-white px-1.5 py-1.5"
+          >
+            <span className={`max-w-full truncate leading-[1.4] ${p.wide ? "text-[13px]" : "text-[17px]"} ${p.bold ? "font-bold" : "font-normal"}`} style={familyStyle(p.title)}>
+              {t("presetTitle")}
+            </span>
+            <span className="max-w-full truncate text-xs leading-[1.35]" style={familyStyle(p.body)}>
+              {t("presetSubtitle")}
+            </span>
+          </button>
+        ))}
+      </div>
     </div>
   );
+}
+
+function familyStyle(family: string): { fontFamily: string } | undefined {
+  const f = studioFontByFamily(family);
+  return f ? { fontFamily: studioFontCss(f) } : undefined;
 }
 
 export function ImagesToolPanel({ ctx }: { ctx: StudioPanelCtx }) {
@@ -393,19 +421,7 @@ function TextProps({ ctx, l }: { ctx: StudioPanelCtx; l: StudioTextLayer }) {
           className="min-h-16 w-full rounded-[10px] border-[1.5px] border-(--line2) px-3 py-2 text-[15px] font-semibold outline-none focus:border-(--ink)"
         />
       </Field>
-      <Field label={t("font")}>
-        <ShopSelect<string>
-          ariaLabel={t("font")}
-          className={inputCls}
-          value={l.fontFamily}
-          onChange={(fontFamily) => patch({ fontFamily }, "font")}
-          placeholder={l.fontFamily}
-          options={FONT_OPTIONS.map((f) => ({
-            value: f.family,
-            label: f.latinOnly ? `${f.label} (${t("latinOnly")})` : f.label,
-          }))}
-        />
-      </Field>
+      <StudioFontPicker t={t} lang={ctx.lang} value={l.fontFamily} text={l.text} onChange={(fontFamily) => patch({ fontFamily }, "font")} />
       <div className="grid grid-cols-2 gap-2.5">
         <Field label={t("size")}>
           <input

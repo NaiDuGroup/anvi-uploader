@@ -1,6 +1,6 @@
 "use client";
 
-import { FONT_OPTIONS } from "@/lib/editor/editorPalette";
+import { STUDIO_FONTS } from "./fontCatalog";
 import {
   FONT_LOAD_TIMEOUT_MS,
   ensureFontsLoaded,
@@ -22,7 +22,7 @@ import type { StudioSurfaceSpec } from "./surfaces";
  * Canvas text needs that name, and the face loaded first.
  */
 
-const VAR_BY_FAMILY = new Map<string, string>(FONT_OPTIONS.map((f) => [f.family, f.cssVar]));
+const VAR_BY_FAMILY = new Map<string, string>(STUDIO_FONTS.map((f) => [f.family, f.cssVar]));
 const resolved = new Map<string, string>();
 
 function fontRoot(): Element | null {

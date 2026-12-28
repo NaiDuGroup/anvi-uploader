@@ -74,7 +74,7 @@ const quicksand = localFont({
   preload: false,
 });
 const jost = localFont({
-  // Jost — subsets latin
+  // Jost — subsets latin, latin-ext, cyrillic
   src: "../../fonts/jost/Jost-wght.woff2",
   weight: "400 700",
   variable: "--font-mug-jost",
@@ -124,7 +124,7 @@ const lobster = localFont({
   preload: false,
 });
 const pacifico = localFont({
-  // Pacifico — subsets latin, latin-ext
+  // Pacifico — subsets latin, latin-ext, cyrillic
   src: "../../fonts/pacifico/Pacifico-Regular.woff2",
   weight: "400",
   variable: "--font-mug-pacifico",
