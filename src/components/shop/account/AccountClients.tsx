@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { newLineId } from "@/lib/storefront/cart";
 import { forgetAccountDraft } from "@/lib/storefront/checkoutDraft";
 import { dispatchCart } from "@/lib/storefront/cartStore";
@@ -243,7 +243,22 @@ export function AccountVerify({ token, next = null }: { token: string; next?: st
   );
 }
 
-export function LogoutButton() {
+/** The account menu's list; on a phone the row starts scrolled to the current page. */
+export function AccountMenuRow({ className, children }: { className: string; children: React.ReactNode }) {
+  const ref = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    const row = ref.current;
+    const item = row?.querySelector<HTMLElement>("[aria-current]");
+    if (row && item) row.scrollLeft += item.getBoundingClientRect().left - row.getBoundingClientRect().left - (row.clientWidth - item.offsetWidth) / 2;
+  }, []);
+  return (
+    <ul ref={ref} className={className}>
+      {children}
+    </ul>
+  );
+}
+
+export function LogoutButton({ className }: { className: string }) {
   const { t, href } = useShopLang();
   const [busy, setBusy] = useState(false);
   return (
@@ -256,15 +271,18 @@ export function LogoutButton() {
         forgetAccountDraft();
         window.location.assign(href("/shop/cont"));
       }}
-      className="inline-flex min-h-11 items-center self-start rounded-xl bg-(--soft) px-5 font-bold"
+      className={className}
     >
       {t("accLogout")}
     </button>
   );
 }
 
-/** «Repetă comanda»: the order's lines (same stored files) go into the cart, then the cart opens. */
-export function RepeatOrderButton({ orderNumber }: { orderNumber: number }) {
+/**
+ * «Repetă comanda»: the order's lines (same stored files) go into the cart, then the cart opens.
+ * `compact`: the short «Repetă» of an order card.
+ */
+export function RepeatOrderButton({ orderNumber, compact = false }: { orderNumber: number; compact?: boolean }) {
   const { t, lang, href } = useShopLang();
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -298,9 +316,15 @@ export function RepeatOrderButton({ orderNumber }: { orderNumber: number }) {
     }
   };
   return (
-    <div className="flex flex-col gap-2">
-      <button type="button" onClick={run} disabled={busy} className={`${btnDark} self-start`}>
-        {busy ? t("repeatAdding") : t("repeatOrder")}
+    <div className={`flex flex-col gap-2 ${compact ? "items-end" : ""}`}>
+      <button
+        type="button"
+        onClick={run}
+        disabled={busy}
+        aria-label={compact && !busy ? t("accRepeatAria", { number: orderNumber }) : undefined}
+        className={compact ? "shop-btn-dark min-h-11 rounded-xl bg-(--ink) px-4 text-[15px] font-bold disabled:opacity-60" : `${btnDark} self-start`}
+      >
+        {busy ? t("repeatAdding") : t(compact ? "accRepeat" : "repeatOrder")}
       </button>
       {msg ? (
         <span role="alert" className="text-sm font-semibold text-(--err)">

@@ -28,7 +28,7 @@ import {
   isFlatFileKind,
 } from "@/lib/studio/document";
 import { thermosViewArea, type CanvasReserve } from "@/lib/studio/canvasFit";
-import { fitAllTextBoxes, loadTextFonts, onStudioFontsLoaded, textFontsReady } from "@/lib/studio/fonts";
+import { fitAllTextBoxes, fitTextBox, loadTextFonts, onStudioFontsLoaded, textFontsReady } from "@/lib/studio/fonts";
 import { inkForProduct } from "@/lib/studio/productInk";
 import { syncTwins } from "@/lib/studio/twins";
 import { commit as commitHistory, initHistory, mapHistory, redo as redoHistory, replacePresent, resetHistory, undo as undoHistory, type History } from "@/lib/studio/history";
@@ -37,6 +37,7 @@ import type { StudioT } from "@/lib/studio/i18n";
 import { newImageLayer, placeFree, placePhotoOnStrip } from "@/lib/studio/layerFactory";
 import { whiteOnMug } from "@/lib/studio/mugInk";
 import { studioInkFor } from "@/lib/studio/quality";
+import { newTextPair } from "@/lib/studio/textPair";
 import type { StudioFields } from "@/lib/studio/smartFields";
 import type { StudioRenderAssets } from "@/lib/studio/render";
 import { docThermosLayout, type ThermosLayout } from "@/lib/thermos/thermosPrint";
@@ -740,6 +741,16 @@ export function StudioApp({
   };
   apiRef.current = api;
 
+  /** A new text in the ink that reads on what is under it. */
+  const inkedText = (l: StudioTextLayer, on: StudioSurface, from: StudioDoc): StudioTextLayer => {
+    // Over a photo: by its colour there (white is never picked where it is not printed).
+    const box = layerBounds(l);
+    const photo: string | null = spec.whiteAs || !on.layers.some((x) => x.kind === "image" && x.src && !x.hidden && rectsIntersect(layerBounds(x), box)) ? null : (studioPhotoSampler({ ...from, surfaces: [{ ...on, layers: [...on.layers, l] }] }, [spec], renderAssets)?.(on.id, box.x + box.w / 2, box.y + box.h / 2) ?? null);
+    const ink: string = photo ? readableInk(photo) : studioInkFor(on, box, productColor, spec);
+    // Thermos and notebook: the ink follows the body/cover colour from here on, until the customer picks one.
+    return { ...l, color: ink, ...(kind === "thermos" || kind === "notebook" ? { autoInk: { base: l.color, shown: ink } } : {}) };
+  };
+
   const ctx: StudioPanelCtx = {
     t,
     doc,
@@ -747,19 +758,27 @@ export function StudioApp({
     surface,
     selected,
     commit: setDoc,
+    addTextPair: (pair) => {
+      const probe = newTextPair(surface, pair, { title: t("sampleTitle"), body: t("sampleSubtitle") }, (l) => l);
+      // Measured in their own fonts, so these are loaded first; the document may have changed meanwhile.
+      void loadTextFonts(probe).then(() => {
+        const cur = docRef.current;
+        const on = cur?.surfaces.find((s) => s.id === surface.id);
+        if (!cur || !on) return;
+        const others = on.layers.filter((x) => !x.hidden).map((x) => layerBounds(x));
+        const [title, body] = newTextPair(on, pair, { title: t("sampleTitle"), body: t("sampleSubtitle") }, fitTextBox, others).map((l) => inkedText(l, on, cur)) as [StudioTextLayer, StudioTextLayer];
+        setDoc(addLayerTo(addLayerTo(cur, on.id, title), on.id, body));
+        setSelectedId(title.id);
+        setViewNonce((n) => n + 1);
+        if (isPhone) setSheet(null);
+      });
+    },
     addLayer: (raw, opts) => {
       // Upright on the thermos a line has 2 cm: a new text is fitted to it first.
       const sized = layout === "across" && raw.kind === "text" && extensions.fitText ? extensions.fitText(raw, api) : raw;
       let l = placeFree(sized, surface.layers.filter((x) => !x.hidden).map((x) => layerBounds(x)), surface);
       // A new text takes the ink that reads on what is under it (white on a dark template).
-      if (opts?.autoInk && l.kind === "text") {
-        // Over a photo: by its colour there (white is never picked where it is not printed).
-        const box = layerBounds(l);
-        const photo: string | null = spec.whiteAs || !surface.layers.some((x) => x.kind === "image" && x.src && !x.hidden && rectsIntersect(layerBounds(x), box)) ? null : (studioPhotoSampler({ ...doc, surfaces: [{ ...surface, layers: [...surface.layers, l] }] }, [spec], renderAssets)?.(surface.id, box.x + box.w / 2, box.y + box.h / 2) ?? null);
-        const ink: string = photo ? readableInk(photo) : studioInkFor(surface, box, productColor, spec);
-        // Thermos and notebook: the ink follows the body/cover colour from here on, until the customer picks one.
-        l = { ...l, color: ink, ...(kind === "thermos" || kind === "notebook" ? { autoInk: { base: l.color, shown: ink } } : {}) };
-      }
+      if (opts?.autoInk && l.kind === "text") l = inkedText(l, surface, doc);
       setDoc(addLayerTo(doc, surface.id, l));
       setSelectedId(l.id);
       setViewNonce((n) => n + 1);

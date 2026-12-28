@@ -2,12 +2,11 @@ import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { beforeAll, describe, expect, it } from "vitest";
-import { FONT_OPTIONS } from "@/lib/editor/editorPalette";
 import { adaptStudioDoc } from "./adapt";
 import { artColorAt, drawArt, STUDIO_ART_IDS, studioArt } from "./art";
-import { STUDIO_ART_FONTS } from "./artFonts";
 import { nodeMeasure, registerCardFonts, renderCardSide } from "./cardTestKit";
 import { duplicateLayer, fitDocToSurfaces, isWrapArt, parseStudioDoc, removeLayer, studioTextLayerSchema, updateLayer, type StudioDoc, type StudioImageLayer, type StudioTextLayer } from "./document";
+import { STUDIO_FONTS, STUDIO_ONLY_FONTS } from "./fontCatalog";
 import { MUG_ART_TEMPLATES } from "./mugArtTemplates";
 import { mugOpeningU } from "./mugViews";
 import { fillStarterPhotos, personaliseSlots, removePhotoSpot, setSlotPhoto, setSlotText, switchTemplateKeepTyped, templatePhotoSlots } from "./personalise";
@@ -85,9 +84,12 @@ describe("drawn mug templates", () => {
 
   it("draw every letter from a font that has it", async () => {
     // A letter no file has comes out as the empty box of the first font: compare with one that surely has none.
-    const family = new Set<string>([...FONT_OPTIONS, ...STUDIO_ART_FONTS].map((f) => f.family));
-    for (const t of MUG_ART_TEMPLATES) for (const x of texts(make(t.id))) expect(family.has(x.fontFamily), x.fontFamily).toBe(true);
-    for (const f of STUDIO_ART_FONTS) {
+    const family = new Set<string>(STUDIO_FONTS.map((f) => f.family));
+    const used = new Set<string>(MUG_ART_TEMPLATES.flatMap((t) => texts(make(t.id)).map((x) => x.fontFamily)));
+    for (const f of used) expect(family.has(f), f).toBe(true);
+    const art = STUDIO_ONLY_FONTS.filter((f) => used.has(f.family));
+    expect(art).toHaveLength(10);
+    for (const f of art) {
       const base = texts(make("mug-retro"))[0]!;
       const ink = async (text: string): Promise<string> => {
         const l: StudioTextLayer = { ...base, fontFamily: f.family, text, stroke: undefined, fx: undefined, fitMm: undefined, x: 60, y: 30, w: 30, h: 30, sizePt: 60 };

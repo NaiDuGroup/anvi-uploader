@@ -25,7 +25,7 @@ const FONT_FILES: Record<string, string[]> = {
   Caveat: ["caveat/Caveat-wght.woff2"],
   Rubik: ["rubik/Rubik-wght.woff2"],
   "Rubik Black": ["rubik/Rubik-900.woff2"],
-  Unbounded: ["unbounded/Unbounded-800.woff2"],
+  Unbounded: ["unbounded/Unbounded-wght.woff2"],
   "Bebas Neue": ["bebasneue/BebasNeue-Regular.woff2"],
   Graduate: ["graduate/Graduate-Regular.woff2"],
   "DM Serif Display": ["dmserifdisplay/DMSerifDisplay-Regular.woff2", "dmserifdisplay/DMSerifDisplay-Italic.woff2"],

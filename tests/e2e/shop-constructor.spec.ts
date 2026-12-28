@@ -107,6 +107,31 @@ async function toCart(page: Page) {
   await expect(step(page)).toHaveText("Корзина");
 }
 
+test("fonts: a pair is one undo step, the picker finds a font by its mood and applies it", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.goto(`${studio}&new=1`);
+  await page.locator('[data-studio-template="band-name"]').tap({ timeout: 30_000 });
+  await next(page).tap();
+  await page.locator("[data-studio-personalise-edit]").tap();
+  await page.getByRole("button", { name: "Текст", exact: true }).tap();
+  await page.getByRole("button", { name: /Unbounded \+ Rubik/ }).tap();
+  const undo = page.getByRole("button", { name: "Отменить", exact: true });
+  await expect(undo).toBeEnabled();
+  await undo.tap();
+  await expect(undo).toBeDisabled();
+  await page.getByRole("button", { name: "Повторить", exact: true }).tap();
+  // The heading of a new pair is selected.
+  await page.getByRole("button", { name: "Текст", exact: true }).tap();
+  await page.getByRole("button", { name: /Comforter \+ Forum/ }).tap();
+  await page.getByRole("toolbar").getByRole("button", { name: /Изменить/ }).tap();
+  const picker = page.locator("[data-font-picker]:visible");
+  await picker.getByRole("button", { name: "Шрифт: Comforter" }).tap();
+  await picker.getByRole("searchbox").fill("детские");
+  await expect(picker.getByRole("group").getByRole("button")).toHaveCount(6);
+  await picker.getByRole("button", { name: "Playpen Sans", exact: true }).tap();
+  await expect(picker.getByRole("button", { name: "Шрифт: Playpen Sans" })).toBeVisible();
+});
+
 // A slow phone: the last letters reach the design after «Назад» has opened «Дизайн» (it showed the name of before).
 test("thermos: «back» right after typing keeps the new name on a slow phone", async ({ page }) => {
   test.setTimeout(90_000);

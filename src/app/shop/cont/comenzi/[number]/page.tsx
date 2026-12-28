@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { RepeatOrderButton } from "@/components/shop/account/AccountClients";
+import { AccountShell } from "@/components/shop/account/AccountShell";
 import { OrderStatusClient } from "@/components/shop/OrderStatusClient";
 import { loadAccountOrder } from "@/lib/shop/account/data";
 import { requireShopCustomer } from "@/lib/shop/account/pageAuth";
@@ -40,12 +41,12 @@ export default async function ShopAccountOrderPage({ params }: Props) {
   const telegram = contacts.wholesale.find((c) => c.telegram) ?? null;
   const pickup = { address: contacts.address, hours: formatShopHours(contacts.hours, lang), mapUrl: safeHttpUrl(contacts.mapUrl) };
   return (
-    <main className="mx-auto flex max-w-[1320px] flex-col gap-6 px-4 pt-6 pb-12 sm:px-6 sm:pt-10">
-      <Link href={href("/shop/cont/comenzi")} className="self-start text-sm font-semibold">
-        ← {t("myOrders")}
-      </Link>
-      <div className="flex flex-wrap gap-3">
-        <RepeatOrderButton orderNumber={order.view.orderNumber} />
+    <AccountShell current="orders" inner>
+      <div className="flex max-w-[860px] items-start justify-between gap-3">
+        <Link href={href("/shop/cont/comenzi")} className="inline-flex min-h-11 items-center text-sm font-semibold">
+          ← {t("myOrders")}
+        </Link>
+        <RepeatOrderButton orderNumber={order.view.orderNumber} compact />
       </div>
       <OrderStatusClient
         token={order.publicToken}
@@ -72,6 +73,6 @@ export default async function ShopAccountOrderPage({ params }: Props) {
           </Link>
         </section>
       ) : null}
-    </main>
+    </AccountShell>
   );
 }

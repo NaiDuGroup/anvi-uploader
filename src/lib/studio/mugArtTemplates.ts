@@ -121,7 +121,7 @@ export const MUG_ART_TEMPLATES: readonly StudioTemplate[] = [
         L("Poți să saluți", "Можно «привет»", "You may say hi"),
         L("Hai, spune", "Ну, говори", "OK, go ahead"),
         L("Vă iubesc!", "Люблю вас всех!", "Love you all!"),
-      ].map((words, i) => text(x, (i + 0.5) * (H / 5) + (i === 0 ? 10 : i === 4 ? -10 : 0), 84, 740, "Unbounded", PATIENCE_BANDS[i]![1], words, { mid: true, ls: -0.03 })),
+      ].map((words, i) => text(x, (i + 0.5) * (H / 5) + (i === 0 ? 10 : i === 4 ? -10 : 0), 84, 740, "Unbounded", PATIENCE_BANDS[i]![1], words, { mid: true, bold: true, ls: -0.03 })),
     ),
   ]),
   mug("flori", "birthday", L("Flori și nume", "Цветы и имя", "Flowers & name"), "#f7e3d4", [

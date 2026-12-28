@@ -23,14 +23,16 @@ const geistMono = localFont({
 });
 
 export const metadata: Metadata = {
+  // Link previews need absolute image addresses; the storefront sets its own (anvi.md).
+  metadataBase: new URL("https://print.anvi.md"),
   title: "ANVI PRINT",
   description: "Upload your print files easily",
   icons: {
     icon: [
-      { url: "/favicon-32x32.png", sizes: "32x32", type: "image/png" },
-      { url: "/favicon-16x16.png", sizes: "16x16", type: "image/png" },
+      { url: "/favicon-32x32.png?v=2", sizes: "32x32", type: "image/png" },
+      { url: "/favicon-16x16.png?v=2", sizes: "16x16", type: "image/png" },
     ],
-    apple: "/apple-touch-icon.png",
+    apple: "/apple-touch-icon.png?v=2",
   },
 };
 

@@ -31,6 +31,8 @@ export function orderNeedsFiles(o: FileOrderState): boolean {
 }
 
 export interface CustomerFileRow {
+  id: string;
+  lineId: string;
   fileUrl: string;
   fileName: string;
   sizeBytes: number | null;
@@ -39,6 +41,10 @@ export interface CustomerFileRow {
 }
 
 export interface CustomerFile {
+  /** One of its File rows (its thumbnail's address). */
+  id: string;
+  /** Order line of that row. */
+  lineId: string;
   key: string;
   name: string;
   sizeBytes: number | null;
@@ -56,7 +62,7 @@ export function groupCustomerFiles(rows: readonly CustomerFileRow[]): CustomerFi
     if (!r.fileUrl.startsWith(SHOP_ORDER_FILE_PREFIX)) continue;
     let f = byKey.get(r.fileUrl);
     if (!f) {
-      f = { key: r.fileUrl, name: r.fileName, sizeBytes: r.sizeBytes, createdAt: r.createdAt.toISOString(), orderNumbers: [], inUseBy: [] };
+      f = { id: r.id, lineId: r.lineId, key: r.fileUrl, name: r.fileName, sizeBytes: r.sizeBytes, createdAt: r.createdAt.toISOString(), orderNumbers: [], inUseBy: [] };
       byKey.set(r.fileUrl, f);
     }
     if (r.createdAt.toISOString() < f.createdAt) f.createdAt = r.createdAt.toISOString();

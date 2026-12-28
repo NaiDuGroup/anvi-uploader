@@ -74,7 +74,7 @@ const quicksand = localFont({
   preload: false,
 });
 const jost = localFont({
-  // Jost — subsets latin
+  // Jost — subsets latin, latin-ext, cyrillic
   src: "../../fonts/jost/Jost-wght.woff2",
   weight: "400 700",
   variable: "--font-mug-jost",
@@ -124,7 +124,7 @@ const lobster = localFont({
   preload: false,
 });
 const pacifico = localFont({
-  // Pacifico — subsets latin, latin-ext
+  // Pacifico — subsets latin, latin-ext, cyrillic
   src: "../../fonts/pacifico/Pacifico-Regular.woff2",
   weight: "400",
   variable: "--font-mug-pacifico",
@@ -166,96 +166,6 @@ const parisienne = localFont({
   preload: false,
 });
 
-// Studio display fonts and their Cyrillic partners (`lib/studio/artFonts.ts`): one weight a file, declared 400.
-const artRubik = localFont({
-  src: "../../fonts/rubik/Rubik-wght.woff2",
-  weight: "400 700",
-  variable: "--font-mug-rubik",
-  preload: false,
-});
-const artRubikBlack = localFont({
-  src: "../../fonts/rubik/Rubik-900.woff2",
-  weight: "400",
-  variable: "--font-mug-rubik-black",
-  preload: false,
-});
-const artUnbounded = localFont({
-  src: "../../fonts/unbounded/Unbounded-800.woff2",
-  weight: "400",
-  variable: "--font-mug-unbounded",
-  preload: false,
-});
-const artBebas = localFont({
-  src: "../../fonts/bebasneue/BebasNeue-Regular.woff2",
-  weight: "400",
-  variable: "--font-mug-bebas-neue",
-  preload: false,
-});
-const artGraduate = localFont({
-  src: "../../fonts/graduate/Graduate-Regular.woff2",
-  weight: "400",
-  variable: "--font-mug-graduate",
-  preload: false,
-});
-const artBodoni = localFont({
-  src: "../../fonts/bodonimoda/BodoniModa-800.woff2",
-  weight: "400",
-  variable: "--font-mug-bodoni",
-  preload: false,
-});
-const artShrikhand = localFont({
-  src: "../../fonts/shrikhand/Shrikhand-ro.woff2",
-  weight: "400",
-  variable: "--font-mug-shrikhand",
-  preload: false,
-});
-const artTitan = localFont({
-  src: "../../fonts/titanone/TitanOne-ro.woff2",
-  weight: "400",
-  variable: "--font-mug-titan-one",
-  preload: false,
-});
-const artPinyon = localFont({
-  src: "../../fonts/pinyonscript/PinyonScript-Regular.woff2",
-  weight: "400",
-  variable: "--font-mug-pinyon",
-  preload: false,
-});
-const artOswaldCyr = localFont({
-  src: "../../fonts/oswald/Oswald-700-cyr.woff2",
-  weight: "400",
-  variable: "--font-mug-oswald-cyr",
-  preload: false,
-});
-const artKellyCyr = localFont({
-  src: "../../fonts/kellyslab/KellySlab-cyr.woff2",
-  weight: "400",
-  variable: "--font-mug-kelly-cyr",
-  preload: false,
-});
-const artVibesCyr = localFont({
-  src: "../../fonts/greatvibes/GreatVibes-cyr.woff2",
-  weight: "400",
-  variable: "--font-mug-vibes-cyr",
-  preload: false,
-});
-const artDmSerif = localFont({
-  src: [
-    { path: "../../fonts/dmserifdisplay/DMSerifDisplay-Regular.woff2", weight: "400", style: "normal" },
-    { path: "../../fonts/dmserifdisplay/DMSerifDisplay-Italic.woff2", weight: "400", style: "italic" },
-  ],
-  variable: "--font-mug-dm-serif",
-  preload: false,
-});
-const artSerifCyr = localFont({
-  src: [
-    { path: "../../fonts/playfairdisplay/PlayfairDisplay-800-cyr.woff2", weight: "400", style: "normal" },
-    { path: "../../fonts/playfairdisplay/PlayfairDisplay-Italic-700-cyr.woff2", weight: "400", style: "italic" },
-  ],
-  variable: "--font-mug-serif-cyr",
-  preload: false,
-});
-
 /** Class names that expose every editor font CSS variable. */
 export const EDITOR_FONT_VARIABLE_CLASSES: readonly string[] = [
   roboto.variable,
@@ -277,18 +187,4 @@ export const EDITOR_FONT_VARIABLE_CLASSES: readonly string[] = [
   greatVibes.variable,
   alexBrush.variable,
   parisienne.variable,
-  artRubik.variable,
-  artRubikBlack.variable,
-  artUnbounded.variable,
-  artBebas.variable,
-  artGraduate.variable,
-  artBodoni.variable,
-  artShrikhand.variable,
-  artTitan.variable,
-  artPinyon.variable,
-  artOswaldCyr.variable,
-  artKellyCyr.variable,
-  artVibesCyr.variable,
-  artDmSerif.variable,
-  artSerifCyr.variable,
 ];

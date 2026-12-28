@@ -1,6 +1,6 @@
 "use client";
 
-import { FONT_OPTIONS } from "@/lib/editor/editorPalette";
+import { STUDIO_FONTS } from "./fontCatalog";
 import {
   FONT_LOAD_TIMEOUT_MS,
   ensureFontsLoaded,
@@ -10,7 +10,7 @@ import {
   resolveCanvasFontFamily,
   type FontRequest,
 } from "@/lib/editor/fontLoading";
-import { STUDIO_ART_FONTS, STUDIO_PARTNER_FONTS, familiesFor } from "./artFonts";
+import { STUDIO_PARTNER_FONTS, familiesFor } from "./artFonts";
 import type { StudioDoc, StudioTextLayer } from "./document";
 import { docTexts } from "./document";
 import { measureTextBox } from "./render";
@@ -23,7 +23,7 @@ import type { StudioSurfaceSpec } from "./surfaces";
  * Canvas text needs that name, and the face loaded first.
  */
 
-const VAR_BY_FAMILY = new Map<string, string>([...FONT_OPTIONS, ...STUDIO_ART_FONTS, ...STUDIO_PARTNER_FONTS].map((f) => [f.family, f.cssVar]));
+const VAR_BY_FAMILY = new Map<string, string>([...STUDIO_FONTS, ...STUDIO_PARTNER_FONTS].map((f) => [f.family, f.cssVar]));
 const resolved = new Map<string, string>();
 
 function fontRoot(): Element | null {

@@ -7,8 +7,8 @@ import type { CheckoutDraft } from "@/lib/storefront/checkoutDraft";
 import { filterPhoneInput } from "@/lib/storefront/checkout";
 import { formatOrderDate } from "@/lib/storefront/format";
 import { ShopConfirmDialog } from "../ShopConfirmDialog";
-import { FileIcon } from "../ShopIcons";
 import { useShopLang } from "../ShopLangProvider";
+import { AccountFileThumb } from "./AccountFileThumb";
 
 const inputCls =
   "w-full rounded-[10px] border-[1.5px] border-(--line2) bg-white px-3.5 py-3 text-base font-medium text-(--ink) aria-[invalid=true]:border-(--err)";
@@ -81,9 +81,9 @@ export function AccountFilesClient({ initial }: { initial: CustomerFile[] }) {
         {files.map((f) => (
           <li key={f.key} className="flex flex-col gap-2 rounded-[14px] border-[1.5px] border-(--line) px-4 py-3">
             <div className="flex items-center gap-3">
-              <FileIcon size={22} />
+              <AccountFileThumb file={f} className="h-14 w-14 flex-none rounded-[10px]" />
               <div className="flex min-w-0 flex-1 flex-col">
-                <b className="truncate">{f.name}</b>
+                <b title={f.name} className="line-clamp-2 leading-snug break-all">{f.name}</b>
                 <span className="text-sm text-(--muted)">
                   {[formatOrderDate(f.createdAt, lang), sizeText(f.sizeBytes), t("accFileOrders", { list: f.orderNumbers.map((n) => `#${n}`).join(", ") })]
                     .filter(Boolean)
@@ -98,7 +98,7 @@ export function AccountFilesClient({ initial }: { initial: CustomerFile[] }) {
                 }}
                 disabled={busy === f.key || f.inUseBy.length > 0}
                 aria-label={t("accFileDeleteAria", { name: f.name })}
-                className="inline-flex min-h-10 items-center rounded-lg px-2 font-semibold underline disabled:no-underline disabled:opacity-50"
+                className="inline-flex min-h-11 items-center rounded-lg px-2 font-semibold underline disabled:no-underline disabled:opacity-50"
               >
                 {t("accFileDelete")}
               </button>

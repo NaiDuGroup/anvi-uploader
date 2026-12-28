@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ReceiptIcon } from "@/components/shop/ShopIcons";
+import { RepeatOrderButton } from "@/components/shop/account/AccountClients";
+import { OrderPhoto, OrderStatusPill, orderName } from "@/components/shop/account/AccountOrderBits";
+import { AccountShell } from "@/components/shop/account/AccountShell";
 import { listAccountOrders } from "@/lib/shop/account/data";
 import { requireShopCustomer } from "@/lib/shop/account/pageAuth";
 import { formatOrderDate, formatPrice } from "@/lib/storefront/format";
-import { shopT, type ShopStringKey } from "@/lib/storefront/i18n";
+import { shopT } from "@/lib/storefront/i18n";
 import { getShopLang } from "@/lib/storefront/lang";
 import { getShopHref } from "@/lib/storefront/shopBase";
 import { SHOP_PRIVATE_ROBOTS } from "@/lib/storefront/shopSeo";
@@ -21,12 +23,9 @@ export default async function ShopAccountOrdersPage() {
   const lang = await getShopLang();
   const t = shopT(lang);
   const href = await getShopHref();
-  const orders = await listAccountOrders(me.id);
+  const orders = await listAccountOrders(me.id, lang);
   return (
-    <main className="mx-auto flex max-w-[860px] flex-col gap-5 px-4 pt-6 pb-12 sm:px-6 sm:pt-10">
-      <Link href={href("/shop/cont")} className="self-start text-sm font-semibold">
-        {t("accBack")}
-      </Link>
+    <AccountShell current="orders">
       <h1 className="m-0 text-[28px] font-extrabold sm:text-4xl">{t("myOrders")}</h1>
       {orders.length === 0 ? (
         <div className="flex flex-col items-start gap-3">
@@ -37,34 +36,46 @@ export default async function ShopAccountOrdersPage() {
           </Link>
         </div>
       ) : (
-        <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
+        <ul className="@container m-0 flex list-none flex-col gap-3 p-0">
           {orders.map((o) => (
-            <li key={o.orderNumber}>
-              <Link
-                href={href(`/shop/cont/comenzi/${o.orderNumber}`)}
-                className="flex min-h-16 items-center gap-3.5 rounded-[14px] border-[1.5px] border-(--line) px-4 py-3 no-underline hover:border-(--ink)"
-              >
-                <ReceiptIcon size={22} />
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <b>{t("orderNumberShort", { number: o.orderNumber })}</b>
-                  <span className="text-sm text-(--muted)">
-                    {[formatOrderDate(o.createdAt, lang), formatPrice(o.total, lang), o.trackingNumber ? t("accTracking", { n: o.trackingNumber }) : ""]
-                      .filter(Boolean)
-                      .join(" · ")}
+            // The whole card opens the order (the title's link is stretched over it); «Repetă» stays above.
+            <li
+              key={o.orderNumber}
+              className="relative flex flex-col gap-3 rounded-2xl border-[1.5px] border-(--line) p-3 hover:border-(--ink) @2xl:flex-row @2xl:items-center @2xl:gap-5 @2xl:pr-5"
+            >
+              <div className="flex min-w-0 flex-1 items-start gap-3.5 @2xl:items-center @2xl:gap-5">
+                <span className="relative flex-none">
+                  <OrderPhoto src={o.photos[0] ?? null} className="h-[84px] w-[84px] rounded-xl border-[1.5px] border-(--line) p-1 @2xl:h-24 @2xl:w-24" />
+                  {o.photos.length > 1 ? (
+                    <span aria-hidden className="absolute right-1.5 bottom-1.5 rounded-full bg-(--ink) px-1.5 py-0.5 text-xs font-bold text-white">
+                      +{o.photos.length - 1}
+                    </span>
+                  ) : null}
+                </span>
+                <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
+                  <OrderStatusPill order={o} lang={lang} />
+                  <Link href={href(`/shop/cont/comenzi/${o.orderNumber}`)} className="text-[17px] leading-snug font-extrabold break-words no-underline after:absolute after:inset-0 after:rounded-2xl">
+                    {orderName(o, lang)}
+                  </Link>
+                  <span className="flex flex-wrap gap-x-3 text-sm text-(--muted)">
+                    {o.title ? <span className="whitespace-nowrap">{t("orderNumberShort", { number: o.orderNumber })}</span> : null}
+                    <span className="whitespace-nowrap">{formatOrderDate(o.createdAt, lang)}</span>
                   </span>
-                </span>
-                <span
-                  className={`rounded-full px-2.5 py-1 text-xs font-bold ${
-                    o.status === "pending_payment" || o.status === "issue" ? "bg-(--warn-soft) text-(--warn)" : "bg-(--soft) text-(--ink)"
-                  }`}
-                >
-                  {t(`accSt${o.status}` as ShopStringKey)}
-                </span>
-              </Link>
+                  {o.trackingNumber ? <span className="text-sm break-all text-(--muted)">{t("accTracking", { n: o.trackingNumber })}</span> : null}
+                </div>
+              </div>
+              <div className="flex items-start justify-between gap-4 max-@2xl:pl-[98px] @2xl:flex-none">
+                <b className={`flex items-center text-[17px] whitespace-nowrap ${o.status === "delivered" ? "min-h-11" : ""}`}>{formatPrice(o.total, lang)}</b>
+                {o.status === "delivered" ? (
+                  <div className="relative z-10">
+                    <RepeatOrderButton orderNumber={o.orderNumber} compact />
+                  </div>
+                ) : null}
+              </div>
             </li>
           ))}
         </ul>
       )}
-    </main>
+    </AccountShell>
   );
 }

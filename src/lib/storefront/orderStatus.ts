@@ -21,6 +21,8 @@ export interface ShopOrderView {
     note?: string | null;
   };
   trackingNumber?: string | null;
+  /** Pickup order waiting in the studio (absent on older answers). */
+  readyForPickup?: boolean;
   customerName: string;
   /** Not paid yet: the page offers «Plătește acum» (absent on older answers). */
   canPay?: boolean;
@@ -69,7 +71,7 @@ const REACHED: Record<ShopOrderView["status"], number> = {
 export function orderSteps(
   status: ShopOrderView["status"],
   method: ShopOrderView["delivery"]["method"],
-  opts: { payOnDelivery?: boolean; paymentToAgree?: boolean } = {},
+  opts: { payOnDelivery?: boolean; paymentToAgree?: boolean; readyForPickup?: boolean } = {},
 ): OrderStep[] {
   const pickup: boolean = method === "pickup";
   const labels: ShopStringKey[] = [
@@ -78,7 +80,7 @@ export function orderSteps(
     pickup ? "stPickupReady" : "stShipped",
     pickup ? "stPickedUp" : "stDelivered",
   ];
-  const reached: number = REACHED[status] ?? -1;
+  const reached: number = pickup && opts.readyForPickup ? 1 : (REACHED[status] ?? -1);
   return labels.map((label, i) => ({
     label,
     // Accepted with the payment still to be agreed: nothing is being printed yet.

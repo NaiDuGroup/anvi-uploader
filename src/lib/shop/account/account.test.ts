@@ -9,6 +9,7 @@ const db = vi.hoisted(() => ({
   order: { findFirst: vi.fn(), findMany: vi.fn() },
   file: { findMany: vi.fn(), updateMany: vi.fn() },
   session: { findUnique: vi.fn(), delete: vi.fn() },
+  $queryRaw: vi.fn(),
 }));
 vi.mock("@/lib/prisma", () => ({ prisma: db }));
 const jar = vi.hoisted(() => ({ values: new Map<string, string>() }));
@@ -18,6 +19,7 @@ vi.mock("next/headers", () => ({
 }));
 const r2 = vi.hoisted(() => ({ deleteShopOrderFiles: vi.fn(async () => {}) }));
 vi.mock("../shopFiles", () => r2);
+vi.mock("../payOnDelivery", () => ({ isShopPayOnDelivery: async () => false }));
 vi.mock("@/lib/storefront/catalog", () => ({ tryLoadShopCatalog: vi.fn(async () => null) }));
 const rl = vi.hoisted(() => ({ allowed: true }));
 vi.mock("@/lib/rateLimit", async (importOriginal) => ({
@@ -33,7 +35,7 @@ import { POST as loginRoute } from "@/app/api/shop/account/login/route";
 import { POST as verifyRoute } from "@/app/api/shop/account/verify/route";
 import { buildRepeatLines, groupCustomerFiles, orderNeedsFiles } from "./accountRules";
 import { consumeShopLoginCode, consumeShopLoginToken, findOrCreateShopCustomer, issueShopLoginToken } from "./customers";
-import { deleteAccountFile, listAccountOrders, loadAccountOrder, ownsReusableShopFile } from "./data";
+import { deleteAccountFile, listAccountOrders, loadAccountHome, loadAccountOrder, ownsReusableShopFile } from "./data";
 import { getShopCustomer } from "./session";
 import {
   SHOP_LOGIN_MAX_ATTEMPTS,
@@ -268,11 +270,31 @@ describe("session separation (shop ≠ staff ≠ dealer)", () => {
 describe("account data is scoped to the customer", () => {
   it("orders: every query filters by the signed-in account", async () => {
     db.order.findMany.mockResolvedValue([]);
-    await listAccountOrders(CID);
+    await listAccountOrders(CID, "ro");
     expect(db.order.findMany.mock.calls[0]![0].where).toEqual({ shopCustomerId: CID, source: "shop", deletedAt: null });
     db.order.findFirst.mockResolvedValue(null);
     expect(await loadAccountOrder(CID, 77, "ro")).toBeNull();
     expect(db.order.findFirst.mock.calls[0]![0].where).toEqual({ shopCustomerId: CID, source: "shop", deletedAt: null, orderNumber: 77 });
+  });
+
+  it("home without the catalog: stored names, no photos; every query filters by the signed-in account", async () => {
+    const o = (orderNumber: number, status: string) => ({
+      orderNumber, status, createdAt: new Date("2026-12-01"), paymentStatus: "paid", paymentProvider: null, isPaid: true, shippedAt: null, deliveryMethod: "pickup", price: 95, trackingNumber: null,
+    });
+    db.order.findMany.mockResolvedValueOnce([o(9, "NEW")]).mockResolvedValueOnce([o(8, "DELIVERED")]);
+    db.file.findMany.mockResolvedValue([]);
+    db.$queryRaw.mockResolvedValue([
+      { id: "l1", orderNumber: 9, data: { title: "Cană", quote: { kind: "mug", productId: "v", quantity: 1 }, kind: "mug", quantity: 1, editor: null } },
+      { id: "l2", orderNumber: 8, data: { title: null, quote: null, kind: null, quantity: null, editor: null } },
+    ]);
+    const home = await loadAccountHome(CID, "ro");
+    expect(home.live).toMatchObject({ orderNumber: 9, title: "Cană", photos: [null], status: "paid" });
+    expect(home.repeat).toMatchObject([{ orderNumber: 8, title: "", photos: [null] }]);
+    for (const [q] of db.order.findMany.mock.calls) expect(q.where).toMatchObject({ shopCustomerId: CID, source: "shop", deletedAt: null });
+    expect(db.file.findMany.mock.calls[0]![0].where.order).toEqual({ shopCustomerId: CID, source: "shop" });
+    // One query for the lines of all orders, tied to the account too.
+    expect(db.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(db.$queryRaw.mock.calls[0]).toContain(CID);
   });
 
   it("files: another account's key is not_found and nothing is deleted", async () => {
@@ -330,12 +352,12 @@ describe("account rules", () => {
   it("groups one stored object used by several orders", () => {
     const key = "shop-orders/1762250000000-a.png";
     const out = groupCustomerFiles([
-      { fileUrl: key, fileName: "a.png", sizeBytes: 10, createdAt: new Date("2026-10-01"), order: st({ orderNumber: 1, status: "DELIVERED" }) },
-      { fileUrl: key, fileName: "a.png", sizeBytes: 10, createdAt: new Date("2026-11-01"), order: st({ orderNumber: 2 }) },
-      { fileUrl: "uploads/x", fileName: "x", sizeBytes: null, createdAt: new Date(), order: st() },
+      { id: "f1", lineId: "l1", fileUrl: key, fileName: "a.png", sizeBytes: 10, createdAt: new Date("2026-10-01"), order: st({ orderNumber: 1, status: "DELIVERED" }) },
+      { id: "f2", lineId: "l2", fileUrl: key, fileName: "a.png", sizeBytes: 10, createdAt: new Date("2026-11-01"), order: st({ orderNumber: 2 }) },
+      { id: "f3", lineId: "l3", fileUrl: "uploads/x", fileName: "x", sizeBytes: null, createdAt: new Date(), order: st() },
     ]);
     expect(out).toEqual([
-      { key, name: "a.png", sizeBytes: 10, createdAt: new Date("2026-10-01").toISOString(), orderNumbers: [2, 1], inUseBy: [2] },
+      { id: "f1", lineId: "l1", key, name: "a.png", sizeBytes: 10, createdAt: new Date("2026-10-01").toISOString(), orderNumbers: [2, 1], inUseBy: [2] },
     ]);
   });
 

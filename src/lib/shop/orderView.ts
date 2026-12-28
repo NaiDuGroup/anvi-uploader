@@ -2,7 +2,7 @@ import { dtfZoneIdFromPaperType } from "@/lib/dtf/dtfConstants";
 import { round2 } from "@/lib/money";
 import { maxLeadTime, type ShopLeadTime } from "@/lib/storefront/leadTime";
 import type { ShopDeliveryMethod } from "./constants";
-import { shopCustomerStatus, shopOrderPaysOnDelivery, type ShopCustomerStatus } from "./customerStatus";
+import { orderReadyForPickup, shopCustomerStatus, shopOrderPaysOnDelivery, type ShopCustomerStatus } from "./customerStatus";
 
 /**
  * Public view of a storefront order (`GET /api/shop/order/[token]`): an
@@ -26,6 +26,8 @@ export interface ShopOrderView {
   promoFreeDelivery?: true;
   delivery: { method: ShopDeliveryMethod; city?: string; address?: string; note?: string };
   trackingNumber?: string;
+  /** Pickup order waiting in the studio. */
+  readyForPickup?: true;
   customerName: string;
   /** Not paid yet and payable online: the page offers «Plătește acum». */
   canPay: boolean;
@@ -190,6 +192,7 @@ export function buildShopOrderView(o: ShopOrderViewInput, describe?: ShopLineDes
       ...(o.deliveryNote ? { note: o.deliveryNote } : {}),
     },
     ...(o.trackingNumber ? { trackingNumber: o.trackingNumber } : {}),
+    ...(orderReadyForPickup(o) ? { readyForPickup: true as const } : {}),
     customerName: o.customerName ?? o.clientName ?? "",
     canPay: status === "pending_payment",
     payOnDelivery: onDelivery,
