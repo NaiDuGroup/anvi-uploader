@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { shopT } from "./i18n";
 import { SHOP_LF_PRODUCTS } from "./largeFormat";
+import { shopLfFinishingText } from "./largeFormatLabels";
 import { LF_PRODUCT_COPY, LF_TEXT, LF_TEXT_KEYS, lfText } from "./largeFormatText";
 
 describe("wide-format copy", () => {
@@ -21,5 +23,20 @@ describe("wide-format copy", () => {
   it("fills placeholders", () => {
     expect(lfText("ru")("tooWide", { w: "132" })).toContain("132 см");
     expect(lfText("en")("dpiOk", { dpi: 80, size: "200×100 cm" })).toBe("Acceptable resolution: 80 dpi at 200×100 cm — looks fine from 1–2 m.");
+  });
+
+  it("an exact number of eyelets (set by the studio) is named as such, never «every 0 cm»", () => {
+    const line = {
+      kind: "largeFormat",
+      product: "banner",
+      material: "banner",
+      widthCm: 200,
+      heightCm: 100,
+      quantity: 1,
+      finishing: { eyelets: { mode: "count", count: 10 } },
+    } as const;
+    expect(shopLfFinishingText(line, shopT("ro"))).toEqual(["Capse: 10 buc."]);
+    expect(shopLfFinishingText(line, shopT("ru"))).toEqual(["Люверсы: 10 шт."]);
+    expect(shopLfFinishingText(line, shopT("en"))).toEqual(["Eyelets: 10 pcs"]);
   });
 });

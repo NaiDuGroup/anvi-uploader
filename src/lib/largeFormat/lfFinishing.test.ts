@@ -7,6 +7,7 @@ import {
   lfFinishingInputSchema,
   lfFinishingSummaryRu,
   lfHemEdges,
+  normalizeLfFinishing,
 } from "./lfFinishing";
 
 describe("eyelets", () => {
@@ -97,5 +98,55 @@ describe("lfFinishingInputSchema", () => {
     expect(lfFinishingInputSchema.safeParse({ eyelets: { mode: "spacing", spacingCm: 42.5 } }).success).toBe(false);
     expect(lfFinishingInputSchema.safeParse({ pockets: ["top", "top"] }).success).toBe(false);
     expect(lfFinishingInputSchema.safeParse({ hem: true, extra: 1 }).success).toBe(false);
+  });
+});
+
+describe("«Своё количество» (mode count)", () => {
+  const at = (count: number, w = 200, h = 100) => lfEyeletPositions({ mode: "count", count }, w, h);
+
+  it("exactly `count` different points inside the banner, at any size", () => {
+    for (const [w, h] of [[200, 100], [50, 300], [100, 100], [10, 10]] as const) {
+      for (const count of [1, 2, 3, 4, 5, 7, 10, 33, 200]) {
+        const pts = at(count, w, h);
+        expect(pts).toHaveLength(count);
+        expect(new Set(pts.map((p) => `${p.xCm.toFixed(4)}:${p.yCm.toFixed(4)}`)).size).toBe(count);
+        expect(pts.every((p) => p.xCm > 0 && p.xCm < w && p.yCm > 0 && p.yCm < h)).toBe(true);
+        expect(lfEyeletCount({ mode: "count", count }, w, h)).toBe(count);
+      }
+    }
+  });
+
+  it("corners first, the rest evenly around: 200×100 with 10 = 4 corners + 2 top + 2 bottom + 1 left + 1 right", () => {
+    expect(at(4)).toEqual(lfEyeletPositions({ mode: "corners" }, 200, 100));
+    const rest = at(10).slice(4);
+    expect(rest.filter((p) => p.yCm === 3).map((p) => Math.round(p.xCm))).toEqual([68, 132]);
+    expect(rest.filter((p) => p.yCm === 97)).toHaveLength(2);
+    expect(rest.filter((p) => p.xCm === 3).map((p) => p.yCm)).toEqual([50]);
+    expect(rest.filter((p) => p.xCm === 197).map((p) => p.yCm)).toEqual([50]);
+  });
+
+  it("price = count × 3,5 per piece; staff text «люверсы 10 шт.»", () => {
+    const f = computeLfFinishing({ eyelets: { mode: "count", count: 10 } }, 200, 100, 3)!;
+    expect(f.eyelets).toMatchObject({ mode: "count", countPerPiece: 10, unitPriceMdl: 3.5, totalMdl: 105 });
+    expect(f.eyelets).not.toHaveProperty("spacingCm");
+    expect(f.totalMdl).toBe(105);
+    expect(lfFinishingSummaryRu(f)).toBe("люверсы 10 шт.");
+  });
+
+  it("schema: whole number 1…200, nothing else", () => {
+    const ok = (eyelets: unknown) => lfFinishingInputSchema.safeParse({ eyelets }).success;
+    expect(ok({ mode: "count", count: 1 })).toBe(true);
+    expect(ok({ mode: "count", count: 200 })).toBe(true);
+    for (const count of [0, 201, 2.5, "10", undefined]) expect(ok({ mode: "count", count })).toBe(false);
+    expect(ok({ mode: "count", count: 5, spacingCm: 50 })).toBe(false);
+  });
+});
+
+describe("normalizeLfFinishing", () => {
+  it("one JSON for one choice, whatever the key order; null when empty", () => {
+    const db = { hem: true, eyelets: { edges: ["left", "top"], mode: "spacing", spacingCm: 40 }, pockets: ["bottom"] } as never;
+    const form = { pockets: ["bottom"], eyelets: { mode: "spacing", spacingCm: 40, edges: ["top", "left"] }, hem: true } as never;
+    expect(JSON.stringify(normalizeLfFinishing(db))).toBe(JSON.stringify(normalizeLfFinishing(form)));
+    expect(normalizeLfFinishing({ hem: false, pockets: undefined })).toBeNull();
   });
 });

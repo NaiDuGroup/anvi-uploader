@@ -48,7 +48,9 @@ export function shopLfFinishingText(quote: ShopLfQuote, t: ShopT): string[] {
     parts.push(
       f.eyelets.mode === "corners"
         ? t("lfEyeletsCorners")
-        : t("lfEyeletsEvery", { cm: f.eyelets.spacingCm ?? 0, n: f.eyelets.countPerPiece }),
+        : f.eyelets.mode === "count"
+          ? t("lfEyeletsCount", { n: f.eyelets.countPerPiece })
+          : t("lfEyeletsEvery", { cm: f.eyelets.spacingCm ?? 0, n: f.eyelets.countPerPiece }),
     );
   }
   if (f.hem) parts.push(t("lfHem"));

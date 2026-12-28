@@ -1,4 +1,5 @@
 import { parseCustomItemLineData } from "@/lib/customItem";
+import { normalizeLfFinishing, type LfFinishingInput } from "@/lib/largeFormat/lfFinishing";
 
 /**
  * What a line IS, apart from how many (`spec`), and how many (`qty`): the
@@ -64,7 +65,7 @@ export function lineSpecKey(src: LineSpecSource): { spec: string; qty: number | 
         h: n(d?.printHeightCm),
         preset: s(rec(d?.sizePresetSnapshot)?.presetId),
         wrap: n(d?.galleryWrapCm),
-        finishing: rec(d?.finishing)?.input ?? null,
+        finishing: normalizeLfFinishing(rec(d?.finishing)?.input as LfFinishingInput | undefined),
         kit: s(rec(d?.kit)?.id),
         cut: pick(rec(d?.contourCut), ["shape", "cornerRadiusMm", "insetMm"]),
       };
