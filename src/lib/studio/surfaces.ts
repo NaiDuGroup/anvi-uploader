@@ -5,6 +5,7 @@ import { PILLOW_MAX_ARTWORK_CM } from "@/lib/pillow/pillowArtwork";
 import { THERMOS_BAND_ID, THERMOS_TALL_ID } from "@/lib/thermos/thermosPrint";
 import type { PuzzleShape } from "@/lib/puzzle/puzzleShape";
 import { isFlatFileKind, type StudioDoc, type StudioKind, type StudioSurface } from "./document";
+import { printsWhiteInk } from "./whiteInk";
 
 /**
  * Printable surfaces of the Studio products, from the catalog print area
@@ -130,6 +131,8 @@ export interface StudioSurfaceSpec extends Omit<StudioSurface, "layers"> {
   trimmed?: boolean;
   /** White is not printed here (sublimation on a coloured mug): it comes out in this body colour (`mugInk.ts`). */
   whiteAs?: string;
+  /** Printed over white ink from a transparent file: no soft shadows, they would print as a white halo (`whiteInk.ts`). */
+  whiteInk?: boolean;
   /** The mug is coloured, white only where it is printed (`patchMug.ts`): previews show the print area white. */
   whitePatch?: boolean;
   /** A walk-in page: untouched samples are not printed, a small photo warns and does not block (`walkInPrint.ts`). */
@@ -302,6 +305,8 @@ export function studioSurfaces(kind: StudioKind, print: PrintSizeCm = STUDIO_DEF
             ]
           : [],
       seams: kind === "mug" ? [0, widthMm] : [],
+      // (A UV mug is told by its product: `StudioApp`.)
+      ...(printsWhiteInk(kind) ? { whiteInk: true } : {}),
     },
   ];
 }

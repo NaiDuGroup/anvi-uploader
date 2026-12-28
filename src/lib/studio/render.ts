@@ -46,6 +46,8 @@ export interface StudioRenderOptions {
    * (`placeholder`): business cards print only what was filled in.
    */
   skipSamples?: boolean;
+  /** Leave out the text shadows: printed over white ink they come out as a white halo (`whiteInk.ts`). */
+  noShadow?: boolean;
 }
 
 /** A layer that is not drawn with these options (hidden, or an untouched sample on a card). */
@@ -569,7 +571,7 @@ export function drawLayerLocal(ctx: Ctx, layer: StudioLayer, assets: StudioRende
   if (layer.opacity != null && layer.opacity < 1) ctx.globalAlpha *= layer.opacity;
   switch (layer.kind) {
     case "text":
-      drawText(ctx, layer, k, assets.font);
+      drawText(ctx, opts.noShadow && layer.shadow ? { ...layer, shadow: undefined } : layer, k, assets.font);
       break;
     case "image":
       drawImage(ctx, layer, k, assets, opts);
@@ -618,12 +620,13 @@ export function drawSurface(ctx: Ctx, surface: StudioSurface, assets: StudioRend
  * A surface over a whole `pxW × pxH` bitmap (the print file, previews): the
  * area is mapped exactly (uniform scale, a sub-pixel vertical correction).
  * Trimmed products (business cards) get white paper under the design and,
- * `asPrinted`, no untouched template samples.
+ * `asPrinted`, no untouched template samples. Products printed over white ink
+ * get no text shadows, in the previews as in the file.
  */
 export function drawPrintArea(
   ctx: Ctx,
   surface: StudioSurface,
-  spec: { trimmed?: boolean },
+  spec: { trimmed?: boolean; whiteInk?: boolean },
   assets: StudioRenderAssets,
   pxW: number,
   pxH: number,
@@ -638,6 +641,6 @@ export function drawPrintArea(
     ctx.fillRect(0, 0, pxW, pxH);
   }
   ctx.setTransform(1, 0, 0, ky / kx, 0, 0);
-  drawSurface(ctx, surface, assets, { pxPerMm: kx, placeholders: opts.placeholders ?? false, skipSamples: !!spec.trimmed && !!opts.asPrinted });
+  drawSurface(ctx, surface, assets, { pxPerMm: kx, placeholders: opts.placeholders ?? false, skipSamples: !!spec.trimmed && !!opts.asPrinted, noShadow: spec.whiteInk });
   ctx.setTransform(1, 0, 0, 1, 0, 0);
 }

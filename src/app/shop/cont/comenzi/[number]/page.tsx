@@ -16,6 +16,21 @@ import { SHOP_PRIVATE_ROBOTS } from "@/lib/storefront/shopSeo";
 
 export const dynamic = "force-dynamic";
 
+const FILES_SHOWN = 6;
+
+function FileNames({ files, gone }: { files: readonly { name: string; available: boolean }[]; gone: string }) {
+  return (
+    <ul className="m-0 flex list-none flex-col gap-1 p-0 text-(--muted)">
+      {files.map((f, i) => (
+        <li key={`${f.name}-${i}`} className="break-words">
+          {f.name}
+          {f.available ? null : <span className="text-(--muted2)"> — {gone}</span>}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 type Props = { params: Promise<{ number: string }> };
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -40,6 +55,8 @@ export default async function ShopAccountOrderPage({ params }: Props) {
   const viber = contacts.wholesale.find((c) => c.viber) ?? null;
   const telegram = contacts.wholesale.find((c) => c.telegram) ?? null;
   const pickup = { address: contacts.address, hours: formatShopHours(contacts.hours, lang), mapUrl: safeHttpUrl(contacts.mapUrl) };
+  // A photo order may have hundreds; a few more than the short list are shown at once.
+  const shownFiles: number = order.files.length > FILES_SHOWN + 3 ? FILES_SHOWN : order.files.length;
   return (
     <AccountShell current="orders" inner>
       <div className="flex max-w-[860px] items-start justify-between gap-3">
@@ -60,14 +77,16 @@ export default async function ShopAccountOrderPage({ params }: Props) {
           <h2 id="acc-order-files" className="m-0 text-xl font-extrabold">
             {t("accOrderFiles")}
           </h2>
-          <ul className="m-0 flex list-none flex-col gap-1 p-0 text-(--muted)">
-            {order.files.map((f, i) => (
-              <li key={`${f.name}-${i}`}>
-                {f.name}
-                {f.available ? null : <span className="text-(--muted2)"> — {t("accFileGone")}</span>}
-              </li>
-            ))}
-          </ul>
+          <FileNames files={order.files.slice(0, shownFiles)} gone={t("accFileGone")} />
+          {order.files.length > shownFiles ? (
+            <details className="group flex flex-col">
+              <summary className="inline-flex min-h-11 cursor-pointer list-none items-center font-semibold underline [&::-webkit-details-marker]:hidden">
+                <span className="group-open:hidden">{t("accShowAll", { n: order.files.length })}</span>
+                <span className="hidden group-open:inline">{t("accShowLess")}</span>
+              </summary>
+              <FileNames files={order.files.slice(shownFiles)} gone={t("accFileGone")} />
+            </details>
+          ) : null}
           <Link href={href("/shop/cont/fisiere")} className="self-start text-sm font-semibold">
             {t("accFiles")} →
           </Link>

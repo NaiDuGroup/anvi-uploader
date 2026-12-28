@@ -8,6 +8,7 @@ import { filterPhoneInput } from "@/lib/storefront/checkout";
 import { formatOrderDate } from "@/lib/storefront/format";
 import { ShopConfirmDialog } from "../ShopConfirmDialog";
 import { useShopLang } from "../ShopLangProvider";
+import { SessionEnded } from "./AccountClients";
 import { AccountFileThumb } from "./AccountFileThumb";
 
 const inputCls =
@@ -19,12 +20,18 @@ function sizeText(bytes: number | null): string {
   return bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }
 
+/** Rows shown before «show all»: a photo order alone may have hundreds. */
+const FILES_SHOWN = 20;
+
 /** «Fișierele mele»: stored order files; delete (refused while an order in work needs the file). */
 export function AccountFilesClient({ initial }: { initial: CustomerFile[] }) {
   const { t, lang } = useShopLang();
   const [files, setFiles] = useState<CustomerFile[]>(initial);
   const [busy, setBusy] = useState<string | null>(null);
-  const [msg, setMsg] = useState<{ key: string; text: string } | null>(null);
+  const [msg, setMsg] = useState<{ key: string; text: React.ReactNode } | null>(null);
+
+  const [all, setAll] = useState(false);
+  const shown = all || files.length <= FILES_SHOWN + 5 ? files : files.slice(0, FILES_SHOWN);
 
   /** The file waiting for «Удалить?» in the dialog, and why its delete failed. */
   const [pending, setPending] = useState<CustomerFile | null>(null);
@@ -35,6 +42,7 @@ export function AccountFilesClient({ initial }: { initial: CustomerFile[] }) {
     setMsg(null);
     setPendingError(null);
     let failure: string | null = null;
+    let signedOut = false;
     try {
       const res = await fetch("/api/shop/account/files", {
         method: "DELETE",
@@ -44,13 +52,14 @@ export function AccountFilesClient({ initial }: { initial: CustomerFile[] }) {
       const body = (await res.json().catch(() => null)) as { orders?: number[] } | null;
       if (res.ok) setFiles((list) => list.filter((x) => x.key !== f.key));
       else if (res.status === 409) failure = t("accFileInUse", { list: (body?.orders ?? f.inUseBy).join(", ") });
-      else failure = t("accError");
+      else failure = t(res.status === 401 ? "accSessionEnded" : "accError");
+      signedOut = res.status === 401;
     } catch {
       failure = t("errNetwork");
     }
     setBusy(null);
     if (failure) {
-      setMsg({ key: f.key, text: failure });
+      setMsg({ key: f.key, text: signedOut ? <SessionEnded next="/cont/fisiere" /> : failure });
       setPendingError(failure);
     } else setPending(null);
   };
@@ -78,7 +87,7 @@ export function AccountFilesClient({ initial }: { initial: CustomerFile[] }) {
   return (
     <>
       <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
-        {files.map((f) => (
+        {shown.map((f) => (
           <li key={f.key} className="flex flex-col gap-2 rounded-[14px] border-[1.5px] border-(--line) px-4 py-3">
             <div className="flex items-center gap-3">
               <AccountFileThumb file={f} className="h-14 w-14 flex-none rounded-[10px]" />
@@ -114,6 +123,15 @@ export function AccountFilesClient({ initial }: { initial: CustomerFile[] }) {
           </li>
         ))}
       </ul>
+      {shown.length < files.length ? (
+        <button
+          type="button"
+          onClick={() => setAll(true)}
+          className="min-h-12 self-center rounded-xl border-[1.5px] border-(--line2) px-6 font-bold hover:border-(--ink)"
+        >
+          {t("accShowAll", { n: files.length })}
+        </button>
+      ) : null}
       {confirmDialog}
     </>
   );
@@ -125,7 +143,7 @@ export function AccountDetailsForm({ initial }: { initial: CheckoutDraft }) {
   const router = useRouter();
   const [f, setF] = useState<CheckoutDraft>(initial);
   const [busy, setBusy] = useState(false);
-  const [state, setState] = useState<"idle" | "saved" | "error" | "invalid">("idle");
+  const [state, setState] = useState<"idle" | "saved" | "error" | "invalid" | "signedOut">("idle");
   const [bad, setBad] = useState<string[]>([]);
   const set = <K extends keyof CheckoutDraft>(k: K, v: CheckoutDraft[K]) => {
     setF((x) => ({ ...x, [k]: v }));
@@ -150,7 +168,7 @@ export function AccountDetailsForm({ initial }: { initial: CheckoutDraft }) {
       } else if (res.status === 400) {
         setState("invalid");
         setBad(body?.fields ?? []);
-      } else setState("error");
+      } else setState(res.status === 401 ? "signedOut" : "error");
     } catch {
       setState("error");
     }
@@ -220,14 +238,20 @@ export function AccountDetailsForm({ initial }: { initial: CheckoutDraft }) {
           </div>
         </>
       ) : null}
-      <button type="submit" disabled={busy} className="shop-btn-dark self-start rounded-xl bg-(--ink) px-6 py-3.5 font-bold text-white disabled:opacity-60">
-        {busy ? t("accSaving") : t("accSave")}
-      </button>
+      {/* Above the button: below it, a phone's bottom menu covers the answer. */}
       <span role="status" className="text-sm font-semibold">
         {state === "saved" ? <span className="text-(--ok)">{t("accDetailsSaved")}</span> : null}
         {state === "error" ? <span className="text-(--err)">{t("accError")}</span> : null}
+        {state === "signedOut" ? (
+          <span className="text-(--err)">
+            <SessionEnded next="/cont/date" />
+          </span>
+        ) : null}
         {state === "invalid" && !bad.includes("phone") ? <span className="text-(--err)">{t("accError")}</span> : null}
       </span>
+      <button type="submit" disabled={busy} className="shop-btn-dark self-start rounded-xl bg-(--ink) px-6 py-3.5 font-bold text-white disabled:opacity-60">
+        {busy ? t("accSaving") : t("accSave")}
+      </button>
     </form>
   );
 }

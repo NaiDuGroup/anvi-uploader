@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { shopT } from "@/lib/storefront/i18n";
 import { orderSteps } from "@/lib/storefront/orderStatus";
 import { SHOP_CUSTOMER_STATUSES, orderReadyForPickup, type ShopCustomerStatus } from "../customerStatus";
-import { accountFileHasThumb, accountOrderTitle, accountStages, accountStatusKey, homeSummary, splitHomeOrders, type AccountOrderState } from "./homeRules";
+import { accountFileHasThumb, accountOrderTitle, accountStages, accountStatusKey, homeSummary, splitHomeOrders, withoutRepeatedPrints, type AccountOrderState } from "./homeRules";
 
 const order = (o: Partial<AccountOrderState> = {}): AccountOrderState => ({
   status: "in_production",
@@ -108,6 +108,12 @@ describe("texts", () => {
     expect(accountOrderTitle([line("Cană"), line("a")], shopT("ro"))).toBe("Cană și încă 1 produs");
     expect(accountOrderTitle([line("Mug"), line("a"), line("b")], shopT("en"))).toBe("Mug and 2 more items");
     expect(accountOrderTitle([], shopT("en"))).toBe("");
+  });
+
+  it("parts of one photo order are one product; equal goods stay apart", () => {
+    const line = (title: string, noQty: boolean) => ({ text: { title, quantity: 1, noQty } });
+    expect(withoutRepeatedPrints([line("Photo", true), line("Photo", true), line("Docs", true), line("Mug", false), line("Mug", false)])).toHaveLength(4);
+    expect(withoutRepeatedPrints([{ text: null }, { text: null }])).toHaveLength(2);
   });
 
   it("which files have a picture", () => {
