@@ -10,6 +10,7 @@ import {
   type StudioSurface,
   type StudioTextLayer,
 } from "./document";
+import { drawArt } from "./art";
 import { isIdentityEdit, orientedSize } from "./photoEdit";
 import { editedImage } from "./photoEditCanvas";
 import { QR_QUIET_MODULES, layerQrMatrix } from "./qr";
@@ -510,6 +511,9 @@ export function drawLayerLocal(ctx: Ctx, layer: StudioLayer, assets: StudioRende
       break;
     case "qr":
       drawQr(ctx, layer, k, opts);
+      break;
+    case "art":
+      drawArt(ctx, layer, k);
       break;
   }
   ctx.restore();

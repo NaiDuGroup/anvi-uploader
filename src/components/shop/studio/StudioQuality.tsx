@@ -12,6 +12,7 @@ import {
 } from "@/lib/studio/quality";
 import { isPhotoLayoutId, layoutOwnLayers } from "@/lib/studio/walkInPrint";
 import { studioLogoSampler } from "@/lib/studio/logoSampler";
+import { artCovers } from "@/lib/studio/art";
 import { studioPhotoSampler } from "@/lib/studio/photoSampler";
 import type { StudioEditorApi } from "./StudioApp";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
@@ -35,7 +36,7 @@ export function useStudioQuality(api: Pick<StudioEditorApi, "doc" | "specs" | "p
   return useMemo(() => {
     const photoColorAt = renderAssets ? studioPhotoSampler(doc, specs, renderAssets) : null;
     const imageLostShare = renderAssets ? studioLogoSampler(renderAssets, specs[0]?.whiteAs) : null;
-    const all = evaluateStudioQuality(doc, specs, { productColorHex: productColor, ...(photoColorAt ? { photoColorAt } : {}), ...(imageLostShare ? { imageLostShare } : {}) });
+    const all = evaluateStudioQuality(doc, specs, { productColorHex: productColor, artCovers, ...(photoColorAt ? { photoColorAt } : {}), ...(imageLostShare ? { imageLostShare } : {}) });
     // The photo layouts of print.anvi.md have their photos where they always were printed: not «too close to the edge».
     const photos = isPhotoLayoutId(doc.templateId) ? new Set(doc.surfaces.flatMap(layoutOwnLayers)) : null;
     const found = photos ? all.filter((i) => i.code !== "safeZone" || !i.layerId || !photos.has(i.layerId)) : all;

@@ -2,6 +2,7 @@
 
 import { printableColors } from "@/lib/studio/mugInk";
 import { photoDpiNorm } from "@/lib/studio/quality";
+import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
 import { BG_COLOR_OPTIONS, TEXT_COLOR_OPTIONS, filterPaletteByBase } from "@/lib/editor/editorPalette";
 import {
@@ -16,6 +17,7 @@ import {
   type StudioLayer,
   type StudioQrLayer,
   type StudioQrType,
+  type StudioArtLayer,
   type StudioShapeLayer,
   type StudioSurface,
   type StudioTextLayer,
@@ -47,8 +49,12 @@ import {
 } from "./StudioUi";
 import { StudioPhotoTools } from "./StudioPhotoTools";
 import { ShopSelect } from "../ShopSelect";
+import type { GraphicArt, GraphicEntry } from "@/lib/studio/graphics/types";
 import { StudioFontPicker } from "./StudioFontPicker";
 import { STUDIO_FONT_PAIRS, studioFontByFamily, studioFontCss, type StudioFontPair } from "@/lib/studio/fontCatalog";
+
+/** The library with its list of names is loaded once «Elements» is opened. */
+const StudioGraphics = dynamic(() => import("./StudioGraphics").then((m) => m.StudioGraphics), { ssr: false, loading: () => <div className="h-40 rounded-[10px] bg-(--soft)" /> });
 
 /** What every Studio panel gets from the editor. */
 export interface StudioPanelCtx {
@@ -63,6 +69,8 @@ export interface StudioPanelCtx {
   addLayer: (layer: StudioLayer, opts?: { autoInk?: boolean }) => void;
   /** Add a ready pair of texts (one undo step); the heading gets selected. */
   addTextPair: (pair: StudioFontPair) => void;
+  /** Add a graphic from the library. */
+  addGraphic: (entry: GraphicEntry, art: GraphicArt) => void;
   select: (id: string | null) => void;
   /** Open the photo picker; the photo fills `targetId` (an image layer) or becomes a new layer. */
   requestPhoto: (targetId: string | null) => void;
@@ -218,6 +226,8 @@ export function ElementsToolPanel({ ctx }: { ctx: StudioPanelCtx }) {
   return (
     <div className="flex flex-col gap-2.5">
       <PanelTitle>{t("elementsTitle")}</PanelTitle>
+      <FieldLabel>{t("artTitle")}</FieldLabel>
+      <StudioGraphics t={t} lang={ctx.lang} onAdd={ctx.addGraphic} />
       <FieldLabel>{t("shapes")}</FieldLabel>
       <div className="grid grid-cols-5 gap-2">
         {SHAPES.map((s) => (
@@ -373,7 +383,7 @@ export function layerName(t: StudioPanelCtx["t"], l: StudioLayer): string {
   // The thermos texts that follow the name are named for the Studio, not for the customer.
   if (l.name && l.name !== LETTERS_MARK && l.name !== INITIAL_MARK) return l.name;
   if (l.kind === "text") return l.text.split("\n")[0]!.slice(0, 28) || t("layerText");
-  return t(l.kind === "image" ? "layerImage" : l.kind === "qr" ? "layerQr" : "layerShape");
+  return t(l.kind === "image" ? "layerImage" : l.kind === "qr" ? "layerQr" : l.kind === "art" ? "layerArt" : "layerShape");
 }
 
 export function dpiLevel(dpi: number, target: number): "good" | "ok" | "low" {
@@ -607,6 +617,41 @@ function ShapeProps({ ctx, l }: { ctx: StudioPanelCtx; l: StudioShapeLayer }) {
   );
 }
 
+function ArtProps({ ctx, l }: { ctx: StudioPanelCtx; l: StudioArtLayer }) {
+  const { t, doc, commit } = ctx;
+  const [picked, setPicked] = useState(0);
+  const at: number = Math.min(picked, l.colors.length - 1);
+  const set = (p: Partial<StudioArtLayer>, f: string) => commit(updateLayer(doc, l.id, p), `art:${l.id}:${f}`);
+  const palette = printableColors([...(ctx.extraColors ?? []), "#14213d", "#c9a227", "#c0392b", "#1f6b3a", "#2f6fed", "#f2bfcf", "#ffffff", "#000000"], ctx.spec);
+  const changed: boolean = l.colors.some((c, i) => c !== l.art.colors[i]);
+  return (
+    <div className="flex flex-col gap-3">
+      <FieldLabel>{t("artColors")}</FieldLabel>
+      {l.colors.length > 1 ? (
+        <>
+          <div className="flex flex-wrap gap-2" role="group" aria-label={t("artColors")}>
+            {l.colors.map((c, i) => (
+              <button
+                key={i}
+                type="button"
+                aria-label={t("artColor", { n: i + 1 })}
+                aria-pressed={i === at}
+                onClick={() => setPicked(i)}
+                className={`h-11 w-11 rounded-[10px] border-[1.5px] border-(--line2) ${i === at ? "ring-2 ring-(--ink) ring-offset-2" : ""}`}
+                style={{ background: c }}
+              />
+            ))}
+          </div>
+          <FieldLabel>{t("artNewColor")}</FieldLabel>
+        </>
+      ) : null}
+      <Swatches colors={palette} value={l.colors[at] ?? null} onChange={(c) => c && set({ colors: l.colors.map((x, i) => (i === at ? c : x)) }, `c${at}`)} otherLabel={t("otherColor")} />
+      {changed ? <StudioButton onClick={() => set({ colors: [...l.art.colors] }, "reset")}>{t("artReset")}</StudioButton> : null}
+      <Toggle checked={!!l.flipX} onChange={(v) => set({ flipX: v || undefined }, "flip")} label={t("artFlip")} />
+    </div>
+  );
+}
+
 function QrProps({ ctx, l }: { ctx: StudioPanelCtx; l: StudioQrLayer }) {
   const { t, doc, commit } = ctx;
   const set = (p: Partial<StudioQrLayer>, f: string) => commit(updateLayer(doc, l.id, p), `qrp:${l.id}:${f}`);
@@ -660,6 +705,7 @@ export function PropertiesPanel({ ctx }: { ctx: StudioPanelCtx }) {
       {l.kind === "image" ? <ImageProps ctx={ctx} l={l} /> : null}
       {l.kind === "shape" ? <ShapeProps ctx={ctx} l={l} /> : null}
       {l.kind === "qr" ? <QrProps ctx={ctx} l={l} /> : null}
+      {l.kind === "art" ? <ArtProps key={l.id} ctx={ctx} l={l} /> : null}
       <div className="flex flex-col gap-2 border-t border-(--line) pt-2">
         <Slider label={t("rotation")} value={Math.round(l.rotation)} min={-180} max={180} step={1} onChange={(v) => commit(updateLayer(doc, l.id, { rotation: v }), `rot:${l.id}`)} format={(v) => `${v}°`} />
         <Slider
@@ -708,7 +754,7 @@ export function LayersList({ ctx }: { ctx: StudioPanelCtx }) {
           >
             <button type="button" onClick={() => select(l.id)} className={`flex min-h-10 min-w-0 flex-1 items-center gap-2 text-left ${l.hidden ? "opacity-50" : ""}`}>
               <span className="min-w-0 flex-1 truncate">{layerName(t, l)}</span>
-              <span className="flex-none text-[11px] font-semibold text-(--muted2)">{t(l.kind === "text" ? "layerText" : l.kind === "image" ? "layerImage" : l.kind === "qr" ? "layerQr" : "layerShape")}</span>
+              <span className="flex-none text-[11px] font-semibold text-(--muted2)">{t(l.kind === "text" ? "layerText" : l.kind === "image" ? "layerImage" : l.kind === "qr" ? "layerQr" : l.kind === "art" ? "layerArt" : "layerShape")}</span>
             </button>
             <button type="button" aria-label={t("bringForward")} title={t("bringForward")} disabled={i === 0} onClick={() => a.forward(l.id)} className="flex h-9 w-8 items-center justify-center disabled:opacity-30">
               <Icon d={STUDIO_ICONS.up} size={16} />

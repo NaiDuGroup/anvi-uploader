@@ -132,6 +132,53 @@ test("fonts: a pair is one undo step, the picker finds a font by its mood and ap
   await expect(picker.getByRole("button", { name: "Шрифт: Playpen Sans" })).toBeVisible();
 });
 
+test("graphics: a lost file can be asked for again; a drawing is found, kept in the draft and in the cart line", async ({ page }) => {
+  test.setTimeout(120_000);
+  const drawings = (): Promise<string[]> =>
+    page.evaluate(
+      () =>
+        new Promise<string[]>((resolve) => {
+          const open = indexedDB.open("anvi_studio");
+          open.onsuccess = () => {
+            const all = open.result.transaction("docs").objectStore("docs").getAll();
+            all.onsuccess = () => {
+              const last = (all.result as { at: number; doc: { surfaces: { layers: { kind: string; name?: string }[] }[] } }[]).sort((a, b) => b.at - a.at)[0];
+              open.result.close();
+              resolve((last?.doc.surfaces ?? []).flatMap((s) => s.layers).filter((l) => l.kind === "art").map((l) => l.name ?? ""));
+            };
+          };
+        }),
+    );
+  let lost = true;
+  await page.route("**/studio/graphics/*.json*", (r) => (lost ? r.abort() : r.continue()));
+  await page.goto(`${studio}&new=1`);
+  await page.locator("[data-studio-start-name]").fill("Анна");
+  await page.locator('[data-studio-template="band-name"]').tap({ timeout: 30_000 });
+  await next(page).tap();
+  await page.locator("[data-studio-personalise-edit]").tap();
+  const library = page.locator("[data-studio-graphics]:visible");
+  await page.getByRole("button", { name: "Элементы", exact: true }).tap();
+  await expect(library.getByRole("alert")).toBeVisible();
+  lost = false;
+  await library.getByRole("button", { name: "Попробовать ещё раз" }).tap();
+  await expect(library.locator("[data-graphic]:enabled").first()).toBeVisible();
+  await library.getByRole("searchbox").fill("inima rosie");
+  await library.locator('[data-graphic="red-heart"]').tap();
+  await expect.poll(drawings).toEqual(["Красное сердце"]);
+
+  // Left and opened again: the draft has the drawing, and so has the line of the cart.
+  await page.goto(studio);
+  await page.getByRole("button", { name: "Да, продолжить" }).tap();
+  const done = page.getByRole("button", { name: /^Готово/ });
+  await expect(done.or(next(page)).first()).toBeVisible();
+  if (await done.isVisible()) await done.tap();
+  else await next(page).tap();
+  await toCart(page);
+  await page.locator("[data-studio-added-edit]").tap();
+  await expect(page.locator("[data-studio-personalise-edit]")).toBeVisible();
+  await expect.poll(drawings).toEqual(["Красное сердце"]);
+});
+
 // A slow phone: the last letters reach the design after «Назад» has opened «Дизайн» (it showed the name of before).
 test("thermos: «back» right after typing keeps the new name on a slow phone", async ({ page }) => {
   test.setTimeout(90_000);

@@ -33,10 +33,12 @@ import { inkForProduct } from "@/lib/studio/productInk";
 import { commit as commitHistory, initHistory, mapHistory, redo as redoHistory, replacePresent, resetHistory, undo as undoHistory, type History } from "@/lib/studio/history";
 import { studioEditorT, type StudioEditorKey } from "@/lib/studio/i18n.editor";
 import type { StudioT } from "@/lib/studio/i18n";
-import { newImageLayer, placeFree, placePhotoOnStrip } from "@/lib/studio/layerFactory";
+import { artPlace, newArtLayer, newImageLayer, placeFree, placePhotoOnStrip } from "@/lib/studio/layerFactory";
 import { whiteOnMug } from "@/lib/studio/mugInk";
-import { studioInkFor } from "@/lib/studio/quality";
-import { newTextPair } from "@/lib/studio/textPair";
+import { contentBox, studioColorAt, studioInkFor } from "@/lib/studio/quality";
+import { sideMargin } from "@/lib/studio/adapt";
+import { fitFrame, frameFits } from "@/lib/studio/frameFit";
+import { freeSpot, newTextPair } from "@/lib/studio/textPair";
 import type { StudioFields } from "@/lib/studio/smartFields";
 import type { StudioRenderAssets } from "@/lib/studio/render";
 import { docThermosLayout, type ThermosLayout } from "@/lib/thermos/thermosPrint";
@@ -50,7 +52,7 @@ import { hasColorChoice, studioColorChoices } from "@/lib/studio/variantColors";
 import { studioVariantChoiceKind } from "@/lib/studio/verifyChecklist";
 import { studioViewsT } from "@/lib/studio/i18n.views";
 import { hasMugViews, isMagicMug } from "@/lib/studio/mugViews";
-import { readableInk } from "@/lib/studio/contrast";
+import { INK_DARK, isHardToRead, readableInk } from "@/lib/studio/contrast";
 import { studioPhotoSampler } from "@/lib/studio/photoSampler";
 import type { StudioCanvasBackdrop, StudioCanvasLabels } from "./StudioCanvas";
 import {
@@ -744,7 +746,7 @@ export function StudioApp({
   const inkedText = (l: StudioTextLayer, on: StudioSurface, from: StudioDoc): StudioTextLayer => {
     // Over a photo: by its colour there (white is never picked where it is not printed).
     const box = layerBounds(l);
-    const photo: string | null = spec.whiteAs || !on.layers.some((x) => x.kind === "image" && x.src && !x.hidden && rectsIntersect(layerBounds(x), box)) ? null : (studioPhotoSampler({ ...from, surfaces: [{ ...on, layers: [...on.layers, l] }] }, [spec], renderAssets)?.(on.id, box.x + box.w / 2, box.y + box.h / 2) ?? null);
+    const photo: string | null = spec.whiteAs || !on.layers.some((x) => ((x.kind === "image" && x.src) || x.kind === "art") && !x.hidden && rectsIntersect(layerBounds(x), box)) ? null : (studioPhotoSampler({ ...from, surfaces: [{ ...on, layers: [...on.layers, l] }] }, [spec], renderAssets)?.(on.id, box.x + box.w / 2, box.y + box.h / 2) ?? null);
     const ink: string = photo ? readableInk(photo) : studioInkFor(on, box, productColor, spec);
     // Thermos and notebook: the ink follows the body/cover colour from here on, until the customer picks one.
     return { ...l, color: ink, ...(kind === "thermos" || kind === "notebook" ? { autoInk: { base: l.color, shown: ink } } : {}) };
@@ -771,6 +773,35 @@ export function StudioApp({
         setViewNonce((n) => n + 1);
         if (isPhone) setSheet(null);
       });
+    },
+    addGraphic: (entry, art) => {
+      const place = artPlace(entry.section, art);
+      const raw = newArtLayer({ ...surface, sideMm: sideMargin(spec) }, art, { id: entry.id, name: entry.name[lang], place, ...(frameFits(entry.id) ? { fit: fitFrame } : {}) });
+      // Around the design it stands in the middle whatever is there. Anything else beside it, smaller if need be: a
+      // backdrop, a full photo and a frame are what it lies on.
+      const gap = 1;
+      const others = surface.layers
+        .filter((x) => !x.hidden)
+        .map((x) => ({ kind: x.kind, b: contentBox(x, {}) }))
+        .filter(({ kind: k, b }) => {
+          const [wide, tall] = [b.w >= surface.widthMm * 0.8, b.h >= surface.heightMm * 0.8];
+          return k === "text" || k === "qr" || !(k === "image" ? wide && tall : wide || tall);
+        })
+        .map(({ b }) => ({ x: b.x - gap, y: b.y - gap, w: b.w + 2 * gap, h: b.h + 2 * gap }));
+      // Not under the mug's handle.
+      const free = { widthMm: surface.widthMm - 2 * Math.max(0, sideMargin(spec) - spec.safeMm), heightMm: surface.heightMm };
+      const spot = place === "around" ? null : [1, 0.8, 0.6, 0.45].reduce<ReturnType<typeof freeSpot>>((at, k) => at ?? freeSpot({ x: (surface.widthMm - raw.w * k) / 2, y: (surface.heightMm - raw.h * k) / 2, w: raw.w * k, h: raw.h * k }, others, free), null);
+      let l = spot ? { ...raw, ...spot } : raw;
+      // One colour and lost on what is under it (a dark icon on a dark cover): in the ink that shows.
+      if (l.colors.length === 1) {
+        // A frame is seen at its edge, not in its empty middle.
+        const under = studioColorAt(surface, l.x + l.w / 2, place === "around" ? l.y + l.h * 0.02 : l.y + l.h / 2, productColor, true);
+        if (under && isHardToRead(l.colors[0]!, under, 2)) l = { ...l, colors: [spec.whiteAs ? INK_DARK : readableInk(under)] };
+      }
+      setDoc(addLayerTo(doc, surface.id, l));
+      setSelectedId(l.id);
+      setViewNonce((n) => n + 1);
+      if (isPhone) setSheet(null);
     },
     addLayer: (raw, opts) => {
       // Upright on the thermos a line has 2 cm: a new text is fitted to it first.

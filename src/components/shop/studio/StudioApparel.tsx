@@ -58,6 +58,7 @@ import { studioApparelT } from "@/lib/studio/i18n.apparel";
 import { studioShopT } from "@/lib/studio/i18n.shop";
 import { newImageLayer, newTextLayer } from "@/lib/studio/layerFactory";
 import { toLegacyLayout } from "@/lib/studio/legacy";
+import { artCovers } from "@/lib/studio/art";
 import { studioPhotoSampler } from "@/lib/studio/photoSampler";
 import { studioInkFor, studioQualityBlocks, studioQualityCounts, type StudioQualityItem } from "@/lib/studio/quality";
 import { deleteDoc, listDocs, loadDoc, resumableDrafts, saveDoc } from "@/lib/studio/storage";
@@ -1158,6 +1159,7 @@ function useApparelQuality(api: StudioEditorApi, garment: ApparelGarmentConfig):
     const used = apparelUsedZones(garment, doc);
     const items: StudioQualityItem[] = evaluateApparelQuality(doc, specs, {
       productColorHex: productColor,
+      artCovers,
       ...(photoColorAt ? { photoColorAt } : {}),
       used,
       opaqueImage: (l) => imageOpaque({ renderAssets }, l),

@@ -7,7 +7,7 @@ import type { StudioSurfaceSpec } from "./surfaces";
  * Colour of the design under a point where a photo lies, for the text
  * contrast check (white text on a pale sky). Browser only: the design without
  * its texts and QR codes is drawn once into a small canvas (≤ 160 px, cheap on
- * phones) and averaged around the point. Null when no text sits on a photo.
+ * phones) and averaged around the point. Null when no text sits on a photo or a graphic.
  */
 const SIDE_PX = 160;
 
@@ -24,7 +24,7 @@ export function studioPhotoSampler(
   const surface = doc.surfaces[0];
   const spec: StudioSurfaceSpec | undefined = surface ? (specs.find((s) => s.id === surface.id) ?? specs[0]) : undefined;
   if (!surface || !spec) return null;
-  const photos = surface.layers.filter((l) => l.kind === "image" && l.src && !l.hidden);
+  const photos = surface.layers.filter((l) => ((l.kind === "image" && l.src) || l.kind === "art") && !l.hidden);
   const texts = surface.layers.filter((l) => l.kind === "text" && !l.hidden && l.text.trim());
   if (!texts.some((t) => photos.some((p) => rectsIntersect(layerBounds(t), layerBounds(p))))) return null;
   const bare: StudioDoc = {

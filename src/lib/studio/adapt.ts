@@ -81,7 +81,7 @@ function moveScale(l: StudioLayer, from: { x: number; y: number }, o: { x: numbe
 }
 
 /** Horizontal margin of a target: safe zone, and on the mug the handle strips too. */
-function sideMargin(spec: StudioSurfaceSpec): number {
+export function sideMargin(spec: Pick<StudioSurfaceSpec, "safeMm" | "zones">): number {
   const handle: number = Math.max(0, ...spec.zones.map((z) => z.w));
   return Math.max(spec.safeMm, handle) + 1;
 }
@@ -246,6 +246,11 @@ export function recolorForProduct(surface: StudioSurface, productColorHex: strin
       changed = true;
       const ink: string = contrastingInk(product);
       return { ...l, ...(l.fill ? { fill: ink } : {}), ...(l.stroke && blends(l.stroke) ? { stroke: ink } : {}) };
+    }
+    // A graphic of one colour (a frame, an icon); several colours are a picture and stay.
+    if (l.kind === "art" && l.colors.length === 1 && blends(l.colors[0])) {
+      changed = true;
+      return { ...l, colors: [contrastingInk(product)] };
     }
     // A QR straight on a dark product: its light modules would be dark too.
     if (l.kind === "qr" && !l.background && (blends(l.color) || readableInk(product) === INK_LIGHT)) {

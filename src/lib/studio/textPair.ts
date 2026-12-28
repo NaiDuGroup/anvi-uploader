@@ -12,7 +12,7 @@ const MAX_H = 0.8;
 const GAP = 0.08;
 
 /** The free spot nearest to the middle: up and down the middle line first, then along the sides. */
-function freeSpot(box: Box, others: readonly Box[], area: Area): Box | null {
+export function freeSpot(box: Box, others: readonly Box[], area: Area): Box | null {
   const edge: number = Math.min(area.widthMm, area.heightMm) * 0.06;
   const free = (b: Box): boolean => others.every((o) => b.x + b.w <= o.x || o.x + o.w <= b.x || b.y + b.h <= o.y || o.y + o.h <= b.y);
   const maxX: number = (area.widthMm - box.w) / 2 - edge;

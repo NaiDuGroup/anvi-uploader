@@ -18,6 +18,7 @@ import { orientedSize } from "@/lib/studio/photoEdit";
 import { readableInk } from "@/lib/studio/contrast";
 import { printedSurface, samplesNotPrinted } from "@/lib/studio/walkInPrint";
 import { fitTextBox } from "@/lib/studio/fonts";
+import { drawArtHit } from "@/lib/studio/art";
 import { drawLayerLocal, type StudioRenderAssets } from "@/lib/studio/render";
 import { canvasMargin, fitCanvas, selectionPadding, type CanvasReserve } from "@/lib/studio/canvasFit";
 import { mugViewZones } from "@/lib/studio/mugViews";
@@ -547,6 +548,11 @@ export function StudioCanvas(props: StudioCanvasProps) {
                       c.restore();
                     }}
                     hitFunc={(ctx, shape) => {
+                      // A large drawing (a frame, a wreath) is caught by its lines: what stands inside it stays within reach.
+                      if (l.kind === "art" && l.w * l.h > W * H * 0.2) {
+                        drawArtHit(nativeOf(ctx), l, shape.colorKey, Math.max(1, 10 / scale));
+                        return;
+                      }
                       ctx.beginPath();
                       ctx.rect(0, 0, l.w, l.h);
                       ctx.closePath();
@@ -582,7 +588,7 @@ export function StudioCanvas(props: StudioCanvasProps) {
               rotationSnapTolerance={4}
               keepRatio={selected?.kind !== "shape"}
               enabledAnchors={
-                selected?.kind === "text" || selected?.kind === "qr"
+                selected?.kind === "text" || selected?.kind === "qr" || selected?.kind === "art"
                   ? ["top-left", "top-right", "bottom-left", "bottom-right"]
                   : ["top-left", "top-center", "top-right", "middle-left", "middle-right", "bottom-left", "bottom-center", "bottom-right"]
               }

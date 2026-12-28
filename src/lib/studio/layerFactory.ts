@@ -3,6 +3,7 @@ import {
   rectsIntersect,
   type Rect,
   studioId,
+  type StudioArtLayer,
   type StudioImageLayer,
   type StudioImageSrc,
   type StudioQrLayer,
@@ -114,6 +115,40 @@ export function newShapeLayer(area: Area, shape: StudioShapeLayer["shape"], fill
     fill,
     stroke: null,
     strokeMm: 0,
+  };
+}
+
+/** Frames go around the design, long thin lines across it, all the rest beside it. */
+type ArtPlace = "around" | "line" | "figure";
+
+export function artPlace(section: string, art: { w: number; h: number }): ArtPlace {
+  if (art.w / art.h >= 4) return "line";
+  return section === "frames" ? "around" : "figure";
+}
+
+/** A library graphic in its own proportions: a frame as large as the safe area takes, a divider half the width, a figure a third of the area. */
+export function newArtLayer(area: Pick<StudioSurface, "widthMm" | "heightMm" | "safeMm"> & { /** Kept free on the left and right (a mug's handle). */ sideMm?: number }, drawn: StudioArtLayer["art"], opts: { id: string; name: string; place: ArtPlace; /** Redraws a frame for the room it gets. */ fit?: (art: StudioArtLayer["art"], w: number, h: number) => StudioArtLayer["art"] }): StudioArtLayer {
+  const side: number = Math.min(area.widthMm, area.heightMm);
+  const inset: number = 2 * (area.safeMm + 0.5);
+  const roomW: number = Math.max(side * 0.3, area.widthMm - Math.max(inset, 2 * (area.sideMm ?? 0)));
+  const roomH: number = Math.max(side * 0.3, area.heightMm - inset);
+  const [maxW, maxH] = opts.place === "around" ? [roomW, roomH] : opts.place === "line" ? [area.widthMm * 0.5, area.heightMm * 0.3] : [side * 0.4, side * 0.4];
+  const art: StudioArtLayer["art"] = opts.place === "around" && opts.fit ? opts.fit(drawn, maxW, maxH) : drawn;
+  const k: number = Math.min(maxW / art.w, maxH / art.h);
+  const w: number = art.w * k;
+  const h: number = art.h * k;
+  return {
+    id: studioId(),
+    kind: "art",
+    artId: opts.id,
+    name: opts.name,
+    x: (area.widthMm - w) / 2,
+    y: (area.heightMm - h) / 2,
+    w,
+    h,
+    rotation: 0,
+    art,
+    colors: [...art.colors],
   };
 }
 

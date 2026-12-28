@@ -1,0 +1,99 @@
+# frames | 
+frame-double|o|Ramă dublă|Двойная рамка|Double frame|chenar rama dreptunghi прямоугольник бордюр border clasic
+frame-rounded|o|Ramă rotunjită|Скруглённая рамка|Rounded frame|chenar rama aurie золотая gold border прямоугольник
+frame-ticket|o|Ramă cu colțuri decupate|Рамка с вырезанными углами|Notched frame|chenar rama aurie золотая винтаж vintage border invitatie приглашение
+frame-deco|o|Ramă art deco|Рамка ар-деко|Art deco frame|chenar rama aurie золотая ретро retro gatsby border nunta свадьба
+frame-corners|o|Colțuri minimaliste|Минималистичные уголки|Minimal corners|chenar rama уголок рамка border colt
+frame-scrolls|o|Ramă cu volute|Рамка с завитками|Scroll frame|chenar rama винтаж vintage узор вензель border nunta свадьба
+frame-circle|o|Ramă rotundă|Круглая рамка|Round frame|chenar rama cerc круг circle border logo логотип
+frame-circle-dots|o|Ramă rotundă cu puncte|Круглая рамка с точками|Dotted round frame|chenar rama cerc круг aurie золотая border
+frame-scallop|o|Ramă dantelată|Кружевная рамка|Scalloped frame|chenar rama cerc круг dantela кружево roz розовая
+frame-oval|o|Ramă ovală|Овальная рамка|Oval frame|chenar rama oval винтаж vintage portret портрет aurie золотая
+frame-dashed|o|Ramă întreruptă|Пунктирная рамка|Dashed frame|chenar rama linie пунктир cupon купон border
+frame-hexagon|o|Ramă hexagonală|Шестиугольная рамка|Hexagon frame|chenar rama hexagon соты geometric border
+frame-arch|o|Ramă arcadă|Рамка-арка|Arch frame|chenar rama arcada арка aurie золотая nunta свадьба boho
+frame-leaves|o|Ramă cu frunze|Рамка с листьями|Leaf frame|chenar rama frunze ветки зелень botanic floral nunta свадьба eco
+frame-hearts|o|Ramă din inimioare|Рамка из сердечек|Heart frame|chenar rama inima сердце dragoste любовь love valentine
+frame-stitch|o|Ramă cu broderie|Рамка с вышивкой|Embroidery frame|chenar rama traditional national национальная орнамент крестиком moldova молдова ie
+frame-stamp|o|Ramă timbru poștal|Рамка-марка|Postage stamp frame|chenar rama timbru почтовая марка posta
+frame-photo|o|Ramă foto instant|Рамка моментального фото|Instant photo frame|chenar rama polaroid полароид poza фото снимок
+frame-film|o|Peliculă foto|Фотоплёнка|Film strip|chenar rama film кино пленка кадр cinema
+divider-diamond|o|Linie cu romb|Линия с ромбом|Diamond divider|separator разделитель divider linie ornament
+divider-scrolls|o|Separator cu volute|Разделитель с завитками|Scroll divider|linie линия вензель vintage винтаж ornament nunta
+divider-heart|o|Linie cu inimă|Линия с сердцем|Heart divider|separator разделитель inima сердечко dragoste love nunta
+divider-leaves|o|Linie cu frunze|Линия с листьями|Leaf divider|separator разделитель frunze листики botanic eco nunta
+divider-branch|o|Ramură orizontală|Горизонтальная веточка|Branch divider|separator разделитель crenguta ветка frunze листья linie
+divider-swash|o|Vignetă aurie|Золотая виньетка|Gold flourish|separator разделитель линия linie вензель nunta свадьба elegant
+divider-ornament|o|Vignetă clasică|Классическая виньетка|Classic flourish|separator разделитель линия linie вензель ornament vintage
+divider-loops|o|Linie cu bucle|Линия с петельками|Looped line|separator разделитель bucle caligrafie росчерк
+divider-stars|o|Linie cu stele|Линия со звёздами|Star divider|separator разделитель stele звездочки
+divider-dots|o|Linie de puncte|Линия из точек|Dotted divider|separator разделитель puncte точки
+divider-wave|o|Linie ondulată|Волнистая линия|Wavy line|separator разделитель val волна wave
+divider-arrow|o|Săgeată cu pene|Стрела с оперением|Feathered arrow|separator разделитель sageata стрелка arrow boho
+divider-brush|o|Tușă de pensulă|Мазок кистью|Brush stroke|separator подложка выделение fundal pensula краска
+stitch-diamonds|o|Broderie cu romburi|Вышивка с ромбами|Diamond embroidery|bordura traditional national национальный орнамент крестиком moldova молдова ie
+stitch-stars|o|Broderie cu stele|Вышивка со звёздами|Star embroidery|bordura traditional national национальный орнамент крестиком moldova молдова ie
+stitch-cross|o|Broderie cu cruciulițe|Вышивка с крестиками|Cross embroidery|bordura traditional national национальный орнамент moldova молдова ie
+stitch-hooks|o|Broderie tradițională|Традиционная вышивка|Traditional embroidery|bordura coarnele berbecului national национальный орнамент крестиком moldova молдова ie
+stitch-waves|o|Broderie cu rețea|Вышивка сеткой|Lattice embroidery|bordura traditional national национальный орнамент крестиком moldova молдова ie
+stitch-flowers|o|Broderie cu flori|Вышивка с цветами|Flower embroidery|bordura traditional national национальный орнамент цветочки moldova молдова ie
+# ribbons |
+wreath-laurel|o|Coroană de lauri|Лавровый венок|Laurel wreath|cununa lauri aurie золотой победа campion premiu award
+wreath-leaves|o|Coroană de frunze|Венок из листьев|Leaf wreath|cununa rama рамка круглая зелень botanic nunta свадьба
+wreath-thin|o|Coroană delicată|Тонкий венок|Delicate wreath|cununa rama рамка круглая веточка botanic nunta свадьба
+wreath-flowers|o|Coroană cu flori|Цветочный венок|Flower wreath|cununa rama рамка flori цветы nunta свадьба floral 8 martie
+wreath-olive|o|Coroană de măslin|Оливковый венок|Olive wreath|cununa rama рамка maslin оливки botez крещение nunta
+wreath-wheat|o|Coroană de spice|Венок из колосьев|Wheat wreath|cununa grau пшеница колоски paine recolta урожай хлеб
+wreath-christmas|o|Coroană de Crăciun|Рождественский венок|Christmas wreath|cununa craciun рождество новый год christmas brad елка iarna зима
+wreath-hearts|o|Coroană din inimioare|Венок из сердечек|Heart wreath|cununa inimi сердца dragoste любовь love rama рамка valentine
+wreath-half|o|Semicoroană cu inimă|Полувенок с сердцем|Half wreath with heart|cununa ramuri веточки nunta свадьба frunze листья
+leaf-branch-pair|o|Două ramuri|Две веточки|Pair of branches|ramura frunze листья ветки rama венок cununa nunta
+ribbon-red|o|Panglică roșie|Красная лента|Red ribbon|banner баннер eticheta titlu заголовок banda
+ribbon-gold|o|Panglică aurie|Золотая лента|Gold ribbon|banner баннер eticheta titlu заголовок banda юбилей jubileu
+ribbon-arch|o|Panglică arcuită|Лента дугой|Arched ribbon|banner баннер eticheta titlu заголовок изогнутая
+ribbon-smile|o|Panglică curbată în jos|Лента вниз дугой|Curved ribbon|banner баннер eticheta titlu заголовок изогнутая roz розовая
+ribbon-wave|o|Panglică ondulată|Волнистая лента|Wavy ribbon|banner баннер eticheta titlu заголовок albastra синяя
+ribbon-scroll|o|Pergament|Свиток|Parchment scroll|sul пергамент diploma диплом грамота vintage
+ribbon-tag|o|Etichetă săgeată|Ярлык-стрелка|Arrow label|banner eticheta плашка указатель semn
+ribbon-bookmark|o|Panglică verticală|Вертикальный вымпел|Vertical pennant|banner semn закладка флажок лента bookmark
+bow-red|o|Fundă roșie|Красный бант|Red bow|funda бантик cadou подарок gift craciun рождество
+bow-gold|o|Fundă aurie|Золотой бант|Gold bow|funda бантик cadou подарок gift
+label-vintage|o|Etichetă vintage|Винтажная этикетка|Vintage label|eticheta плашка ретро retro vin вино gem
+gift-tag|o|Etichetă de cadou|Подарочная бирка|Gift tag|eticheta бирка cadou подарок kraft крафт pret
+award-rosette|o|Cocardă de premiu|Наградная розетка|Award rosette|premiu награда medalie медаль campion победитель locul 1
+# badges |
+badge-award|o|Medalie cu panglici|Медаль с лентами|Award badge|premiu награда insigna значок diploma winner
+badge-seal|o|Sigiliu dantelat|Фигурная печать|Scalloped seal|sigiliu insigna значок бейдж stamp logo
+badge-burst|o|Insignă cu colțuri|Значок со звёздным краем|Starburst badge|reducere скидка sale акция pret цена звезда
+badge-burst-fine|o|Sigiliu auriu|Золотая печать|Gold seal|insigna значок garantie гарантия calitate качество premium
+badge-burst-pop|o|Explozie pop art|Вспышка поп-арт|Pop art burst|reducere скидка sale акция comic комикс взрыв
+badge-ribbon|o|Emblemă cu panglică|Эмблема с лентой|Emblem with ribbon|insigna значок logo логотип ретро retro vintage
+badge-stars|o|Emblemă cu stele|Эмблема со звёздами|Emblem with stars|insigna значок logo логотип круглая
+badge-rings|o|Emblemă rotundă|Круглая эмблема|Round emblem|insigna значок logo логотип рамка stampila печать
+badge-shield|o|Scut|Щит|Shield|emblema герб echipa команда club клуб sport protectie
+badge-hexagon|o|Insignă hexagonală|Шестиугольный значок|Hexagon badge|hexagon соты logo логотип
+badge-flower|o|Insignă floare|Значок-цветок|Flower badge|floare цветок roz розовый copii
+price-tag|o|Etichetă de reducere|Ярлык скидки|Sale tag|pret цена reducere акция распродажа бирка
+speech-round|o|Balon de dialog rotund|Круглый пузырь речи|Round speech bubble|replica облачко реплика comic комикс text dialog
+speech-outline|o|Balon de dialog conturat|Контурный пузырь речи|Outlined speech bubble|replica облачко реплика comic комикс text dialog
+speech-square|o|Balon de dialog albastru|Синий пузырь речи|Blue speech bubble|replica облачко реплика comic комикс text dialog mesaj сообщение
+speech-cloud|o|Balon de gând|Облачко мыслей|Thought bubble|gand мысль replica реплика comic комикс nor
+speech-shout|o|Balon de strigăt|Пузырь с криком|Shout bubble|boom бум replica реплика comic комикс wow взрыв
+speech-heart|o|Mesaj cu inimă|Сообщение с сердцем|Heart message|like лайк dragoste любовь love inima replica
+shape-circle|o|Cerc|Круг|Circle|forma фигура shape rotund круглый
+shape-square|o|Pătrat rotunjit|Скруглённый квадрат|Rounded square|forma фигура shape patrat
+shape-star|o|Stea cu cinci colțuri|Пятиконечная звезда|Five-point star|forma фигура shape stea aurie
+shape-star-round|o|Stea rotunjită|Мягкая звезда|Soft star|forma фигура shape stea roz copii
+shape-half|o|Semicerc|Полукруг|Half circle|forma фигура shape
+shape-arch|o|Arc|Арка|Arch|forma фигура shape arcada boho
+shape-flower|o|Formă de floare|Фигура-цветок|Flower shape|forma фигура shape floare
+shape-sparkle|o|Steluță sclipitoare|Искорка|Sparkle|forma фигура shape stea звездочка блеск
+shape-blob-1|o|Pată rotundă|Мягкое пятно|Soft blob|forma фигура shape pata клякса fundal фон abstract
+shape-blob-2|o|Pată lată|Широкое пятно|Wide blob|forma фигура shape pata клякса fundal фон abstract
+shape-blob-3|o|Pată liberă|Свободное пятно|Free blob|forma фигура shape pata клякса fundal фон abstract
+shape-stroke|o|Pată pentru text|Подложка под текст|Text backdrop|forma фигура shape pata мазок fundal фон
+arrow-hand|o|Săgeată desenată|Рисованная стрелка|Hand-drawn arrow|sageata указатель desen от руки
+underline-hand|o|Subliniere desenată|Рисованное подчёркивание|Hand-drawn underline|linie линия subliniat от руки
+circle-hand|o|Încercuire desenată|Обводка от руки|Hand-drawn circle|cerc круг рисованный овал marker выделить
+rays|o|Raze|Лучи|Rays|soare солнце сияние retro ретро raza
+dots-grid|o|Puncte în rețea|Сетка из точек|Dot grid|model узор pattern puncte fundal фон

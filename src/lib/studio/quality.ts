@@ -7,6 +7,7 @@ import {
   layerBounds,
   rectsIntersect,
   type Rect,
+  type StudioArtLayer,
   type StudioDoc,
   type StudioImageLayer,
   type StudioLayer,
@@ -104,6 +105,8 @@ export interface StudioQualityOptions {
    * loaded yet. Without it logos are not checked.
    */
   imageLostShare?: (layer: StudioImageLayer, under: string) => number | null;
+  /** A library graphic really covers part of a box (mm), not only with its own box; the browser can tell. */
+  artCovers?: (layer: StudioArtLayer, box: Rect) => boolean;
 }
 
 /** From this share of lost pixels a cut-out logo cannot be made out: a logo with some dark parts stays below. */
@@ -157,7 +160,7 @@ export const OVERLAP_MIN_MM = 0.3;
 /** Rounding slack of the position checks (mm). */
 const EPS_MM = 0.05;
 
-function textBox(l: StudioTextLayer, opts: StudioQualityOptions): Rect {
+function textBox(l: StudioTextLayer, opts: Pick<StudioQualityOptions, "textWidthMm">): Rect {
   if (!opts.textWidthMm || l.rotation) return textInkBox(l);
   const w: number = Math.min(l.w, Math.max(0, opts.textWidthMm(l)));
   const x: number = l.align === "left" ? l.x : l.align === "right" ? l.x + l.w - w : l.x + (l.w - w) / 2;
@@ -166,7 +169,7 @@ function textBox(l: StudioTextLayer, opts: StudioQualityOptions): Rect {
 }
 
 /** Where the visible content of a layer is (text: its letters; others: the box). */
-function contentBox(l: StudioLayer, opts: StudioQualityOptions): Rect {
+export function contentBox(l: StudioLayer, opts: Pick<StudioQualityOptions, "textWidthMm">): Rect {
   return l.kind === "text" ? textBox(l, opts) : layerBounds(l);
 }
 
@@ -187,11 +190,16 @@ function overlaps(a: Rect, b: Rect): boolean {
 }
 
 /** What is right under a point of the surface, below layer `index`: a colour, or null for a photo / QR (unknown). */
-function backgroundAt(surface: StudioSurface, index: number, px: number, py: number, base: string): string | null {
+function backgroundAt(surface: StudioSurface, index: number, px: number, py: number, base: string, pastArt = false): string | null {
   for (let i = index - 1; i >= 0; i--) {
     const l: StudioLayer = surface.layers[i]!;
     if (l.hidden || (l.opacity != null && l.opacity < 0.6)) continue;
     if (!contains(layerBounds(l), px, py)) continue;
+    // A graphic has gaps: whether it is there at this very point only the drawn picture tells (`photoColorAt`).
+    if (l.kind === "art") {
+      if (pastArt) continue;
+      return null;
+    }
     if (l.kind === "image" || l.kind === "qr") return null;
     if (l.kind === "shape" && l.fill && l.shape !== "line") return l.fill;
   }
@@ -208,8 +216,8 @@ export function studioColorBelow(surface: StudioSurface, index: number, px: numb
  * lands): the topmost filled shape, the background, else the product colour;
  * null over a photo or a QR code.
  */
-export function studioColorAt(surface: StudioSurface, px: number, py: number, productColorHex?: string | null): string | null {
-  return backgroundAt(surface, surface.layers.length, px, py, productColorHex ?? "#ffffff");
+export function studioColorAt(surface: StudioSurface, px: number, py: number, productColorHex?: string | null, pastArt = false): string | null {
+  return backgroundAt(surface, surface.layers.length, px, py, productColorHex ?? "#ffffff", pastArt);
 }
 
 /**
@@ -219,7 +227,7 @@ export function studioColorAt(surface: StudioSurface, px: number, py: number, pr
 export function studioInkFor(surface: StudioSurface, box: Rect, productColorHex?: string | null, spec?: { whiteAs?: string }): string {
   // White is not printed there: never picked for the customer.
   if (spec?.whiteAs) return INK_DARK;
-  const under: string | null = studioColorAt(surface, box.x + box.w / 2, box.y + box.h / 2, productColorHex);
+  const under: string | null = backgroundAt(surface, surface.layers.length, box.x + box.w / 2, box.y + box.h / 2, productColorHex ?? "#ffffff", true);
   return under ? readableInk(under) : INK_DARK;
 }
 
@@ -306,9 +314,10 @@ function positionItem(
     if (words ? !boxInsideHeart(b, inset(s)) : !pointsInsideHeart(printedEdge(l, b), inset(bleed))) return { level: "yellow", code: "safeZone" };
     return null;
   }
-  if (l.kind === "shape") {
+  if (l.kind === "shape" || l.kind === "art") {
     // Bands and backdrops are meant to run into the bleed; a figure across the cut line gets cut.
-    if (isBand(b, W, H)) return null;
+    // …but not a drawn frame: its line at the edge would be cut unevenly.
+    if (isBand(b, W, H)) return l.kind === "art" && sides.some((d) => d < s - EPS_MM) ? { level: "yellow", code: "safeZone" } : null;
     return sides.some((d) => d < bleed - EPS_MM) ? { level: "red", code: "trim" } : null;
   }
   if (isBackdrop(l, b, W, H)) {
@@ -451,13 +460,19 @@ export function evaluateStudioQuality(
         if (l.fill && !faint && under === bg && colorDistance(l.fill, bg) < SHAPE_CONTRAST_DISTANCE) add("yellow", "lowContrast", l);
         return;
       }
+      if (l.kind === "art") {
+        // Lost only when every colour of it is.
+        const under: string | null = backgroundAt(surface, index, l.x + l.w / 2, l.y + l.h / 2, base, true);
+        if (under && (l.opacity ?? 1) >= 0.6 && l.colors.every((c) => colorDistance(c, under) < SHAPE_CONTRAST_DISTANCE)) add("yellow", "lowContrast", l);
+        return;
+      }
       if (l.kind === "text") {
         // The same rule whatever is under the letters (product, «Fundal», a shape): the worst spot counts.
         let level: StudioQualityLevel | null = null;
         for (const [px, py] of samplePoints(b, "line")) {
           const known: string | null = backgroundAt(surface, index, px, py, base);
           // Over a photo: its colour there, when the editor can tell (yellow at most).
-          const under: string | null = known ?? opts.photoColorAt?.(surface.id, px, py) ?? null;
+          const under: string | null = known ?? opts.photoColorAt?.(surface.id, px, py) ?? backgroundAt(surface, index, px, py, base, true);
           if (!under) continue;
           // A strong outline keeps the text readable.
           if (l.stroke && l.stroke.widthMm >= 0.2 && textContrastLevel(l.stroke.color, under, textRatio) == null) continue;
@@ -491,6 +506,9 @@ export function evaluateStudioQuality(
         } else if (lower.kind === "text" && (upper.kind === "text" || upper.kind === "image" || upper.kind === "shape")) {
           if (upper.kind === "shape" && (upper.opacity ?? 1) < 0.6) continue;
           add("yellow", "overlap", upper);
+        } else if (lower.kind === "text" && upper.kind === "art") {
+          // A frame or a wreath stands around the text; only a drawing on the letters hides them.
+          if ((upper.opacity ?? 1) >= 0.6 && opts.artCovers?.(upper, boxes[i]!)) add("yellow", "overlap", upper);
         }
         // Text over a photo or a shape is a design choice; photos on photos are a collage.
       }
@@ -505,6 +523,7 @@ export function evaluateStudioQuality(
           ((l.kind === "text" && l.text.trim() !== "" && !(spec?.trimmed && l.placeholder)) ||
             (l.kind === "image" && l.src != null) ||
             l.kind === "shape" ||
+            l.kind === "art" ||
             (l.kind === "qr" && layerQrMatrix(l) != null)),
       );
     const needed: StudioTextLayer | null = hideSamples ? neededSample(inked, (l) => l.kind === "qr" && layerQrMatrix(l) != null) : null;

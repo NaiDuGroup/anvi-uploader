@@ -231,6 +231,8 @@ export function carryOverTemplate(oldDoc: StudioDoc, newDoc: StudioDoc): StudioD
         ...photos.slice(pi).map((l) => ({ ...l, id: studioId() })),
         ...qrs.slice(qi).map((l) => ({ ...l, id: studioId() })),
         ...texts.filter((l) => !placedTexts.has(l)).map((l) => ({ ...l, id: studioId() })),
+        // Graphics from the library are always the customer's own: no template has them.
+        ...oldSurface.layers.filter((l) => l.kind === "art" && !l.hidden).map((l) => ({ ...l, id: studioId() })),
       ];
       // What is kept on top moves off the new template's content where there is room (else stays: the check flags it).
       const placed: StudioLayer[] = [...layers];

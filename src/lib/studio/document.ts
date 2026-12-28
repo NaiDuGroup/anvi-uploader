@@ -62,7 +62,7 @@ export const STUDIO_LIMITS = {
   text: 400,
   surfaceMm: 2000,
   /** Serialized document (autosave / checkout), bytes. */
-  docBytes: 120_000,
+  docBytes: 600_000,
 } as const;
 
 const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/);
@@ -221,11 +221,31 @@ export const studioQrLayerSchema = z.object({
   bind: z.literal("vcard").optional(),
 });
 
+/** A library graphic (`graphics/`): the drawing itself travels with the design (`art.ts`). */
+export const studioArtLayerSchema = z.object({
+  ...layerBase,
+  kind: z.literal("art"),
+  /** Library id, for reference only. */
+  artId: z.string().min(1).max(60),
+  /** Filled outlines in the drawing's own units; `c` = index of the colour, `e` = even-odd fill. */
+  art: z.object({
+    w: num(0.01, 10_000),
+    h: num(0.01, 10_000),
+    /** Colours as drawn, to go back to. */
+    colors: z.array(hex).min(1).max(8),
+    paths: z.array(z.object({ d: z.string().max(8_000).regex(/^[MLHVCSQTAZ\d\s,.+-]*$/i), c: num(0, 7).int(), e: z.literal(1).optional() })).min(1).max(60),
+  }),
+  /** Colours now, one for each of `art.colors`. */
+  colors: z.array(hex).min(1).max(8),
+  flipX: z.boolean().optional(),
+});
+
 export const studioLayerSchema = z.discriminatedUnion("kind", [
   studioTextLayerSchema,
   studioImageLayerSchema,
   studioShapeLayerSchema,
   studioQrLayerSchema,
+  studioArtLayerSchema,
 ]);
 
 export const studioSurfaceSchema = z.object({
@@ -269,6 +289,7 @@ export type StudioImageSrc = z.infer<typeof studioImageSrcSchema>;
 export type StudioImageLayer = z.infer<typeof studioImageLayerSchema>;
 export type StudioShapeLayer = z.infer<typeof studioShapeLayerSchema>;
 export type StudioQrLayer = z.infer<typeof studioQrLayerSchema>;
+export type StudioArtLayer = z.infer<typeof studioArtLayerSchema>;
 export type StudioLayer = z.infer<typeof studioLayerSchema>;
 export type StudioLayerKind = StudioLayer["kind"];
 export type StudioSurface = z.infer<typeof studioSurfaceSchema>;

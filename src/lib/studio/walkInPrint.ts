@@ -65,7 +65,7 @@ export function neededSample(surface: StudioSurface, hasQr: (l: StudioLayer) => 
     if (l.by === "template" && l.half && !words.some((x) => x.id === l.half)) return samples.find((x) => x.id === l.half) ?? l;
     if (oldHalf(l) && samples.length) return samples[0]!;
   }
-  const content: boolean = words.length > 0 || printed.some((l) => hasPhoto(l) || hasQr(l));
+  const content: boolean = words.length > 0 || printed.some((l) => hasPhoto(l) || hasQr(l) || l.kind === "art");
   return content ? null : (samples[0] ?? null);
 }
 
@@ -74,7 +74,7 @@ export function blockingPhotoSpots(surface: StudioSurface, layout: boolean): Stu
   const empty = surface.layers.filter((l): l is StudioImageLayer => l.kind === "image" && !l.hidden && l.src == null);
   if (!layout) return empty;
   const printed = printedSurface(surface).layers;
-  return printed.some((l) => hasPhoto(l) || (l.kind === "text" && !l.hidden && l.text.trim() !== "")) ? [] : empty.slice(0, 1);
+  return printed.some((l) => hasPhoto(l) || (l.kind === "art" && !l.hidden) || (l.kind === "text" && !l.hidden && l.text.trim() !== "")) ? [] : empty.slice(0, 1);
 }
 
 /** Ids of what a photo layout itself placed: photos, their cards and hearts, the caption while nobody moved it. Printed there always, so never «too close to the edge». */

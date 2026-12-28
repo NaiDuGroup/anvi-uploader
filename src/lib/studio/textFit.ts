@@ -136,7 +136,7 @@ function roomBeside(l: StudioTextLayer, surface: StudioSurface): number | null {
   let left = Infinity;
   let right = Infinity;
   for (const o of surface.layers) {
-    if (o.hidden || (o.kind !== "shape" && o.kind !== "image")) continue;
+    if (o.hidden || (o.kind !== "shape" && o.kind !== "image" && o.kind !== "art")) continue;
     const r: Rect = layerBounds(o);
     if (r.y >= b.y + b.h - 0.3 || r.y + r.h <= b.y + 0.3) continue;
     if (r.x >= anchor) right = Math.min(right, r.x - BESIDE_GAP_MM - anchor);

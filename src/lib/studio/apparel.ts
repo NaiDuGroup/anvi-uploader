@@ -231,6 +231,8 @@ export function apparelLayerPrints(l: StudioLayer): boolean {
       return l.fill != null || (l.stroke != null && (l.strokeMm ?? 0) > 0);
     case "qr":
       return layerQrMatrix(l) != null;
+    case "art":
+      return true;
   }
 }
 

@@ -64,7 +64,7 @@ export function studioVerifyNotes(doc: StudioDoc, walkIn = false): StudioVerifyN
     for (const l of s.layers) {
       if (l.hidden) {
         // Hidden on purpose: say so only when it has content (a hidden empty spot is noise).
-        if ((l.kind === "text" && l.text.trim()) || (l.kind === "image" && l.src) || l.kind === "shape" || l.kind === "qr") {
+        if ((l.kind === "text" && l.text.trim()) || (l.kind === "image" && l.src) || l.kind === "shape" || l.kind === "qr" || l.kind === "art") {
           out.notPrinted.push({ layerId: l.id, what: "hidden" });
         }
         continue;

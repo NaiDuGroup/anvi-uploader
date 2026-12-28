@@ -35,6 +35,7 @@ export function surfaceOver(surface: StudioSurface, bodyHex: string): StudioSurf
       if (l.kind === "text") return { ...l, color: c(l.color), ...(l.stroke ? { stroke: { ...l.stroke, color: c(l.stroke.color) } } : {}) };
       if (l.kind === "shape") return { ...l, fill: c(l.fill), ...(l.stroke ? { stroke: c(l.stroke) } : {}) };
       if (l.kind === "qr") return { ...l, color: c(l.color), background: c(l.background) };
+      if (l.kind === "art") return { ...l, colors: l.colors.map((x) => c(x)) };
       return l;
     }),
   };

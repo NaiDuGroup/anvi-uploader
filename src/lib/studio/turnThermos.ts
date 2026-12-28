@@ -27,6 +27,7 @@ const isGreeting = (l: StudioLayer): boolean => l.kind === "text" && !l.bind && 
 function content(l: StudioLayer, tall: boolean): string | null {
   if (l.kind === "text") return l.placeholder || !l.text.trim() || isGreeting(l) ? null : `t:${plainSlotText(l, tall).trim().toLocaleLowerCase()}`;
   if (l.kind === "image") return photoOf(l) ? `p:${photoOf(l)}` : null;
+  if (l.kind === "art") return `a:${l.artId}`;
   return l.kind === "qr" ? `q:${qrOf(l)}` : null;
 }
 
@@ -58,6 +59,7 @@ function rewrite(to: StudioLayer, from: StudioLayer, fromTall: boolean, toTall: 
     if (!from.src) return to;
     return photoOf(from) === photoOf(to) ? { ...to, src: from.src } : { ...to, src: from.src, crop: { zoom: 1, ox: 0, oy: 0 } };
   }
+  if (to.kind === "art" && from.kind === "art") return { ...to, colors: from.colors, flipX: from.flipX };
   return to.kind === "qr" && from.kind === "qr" ? { ...to, qr: from.qr } : to;
 }
 
@@ -85,7 +87,7 @@ function bringBack(doc: StudioDoc, t: Turned, bodyHex: string | null): StudioDoc
   const there = new Set(layers.flatMap((l) => content(l, backTall) ?? []));
   const added: StudioLayer[] = cur.layers.filter((l) => {
     const what = content(l, tall);
-    return !l.hidden && !known.has(l.id) && what != null && !there.has(what) && !(l.kind === "text" && (l.bind || l.name)) && !(l.kind === "image" && l.bind);
+    return !l.hidden && !known.has(l.id) && what != null && (l.kind === "art" || !there.has(what)) && !(l.kind === "text" && (l.bind || l.name)) && !(l.kind === "image" && l.bind);
   });
   const back: StudioDoc = { ...doc, templateId: t.templateId, surfaces: [{ ...t.surface, layers }] };
   const full: StudioDoc = added.length ? settleExtras({ ...back, surfaces: [{ ...t.surface, layers: [...layers, ...added.map((l) => ({ ...l, id: studioId() }))] }] }, back) : back;

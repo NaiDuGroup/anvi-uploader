@@ -1,0 +1,150 @@
+# love | dragoste iubire любовь love
+red-heart|f:Red heart|Inimă roșie|Красное сердце|Red heart|inima сердечко день святого валентина 14 февраля valentine ziua indragostitilor
+heart-shiny|f:Sparkling heart|Inimă cu sclipiri|Сердце с блёстками|Sparkling heart|inima сердечко valentine валентина indragostiti
+two-hearts|f:Two hearts|Două inimi|Два сердца|Two hearts|inimi сердечки пара cuplu couple valentine
+heart-ribbon|f:Heart with ribbon|Inimă cu fundă|Сердце с бантом|Heart with ribbon|inima cadou подарок gift бантик valentine
+heart-arrow|f:Heart with arrow|Inimă cu săgeată|Сердце со стрелой|Heart with arrow|inima cupidon амур купидон cupid valentine
+wedding-rings|o|Verighete|Обручальные кольца|Wedding rings|nunta свадьба кольцо inel inele logodna помолвка engagement casatorie брак marriage
+ring|f:Ring|Inel cu diamant|Кольцо с бриллиантом|Diamond ring|logodna помолвка engagement nunta свадьба wedding cerere предложение
+bride|f:Woman with veil~=ffc83d,f1a11e,000000,ffffff,e6e6e6,ff6dc6,f70a8d,44911b;7d4533>000000,990839>f70a8d,fff478>ffc83d,d37034>f1a11e,f4f4f4>ffffff|Mireasă|Невеста|Bride|nunta свадьба wedding mireasa petrecerea burlacitelor девичник hen party фата
+groom|f:Man in tuxedo~=ffc83d,f1a11e,533566,321b41,d3d3d3,ffffff,990839,7d4533;000000>321b41,f4f4f4>ffffff,d37034>f1a11e|Mire|Жених|Groom|nunta свадьба wedding burlaci мальчишник stag party костюм
+wedding-church|f:Wedding|Biserică de nuntă|Венчание в церкви|Wedding church|cununie свадьба nunta венчание ceremony
+bouquet|f:Bouquet|Buchet de flori|Букет цветов|Bouquet|flori цветы flowers mireasa невеста 8 martie 8 марта cadou
+clinking-glasses|f:Clinking glasses|Pahare de șampanie|Бокалы шампанского|Champagne glasses|noroc тост чокаются toast nunta свадьба cheers aniversare юбилей
+love-letter|f:Love letter|Scrisoare de dragoste|Любовное письмо|Love letter|plic конверт envelope invitatie приглашение valentine
+kiss-mark|f:Kiss mark|Urmă de ruj|След поцелуя|Kiss mark|sarut pupic поцелуй губы buze lips помада
+heart-hands|f:Heart hands|Inimă din mâini|Сердце из ладоней|Heart hands|inima maini руки hands multumesc спасибо thanks
+heart-fire|f:Heart on fire|Inimă în flăcări|Пылающее сердце|Heart on fire|inima foc огонь fire pasiune страсть passion
+heart-pink|f:Pink heart|Inimă roz|Розовое сердце|Pink heart|inima сердечко mama мама
+heart-black|f:Black heart|Inimă neagră|Чёрное сердце|Black heart|inima сердечко
+heart-outline|o|Contur de inimă|Контур сердца|Heart outline|inima сердечко линия line contur
+heart-swash|o|Inimă caligrafică|Каллиграфическое сердце|Calligraphy heart|inima сердечко nunta свадьба росчерк eleganta
+hearts-scatter|o|Inimioare|Россыпь сердечек|Scattered hearts|inimi сердца valentine узор model
+dove|f:Dove|Porumbel alb|Белый голубь|White dove|pace мир peace nunta свадьба botez крещение baptism porumbel птица
+rose-red|f:Rose|Trandafir roșu|Красная роза|Red rose|floare цветок flower trandafir valentine
+teddy-bear|f:Teddy bear|Ursuleț de pluș|Плюшевый мишка|Teddy bear|urs медведь jucarie игрушка toy copii дети kids cadou
+# birthday | zi de nastere la multi ani день рождения праздник birthday party
+birthday-cake|f:Birthday cake|Tort cu lumânări|Торт со свечами|Birthday cake|tort lumanari cake aniversare юбилей anniversary сладкий
+balloon|f:Balloon|Balon roșu|Воздушный шарик|Red balloon|balon шар petrecere copii
+balloons-bunch|o|Baloane colorate|Связка шариков|Bunch of balloons|baloane шары воздушные balon petrecere copii дети
+wrapped-gift|f:Wrapped gift|Cadou|Подарок|Wrapped gift|cutie коробка surpriza сюрприз present box craciun новый год
+party-popper|f:Party popper|Confetti|Хлопушка|Party popper|petrecere конфетти confetti sarbatoare felicitari поздравляем
+party-hat|o|Coif de petrecere|Праздничный колпак|Party hat|coif caciula колпачок petrecere copii
+bunting|o|Ghirlandă cu stegulețe|Гирлянда из флажков|Bunting|ghirlanda флажки steag decor petrecere garland flags
+cupcake|f:Cupcake|Brioșă|Капкейк|Cupcake|prajitura briosa кекс пирожное desert сладкое sweet
+piece-of-cake|f:Shortcake|Felie de tort|Кусочек торта|Slice of cake|tort felie desert десерт пирожное cake
+champagne-bottle|f:Bottle with popping cork|Șampanie|Шампанское|Champagne bottle|sampanie бутылка sticla revelion новый год игристое sparkling wine nunta
+partying-face|f:Partying face|Față de petrecere|Весёлый смайл в колпаке|Partying face|petrecere смайлик emoji smiley zambet
+sparkles|f:Sparkles|Sclipici|Блёстки|Sparkles|stele звёздочки искры stars magic блеск
+confetti|o|Confetti colorate|Разноцветное конфетти|Colourful confetti|petrecere serpentine серпантин decor
+fireworks|f:Fireworks|Artificii|Салют|Fireworks|revelion новый год new year фейерверк noapte
+crown|f:Crown|Coroană de aur|Золотая корона|Gold crown|coroana rege король king regina королева queen принцесса printesa
+hundred|f:Hundred points|O sută de puncte|Сто баллов|Hundred points|100 suta сто jubileu юбилей nota отлично perfect
+birthday-candle|o|Lumânare de tort|Свеча для торта|Birthday candle|lumanare свечка tort candle
+circus-clown|f:Clown face|Clovn|Клоун|Clown|circ цирк circus copii дети веселый
+# winter | iarna craciun anul nou зима рождество новый год winter christmas new year
+christmas-tree|f:Christmas tree|Brad de Crăciun|Новогодняя ёлка|Christmas tree|brad елка елочка tree xmas pom
+santa-claus|f:Santa claus~#ffc83d~=f8312f,ffc83d,ed9200,e6e6e6,d3d3d3,ffffff,000000,990839;7d4533>000000|Moș Crăciun|Дед Мороз|Santa Claus|mos craciun санта клаус мороз xmas
+snowman|f:Snowman without snow|Om de zăpadă|Снеговик|Snowman|om de zapada omat снег snow
+snowflake|f:Snowflake|Fulg de nea|Снежинка|Snowflake|fulg zapada снег snow rece мороз
+snowflake-star|o|Fulg stelar|Снежинка-звезда|Star snowflake|fulg nea zapada снег snow
+snowflake-lace|o|Fulg dantelat|Ажурная снежинка|Lace snowflake|fulg nea zapada снег snow кружево
+santa-hat|o|Căciulă de Moș Crăciun|Шапка Деда Мороза|Santa hat|caciula mos craciun шапочка санта xmas
+bauble-red|o|Glob roșu de brad|Красный ёлочный шар|Red bauble|glob brad игрушка шарик jucarie ornament xmas елочная
+bauble-gold|o|Glob auriu de brad|Золотой ёлочный шар|Gold bauble|glob brad игрушка шарик jucarie ornament xmas елочная
+candy-cane|o|Baston de zahăr|Леденцовая трость|Candy cane|acadea bomboana конфета карамель xmas sweet
+gingerbread-man|o|Omuleț de turtă dulce|Пряничный человечек|Gingerbread man|turta dulce имбирный пряник biscuit печенье cookie xmas
+fir-branch|o|Creangă de brad|Еловая ветка|Fir branch|ramura brad елка хвоя pine decor
+holly|o|Ilex cu boabe|Остролист с ягодами|Holly berries|laur frunze ягоды boabe xmas decor
+reindeer|f:Deer|Ren|Олень|Deer|cerb рога animal животное rudolf padure лес
+scarf|f:Scarf|Fular|Шарф|Scarf|esarfa холод теплый frig
+ice-skate|f:Ice skate|Patină|Конёк|Ice skate|patinaj коньки каток patinoar спорт sport
+sled|f:Sled|Sanie|Санки|Sled|sanie saniuta снег горка sleigh
+christmas-bell|f:Bell|Clopoțel|Колокольчик|Bell|clopotel clopot звонок scoala школа school ring
+candle|f:Candle|Lumânare|Свеча|Candle|lumanare свечка paste пасха biserica церковь light
+star-of-christmas|o|Steaua Crăciunului|Рождественская звезда|Christmas star|steaua вифлеемская colinde колядки bethlehem
+christmas-stocking|o|Ciorap de Crăciun|Рождественский носок|Christmas stocking|ciorap сапожок cadouri подарки xmas
+# spring | primavara весна spring
+martisor|o|Mărțișor|Мэрцишор|Mărțișor|martisor мэрцишоар 1 martie 1 марта snur шнурок ciucuri кисточки rosu alb красный белый
+martisor-bow|o|Fundă de mărțișor|Бантик-мэрцишор|Mărțișor bow|martisor 1 martie 1 марта funda бант красно-белый rosu alb
+martisor-flower|o|Mărțișor cu floare|Мэрцишор с цветком|Mărțișor with flower|martisor 1 martie 1 марта floare красно-белый
+martisor-cord|o|Șnur de mărțișor|Шнур-мэрцишор|Mărțișor cord|martisor snur 1 martie 1 марта линия linie красно-белый
+snowdrop|o|Ghiocel|Подснежник|Snowdrop|ghiocei martisor 1 martie 1 марта floare цветок flower
+tulip|f:Tulip|Lalea|Тюльпан|Tulip|lalele 8 martie 8 марта floare цветок flower ziua femeii женский день
+egg-red|o|Ou roșu de Paște|Красное пасхальное яйцо|Red Easter egg|oua rosii paste пасха easter крашенка hristos a inviat христос воскрес
+egg-stitch|o|Ou încondeiat|Пасхальная писанка|Decorated Easter egg|oua incondeiate paste пасха easter яйцо орнамент traditional
+egg-stripes|o|Ou cu dungi|Яйцо в полоску|Striped Easter egg|oua paste пасха easter пасхальное
+egg-dots|o|Ou cu buline|Яйцо в горошек|Dotted Easter egg|oua paste пасха easter пасхальное
+easter-cake|o|Pască cu glazură|Пасхальный кулич|Easter cake|paste cozonac пасха easter кулич пасочка prajitura
+easter-basket|o|Coș de Paște|Пасхальная корзина|Easter basket|cos oua paste пасха easter яйца корзинка
+rabbit-face|f:Rabbit face|Iepuraș|Кролик|Rabbit face|iepure paste пасха easter bunny заяц зайчик пасхальный
+rabbit|f:Rabbit|Iepure|Заяц|Rabbit|iepuras paste пасха easter bunny зайчик кролик animal
+hatching-chick|f:Hatching chick|Pui în găoace|Цыплёнок в скорлупе|Hatching chick|pui gaina paste пасха easter яйцо ou птенец
+front-chick|f:Front-facing baby chick|Pui de găină|Цыплёнок|Baby chick|gaina paste пасха easter птенец желтый
+lamb|f:Ewe|Miel|Барашек|Lamb|oaie овца овечка sheep paste пасха easter animal
+church|f:Church|Biserică|Церковь|Church|biserica храм paste пасха easter religie крестины botez
+cross-latin|o|Cruce|Крест|Cross|cruciulita крестик botez крещение baptism biserica церковь paste пасха religie
+cross-orthodox|o|Cruce ortodoxă|Православный крест|Orthodox cross|cruciulita крестик botez крещение baptism biserica церковь paste пасха
+willow-branch|o|Ramură de salcie|Веточка вербы|Willow branch|salcie florii вербное воскресенье верба palm sunday ramura
+cherry-blossom|f:Cherry blossom|Floare de cireș|Цветок вишни|Cherry blossom|cires сакура sakura floare цветение flower pink
+ladybug|f:Lady beetle|Buburuză|Божья коровка|Ladybug|gargarita buburuza insecta насекомое norocire жучок
+# animals | copii дети kids
+baby|f:Baby|Bebeluș|Малыш|Baby|bebe copil ребенок младенец nou nascut новорожденный botez крещение newborn
+baby-bottle|f:Baby bottle|Biberon|Детская бутылочка|Baby bottle|biberon lapte молоко bebe малыш
+baby-angel|f:Baby angel~=ffc83d,f1a11e,26c9fc,e6e6e6,ffffff,000000,990839,7d4533;d37034>f1a11e,f4f4f4>e6e6e6|Îngeraș|Ангелочек|Baby angel|inger ангел angel botez крещение baptism
+cat-face|f:Cat face|Pisicuță|Кошечка|Cat face|pisica кошка кот котик котенок kitten animal
+cat|f:Cat|Pisică|Кошка|Cat|motan кот котик animal kitten питомец
+dog-face|f:Dog face|Cățeluș|Щенок|Dog face|caine catel собака собачка пес puppy animal
+dog|f:Dog|Câine|Собака|Dog|catel пес питомец puppy animal pet
+paw-prints|f:Paw prints|Urme de lăbuțe|Следы лапок|Paw prints|labute лапа caine pisica pet зоо veterinar ветеринар
+bear|f:Bear|Urs|Медведь|Bear|ursulet мишка animal зверь
+panda|f:Panda|Panda|Панда|Panda|urs медведь animal
+fox|f:Fox|Vulpe|Лиса|Fox|vulpita лисичка animal padure лес
+wolf|f:Wolf|Lup|Волк|Wolf|animal лес padure haita
+lion|f:Lion|Leu|Лев|Lion|animal король king зоопарк zoo
+tiger-face|f:Tiger face|Tigru|Тигр|Tiger|tigrisor тигренок animal zoo
+monkey-face|f:Monkey face|Maimuță|Обезьянка|Monkey|maimuta обезьяна animal zoo
+elephant|f:Elephant|Elefant|Слон|Elephant|elefantel слоник animal zoo
+giraffe|f:Giraffe|Girafă|Жираф|Giraffe|girafa жирафик animal zoo
+hedgehog|f:Hedgehog|Arici|Ёжик|Hedgehog|aricel еж animal padure лес
+cow-face|f:Cow face|Vacă|Коровка|Cow|vaca корова lapte ferma ферма farm animal
+pig-face|f:Pig face|Purceluș|Поросёнок|Piglet|porc свинья свинка ferma ферма pig animal
+horse|f:Horse|Cal|Лошадь|Horse|cal конь ferma animal
+unicorn|f:Unicorn~=f9c23c,8d65c5,5092ff,efd5ff,ff6dc6,c790f1,1c1c1c,00d26a;bca4eb>c790f1,468cfb>5092ff|Unicorn|Единорог|Unicorn|inorog fetita девочка сказка magic poveste
+frog|f:Frog|Broască|Лягушка|Frog|broscuta жаба animal
+penguin|f:Penguin|Pinguin|Пингвин|Penguin|pinguin iarna зима animal zoo
+owl|f:Owl|Bufniță|Сова|Owl|bufnita совенок noapte ночь pasare птица
+swan|f:Swan|Lebădă|Лебедь|Swan|lebada pasare птица nunta свадьба
+turtle|f:Turtle|Broască țestoasă|Черепаха|Turtle|testoasa черепашка animal
+dolphin|f:Dolphin|Delfin|Дельфин|Dolphin|mare море sea animal
+whale|f:Spouting whale|Balenă|Кит|Whale|balena mare море sea animal
+dinosaur|f:Sauropod|Dinozaur|Динозавр|Dinosaur|dino baiat мальчик boy
+bee|f:Honeybee|Albină|Пчела|Bee|albina miere мед honey пчелка insecta
+butterfly|f:Butterfly|Fluture|Бабочка|Butterfly|fluturas insecta мотылек primavara весна
+robot|f:Robot|Robot|Робот|Robot|jucarie игрушка toy tehnologie техника
+rocket|f:Rocket|Rachetă|Ракета|Rocket|racheta космос cosmos space start старт стартап startup
+# nature | natura природа nature
+flower-orange|f:Rosette|Floare portocalie|Оранжевый цветок|Orange flower| цветок flower decor
+sunflower|f:Sunflower|Floarea-soarelui|Подсолнух|Sunflower|floare soare цветок flower vara лето
+lotus|f:Lotus|Lotus|Лотос|Lotus|floare цветок flower yoga йога spa спа
+daisy|o|Margaretă|Ромашка|Daisy|floare цветок flower romanita camp поле
+poppy|o|Mac roșu|Красный мак|Red poppy|maci floare цветок flower camp поле
+lavender|o|Lavandă|Лаванда|Lavender|lavanda floare цветок mov прованс provence
+flower-pink|o|Floare roz|Розовый цветок|Pink flower|floare цветочек flower
+flower-line|o|Floare în linie|Цветок линиями|Line flower|floare цветок flower contur контур minimalist
+branch-green|o|Crenguță verde|Зелёная веточка|Green sprig|ramura frunze листья ветка leaves botanic
+branch-eucalyptus|o|Ramură de eucalipt|Веточка эвкалипта|Eucalyptus sprig|crenguta frunze листья ветка leaves nunta свадьба botanic
+branch-berries|o|Crenguță cu boabe|Веточка с ягодами|Berry sprig|ramura boabe ягоды ветка toamna осень
+seedling|f:Seedling|Răsad|Росток|Seedling|rasad planta растение eco эко gradina сад
+four-leaf-clover|f:Four leaf clover|Trifoi cu patru foi|Четырёхлистный клевер|Four-leaf clover|trifoi noroc удача luck
+maple-leaf|f:Maple leaf|Frunză de arțar|Кленовый лист|Maple leaf|frunza artar toamna осень autumn
+deciduous-tree|f:Deciduous tree|Copac|Дерево|Tree|pom arbore padure лес gradina сад
+palm-tree|f:Palm tree|Palmier|Пальма|Palm tree|vara лето summer mare море plaja пляж
+cactus|f:Cactus|Cactus|Кактус|Cactus|planta растение desert пустыня
+mushroom|f:Mushroom|Ciupercă roșie|Красный мухомор|Red mushroom|ciuperca гриб padure лес toamna осень
+wheat|o|Spic de grâu|Колосок пшеницы|Wheat ear|spice grau paine хлеб bread recolta урожай
+sun|f:Sun|Soare|Солнце|Sun|soare vara лето солнышко summer
+sun-face|f:Sun with face|Soare zâmbitor|Солнышко с лицом|Smiling sun|soare vara лето copii дети
+crescent-moon|f:Crescent moon|Semilună|Месяц|Crescent moon|luna noapte луна ночь night
+rainbow|f:Rainbow|Curcubeu|Радуга|Rainbow|curcubeu copii дети цвет culori
+fire|f:Fire|Flacără|Огонь|Fire|foc flacara пламя flame hot

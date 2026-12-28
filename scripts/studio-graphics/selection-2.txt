@@ -1,0 +1,165 @@
+# food | mancare еда food
+hot-beverage|f:Hot beverage|Cafea fierbinte|Горячий кофе|Hot coffee|cafea чай ceai ceasca чашка coffee tea dimineata утро
+coffee-beans|o|Boabe de cafea|Кофейные зёрна|Coffee beans|cafea кофе coffee boabe зерно кофейня cafenea
+teapot|f:Teapot|Ceainic|Чайник|Teapot|ceai чай tea заварочный
+wine-glass|f:Wine glass|Pahar de vin|Бокал вина|Glass of wine|vin вино wine rosu crama винодельня
+wine-bottle|o|Sticlă de vin|Бутылка вина|Wine bottle|vin вино wine crama винодельня moldova молдова
+wine-barrel|o|Butoi de vin|Винная бочка|Wine barrel|butoi vin вино wine crama подвал moldova молдова
+grapes|f:Grapes|Struguri|Виноград|Grapes|strugure vie vin вино лоза moldova молдова fruct фрукт
+beer-mug|f:Beer mug|Halbă de bere|Кружка пива|Beer mug|bere пиво beer bar бар
+beer-mugs|f:Clinking beer mugs|Halbe ciocnite|Чокающиеся кружки|Clinking beer mugs|bere пиво beer noroc prieteni друзья cheers
+cocktail|f:Cocktail glass|Cocktail|Коктейль|Cocktail|bar бар martini мартини petrecere
+tropical-drink|f:Tropical drink|Băutură tropicală|Тропический коктейль|Tropical drink|cocktail vara лето plaja пляж
+red-apple|f:Red apple|Măr roșu|Красное яблоко|Red apple|mar mere фрукт fruct profesor учитель
+strawberry|f:Strawberry|Căpșună|Клубника|Strawberry|capsuna capsuni ягода fruct vara
+cherries|f:Cherries|Cireșe|Вишни|Cherries|cirese visine черешня ягода fruct
+lemon|f:Lemon|Lămâie|Лимон|Lemon|lamaie цитрус citrus fruct
+tangerine|f:Tangerine|Mandarină|Мандарин|Tangerine|mandarina portocala апельсин orange citrus craciun
+watermelon|f:Watermelon|Pepene verde|Арбуз|Watermelon|harbuz vara лето fruct
+avocado|f:Avocado|Avocado|Авокадо|Avocado|vegan веган healthy
+carrot|f:Carrot|Morcov|Морковь|Carrot|морковка овощ leguma gradina огород
+honey-pot|f:Honey pot|Borcan cu miere|Горшочек мёда|Honey pot|miere мед honey albina пчела stupina пасека
+bread|f:Bread|Pâine|Хлеб|Bread|paine brutarie пекарня bakery булка
+croissant|f:Croissant|Croasant|Круассан|Croissant|corn brutarie пекарня bakery завтрак mic dejun
+pretzel|f:Pretzel|Covrig|Крендель|Pretzel|covrigi брецель brutarie пекарня bakery
+cheese|f:Cheese wedge|Cașcaval|Сыр|Cheese|branza cascaval брынза молочное
+pizza|f:Pizza|Pizza|Пицца|Pizza|felie pizzerie пиццерия restaurant
+hamburger|f:Hamburger|Hamburger|Гамбургер|Hamburger|burger бургер fast food
+doughnut|f:Doughnut|Gogoașă|Пончик|Doughnut|gogoasa donut desert сладкое sweet
+cookie|f:Cookie|Biscuite|Печенье|Cookie|fursec biscuiti сладкое sweet desert
+ice-cream|f:Soft ice cream|Înghețată|Мороженое|Ice cream|inghetata vara лето desert сладкое cornet
+chocolate|f:Chocolate bar|Ciocolată|Шоколад|Chocolate|ciocolata шоколадка сладкое sweet
+lollipop|f:Lollipop|Acadea|Леденец|Lollipop|bomboana чупа конфета candy сладкое copii
+fork-knife-plate|f:Fork and knife with plate|Farfurie cu tacâmuri|Тарелка с приборами|Plate with cutlery|restaurant ресторан meniu меню furculita cutit вилка нож
+# hobby | hobby хобби
+soccer-ball|f:Soccer ball|Minge de fotbal|Футбольный мяч|Soccer ball|fotbal футбол football sport спорт
+basketball|f:Basketball|Minge de baschet|Баскетбольный мяч|Basketball|baschet баскетбол sport спорт
+volleyball|f:Volleyball|Minge de volei|Волейбольный мяч|Volleyball|volei волейбол sport спорт
+tennis|f:Tennis|Tenis|Теннис|Tennis|racheta minge ракетка sport спорт
+boxing-glove|f:Boxing glove|Mănușă de box|Боксёрская перчатка|Boxing glove|box бокс manusa sport спорт
+trophy|f:Trophy|Cupă de campion|Кубок|Trophy|cupa campion чемпион премия победа winner premiu
+medal-first|f:1st place medal|Medalie locul întâi|Медаль за первое место|1st place medal|medalie aur золото gold campion победитель premiu
+bicycle|f:Bicycle|Bicicletă|Велосипед|Bicycle|bicicleta velo bike sport спорт
+running-shoe|f:Running shoe|Pantof de alergare|Кроссовок|Running shoe|pantof alergare бег maraton марафон sport
+weightlifter|f:Man lifting weights~=ffc83d,f1a11e,533566,00a6ed,9b9b9b,ffffff,000000,990839;7d4533>000000,d37034>f1a11e|Halterofil|Штангист|Weightlifter|haltere штанга gym спортзал sala fitness фитнес
+yoga|f:Woman in lotus position|Yoga|Йога|Yoga|meditatie медитация relax lotus
+bullseye|f:Bullseye|Țintă|Мишень|Bullseye|tinta цель scop darts дартс target
+fishing|f:Fishing pole|Undiță|Удочка|Fishing pole|undita pescuit рыбалка peste рыба pescar рыбак
+tent|f:Tent|Cort|Палатка|Tent|cort camping поход кемпинг munte
+chess-pawn|f:Chess pawn|Pion de șah|Шахматная пешка|Chess pawn|sah шахматы chess
+game-die|f:Game die|Zar|Игральный кубик|Dice|zaruri joc игра game настольная
+puzzle-piece|f:Puzzle piece|Piesă de puzzle|Кусочек пазла|Puzzle piece|joc игра game пазл autism
+video-game|f:Video game|Controler de joc|Геймпад|Game controller|gamer геймер joc игра джойстик
+guitar|f:Guitar|Chitară|Гитара|Guitar|chitara muzica музыка music rock рок
+accordion|f:Accordion|Acordeon|Аккордеон|Accordion|muzica музыка баян folclor народная music
+piano-keys|f:Musical keyboard|Claviatură de pian|Клавиши пианино|Piano keys|pian пианино рояль muzica музыка music
+musical-notes|f:Musical notes|Note muzicale|Музыкальные ноты|Musical notes|nota muzica музыка music melodie
+microphone|f:Microphone|Microfon|Микрофон|Microphone|karaoke караоке cantec песня muzica певец
+headphones|f:Headphone|Căști|Наушники|Headphones|casti muzica музыка music dj
+artist-palette|f:Artist palette|Paletă de pictor|Палитра художника|Artist palette|paleta pictura рисование краски arta искусство art
+yarn|f:Yarn|Ghem de ață|Клубок пряжи|Yarn|ghem tricotat вязание lana шерсть croset
+thread|f:Thread|Ață de cusut|Катушка ниток|Thread spool|ata cusut шитье croitor портной atelier
+performing-arts|f:Performing arts|Măști de teatru|Театральные маски|Theatre masks|masti teatru театр theater
+camera|f:Camera|Aparat foto|Фотоаппарат|Camera|foto фото fotograf фотограф photo
+movie-clapper|f:Clapper board|Clachetă de film|Кинохлопушка|Clapper board|film кино cinema фильм movie video
+# work | profesie meserie профессия job
+teacher|f:Woman teacher~=ffc83d,f1a11e,6d4534,433b6b,ffffff,44911b,f92f60,e19747;000000>433b6b,e6e6e6>ffffff,990839>f92f60,ffce7c>e19747,d37034>e19747|Profesoară|Учительница|Teacher|profesor учитель invatator scoala школа school ziua profesorului
+graduate|f:Woman student~=ffc83d,f1a11e,7d4533,000000,212121,ffffff,990839,d37034|Absolventă|Выпускница|Graduate|student студент absolvire выпускной universitate
+doctor|f:Woman health worker~=ffc83d,f1a11e,000000,635994,0084ce,ffffff,e6e6e6,990839;7d4533>000000,d37034>f1a11e,d3d3d3>e6e6e6,8b62bf>635994|Doctoriță|Врач|Doctor|medic доктор asistenta медсестра nurse spital больница
+cook|f:Man cook~=ffc83d,f1a11e,7d4533,000000,ffffff,d3d3d3,e6e6e6,f92f60;d37034>f1a11e,990839>f92f60,f4f4f4>e6e6e6,f3c07b>f1a11e,f3ad61>f1a11e|Bucătar|Повар|Cook|bucatar шеф chef restaurant кухня
+builder|f:Man construction worker~=ffc83d,f1a11e,000000,ffffff,00a6ed,ff6723,fff478,990839;7d4533>000000|Constructor|Строитель|Builder|constructii стройка santier каска
+mechanic|f:Man mechanic~=ffc83d,f1a11e,000000,ffffff,0084ce,9b9b9b,d3d3d3,f8312f;7d4533>000000,d37034>f1a11e,e6e6e6>ffffff,990839>f8312f|Mecanic|Механик|Mechanic|auto автосервис service гараж слесарь
+farmer|f:Man farmer~=ffc83d,f1a11e,7d4533,ffffff,00d26a,0084ce,008463,d3d3d3;000000>7d4533,533566>008463,990839>7d4533,d37034>7d4533|Fermier|Фермер|Farmer|agricultor ферма farm agro
+artist|f:Woman artist~=ffc83d,f1a11e,000000,ffffff,e6e6e6,f92f60,5092ff,8c5543;7d4533>000000,86d72f>f1a11e,990839>f92f60,ffce7c>ffc83d,f3ad61>f1a11e,e19747>f1a11e,d37034>8c5543|Pictoriță|Художница|Artist|pictor художник arta искусство
+office-worker|f:Woman office worker~=ffc83d,f1a11e,000000,ffffff,433b6b,8d65c5,d3d3d3,990839;321b41>000000,7d4533>000000,d37034>f1a11e,e6e6e6>ffffff|Funcționară|Офисный сотрудник|Office worker|birou офис contabil бухгалтер manager business
+programmer|f:Man technologist~=ffc83d,f1a11e,7d4533,000000,ffffff,990839,a999be,533566;d37034>f1a11e|Programator|Программист|Programmer|it айти calculator компьютер developer
+firefighter|f:Man firefighter~=ffc83d,f1a11e,000000,ffffff,f92f60,990839,9b9b9b,6d4534;ca0b4a>990839,321b41>000000,d3d3d3>9b9b9b,d37034>6d4534|Pompier|Пожарный|Firefighter|pompieri foc огонь
+police-officer|f:Man police officer~=ffc83d,f1a11e,000000,ffffff,00a6ed,0084ce,50e2ff,990839;321b41>000000,7d4533>000000|Polițist|Полицейский|Police officer|politist politie полиция
+pilot|f:Man pilot~=ffc83d,f1a11e,533566,321b41,d3d3d3,ffffff,990839,7d4533;000000>321b41,f4f4f4>ffffff,fff478>ffc83d|Pilot|Пилот|Pilot|avion самолет летчик aviatie
+scientist|f:Woman scientist~=ffc83d,f1a11e,000000,ffffff,e6e6e6,8b62bf,c3ef3c,990839;9b9b9b>8b62bf,008463>000000,b4f6fc>e6e6e6,7d4533>000000,d37034>f1a11e,f4f4f4>e6e6e6|Cercetătoare|Учёная|Scientist|cercetator chimie химия laborator лаборатория наука
+graduation-cap|f:Graduation cap|Tocă de absolvent|Шапка выпускника|Graduation cap|absolvire выпускной диплом diploma universitate scoala школа
+school-backpack|f:Backpack|Ghiozdan|Школьный рюкзак|School backpack|ghiozdan rucsac портфель scoala школа 1 septembrie 1 сентября
+books|f:Books|Cărți|Книги|Books|carte книга citit чтение scoala школа biblioteca
+open-book|f:Open book|Carte deschisă|Открытая книга|Open book|carte citit чтение scoala школа reading
+pencil|f:Pencil|Creion|Карандаш|Pencil|creion scoala школа desen рисование
+school-bell|o|Clopoțel de școală|Школьный звонок|School bell|clopotel scoala школа primul sunet первый последний звонок
+microscope|f:Microscope|Microscop|Микроскоп|Microscope|laborator лаборатория stiinta наука science biologie
+stethoscope|f:Stethoscope|Stetoscop|Стетоскоп|Stethoscope|medic врач doctor spital медицина
+tooth|f:Tooth|Dinte|Зуб|Tooth|dinti stomatolog стоматолог dentist зубной
+scissors|f:Scissors|Foarfece|Ножницы|Scissors|frizer парикмахер coafor salon салон croitor
+barber-pole|f:Barber pole|Stâlp de frizerie|Барбер-пул|Barber pole|frizerie барбершоп barbershop парикмахерская
+lipstick|f:Lipstick|Ruj|Помада|Lipstick|makeup макияж frumusete красота beauty salon
+nail-polish|f:Nail polish|Ojă|Лак для ногтей|Nail polish|manichiura маникюр unghii ногти beauty salon
+hammer-wrench|f:Hammer and wrench|Ciocan și cheie|Молоток и ключ|Hammer and wrench|ciocan reparatii ремонт scule инструменты tools
+gear|f:Gear|Roată dințată|Шестерёнка|Gear|mecanic механик tehnic industrie настройки
+light-bulb|f:Light bulb|Bec|Лампочка|Light bulb|idee идея idea electrician электрик lumina свет
+balance-scale|f:Balance scale|Balanța justiției|Весы правосудия|Scales of justice|avocat адвокат юрист lawyer notar нотариус
+tractor|f:Tractor|Tractor|Трактор|Tractor|ferma ферма agricultor agro camp поле
+# travel | calatorie vacanta путешествие отпуск travel
+airplane|f:Airplane|Avion|Самолёт|Airplane|zbor полет flight aeroport
+globe|f:Globe showing europe-africa|Glob pământesc|Земной шар|Globe|pamant земля lume мир world earth planeta
+compass|f:Compass|Busolă|Компас|Compass|busola nord север directie
+luggage|f:Luggage|Valiză|Чемодан|Suitcase|valiza bagaj багаж geamantan
+hiking-boot|f:Hiking boot|Bocanc de drumeție|Походный ботинок|Hiking boot|drumetie поход munte горы trekking
+beach-umbrella|f:Beach with umbrella|Plajă cu umbrelă|Пляж с зонтом|Beach with umbrella|plaja mare море vara лето summer
+sunglasses|f:Sunglasses|Ochelari de soare|Солнечные очки|Sunglasses|ochelari vara лето summer plaja
+sailboat|f:Sailboat|Barcă cu pânze|Парусник|Sailboat|barca iaht яхта mare море лодка
+anchor|f:Anchor|Ancoră|Якорь|Anchor|ancora marinar моряк mare море
+ship-wheel|o|Timonă|Штурвал|Ship's wheel|timona marinar моряк mare море captain capitan
+car|f:Automobile|Mașină roșie|Красная машина|Red car|masina auto автомобиль авто drum
+motor-scooter|f:Motor scooter|Scuter|Мотороллер|Motor scooter|scuter скутер livrare доставка
+delivery-truck|f:Delivery truck|Camion|Грузовик|Delivery truck|camion livrare доставка transport sofer водитель
+bus|f:Bus|Autobuz|Автобус|Bus|autobuz transport excursie экскурсия
+locomotive|f:Locomotive|Locomotivă|Паровоз|Steam train|tren поезд train copii игрушка
+helicopter|f:Helicopter|Elicopter|Вертолёт|Helicopter|elicopter zbor полет
+castle|f:Castle|Castel|Замок|Castle|cetate крепость soroca poveste сказка принцесса
+house|f:House with garden|Casă cu grădină|Дом с садом|House with garden|casa acasa домик home imobiliare недвижимость
+ferris-wheel|f:Ferris wheel|Roată panoramică|Колесо обозрения|Ferris wheel|roata parc парк аттракцион distractie
+stork|o|Barza cu ciorchine|Аист с виноградом|Stork with grapes|barza cocostarc moldova молдова vin вино strugure soroca
+heart-tricolor|o|Inimă tricoloră|Сердце-триколор|Tricolour heart|inima moldova молдова romania румыния patrie родина albastru galben rosu
+flag-romania|o|Drapelul României|Флаг Румынии|Flag of Romania|steag tricolor триколор румыния
+flag-eu|o|Drapelul Uniunii Europene|Флаг Евросоюза|EU flag|steag ue europa европа европейский союз stele
+# icons | pictograma иконка icon
+phone|p:phone|Telefon|Телефон|Phone|contact контакт suna звонок call numar номер
+smartphone|p:device-mobile|Telefon mobil|Смартфон|Smartphone|mobil мобильный contact mobile
+envelope|p:envelope-simple|Plic|Конверт|Envelope|email e-mail mail почта posta письмо contact
+map-pin|p:map-pin|Locație|Метка на карте|Map pin|adresa адрес address locatie место harta location
+globe-web|p:globe-simple|Site web|Сайт|Website|web internet интернет site
+clock|p:clock|Ceas|Часы|Clock|program график ora время time orar
+calendar|p:calendar-blank|Calendar|Календарь|Calendar|data дата date zi event
+storefront|p:storefront|Magazin|Магазин|Shop|magazin store лавка vanzare
+shopping-cart|p:shopping-cart-simple|Coș de cumpărături|Корзина покупок|Shopping cart|cos magazin магазин cumpara купить shop
+truck|p:truck|Livrare|Доставка|Delivery|livrare camion грузовик transport
+user|p:user|Persoană|Человек|Person|utilizator пользователь profil user contact
+users|p:users-three|Echipă|Команда|Team|echipa люди oameni grup people
+home|p:house-simple|Casă|Дом|Home|casa acasa imobiliare недвижимость
+check-circle|p:check-circle|Bifă în cerc|Галочка в круге|Check mark|bifa да ok da corect готово yes done
+warning|p:warning|Atenție|Внимание|Warning|atentie осторожно pericol опасно знак
+info|p:info|Informație|Информация|Information|informatie справка help detalii
+quotes|p:quotes|Ghilimele|Кавычки|Quotes|ghilimele citat цитата quote
+wifi|o|Wi-Fi|Вай-фай|Wi-Fi|internet интернет retea сеть
+percent|p:seal-percent|Reducere|Скидка|Discount|reducere акция sale oferta распродажа
+tag|p:tag|Etichetă de preț|Ценник|Price tag|eticheta pret цена price бирка
+recycle|p:recycle|Reciclare|Переработка|Recycling|reciclare eco эко mediu ambalaj упаковка
+leaf|p:leaf|Frunză|Листик|Leaf|frunza eco эко natural bio натуральный
+paw|p:paw-print|Lăbuță|Лапка|Paw|labuta caine собака pisica кошка pet зоо
+lightning|p:lightning|Fulger|Молния|Lightning|fulger energie энергия electric rapid
+wrench|p:wrench|Cheie fixă|Гаечный ключ|Wrench|reparatii ремонт service сервис
+key|p:key|Cheie|Ключ|Key|cheie casa hotel отель
+coffee|p:coffee|Ceașcă de cafea|Чашка кофе|Coffee cup|cafea cafenea кофейня ceai чай
+fork-knife|p:fork-knife|Tacâmuri|Вилка и нож|Fork and knife|tacamuri restaurant ресторан meniu меню кафе
+play|p:play-circle|Redare|Воспроизведение|Play|video видео muzica музыка start
+infinity|o|Infinit|Бесконечность|Infinity|infinit forever навсегда pentru totdeauna
+wheelchair|p:wheelchair|Acces cu scaun rulant|Доступная среда|Wheelchair access|инвалид коляска accesibil доступная среда dizabilitati
+arrow-right|p:arrow-fat-right|Săgeată dreapta|Стрелка вправо|Arrow right|sageata directie направление
+smile-happy|f:Grinning face with smiling eyes|Față zâmbitoare|Весёлый смайл|Happy face|zambet смайлик emoji smiley улыбка bucurie
+smile-blush|f:Smiling face with smiling eyes|Zâmbet cald|Милая улыбка|Warm smile|zambet смайлик emoji smiley румянец
+smile-joy|f:Face with tears of joy|Râs cu lacrimi|Смех до слёз|Tears of joy|ras смайлик emoji smiley lol ржу
+smile-hearts|f:Smiling face with heart-eyes|Ochi de inimioare|Влюблённый смайл|Heart eyes|indragostit смайлик emoji smiley love любовь
+smile-kiss|f:Face blowing a kiss|Față cu pupic|Смайл с поцелуем|Blowing a kiss|pupic sarut смайлик emoji smiley kiss
+smile-cool|f:Smiling face with sunglasses|Față cu ochelari|Крутой смайл в очках|Cool face|ochelari смайлик emoji smiley круто
+smile-wink|f:Winking face|Față care face cu ochiul|Подмигивание|Winking face|смайлик emoji smiley wink
+smile-star|f:Star-struck|Ochi de stele|Восторженный смайл|Star-struck|stele смайлик emoji smiley wow вау
+smile-hug|f:Hugging face|Îmbrățișare|Обнимашки|Hugging face|imbratisare смайлик emoji smiley hug обнять
+smile-tongue|f:Winking face with tongue|Limba scoasă|Смайл с языком|Tongue out|смайлик emoji smiley glumet шутка
+thumbs-up|f:Thumbs up|Deget sus|Большой палец вверх|Thumbs up|like лайк класс bravo супер ok
