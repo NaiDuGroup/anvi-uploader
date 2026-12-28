@@ -82,9 +82,14 @@ function joinParts(parts: readonly string[], t: T): string | null {
   return shown.length > 0 ? shown.join(" · ") : null;
 }
 
+/** «Фотомагниты · 10×15 см · мат»: a paper line that is a product of its own. */
+const MAGNET_PREFIX = "Фотомагниты";
+const isMagnetName = (name: unknown): boolean => text(name)?.startsWith(`${MAGNET_PREFIX} · `) === true;
+
 function typeTitle(name: unknown, type: unknown, t: T): string {
   const raw = typeof type === "string" ? type : "";
   if (raw === "uv_print" && text(name) === "UV-DTF · наклейки") return lineTypeLabel("uv_dtf", t);
+  if (raw === "paper_print" && isMagnetName(name)) return t.photoMagnet.title;
   const key = lineTypeKey(raw);
   return key ? lineTypeLabel(key, t) : t.orderHistory.change.otherLine;
 }
@@ -92,7 +97,8 @@ function typeTitle(name: unknown, type: unknown, t: T): string {
 /** What the type title does not say about the line, null when nothing. */
 function lineDetail(c: { name: string | null; type: string }, t: T): string | null {
   if (text(c.name) === "UV-DTF · наклейки") return null;
-  return joinParts(nameParts(c.name, c.type), t);
+  const parts = nameParts(c.name, c.type);
+  return joinParts(isMagnetName(c.name) ? parts.slice(1) : parts, t);
 }
 
 /** «Печать на бумаге, A4». */

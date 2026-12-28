@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { existingAdminOrderFilePatchSchema, fileSchema, wizardFileSchema } from "@/lib/validations";
+import { getDictionary } from "@/lib/i18n";
+import { lineInWords } from "@/lib/orderHistoryChanges";
 import { lineSpecKey } from "@/lib/orderLines/lineSpecKey";
 import { paperLineLabelRu } from "@/lib/workshopBoard/paperLineLabel";
 import { toCabinetOrderLineView } from "@/lib/cabinetOrderLineView";
@@ -127,6 +129,13 @@ describe("wizard file schema", () => {
 });
 
 describe("where a magnet line shows", () => {
+  it("the history calls the line a photo magnet in every language", () => {
+    const line = { name: "Фотомагниты · 10×15 см · мат", type: "paper_print" };
+    expect(lineInWords(line, getDictionary("ru"))).toBe("Фотомагнит, 10×15 см · мат");
+    expect(lineInWords(line, getDictionary("ro"))).toMatch(/^Magnet foto, 10×15 cm · /);
+    expect(lineInWords(line, getDictionary("en"))).toMatch(/^Photo magnet, 10×15 cm · /);
+    expect(lineInWords({ name: "A4", type: "paper_print" }, getDictionary("ru"))).toBe("Печать на бумаге, A4");
+  });
   it("board and history name size and finish", () => {
     expect(paperLineLabelRu("other:10x15", studio)).toBe("Фотомагниты · 10×15 см · мат");
     expect(paperLineLabelRu("A4", null)).toBe("A4");
