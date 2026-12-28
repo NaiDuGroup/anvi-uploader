@@ -715,15 +715,18 @@ export function PropertiesPanel({ ctx }: { ctx: StudioPanelCtx }) {
       {l.kind === "art" ? <ArtProps key={l.id} ctx={ctx} l={l} /> : null}
       <div className="flex flex-col gap-2 border-t border-(--line) pt-2">
         <Slider label={t("rotation")} value={Math.round(l.rotation)} min={-180} max={180} step={1} onChange={(v) => commit(updateLayer(doc, l.id, { rotation: v }), `rot:${l.id}`)} format={(v) => `${v}°`} />
-        <Slider
-          label={t("opacity")}
-          value={Math.round((l.opacity ?? 1) * 100)}
-          min={10}
-          max={100}
-          step={5}
-          onChange={(v) => commit(updateLayer(doc, l.id, { opacity: v >= 100 ? undefined : v / 100 }), `op:${l.id}`)}
-          format={(v) => `${v}%`}
-        />
+        {/* Over white ink a see-through layer prints paler than on screen: not offered there. */}
+        {ctx.spec.whiteInk ? null : (
+          <Slider
+            label={t("opacity")}
+            value={Math.round((l.opacity ?? 1) * 100)}
+            min={10}
+            max={100}
+            step={5}
+            onChange={(v) => commit(updateLayer(doc, l.id, { opacity: v >= 100 ? undefined : v / 100 }), `op:${l.id}`)}
+            format={(v) => `${v}%`}
+          />
+        )}
         <div className="grid grid-cols-2 gap-2">
           <StudioButton onClick={() => a.forward(l.id)}>{t("bringForward")}</StudioButton>
           <StudioButton onClick={() => a.backward(l.id)}>{t("sendBackward")}</StudioButton>
