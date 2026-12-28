@@ -1,5 +1,6 @@
 "use client";
 
+import { Magnet } from "lucide-react";
 import { lineTypeKey, lineTypeLabel, PRODUCT_TYPE_ICONS } from "@/lib/productTypeIcons";
 import type { TranslationDictionary } from "@/lib/i18n/types";
 import { cn } from "@/lib/utils";
@@ -12,6 +13,7 @@ export function OrderLineTypeHeading({
   uvLineData,
   setData,
   notebookSnapshot,
+  photoMagnet = false,
   t,
   className,
 }: {
@@ -21,12 +23,14 @@ export function OrderLineTypeHeading({
   setData?: unknown;
   /** Notebook line: `OrderLine.notebookProductSnapshot` — «· UV-DTF» for spiral notebooks printed on film. */
   notebookSnapshot?: unknown;
+  /** A paper line whose photos are all magnets. */
+  photoMagnet?: boolean;
   t: TranslationDictionary;
   className?: string;
 }) {
   const key = lineTypeKey(productType, uvLineData, setData);
   if (!key) return null;
-  const Icon = PRODUCT_TYPE_ICONS[key];
+  const Icon = photoMagnet ? Magnet : PRODUCT_TYPE_ICONS[key];
   return (
     <p
       className={cn(
@@ -35,7 +39,7 @@ export function OrderLineTypeHeading({
       )}
     >
       <Icon className="h-4 w-4 shrink-0 text-gray-600" aria-hidden />
-      {lineTypeLabel(key, t)}
+      {photoMagnet ? t.photoMagnet.title : lineTypeLabel(key, t)}
       {key === "notebook" && isUvDtfNotebookSnapshot(notebookSnapshot) ? " · UV-DTF" : null}
       <GiftSetLineBadge setData={setData} t={t} className="normal-case tracking-normal" />
     </p>

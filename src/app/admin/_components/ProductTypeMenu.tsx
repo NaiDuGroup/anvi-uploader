@@ -4,10 +4,10 @@ import { useCallback, useId, useMemo, useRef, useState } from "react";
 import type { SyntheticEvent } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { ChevronDown, Package, Search } from "lucide-react";
+import { ChevronDown, Magnet, Package, Search } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useAnchoredPopover } from "@/components/ui/useAnchoredPopover";
-import { buildProductPickerSections, getProductTypeConfig } from "@/lib/productTypes";
+import { buildProductPickerSections, getProductTypeConfig, type ProductPickerGroup } from "@/lib/productTypes";
 import { PRODUCT_TYPE_ICONS } from "@/lib/productTypeIcons";
 import { UV_DTF_STICKERS_SERVICE } from "@/app/admin/(protected)/orders/new/stockMenu";
 import { cn } from "@/lib/utils";
@@ -39,6 +39,7 @@ export interface ProductMenuCurrent {
   title: string;
   subtitle?: string;
   imageUrl?: string | null;
+  icon?: LucideIcon;
 }
 
 export interface ProductTypeMenuProps {
@@ -66,6 +67,8 @@ export interface ProductTypeMenuProps {
    * With `count` it looks like the stock category tiles (photo + number of sets).
    */
   giftSetEntry?: { title: string; hint: string; onPick: () => void; imageUrl?: string | null; count?: number } | null;
+  /** «Фотомагнит»: a kind of `paper_print` line, right after it in the printing group. */
+  photoMagnetEntry?: { selected: boolean; onPick: () => void } | null;
 }
 
 interface MenuEntry {
@@ -131,6 +134,7 @@ export function ProductTypeMenu({
   onPickClientService,
   current = null,
   giftSetEntry = null,
+  photoMagnetEntry = null,
 }: ProductTypeMenuProps) {
   const { t } = useLanguageStore();
   const [open, setOpen] = useState<boolean>(false);
@@ -181,6 +185,21 @@ export function ProductTypeMenu({
         pick: done(() => onChange(item.config.dbProductType)),
       })),
     }));
+    const magnet = photoMagnetEntry && { title: t.photoMagnet.title, hint: t.photoMagnet.hint };
+    if (magnet && matches(magnet)) {
+      const entry: MenuEntry = {
+        id: "photo_magnet",
+        ...magnet,
+        icon: Magnet,
+        selected: photoMagnetEntry.selected,
+        pick: done(() => photoMagnetEntry.onPick()),
+      };
+      const group: ProductPickerGroup = getProductTypeConfig("paper_print")!.pickerGroup;
+      const own = typed.find((g) => g.key === group);
+      const at = own ? own.entries.findIndex((e) => e.id === "type:paper_print") : -1;
+      if (own) own.entries.splice(at < 0 ? own.entries.length : at + 1, 0, entry);
+      else typed.unshift({ key: group, label: t.productPicker.groups[group], entries: [entry] });
+    }
     const giftSet: MenuEntry[] = (giftSetEntry ? [giftSetEntry] : [])
       .map((g) => ({
         id: "gift_set",
@@ -245,13 +264,15 @@ export function ProductTypeMenu({
     close,
     triggerRef,
     giftSetEntry,
+    photoMagnetEntry,
   ]);
 
   const flat: MenuEntry[] = useMemo(() => groups.flatMap((g) => g.entries), [groups]);
 
   const selectedConfig = getProductTypeConfig(value);
   const SelectedIcon: LucideIcon | null =
-    selectedClientService === UV_DTF_STICKERS_SERVICE ? PRODUCT_TYPE_ICONS.uv_dtf : (selectedConfig?.icon ?? null);
+    current?.icon ??
+    (selectedClientService === UV_DTF_STICKERS_SERVICE ? PRODUCT_TYPE_ICONS.uv_dtf : (selectedConfig?.icon ?? null));
   const selectedTitle: string = current?.title ?? selectedConfig?.getTitle(t) ?? value;
 
   const optionId = (entryId: string): string => `${listboxId}-opt-${entryId.replace(/[^a-zA-Z0-9_-]/g, "_")}`;

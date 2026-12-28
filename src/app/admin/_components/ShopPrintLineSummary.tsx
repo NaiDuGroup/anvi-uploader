@@ -1,6 +1,6 @@
 "use client";
 
-import { Globe } from "lucide-react";
+import { Globe, Magnet } from "lucide-react";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import { parseShopPrintLine } from "@/lib/shop/printLine";
 import { parseShopLang, shopT } from "@/lib/storefront/i18n";
@@ -13,9 +13,10 @@ import { psLineOptions, psLineTitle } from "@/lib/storefront/printShop/text";
  * in the admin: every file with its options — format or photo size, colour,
  * one-sided / double-sided, pages, finish, copies — and its price. The `File`
  * rows carry copies / colour / format / pages like a print.anvi.md upload;
- * duplex, finish and «magnet» exist only here.
+ * duplex, finish and «magnet» exist only here. Photo magnets of a staff or
+ * dealer order have the same record: the globe is for site orders only.
  */
-export function ShopPrintLineSummary({ dataRaw, className }: { dataRaw: unknown; className?: string }) {
+export function ShopPrintLineSummary({ dataRaw, site, className }: { dataRaw: unknown; site: boolean; className?: string }) {
   const locale = useLanguageStore((s) => s.locale);
   const t = shopT(parseShopLang(locale));
   const parsed = parseShopPrintLine(dataRaw, t);
@@ -23,7 +24,7 @@ export function ShopPrintLineSummary({ dataRaw, className }: { dataRaw: unknown;
   return (
     <div className={cn("rounded-md border border-indigo-100 bg-indigo-50/50 px-2 py-1.5 text-[11px] text-gray-700", className)}>
       <p className="mb-1 flex items-center gap-1 font-semibold text-indigo-900">
-        <Globe className="h-3 w-3" aria-hidden />
+        {site ? <Globe data-testid="shop-line-globe" className="h-3 w-3" aria-hidden /> : <Magnet className="h-3 w-3" aria-hidden />}
         {parsed.title}
       </p>
       <ol className="m-0 list-decimal space-y-0.5 pl-4">
