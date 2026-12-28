@@ -57,7 +57,7 @@ import { pillowCanvasBackdrop } from "./pillowBackdrop";
 import { StudioPillowSides } from "./StudioPillowSides";
 import { StudioPersonalise } from "./StudioPersonalise";
 import { StudioPreviewDock } from "./StudioPreviewDock";
-import { StudioLivePicture, useStableAssets, useStudioProductLook } from "./StudioProductPicture";
+import { StudioLivePicture, pictureCenterMm, useStableAssets, useStudioProductLook } from "./StudioProductPicture";
 import { StudioQualityChip, StudioQualityDialog, StudioQualityList, useStudioQuality } from "./StudioQuality";
 import { StudioStartScreen, StudioTemplatesPanel } from "./StudioStart";
 import { StudioVerifyScreen } from "./StudioVerify";
@@ -585,7 +585,7 @@ function StudioShopBody({
     screen: (api) => {
       // Finished for a white mug, now on a coloured one (another colour or model, a draft, the browser's «forward»):
       // back to «Дизайн», where the templates of this colour are; the name goes with it.
-      const misfit: boolean = kind === "mug" && !designFitsBody(api.doc, api.productColor);
+      const misfit: boolean = kind === "mug" && !designFitsBody(api.doc, api.bodyColor);
       if (misfit && (phase === "personalise" || phase === "edit" || phase === "verify")) return <BackToStart onBack={() => setPhase("start")} />;
       switch (phase) {
         case "loading":
@@ -1038,7 +1038,15 @@ function ResumePicture({ api }: { api: StudioEditorApi }) {
   const assets = useStableAssets(api.renderAssets);
   return (
     <div className="overflow-hidden rounded-xl" data-studio-resume-picture>
-      <StudioLivePicture doc={api.doc} spec={api.spec} assets={assets} look={look} version={api.version} label={studioStartT(api.lang)("previewAlt")} />
+      <StudioLivePicture
+        doc={api.doc}
+        spec={api.spec}
+        assets={assets}
+        look={look}
+        version={api.version}
+        label={studioStartT(api.lang)("previewAlt")}
+        centerMm={pictureCenterMm(api.doc, api.spec, look)}
+      />
     </div>
   );
 }

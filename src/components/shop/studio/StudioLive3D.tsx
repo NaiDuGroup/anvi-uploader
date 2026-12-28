@@ -26,6 +26,7 @@ import { findLayer, type StudioDoc, type StudioKind } from "@/lib/studio/documen
 import { renderPreviewCanvas } from "@/lib/studio/exportClient";
 import { MUG_CLOSE_HANDLE_PEEK_CM, mugFacingRotation, mugHandlePeekAngle, mugLayerTheta, mugThetaWithHandle, nearestAngle } from "@/lib/studio/mugFocus";
 import { MAGIC_COLD_HEX, mugOpeningU, mugThetaOfU } from "@/lib/studio/mugViews";
+import { patchMugShell } from "@/lib/studio/patchMug";
 import { browserPreviewMaxSide } from "@/lib/studio/previewSize";
 import type { StudioRenderAssets } from "@/lib/studio/render";
 import { use3dAvailable } from "@/lib/studio/webgl";
@@ -223,6 +224,7 @@ function MugScene({
   const base = colorsFromProduct((item ?? undefined) as MugProductOption | undefined);
   // Magic mug: the coating is black when cold and turns clear (white ceramic) when hot; the handle stays black.
   // Inside and rim are white ceramic (coated outside only) unless the item gives them.
+  const shell: string | null = magic ? null : patchMugShell(item);
   const own = (item ?? {}) as { innerColorHex?: unknown; rimColorHex?: unknown };
   const c = magic
     ? {
@@ -234,7 +236,9 @@ function MugScene({
         innerColorHex: typeof own.innerColorHex === "string" && own.innerColorHex ? base.innerColorHex : "#ffffff",
         rimColorHex: typeof own.rimColorHex === "string" && own.rimColorHex ? base.rimColorHex : typeof own.innerColorHex === "string" && own.innerColorHex ? base.innerColorHex : "#ffffff",
       }
-    : base;
+    : shell
+      ? { ...base, bodyColorHex: shell, handleColorHex: shell, innerColorHex: shell, rimColorHex: shell }
+      : base;
   const shape = useMemo(() => parseMugShape({ ...MUG_SHAPE_DEFAULTS, ...(c.shape ?? {}) }), [c.shape]);
   const Model = mugUsesGlb(shape) ? MugGlbOrLathed : MugModel;
   return (

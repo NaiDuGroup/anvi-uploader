@@ -455,7 +455,20 @@ export function addLayer(doc: StudioDoc, surfaceId: string, layer: StudioLayer):
 }
 
 export function removeLayer(doc: StudioDoc, layerId: string): StudioDoc {
-  return { ...doc, surfaces: doc.surfaces.map((s) => ({ ...s, layers: s.layers.filter((l) => l.id !== layerId) })) };
+  return { ...doc, surfaces: doc.surfaces.map((s) => ({ ...s, layers: s.layers.flatMap((l) => (l.id === layerId ? instead(l) : [l])) })) };
+}
+
+/** Photo spots whose place is bare without a photo: taken away, the template's own drawing stands there (and goes when removed in its turn). */
+const DRAWN_INSTEAD: ReadonlySet<string> = new Set(["magazine-cat"]);
+
+/** What stays where a layer is taken away: nothing, or the drawing of a cover without its star. */
+export function instead(l: StudioLayer): StudioLayer[] {
+  return l.kind === "image" && l.sampleArt && DRAWN_INSTEAD.has(l.sampleArt) ? [sampleDrawing(l, l.sampleArt)] : [];
+}
+
+/** The template's own drawing in the place of a photo. */
+export function sampleDrawing(l: StudioImageLayer, art: string): StudioShapeLayer {
+  return { id: l.id, kind: "shape", shape: "art", art, x: l.x, y: l.y, w: l.w, h: l.h, rotation: l.rotation, fill: null };
 }
 
 /** Move a layer up (+1, towards the front) or down (−1); `"top"` / `"bottom"` jump to the end. */

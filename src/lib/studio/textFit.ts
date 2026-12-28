@@ -38,6 +38,8 @@ export type TextBandMode = "none" | "bound" | "all";
 
 /** Smallest size a band fit goes down to (the quality check wants ≥ 7 pt). */
 export const TEXT_FIT_MIN_PT = 7;
+/** A text with a place of its own (`fitMm`) never leaves it: smaller than readable it is named by the check (`textLong`), not run into the drawing. */
+const TEXT_PLACE_MIN_PT = 2;
 
 export type MeasureText = (layer: StudioTextLayer) => { w: number; h: number };
 
@@ -89,8 +91,8 @@ export function fitToPlace(layer: StudioTextLayer, measure: MeasureText, band: n
   const base: number = auto && Math.abs(auto.shown - layer.sizePt) < 1e-6 ? auto.base : layer.sizePt;
   let l: StudioTextLayer = resized(layer, base);
   let m = measure(l);
-  for (let i = 0; i < 5 && m.w > room + 0.01 && l.sizePt > TEXT_FIT_MIN_PT; i++) {
-    l = resized(l, Math.max(TEXT_FIT_MIN_PT, Math.floor(l.sizePt * (room / m.w) * 10) / 10));
+  for (let i = 0; i < 5 && m.w > room + 0.01 && l.sizePt > TEXT_PLACE_MIN_PT; i++) {
+    l = resized(l, Math.max(TEXT_PLACE_MIN_PT, Math.floor(l.sizePt * (room / m.w) * 10) / 10));
     m = measure(l);
   }
   const shown: number = l.sizePt;

@@ -49,7 +49,7 @@ const DRAWN: readonly StudioTemplate[] = [
     ground("retro-wrap"),
     ...both((x) => [
       text(x, 532, 245, 740, "Shrikhand", "#e4572e", name("Andrei", "Андрей", "Andrew"), { bind: "name", stroke: { color: "#fdf3dc", mm: 0.35 }, fx: extrude("#264653", 14) }),
-      text(x, 646, 42, 600, "Rubik", "#264653", L("EDIȚIE LIMITATĂ · 1988", "ОСОБЫЙ ВЫПУСК · 1988", "LIMITED EDITION · 1988"), { bold: true, ls: 0.08, ph: true }),
+      text(x, 646, 42, 535, "Rubik", "#264653", L("EDIȚIE LIMITATĂ · 1988", "ОСОБЫЙ ВЫПУСК · 1988", "LIMITED EDITION · 1988"), { bold: true, ls: 0.08, ph: true }),
     ]),
   ]),
   mug("tati", "family", L("Clubul taților obosiți", "Клуб уставших пап", "Tired dads club"), "#14402f", [
@@ -86,7 +86,7 @@ const DRAWN: readonly StudioTemplate[] = [
     ground("pitch-wrap"),
     ...both((x) => [
       text(x, 318, 180, 560, "Bebas Neue", "#ffffff", name("ROBERT", "АРТЁМ", "ROBERT"), { bind: "name", ls: 0.04, caps: true }),
-      text(x, 772, 485, 560, "Bebas Neue", "#ffd400", L("10", "10", "10"), { ph: true, stroke: { color: "#ffffff", mm: 0.6 }, fx: extrude("#063d20", 18) }),
+      text(x, 772, 485, 560, "Bebas Neue", "#ffd400", L("10", "10", "10"), { ph: true, needed: true, stroke: { color: "#ffffff", mm: 0.6 }, fx: extrude("#063d20", 18) }),
     ]),
   ]),
   mug("funda", "birthday", L("Fundiță și nume", "Бантик и имя", "Bow & name"), "#fff6f4", [
@@ -95,7 +95,7 @@ const DRAWN: readonly StudioTemplate[] = [
     ...both((x) => [
       figure("bow", x, 292, 306, 267),
       text(x, 575, 215, 590, "Pinyon Script", "#b3122e", name("Sofia", "София", "Sophia"), { bind: "name" }),
-      text(x, 700, 38, 480, "DM Serif Display", "#b3122e", L("fată cu gust", "девушка со вкусом", "a girl with taste"), { italic: true, ls: 0.06 }),
+      text(x, 700, 38, 375, "DM Serif Display", "#b3122e", L("fată cu gust", "девушка со вкусом", "a girl with taste"), { italic: true, ls: 0.06 }),
     ]),
   ]),
   mug("pisici", "fun", L("Nu locuiesc singură", "Я живу не одна", "I don't live alone"), "#cdb7f6", [
@@ -159,7 +159,7 @@ const DRAWN: readonly StudioTemplate[] = [
     ground("love-wrap"),
     ...both((x) => [
       text(x, 440, 84, 610, "Shrikhand", "#fff0f0", L("Te iubesc\nmai mult", "Люблю тебя\nбольше,", "I love you\nmore")),
-      text(x, 577, 84, 560, "Shrikhand", "#ffd1dc", L("ca pe cafea", "чем кофе", "than coffee")),
+      text(x, 577, 84, 540, "Shrikhand", "#ffd1dc", L("ca pe cafea", "чем кофе", "than coffee")),
       text(x, 652, 50, 300, "Caveat", "#ffffff", L("(aproape)", "(почти)", "(almost)"), { bold: true }),
     ]),
   ]),

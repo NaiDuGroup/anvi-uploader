@@ -2,6 +2,7 @@ import { MUG_SHAPE_DEFAULTS, parseMugShape, type MugShape } from "@/lib/mug/mugS
 import { parseMugSurface, type MugFinish } from "@/lib/mug/mugSurface";
 import { isNearWhite } from "./contrast";
 import { MAGIC_COLD_HEX, isMagicMugText } from "./magicMug";
+import { patchMugShell } from "./patchMug";
 
 /**
  * How a mug looks, from its catalog item (variant / stock item attributes):
@@ -74,17 +75,19 @@ export function studioMugLook(
   const bare: boolean = magic && isNearWhite(given);
   const body: string = bare ? MAGIC_COLD_HEX : given;
   const handle: string = bare ? MAGIC_COLD_HEX : (hex(item?.handleColorHex) ?? (item ? body : DEFAULT_HANDLE));
+  // Coloured outside, white only under the print: the card gives the white of the patch.
+  const shell: string | null = magic ? null : patchMugShell(item);
   const surface = parseMugSurface(item ?? {});
   const w: number | null = num(item?.printWidthCm);
   const h: number | null = num(item?.printHeightCm);
   return {
     // Hot: the coating clears where the design is; the design view shows it on white.
-    bodyHex: magic && state === "hot" ? WHITE : body,
-    handleHex: handle,
+    bodyHex: magic && state === "hot" ? WHITE : (shell ?? body),
+    handleHex: shell ?? handle,
     // A magic mug is coated outside only: white ceramic inside and on the rim (the product photo).
-    innerHex: hex(item?.innerColorHex) ?? (magic ? WHITE : body),
+    innerHex: shell ?? hex(item?.innerColorHex) ?? (magic ? WHITE : body),
     // One black inside (CNC, CMNMI) has a black rim.
-    rimHex: hex(item?.rimColorHex) ?? (magic ? (hex(item?.innerColorHex) ?? WHITE) : body),
+    rimHex: shell ?? hex(item?.rimColorHex) ?? (magic ? (hex(item?.innerColorHex) ?? WHITE) : body),
     finish: surface.finish,
     gradientHex: magic ? null : surface.gradientColorHex,
     gradientPct: surface.gradientHeightPct,

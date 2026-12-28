@@ -137,7 +137,7 @@ export function StudioPersonalise({
     if (pillow && it.surfaceId) {
       const there: boolean = it.surfaceId === api.spec.id;
       api.setSurface(it.surfaceId);
-      if (!there || it.code === "photoEmpty" || it.code === "textPlaceholder") return;
+      if (!there || it.code === "photoEmpty" || it.code === "textPlaceholder" || it.code === "nameEmpty") return;
     }
     onEdit(it.layerId ?? null);
   };

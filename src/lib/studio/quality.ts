@@ -45,6 +45,7 @@ export const STUDIO_QUALITY_CODES = [
   "textNeeded",
   "textUnfinished",
   "textPlaceholder",
+  "nameEmpty",
   "sampleNotPrinted",
   "qrEmpty",
   "outside",
@@ -57,6 +58,7 @@ export const STUDIO_QUALITY_CODES = [
   "pillowEdge",
   "bleedShort",
   "textTiny",
+  "textLong",
   "textUprightSmall",
   "outlineThin",
   "qrSmall",
@@ -434,7 +436,11 @@ export function evaluateStudioQuality(
         }
       }
       if (l.kind === "text") {
-        if (l.text.trim() === "") return;
+        if (l.text.trim() === "") {
+          // The name wiped out (or only spaces): its place prints empty. Walk-in pages have their own rules, sheets print no samples anyway.
+          if (l.bind === "name" && !spec?.walkIn && !spec?.trimmed && once.has(l)) add("yellow", "nameEmpty", l);
+          return;
+        }
         if (l.placeholder && spec?.trimmed) {
           // Not printed at all: no other check applies to it.
           add("yellow", "sampleNotPrinted", l, { text: l.text.slice(0, 40) });
@@ -443,6 +449,11 @@ export function evaluateStudioQuality(
         if (l.placeholder && once.has(l)) add("yellow", "textPlaceholder", l, { text: l.text.slice(0, 40) });
         // Short on width, not on care: the advice is the other way round, not «make it larger».
         if (thermos && surface.heightMm > surface.widthMm && l.sizePt < THERMOS_UPRIGHT_SMALL_PT) add("yellow", "textUprightSmall", l, { pt: Math.round(l.sizePt * 10) / 10 });
+        // Shrunk to its place by its own length: «make it larger» would not help, fewer words do.
+        // A warning at any size (it used to run into the drawing and pass), once for both sides.
+        else if (l.sizePt < smallPt && l.fitMm != null && l.autoSize != null) {
+          if (once.has(l)) add("yellow", "textLong", l, { pt: Math.round(l.sizePt * 10) / 10, min: smallPt });
+        }
         else if (l.sizePt < smallPt) add(l.sizePt < TEXT_RED_PT ? "red" : "yellow", "textTiny", l, { pt: Math.round(l.sizePt * 10) / 10, min: smallPt });
         // (Not one that got thin with a long name in its place: nothing for the customer to put right.)
         const shrunk: boolean = l.fitMm != null && l.autoSize != null;
@@ -584,6 +595,10 @@ const qualityStrings = defineStudioStrings({
     printEdge_fix: "Ce trece de margine nu se tipărește. Mută-l în interiorul liniei albastre.",
     pillowEdge_title: "Prea aproape de margine",
     pillowEdge_fix: "La margine perna se rotunjește și textul se vede mai greu. Mută-l în interiorul liniei albastre.",
+    nameEmpty_title: "Numele lipsește",
+    nameEmpty_fix: "Locul numelui rămâne gol la tipar. Scrie numele sau continuă așa.",
+    textLong_title: "Textul e prea lung",
+    textLong_fix: "Ca să încapă la locul lui, iese de {pt} pt: greu de citit pe cană. Scurtează-l.",
     textTiny_title: "Textul e prea mic",
     textTiny_fix: "Are {pt} pt. Pentru tipar alege cel puțin {min} pt.",
     textUprightSmall_title: "Textul în picioare e prea mic",
@@ -663,6 +678,10 @@ const qualityStrings = defineStudioStrings({
     printEdge_fix: "Всё, что за краем, не напечатается. Сдвиньте внутрь синей линии.",
     pillowEdge_title: "Слишком близко к краю",
     pillowEdge_fix: "У края подушка закругляется, и текст там хуже видно. Сдвиньте внутрь синей линии.",
+    nameEmpty_title: "Имя не указано",
+    nameEmpty_fix: "Место для имени напечатается пустым. Впишите имя или продолжайте так.",
+    textLong_title: "Текст слишком длинный",
+    textLong_fix: "Чтобы поместиться на своём месте, он выходит {pt} pt: на кружке трудно прочитать. Сократите его.",
     textTiny_title: "Текст слишком мелкий",
     textTiny_fix: "Сейчас {pt} pt. Для печати нужно не меньше {min} pt.",
     textUprightSmall_title: "Поперёк текст слишком мелкий",
@@ -742,6 +761,10 @@ const qualityStrings = defineStudioStrings({
     printEdge_fix: "Whatever is past the edge is not printed. Move it inside the blue line.",
     pillowEdge_title: "Too close to the edge",
     pillowEdge_fix: "The pillow curves away at the edge, so text is harder to see there. Move it inside the blue line.",
+    nameEmpty_title: "The name is missing",
+    nameEmpty_fix: "The place of the name will be printed empty. Write the name or go on like this.",
+    textLong_title: "The text is too long",
+    textLong_fix: "To fit its place it comes out at {pt} pt: hard to read on a mug. Make it shorter.",
     textTiny_title: "The text is too small",
     textTiny_fix: "It is {pt} pt. Use at least {min} pt for print.",
     textUprightSmall_title: "The upright text is too small",

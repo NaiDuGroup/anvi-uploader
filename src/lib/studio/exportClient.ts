@@ -64,6 +64,17 @@ export function renderPreviewCanvas(
   const canvas: HTMLCanvasElement = into ?? document.createElement("canvas");
   const k: number = maxSidePx / Math.max(spec.widthMm, spec.heightMm);
   paint(canvas, doc, spec, assets, Math.max(1, Math.round(spec.widthMm * k)), Math.max(1, Math.round(spec.heightMm * k)), placeholders, asPrinted);
+  if (spec.whitePatch) {
+    const ctx = canvas.getContext("2d");
+    if (ctx) {
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalCompositeOperation = "destination-over";
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.restore();
+    }
+  }
   if (spec.whiteAs) {
     const seen: HTMLCanvasElement = overBody(canvas, spec.whiteAs);
     const ctx = canvas.getContext("2d");

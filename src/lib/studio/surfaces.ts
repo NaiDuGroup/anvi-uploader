@@ -130,6 +130,8 @@ export interface StudioSurfaceSpec extends Omit<StudioSurface, "layers"> {
   trimmed?: boolean;
   /** White is not printed here (sublimation on a coloured mug): it comes out in this body colour (`mugInk.ts`). */
   whiteAs?: string;
+  /** The mug is coloured, white only where it is printed (`patchMug.ts`): previews show the print area white. */
+  whitePatch?: boolean;
   /** A walk-in page: untouched samples are not printed, a small photo warns and does not block (`walkInPrint.ts`). */
   walkIn?: boolean;
   /** Thermos, upright design: the print file is this surface turned 90° counter-clockwise (its top at the file's left). */

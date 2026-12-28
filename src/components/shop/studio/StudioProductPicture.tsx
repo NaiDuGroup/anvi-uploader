@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { type StudioLayer, isFlatFileKind, type StudioDoc, type StudioKind } from "@/lib/studio/document";
+import { sampleDrawing, type StudioLayer, isFlatFileKind, type StudioDoc, type StudioKind } from "@/lib/studio/document";
 import { overBody, renderPreviewCanvas } from "@/lib/studio/exportClient";
 import { studioMugLook, mugLookKey, type StudioMugLook } from "@/lib/studio/mugLook";
 import { bestMugViewCenter, drawMugMockup, drawPenMockup } from "@/lib/studio/productMockup";
@@ -161,7 +161,7 @@ export function withGallerySampleArt(doc: StudioDoc): StudioDoc {
     ...doc,
     surfaces: doc.surfaces.map((s) => ({
       ...s,
-      layers: s.layers.map((l): StudioLayer => (l.kind === "image" && l.src == null && l.sampleArt ? { id: l.id, kind: "shape", shape: "art", art: l.sampleArt, x: l.x, y: l.y, w: l.w, h: l.h, rotation: l.rotation, fill: null } : l)),
+      layers: s.layers.map((l): StudioLayer => (l.kind === "image" && l.src == null && l.sampleArt ? sampleDrawing(l, l.sampleArt) : l)),
     })),
   };
 }
@@ -204,6 +204,11 @@ export function useStudioProductLook(api: Pick<StudioEditorApi, "kind" | "item" 
     });
     return { kind, mug, wrapRadiusMm: ((mug.shape.topDiameterCm + mug.shape.bottomDiameterCm) / 4) * 10, color, key: `mug:${mugLookKey(mug)}` };
   }, [kind, item, variant?.hex, productColor, penShape]);
+}
+
+/** Where round the mug a still picture of the design looks (cart, order, «Continui designul început?»); undefined: a product with one face. */
+export function pictureCenterMm(doc: Pick<StudioDoc, "surfaces">, spec: Pick<StudioSurfaceSpec, "widthMm">, look: Pick<StudioProductLook, "kind" | "wrapRadiusMm">): number | undefined {
+  return look.kind === "mug" ? bestMugViewCenter(doc.surfaces[0]?.layers ?? [], spec.widthMm, look.wrapRadiusMm ?? 0) : undefined;
 }
 
 /** A renderAssets object that stays the same between renders (the editor makes a new one each time). */
@@ -431,7 +436,7 @@ export function productThumbnail(
       c.height = Math.round(width / PICTURE_ASPECT.mug);
       const ctx = c.getContext("2d");
       if (!ctx) return null;
-      drawMugMockup(ctx, c.width, c.height, spec.whiteAs ? overBody(design, spec.whiteAs) : design, print, look.mug, "#ffffff", bestMugViewCenter(doc.surfaces[0]?.layers ?? [], spec.widthMm, look.wrapRadiusMm ?? 0));
+      drawMugMockup(ctx, c.width, c.height, spec.whiteAs ? overBody(design, spec.whiteAs) : design, print, look.mug, "#ffffff", pictureCenterMm(doc, spec, look));
     } else if (look.thermos) {
       c.width = width;
       c.height = Math.round(width / PICTURE_ASPECT.thermos);

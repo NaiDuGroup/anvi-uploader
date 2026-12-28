@@ -289,11 +289,11 @@ export function TemplateGrid({
   const list = useMemo(() => {
     const own: StudioTemplate[] = layouts && !filter.occasion ? photoLayoutsFor(api.kind) : [];
     // The heart puzzle: only the templates laid out for the heart.
-    const found: StudioTemplate[] = [...own, ...studioTemplatesFor(api.kind, { ...filter, body: api.productColor }, shape)];
+    const found: StudioTemplate[] = [...own, ...studioTemplatesFor(api.kind, { ...filter, body: api.bodyColor }, shape)];
     const all = orderTemplatesForPhotos(filter.photo ? found.filter((x) => templatePhotoSlots(x, api.kind).photos > 0) : found, api.kind, photos.length, forHost && !!fields.name);
     const fit = readableFirst(all, api.kind, api.specs, api.productColor);
     return occasion ? [...fit.filter((x) => x.occasion === occasion), ...fit.filter((x) => x.occasion !== occasion)] : fit;
-  }, [api.kind, api.specs, api.productColor, filter, photos.length, occasion, forHost, layouts, fields.name, shape]);
+  }, [api.kind, api.specs, api.productColor, api.bodyColor, filter, photos.length, occasion, forHost, layouts, fields.name, shape]);
   // Mugs: on the same 3D mug as «Оформление», where that one shows it.
   const can3d: boolean = use3dAvailable();
   const shots: MugShotsState = useMugShots(can3d && api.kind === "mug" && api.item?.has3dPreview !== false && look.mug != null && mugUsesGlb(look.mug.shape));
@@ -654,17 +654,17 @@ function HostStart({
   const made0: string | null = made ? api.doc.templateId : null;
   // A template for white mugs is no longer on offer after a coloured one was picked: another is marked.
   const madeOf: StudioTemplate | null = studioTemplateById(made0);
-  const own: string | null = madeOf && !fitsBody(madeOf, api.productColor) ? null : made0;
+  const own: string | null = madeOf && !fitsBody(madeOf, api.bodyColor) ? null : made0;
   const [filter, setFilter] = useState<Filter>({});
   /** The heart puzzle has templates of its own. */
   const shape = api.specs[0]?.shape;
   const list = useMemo(() => {
-    const all = orderTemplatesForPhotos([...(layouts ? photoLayoutsFor(api.kind) : []), ...studioTemplatesFor(api.kind, { body: api.productColor }, shape)], api.kind, photos.length, !!fields.name);
+    const all = orderTemplatesForPhotos([...(layouts ? photoLayoutsFor(api.kind) : []), ...studioTemplatesFor(api.kind, { body: api.bodyColor }, shape)], api.kind, photos.length, !!fields.name);
     return occasion ? [...all.filter((x) => x.occasion === occasion), ...all.filter((x) => x.occasion !== occasion)] : all;
-  }, [api.kind, api.productColor, layouts, photos.length, fields.name, occasion, shape]);
+  }, [api.kind, api.bodyColor, layouts, photos.length, fields.name, occasion, shape]);
   const [mark, setMark] = useState<string | null>(null);
   const marked: StudioTemplate | null = studioTemplateById(mark);
-  const picked: string | null = (marked && !fitsBody(marked, api.productColor) ? null : mark) ?? (made && own === made0 ? own : (list[0]?.id ?? null));
+  const picked: string | null = (marked && !fitsBody(marked, api.bodyColor) ? null : mark) ?? (made && own === made0 ? own : (list[0]?.id ?? null));
   // Photo or name given here after the design was made go into it too: the same template is filled again.
   const given: string = photos.map((p) => p.localId ?? p.key).join(",");
   const [givenBefore] = useState(given);
@@ -719,9 +719,9 @@ function HostStart({
       <section className="flex min-w-0 flex-col gap-3">
         <h2 className="m-0 text-lg font-extrabold">{tc("templates")}</h2>
         {walkIn ? (
-          photoLayoutsFor(api.kind).length ? <HostFilter lang={api.lang} occasions={studioOccasionsFor(api.kind, api.productColor)} filter={filter} onFilter={setFilter} /> : null
+          photoLayoutsFor(api.kind).length ? <HostFilter lang={api.lang} occasions={studioOccasionsFor(api.kind, api.bodyColor)} filter={filter} onFilter={setFilter} /> : null
         ) : thermos || pillow || puzzle ? null : (
-          <TemplateFilters lang={api.lang} occasions={studioOccasionsFor(api.kind, api.productColor)} filter={filter} onFilter={setFilter} />
+          <TemplateFilters lang={api.lang} occasions={studioOccasionsFor(api.kind, api.bodyColor)} filter={filter} onFilter={setFilter} />
         )}
         <TemplateGrid
           api={api}
@@ -834,7 +834,7 @@ export function StudioTemplatesPanel({ api, fields }: { api: StudioEditorApi; fi
       <p className="m-0 text-xs text-(--muted)">{t("templatesKeep")}</p>
       {api.kind === "pillow" ? <StudioPillowFormat api={api} stacked /> : null}
       {isFlatFileKind(api.kind) ? <StudioPuzzleFormat api={api} stacked heartLines /> : null}
-      {api.kind === "card" || api.kind === "thermos" || api.kind === "pillow" || isFlatFileKind(api.kind) ? null : <TemplateFilters lang={api.lang} occasions={studioOccasionsFor(api.kind, api.productColor)} filter={filter} onFilter={setFilter} />}
+      {api.kind === "card" || api.kind === "thermos" || api.kind === "pillow" || isFlatFileKind(api.kind) ? null : <TemplateFilters lang={api.lang} occasions={studioOccasionsFor(api.kind, api.bodyColor)} filter={filter} onFilter={setFilter} />}
       {note ? (
         <p role="status" className="m-0 rounded-lg bg-[#e7f5ec] px-2 py-1.5 text-xs font-bold text-[#1f6b3c]">
           {t("templateApplied")}

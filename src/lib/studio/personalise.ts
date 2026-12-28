@@ -1,4 +1,4 @@
-import { PHOTO_EDGE_SHAPE, layerBounds } from "./document";
+import { PHOTO_EDGE_SHAPE, instead, layerBounds } from "./document";
 import type { SmartTextKey, StudioDoc, StudioImageLayer, StudioImageSrc, StudioKind, StudioLayer, StudioTextLayer } from "./document";
 import { applyStudioFields, carryOverTemplate, fieldsFromDoc, STUDIO_TEXT_FIELD_KEYS } from "./smartFields";
 import { looksLikeDate, textRole } from "./textRole";
@@ -233,7 +233,7 @@ function removeOneSpot(doc: StudioDoc, layerId: string): StudioDoc {
       const at: number = s.layers.findIndex((l) => l.id === layerId);
       if (at < 0) return s;
       const edge: boolean = s.layers[at - 1]?.kind === "shape" && s.layers[at - 1]!.name === PHOTO_EDGE_SHAPE;
-      return { ...s, layers: s.layers.filter((_, i) => i !== at && !(edge && i === at - 1)) };
+      return { ...s, layers: s.layers.flatMap((l, i) => (i === at ? instead(l) : edge && i === at - 1 ? [] : [l])) };
     }),
   };
 }
