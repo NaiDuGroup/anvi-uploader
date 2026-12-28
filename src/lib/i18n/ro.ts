@@ -26,6 +26,7 @@ import { lfFillersRo } from "./lfFillers/ro";
 import { postcardPackRo } from "./postcardPack/ro";
 import { postcardPackBoardRo } from "./postcardPackBoard/ro";
 import { announcementsRo } from "./announcements/ro";
+import { photoCropRo } from "./photoCrop/ro";
 import { ProductPickerGroup } from "../productPickerGroup";
 
 /** Centimetres with a decimal comma: 9.6 → "9,6". */
@@ -70,6 +71,7 @@ export const ro: TranslationDictionary = {
     close: "Închide",
     photo: (n, total) => `Poza ${n} din ${total}`,
   },
+  photoCrop: photoCropRo,
   upload: {
     title: "Încărcare Print",
     subtitle: "Încărcați fișierele și noi ne ocupăm de rest",
