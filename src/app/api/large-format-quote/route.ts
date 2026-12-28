@@ -3,9 +3,12 @@ import { z } from "zod";
 import { getMaybeCustomerUser } from "@/lib/auth";
 import {
   AdminOrderResolveError,
+  assertLfFinishingOnBanner,
   resolveLargeFormatLine,
+  withLfLineExtras,
 } from "@/lib/adminOrderCreateHelpers";
 import { LF_ROLL_PACK_MAX_QUANTITY } from "@/lib/largeFormat/largeFormatRollConstants";
+import { lfFinishingInputSchema } from "@/lib/largeFormat/lfFinishing";
 import type { LargeFormatCustomerType } from "@/lib/largeFormat/types";
 import { lfSheetFormatLabel } from "@/lib/largeFormat/lfSheet";
 import { LF_CONTOUR_CUT_MAX_QUANTITY, lfContourCutInputSchema } from "@/lib/largeFormat/lfContourCut";
@@ -19,6 +22,8 @@ const quoteSchema = z.object({
   lfSizePresetId: z.string().uuid().nullable().optional(),
   /** «Резка по контуру» (ORACAL MATT / GLOSS): frames + cut fee on top of the print. */
   contourCut: lfContourCutInputSchema.nullable().optional(),
+  /** Banner finishing (eyelets, hem, pockets) on top of the print. */
+  lfFinishing: lfFinishingInputSchema.nullable().optional(),
 }).refine((data) => data.quantity <= LF_ROLL_PACK_MAX_QUANTITY || data.contourCut != null, {
   // Cut lines are priced by frames, not the roll pack: up to LF_CONTOUR_CUT_MAX_QUANTITY pieces.
   message: "quantity_too_large",
@@ -62,9 +67,11 @@ export async function POST(request: NextRequest) {
       lfSizePresetId: parsed.lfSizePresetId ?? null,
       contourCut: parsed.contourCut ?? null,
     });
+    const data = withLfLineExtras(res.largeFormatLineData, { lfFinishing: parsed.lfFinishing ?? null });
+    assertLfFinishingOnBanner(data);
     return NextResponse.json({
       ok: true,
-      totalSellPriceMdl: res.totalSellPriceMdl,
+      totalSellPriceMdl: data.finishing ? data.totalSellPrice : res.totalSellPriceMdl,
       calculatedLinearMeters: res.calculatedLinearMeters,
       // Sheet material (VATMAN A1): whole sheets instead of roll metres.
       ...(res.largeFormatLineData.sheetLayout

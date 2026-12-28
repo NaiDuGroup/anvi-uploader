@@ -55,6 +55,7 @@ import { resolveGalleryWrapCm } from "@/lib/largeFormat/lfLayoutBorder";
 import { withLfCanvasEdge } from "@/lib/largeFormat/canvasEdge";
 import { resolveEffectivePrintableWidthMeters } from "@/lib/largeFormat/largeFormatRollConstants";
 import { largeFormatMaterialToSnapshot } from "@/lib/largeFormat/toLargeFormatSnapshot";
+import { isLfBannerMaterial } from "@/lib/largeFormat/lfFinishingWizard";
 import { applyLfLineExtras, hasLfLineExtras } from "@/lib/largeFormat/lfLineExtras";
 import {
   isLfContourCutFamily,
@@ -1395,6 +1396,16 @@ export function withLfLineExtras(
   const res = applyLfLineExtras(data, extras);
   if (!res.ok) throw new AdminOrderResolveError(res.code);
   return withLfCanvasEdge(withLfContourCut(res.data, line.contourCut ?? null), line.canvasEdge);
+}
+
+/**
+ * Customer orders and quotes: eyelets, hem and pockets are offered for the
+ * outdoor banner only, so a request with them on another material is refused.
+ */
+export function assertLfFinishingOnBanner(data: LargeFormatLineData): void {
+  if (data.finishing && !isLfBannerMaterial(data.materialSnapshot.name)) {
+    throw new AdminOrderResolveError("lf_finishing_banner_only");
+  }
 }
 
 /**

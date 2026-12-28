@@ -3258,7 +3258,7 @@ export const ro: TranslationDictionary = {
     pieces: (n) => `${n} bannere`,
     meters: (m) => `${m} m`,
     perMeter: (mdl) => `${mdl} MDL pe metru`,
-    hem: "Margini lipite",
+    hem: "Margini sudate",
     pockets: "Buzunare",
     edges: { top: "sus", bottom: "jos", left: "stânga", right: "dreapta" },
     total: (mdl) => `Finisare: ${mdl} MDL`,

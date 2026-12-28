@@ -61,12 +61,15 @@ export function BannerFinishingField({
   row,
   size,
   quantity,
+  untouched = false,
   onChange,
 }: {
   row: LfFinishingRow;
   /** Null while the size is not filled in: no sums yet. */
   size: { widthCm: number; heightCm: number } | null;
   quantity: number;
+  /** Position not started yet: the missing answer is not shown as an error. */
+  untouched?: boolean;
   onChange: (next: Required<LfFinishingRow>) => void;
 }) {
   const c = useLanguageStore((s) => s.t.bannerFinishing);
@@ -76,7 +79,7 @@ export function BannerFinishingField({
     return locale === "en" ? s : s.replace(".", ",");
   };
   const mode = lfEyeletsMode(row);
-  const problem = lfFinishingRowProblem(row);
+  const problem = untouched ? null : lfFinishingRowProblem(row);
   const finishing = row.lfExtras?.finishing ?? null;
   const eyelets = finishing?.eyelets;
   const spacingCm: number | null = eyelets?.mode === "spacing" ? eyelets.spacingCm : null;

@@ -125,6 +125,11 @@ import { resolveGalleryWrapCm } from "@/lib/largeFormat/lfLayoutBorder";
 import { isLfCanvasMaterial, type LfCanvasEdge } from "@/lib/largeFormat/canvasEdge";
 import { whiteEdgeReminder } from "@/lib/orderTypeHint/whiteEdgeHint";
 import { CanvasEdgeField } from "@/components/orders/CanvasEdgeChoice";
+import { BannerFinishingField } from "@/components/orders/BannerFinishingField";
+import { LF_EYELET_COUNT_MAX } from "@/lib/largeFormat/lfFinishing";
+import { isLfBannerMaterial, lfFinishingAfterMaterial, type LfEyeletsPick } from "@/lib/largeFormat/lfFinishingWizard";
+import type { LfLineExtrasInput } from "@/lib/largeFormat/lfLineExtras";
+import { cabinetLfFinishingProblem, cabinetLfLineFields } from "@/lib/largeFormat/cabinetLfLine";
 import { cn } from "@/lib/utils";
 import { formatAmountMdl } from "@/lib/money";
 import type { TranslationDictionary } from "@/lib/i18n/types";
@@ -318,6 +323,10 @@ type LfFormValue = {
   quantityStr: string;
   /** «Край холста» (canvas only). */
   canvasEdge: LfCanvasEdge;
+  /** Banner finishing: eyelets, hem, pockets (`BannerFinishingField`). */
+  lfExtras: LfLineExtrasInput | null;
+  /** Banner: «Без люверсов» chosen, or «Своё количество» being typed; null with no eyelets = not answered. */
+  lfEyeletsPick: LfEyeletsPick | null;
   /** Print-ready artwork, uploaded on submit (mirrors the paper flow). */
   file: File | null;
 };
@@ -329,6 +338,8 @@ const EMPTY_LF_VALUE: LfFormValue = {
   heightStr: "",
   quantityStr: "1",
   canvasEdge: "mirror",
+  lfExtras: null,
+  lfEyeletsPick: null,
   file: null,
 };
 
@@ -390,10 +401,21 @@ type LfItem = { id: string; value: LfFormValue };
  * actually started filling it (file attached or a size typed) — inactive
  * items are ignored on submit instead of blocking it.
  */
-type LfItemStatus = { active: boolean; valid: boolean; priceMdl: number | null };
+type LfItemStatus = {
+  active: boolean;
+  valid: boolean;
+  priceMdl: number | null;
+  /** Banner: the eyelet question is not answered yet (shown next to the submit button). */
+  finishingProblem?: ReturnType<typeof cabinetLfFinishingProblem>;
+};
 
 function sameItemStatus(a: LfItemStatus, b: LfItemStatus): boolean {
-  return a.active === b.active && a.valid === b.valid && a.priceMdl === b.priceMdl;
+  return (
+    a.active === b.active &&
+    a.valid === b.valid &&
+    a.priceMdl === b.priceMdl &&
+    (a.finishingProblem ?? null) === (b.finishingProblem ?? null)
+  );
 }
 
 /** Derived validity/price of a mug/notebook row (all inputs are sync). */
@@ -790,6 +812,10 @@ export default function CabinetNewOrderClient({
   const paperValid = parseAdminCopiesInput(paper.copiesStr) !== null;
   const activeLfCount = lfItems.filter((it) => lfStatuses[it.id]?.active).length;
 
+  const lfShared = useLfSharedPrices(lfItems, lfStatuses);
+  const lfFinishingProblem =
+    lfItems.map((it) => lfStatuses[it.id]).find((st) => st?.active && st.finishingProblem)?.finishingProblem ?? null;
+
   const bcIncluded = bcStatus.active;
   const flyerIncluded = flyerStatus.active;
 
@@ -825,7 +851,9 @@ export default function CabinetNewOrderClient({
     for (const row of penRows) prices.push(penRowStates.get(row.id)?.priceMdl ?? null);
     for (const it of lfItems) {
       const st = lfStatuses[it.id];
-      if (st?.active) prices.push(st.priceMdl);
+      if (!st?.active) continue;
+      const shared = lfShared[it.id];
+      prices.push(st.priceMdl == null || shared === "loading" ? null : (shared?.priceMdl ?? st.priceMdl));
     }
     if (bcIncluded) prices.push(bcStatus.priceMdl);
     if (flyerIncluded) prices.push(flyerStatus.priceMdl);
@@ -846,6 +874,7 @@ export default function CabinetNewOrderClient({
     penRowStates,
     lfItems,
     lfStatuses,
+    lfShared,
     bcIncluded,
     bcStatus,
     flyerIncluded,
@@ -1056,43 +1085,23 @@ export default function CabinetNewOrderClient({
   }
 
   async function buildLfLine(value: LfFormValue): Promise<Record<string, unknown>> {
-    const lfWidthCm = Number.parseFloat(value.widthStr);
-    const lfHeightCm = Number.parseFloat(value.heightStr);
-    const lfQty = Number.parseInt(value.quantityStr, 10);
+    const fields = cabinetLfLineFields(value);
     if (!value.selectionValue) throw new Error("No material selected");
     if (!value.file) throw new Error("No print file");
-    if (
-      !Number.isFinite(lfWidthCm) ||
-      lfWidthCm <= 0 ||
-      !Number.isFinite(lfHeightCm) ||
-      lfHeightCm <= 0 ||
-      !Number.isInteger(lfQty) ||
-      lfQty < 1
-    ) {
-      throw new Error("Invalid size");
-    }
+    if (!fields) throw new Error("Invalid size");
 
     const { fileName, fileUrl } = await uploadFile(value.file);
 
-    // Parse selection: either material:id or family:key.
-    const { parseSelectionValue } = await import("@/lib/largeFormat/lfMaterialFamilyUi");
-    const sel = parseSelectionValue(value.selectionValue);
-
     return {
       productType: "large_format_print",
-      ...(sel.type === "material" ? { largeFormatMaterialId: sel.id } : {}),
-      ...(sel.type === "family" ? { materialFamilyKey: sel.id } : {}),
-      printWidthCm: lfWidthCm,
-      printHeightCm: lfHeightCm,
-      quantity: lfQty,
-      lfSizePresetId: value.presetId ?? null,
+      ...fields,
       // The server keeps it for canvas only.
       ...(value.canvasEdge === "white" ? { canvasEdge: "white" } : {}),
       files: [
         {
           fileName,
           fileUrl,
-          copies: lfQty,
+          copies: fields.quantity,
           color: "color",
           paperType: "large_format",
         },
@@ -1615,6 +1624,7 @@ export default function CabinetNewOrderClient({
             value={item.value}
             materials={lfMaterials}
             notes={notes}
+            shared={lfShared[item.id] ?? null}
             onChange={(next) => patchLfItem(item.id, next)}
             onStatus={reportLfStatus}
             onSpawnFiles={(files, source) => {
@@ -1690,6 +1700,15 @@ export default function CabinetNewOrderClient({
           ) : null}
         </div>
 
+        {lfFinishingProblem ? (
+          <p className="text-sm text-red-700" data-testid="submit-finishing-problem">
+            {tt.tabLargeFormat}:{" "}
+            {lfFinishingProblem === "eyelets_required"
+              ? t.bannerFinishing.required
+              : t.bannerFinishing.countRequired(LF_EYELET_COUNT_MAX)}
+          </p>
+        ) : null}
+
         {failure ? (
           <p
             role="alert"
@@ -1747,7 +1766,7 @@ function Tabs({
     <div
       role="tablist"
       aria-label="Product type"
-      className="flex border-b border-gray-200 bg-gray-50/60"
+      className="flex overflow-x-auto border-b border-gray-200 bg-gray-50/60"
     >
       {tabs.map((tab) => {
         const Icon = tab.Icon;
@@ -1761,7 +1780,8 @@ function Tabs({
             aria-selected={isActive}
             onClick={() => onSelect(tab.id)}
             className={cn(
-              "relative flex flex-1 items-center justify-center gap-2 px-3 py-3 text-sm font-medium transition-colors",
+              // Phone: the strip scrolls sideways, every tab stays reachable.
+              "relative flex flex-auto shrink-0 items-center justify-center gap-2 px-3 py-3 text-sm font-medium transition-colors",
               "sm:flex-none sm:px-5",
               isActive
                 ? "text-gray-900"
@@ -2005,6 +2025,74 @@ function EditorRowCard({
   );
 }
 
+/** Price of a position inside the order: positions on one roll share its layout and split the price. */
+type LfSharedPrice = {
+  priceMdl: number;
+  /** Positions in the shared layout; 1 = priced on its own. */
+  groupSize: number;
+};
+type LfSharedPrices = Record<string, LfSharedPrice | "loading">;
+
+/**
+ * Two or more large-format positions: the server prices them together exactly
+ * as it will on submit (`/api/large-format-quote/order`), so the shown prices
+ * and the total equal the saved order. Empty for one position (its own quote
+ * is the price) and when the quote failed.
+ */
+function useLfSharedPrices(items: LfItem[], statuses: Record<string, LfItemStatus>): LfSharedPrices {
+  const rows = items.flatMap((it) => {
+    const line = statuses[it.id]?.active ? cabinetLfLineFields(it.value) : null;
+    return line ? [{ id: it.id, line }] : [];
+  });
+  const key = rows.length >= 2 ? JSON.stringify(rows) : "";
+  const [answer, setAnswer] = useState<{ key: string; prices: LfSharedPrices } | null>(null);
+
+  useEffect(() => {
+    if (!key) return;
+    const asked = JSON.parse(key) as typeof rows;
+    let cancelled = false;
+    const handle = setTimeout(async () => {
+      const prices: LfSharedPrices = {};
+      try {
+        const res = await fetch("/api/large-format-quote/order", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ lines: asked.map((r) => r.line) }),
+        });
+        const body = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          lines?: ({ totalSellPriceMdl: number; standaloneSellPriceMdl?: number } | null)[];
+        };
+        if (res.ok && body.ok && body.lines) {
+          const material = (i: number) => asked[i]!.line.materialFamilyKey ?? asked[i]!.line.largeFormatMaterialId;
+          const inGroup = (i: number) => body.lines![i]?.standaloneSellPriceMdl !== undefined;
+          asked.forEach((r, i) => {
+            const priced = body.lines![i];
+            if (!priced) return;
+            prices[r.id] = {
+              priceMdl: priced.totalSellPriceMdl,
+              groupSize: inGroup(i) ? asked.filter((_, j) => inGroup(j) && material(j) === material(i)).length : 1,
+            };
+          });
+        }
+      } catch {
+        // Offline: the positions keep their own quotes; the server prices the order anyway.
+      }
+      if (!cancelled) setAnswer({ key, prices });
+    }, 400);
+    return () => {
+      cancelled = true;
+      clearTimeout(handle);
+    };
+  }, [key]);
+
+  return useMemo(() => {
+    if (!key) return {};
+    if (answer?.key === key) return answer.prices;
+    return Object.fromEntries((JSON.parse(key) as { id: string }[]).map((r) => [r.id, "loading" as const]));
+  }, [key, answer]);
+}
+
 /**
  * One large-format sub-position: material + size + quantity + artwork, with
  * a local roll-pack preview and a debounced server price quote (tier
@@ -2016,6 +2104,7 @@ function LfItemBody({
   value,
   materials,
   notes,
+  shared,
   onChange,
   onStatus,
   onSpawnFiles,
@@ -2028,6 +2117,8 @@ function LfItemBody({
   materials: PublicLargeFormatMaterial[];
   /** Order note: read for the «white sides» reminder. */
   notes: string;
+  /** Its price together with the other positions of the order; null = its own quote is the price. */
+  shared: LfSharedPrice | "loading" | null;
   onChange: (next: LfFormValue) => void;
   onStatus: (id: string, status: LfItemStatus) => void;
   /** Extra files dropped on this card become sibling positions with the same size. */
@@ -2120,10 +2211,14 @@ function LfItemBody({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [materials, value.selectionValue]);
 
+  const lineFields = cabinetLfLineFields(value);
+  const quoteBody: string | null = lineFields ? JSON.stringify(lineFields) : null;
+  const finishingProblem = cabinetLfFinishingProblem(value, material?.name);
+
   // Debounced price quote. The server is authoritative (tier derived from the
   // session); we only call it when inputs are valid and the size fits the roll.
   useEffect(() => {
-    if (!value.selectionValue || !dimsValid) {
+    if (!quoteBody || !dimsValid) {
       setQuote({ status: "idle" });
       return;
     }
@@ -2144,21 +2239,10 @@ function LfItemBody({
     setQuote({ status: "loading" });
     const handle = setTimeout(async () => {
       try {
-        // Parse selection: either material:id or family:key.
-        const { parseSelectionValue } = await import("@/lib/largeFormat/lfMaterialFamilyUi");
-        const sel = parseSelectionValue(value.selectionValue);
-
         const res = await fetch("/api/large-format-quote", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            ...(sel.type === "material" ? { largeFormatMaterialId: sel.id } : {}),
-            ...(sel.type === "family" ? { materialFamilyKey: sel.id } : {}),
-            printWidthCm: widthCm,
-            printHeightCm: heightCm,
-            quantity: qty,
-            lfSizePresetId: value.presetId ?? null,
-          }),
+          body: quoteBody,
         });
         const body = (await res.json().catch(() => ({}))) as {
           ok?: boolean;
@@ -2192,7 +2276,7 @@ function LfItemBody({
       cancelled = true;
       clearTimeout(handle);
     };
-  }, [value.selectionValue, value.presetId, dimsValid, widthCm, heightCm, qty, pack]);
+  }, [quoteBody, dimsValid, material, pack]);
 
   useEffect(() => {
     const valid =
@@ -2201,24 +2285,28 @@ function LfItemBody({
       dimsValid &&
       pack != null &&
       pack.ok &&
+      finishingProblem === null &&
       quote.status === "ok";
     onStatus(itemId, {
       active,
       valid,
+      finishingProblem,
       priceMdl: valid && quote.status === "ok" ? quote.totalMdl : null,
     });
-  }, [itemId, active, value.selectionValue, value.file, dimsValid, pack, quote, onStatus]);
+  }, [itemId, active, value.selectionValue, value.file, dimsValid, pack, finishingProblem, quote, onStatus]);
 
   const section = (
     <LargeFormatSection
       materials={materials}
       material={material}
       value={value}
+      active={active}
       notes={notes}
       onChange={onChange}
       onExtraFiles={(files) => onSpawnFiles(files, value)}
       pack={pack}
       quote={quote}
+      shared={shared}
       t={t}
     />
   );
@@ -2302,27 +2390,33 @@ function LargeFormatSection({
   materials,
   material,
   value,
+  active,
   notes,
   onChange,
   onExtraFiles,
   pack,
   quote,
+  shared,
   t,
 }: {
   materials: PublicLargeFormatMaterial[];
   material: PublicLargeFormatMaterial | null;
   value: LfFormValue;
+  /** The customer started this position (size or file). */
+  active: boolean;
   notes: string;
   onChange: (next: LfFormValue) => void;
   onExtraFiles: (files: File[]) => void;
   pack: LargeFormatRollPackResult | null;
   quote: LfQuoteState;
+  shared: LfSharedPrice | "loading" | null;
   t: TranslationDictionary;
 }) {
   const tt = t.cabinet.newOrder;
   const currency = t.admin.currency;
   const presets = material?.sizePresets ?? [];
   const dimsLocked = value.presetId != null;
+  const lineFields = cabinetLfLineFields(value);
 
   const diagram =
     pack && pack.ok
@@ -2370,6 +2464,8 @@ function LargeFormatSection({
                     selectionValue,
                     presetId: null,
                     canvasEdge: isLfCanvasMaterial(repr.name) ? value.canvasEdge : "mirror",
+                    // Finishing belongs to the banner: another material forgets it.
+                    ...lfFinishingAfterMaterial(value, material?.name, repr.name),
                   })
                 }
                 name={displayName}
@@ -2465,6 +2561,18 @@ function LargeFormatSection({
             </div>
           ) : null}
 
+          {isLfBannerMaterial(material?.name) ? (
+            <div className="mt-3">
+              <BannerFinishingField
+                row={value}
+                size={lineFields ? { widthCm: lineFields.printWidthCm, heightCm: lineFields.printHeightCm } : null}
+                quantity={lineFields?.quantity ?? 1}
+                untouched={!active && value.lfEyeletsPick === null}
+                onChange={(next) => onChange({ ...value, ...next })}
+              />
+            </div>
+          ) : null}
+
           <LfRollPackPreview
             title={material?.materialForm === "sheet" ? tt.lfSheetPreviewTitle : tt.lfPreviewTitle}
             emptyHint={material?.materialForm === "sheet" ? tt.lfSheetPreviewEmpty : tt.lfPreviewEmpty}
@@ -2485,6 +2593,7 @@ function LargeFormatSection({
         <Section label={tt.lfEstimatedPrice}>
           <LfPriceBlock
             quote={quote}
+            shared={shared}
             currency={currency}
             t={t}
             selectionValue={value.selectionValue}
@@ -3114,6 +3223,7 @@ function BcSizeOption({
 /** Final-price display for the LF line (loading / ok / error states). */
 function LfPriceBlock({
   quote,
+  shared,
   currency,
   t,
   selectionValue,
@@ -3123,6 +3233,7 @@ function LfPriceBlock({
   quantity,
 }: {
   quote: LfQuoteState;
+  shared: LfSharedPrice | "loading" | null;
   currency: string;
   t: TranslationDictionary;
   selectionValue: string | null;
@@ -3154,7 +3265,7 @@ function LfPriceBlock({
     return null;
   }, [quote.status, selectionValue, materials, printWidthCm, printHeightCm, quantity]);
 
-  if (quote.status === "loading") {
+  if (quote.status === "loading" || (quote.status === "ok" && shared === "loading")) {
     return (
       <p className="flex items-center gap-2 text-sm text-gray-500">
         <Loader2 className="h-4 w-4 animate-spin" />
@@ -3169,10 +3280,11 @@ function LfPriceBlock({
     );
   }
   if (quote.status === "ok") {
+    const inOrder = shared === "loading" ? null : shared;
     return (
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <span className="text-xl font-bold tabular-nums text-gray-900">
-          {formatAmountMdl(quote.totalMdl, currency)}
+        <span className="text-xl font-bold tabular-nums text-gray-900" data-testid="lf-price">
+          {formatAmountMdl(inOrder?.priceMdl ?? quote.totalMdl, currency)}
         </span>
         <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-medium text-gray-600">
           {quote.customerType === "dealer" ? tt.lfTierDealer : tt.lfTierRetail}
@@ -3187,6 +3299,11 @@ function LfPriceBlock({
             · {tt.lfBillingRollHint(billingRollInfo.widthMeters)}
           </span>
         )}
+        {inOrder && inOrder.groupSize > 1 && inOrder.priceMdl < quote.totalMdl ? (
+          <span className="w-full text-xs text-gray-500">
+            {t.admin.newOrderPage.lfPooledShareNote(inOrder.groupSize, quote.totalMdl, currency)}
+          </span>
+        ) : null}
       </div>
     );
   }
