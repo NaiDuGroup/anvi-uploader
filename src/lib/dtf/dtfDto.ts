@@ -47,7 +47,7 @@ export interface DtfGarmentJson {
   imageUrl?: string | null;
   /** Photos of this colour (variant + item + gallery) when more than one; the picker's «5 фото». */
   photoCount?: number;
-  /** Print size included in the item price (A4 on T-shirts, a logo on caps / socks); null/absent = without print. */
+  /** Print size included in the item price (a logo on caps / socks, A6 on soft toys); null/absent = without print. */
   includedPrint?: DtfIncludedPrint | null;
   /** Largest print the item takes (caps 5×9, socks 10×10); null/absent = no limit. */
   maxPrint?: DtfIncludedPrint | null;
