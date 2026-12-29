@@ -50,6 +50,7 @@ import type {
   ShopVariant,
 } from "@/lib/storefront/types";
 import { AddedToast } from "./AddedToast";
+import { pickedPrintMethod } from "@/lib/printClean/uploadCheck";
 import { ArtworkUpload, type ArtworkState } from "./ArtworkUpload";
 import { OptionPicker, ProductGallery, QtyStepper, StickyCtaLabel } from "./ProductBits";
 import { PuzzleFormatCards, PuzzleOutlinePicture } from "./PuzzleFormatCards";
@@ -765,6 +766,7 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
                   // card fixes the print (`lineArtwork.ts`); the editor fits a picture that is not.
                   exactCm={z === zoneKeys[0] ? exactLayoutCm : null}
                   onFit={editorLink ? (file) => openToFit(file) : undefined}
+                  printMethod={pickedPrintMethod(product.dtf ? "dtf_apparel" : product.simpleKind === "uvItem" ? "uv_print" : product.simpleKind)}
                 />
               );
             })}

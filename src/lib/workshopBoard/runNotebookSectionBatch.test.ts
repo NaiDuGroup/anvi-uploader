@@ -16,6 +16,8 @@ vi.mock("@/lib/notebook/composeNotebookBatchPng", () => ({
   downloadBlob: vi.fn(),
 }));
 vi.mock("@/lib/workshopBatches/uploadClient", () => ({ uploadWorkshopBatch: vi.fn(async () => undefined) }));
+const cleanFileForPrint = vi.fn(async (file: File) => file);
+vi.mock("@/lib/printClean/cleanInBrowser", () => ({ cleanFileForPrint: (file: File) => cleanFileForPrint(file) }));
 const marked: string[][] = [];
 vi.mock("./lineStatusClient", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./lineStatusClient")>()),
@@ -66,6 +68,19 @@ describe("runNotebookSectionBatch", () => {
     expect(result.tileNotices).toEqual([{ orderNumber: 103, fileName: "lying.png", copies: 1, warnings: [{ kind: "turned" }] }]);
     // Only the printed lines go «Печатается».
     expect(marked).toEqual([["l-101", "l-103"]]);
+  });
+
+  it("puts the cleaned cover on the sheet, cleaning each file once", async () => {
+    cleanFileForPrint.mockClear();
+    cleanFileForPrint.mockImplementation(async (file) => new File([file], `clean-${file.name}`));
+    try {
+      const tiles = [tile("101", "a", "a.png"), tile("101", "a", "a.png"), tile("103", "b", "b.png")];
+      await runNotebookSectionBatch({ tiles, onProgress: () => {} });
+    } finally {
+      cleanFileForPrint.mockImplementation(async (file) => file);
+    }
+    expect(composed[0].names).toEqual(["clean-a.png", "clean-a.png", "clean-b.png"]);
+    expect(cleanFileForPrint).toHaveBeenCalledTimes(2);
   });
 
   it("splits again after the left-out lines: valid covers of different batches share one PNG, nothing counted as failed", async () => {

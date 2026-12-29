@@ -11,6 +11,7 @@ import { IdleResetDialog } from "@/components/IdleResetDialog";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { ConstructorAction, ConstructorChoice, ConstructorFrame, ConstructorStep } from "@/components/constructor/ConstructorFrame";
 import type { ArtworkState } from "@/components/shop/ArtworkUpload";
+import { pickedPrintMethod } from "@/lib/printClean/uploadCheck";
 import { lazyPart, type LazyPart } from "@/lib/chunks/lazyPart";
 import { artworkErrorText } from "@/lib/files/lineArtwork";
 import { ShopLangProvider } from "@/components/shop/ShopLangProvider";
@@ -378,7 +379,7 @@ export function WalkInConstructor({
   const total: number | null = priceOf(variant, quantity, artwork ? (artwork.backFile ? 2 : 1) : sides)?.total ?? null;
   const size = variant?.printCm ?? product?.printAreaCm ?? { widthCm: 17, heightCm: 2.5 };
   // A thermos takes one layout size (the server refuses another); «Подогнать» goes back to the Studio, which fits a picture.
-  const box = { printCm: size, printLabel: shopCmSizeText(size.widthCm, size.heightCm, locale), bodyHex: pillow ? null : (variant?.hex ?? null), lidEnd: kind === "thermos", pillow, beforeUpload: ensureTurnstilePass, ...(kind === "thermos" ? { exactCm: size, onFit: () => show("start") } : {}) };
+  const box = { printCm: size, printLabel: shopCmSizeText(size.widthCm, size.heightCm, locale), bodyHex: pillow ? null : (variant?.hex ?? null), lidEnd: kind === "thermos", pillow, beforeUpload: ensureTurnstilePass, printMethod: pickedPrintMethod(kind === "thermos" ? "uv_print" : kind), ...(kind === "thermos" ? { exactCm: size, onFit: () => show("start") } : {}) };
   const tPillow = studioPillowT(locale);
   /** Said at the upload already; the check must not promise «exactly so» after it. */
   const offShape: boolean = kind === "thermos" && file?.status === "done" && artworkOffShape(file.px, size);

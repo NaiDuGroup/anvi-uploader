@@ -1779,6 +1779,7 @@ export default function WorkshopBoardClient({ currentUser }: WorkshopBoardClient
               replaceLayoutLine.totalLines,
             ),
             productType: replaceLayoutLine.productType,
+            ...(replaceLayoutLine.facts.kind === "uv" && replaceLayoutLine.facts.data.transfer ? { lineType: "uv_dtf" as const } : {}),
             declared:
               replaceLayoutLine.facts.kind === "lf"
                 ? { widthCm: replaceLayoutLine.facts.data.widthCm, heightCm: replaceLayoutLine.facts.data.heightCm }

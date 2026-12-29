@@ -1,7 +1,8 @@
 /** «Очистка файла» in the browser: the picture never leaves the device. */
 import { injectPngPhysChunk, dpiToPixelsPerMeter } from "@/lib/notebook/pngPhysChunk";
 import { readRasterFileDpi } from "@/lib/files/readRasterDpi";
-import { cleanAlphaInPlace, inspectAlpha, type PrintCleanReport, type PrintCleanStrength } from "./cleanAlpha";
+import { canHaveTransparency } from "./printCleanFile";
+import { DEFAULT_PRINT_CLEAN_STRENGTH, cleanAlphaInPlace, inspectAlpha, type PrintCleanReport, type PrintCleanStrength } from "./cleanAlpha";
 
 export interface DecodedPicture {
   width: number;
@@ -59,4 +60,21 @@ export async function cleanPicture(pic: DecodedPicture, strength: PrintCleanStre
   if (!pic.dpi) return blob;
   const bytes = injectPngPhysChunk(new Uint8Array(await blob.arrayBuffer()), dpiToPixelsPerMeter(pic.dpi));
   return new Blob([new Uint8Array(bytes)], { type: "image/png" });
+}
+
+/**
+ * The file as the UV sheet should get it: hidden spots gone, every dot printed or empty.
+ * A picture without transparency, one the cleanup would erase, and one the browser
+ * cannot hold come back untouched (the sheet then prints them as before).
+ */
+export async function cleanFileForPrint(file: File): Promise<File> {
+  if (!canHaveTransparency(file.name) && file.type !== "image/png" && file.type !== "image/webp") return file;
+  try {
+    const pic = await decodePicture(file);
+    if (!pic.report.semiTransparent || pic.report.faint) return file;
+    return new File([await cleanPicture(pic, DEFAULT_PRINT_CLEAN_STRENGTH)], file.name, { type: "image/png" });
+  } catch (error) {
+    console.warn(`cleanFileForPrint: ${file.name} is used as it is`, error);
+    return file;
+  }
 }

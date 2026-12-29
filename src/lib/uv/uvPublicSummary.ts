@@ -22,6 +22,8 @@ export type UvPublicSummary = {
   clientItemPhoto?: { fileUrl: string; fileName: string } | null;
   /** Our thermos: the size a replaced file must have. */
   artworkRule?: LineArtworkRule;
+  /** UV-DTF: printed through a film. */
+  transfer?: true;
   quantity: number;
   zones: {
     placement: UvLineData["zones"][number]["placement"];
@@ -53,6 +55,7 @@ export function toUvPublicSummary(
   const set = opts.setData != null ? parseOrderLineSetData(opts.setData) : null;
   return {
     source: data.source,
+    ...(data.technique === "transfer" || data.source === "stickers" ? { transfer: true as const } : {}),
     item: data.item
       ? {
           name: data.item.name,

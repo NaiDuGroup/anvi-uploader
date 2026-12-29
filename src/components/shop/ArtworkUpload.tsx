@@ -1,6 +1,8 @@
 "use client";
 
-import { useId, useRef } from "react";
+import { useId, useRef, useState } from "react";
+import { PickedFileNotice } from "@/components/printClean/PickedFileNotice";
+import type { PickedPrintMethod } from "@/lib/printClean/uploadCheck";
 import { artworkQuality, imageThumb, readImageSize, readWhiteBackground, ShopUploadError, uploadArtwork, type ArtworkQuality } from "@/lib/storefront/upload";
 import { withFileExtension } from "@/lib/storefront/fileExtension";
 import { shopCmSizeText } from "@/lib/storefront/sizes";
@@ -20,6 +22,9 @@ export type ArtworkState =
   | { status: "done"; ref: ShopFileRef; px: { width: number; height: number } | null; whiteBg?: boolean; picture?: string | null; dpi?: number | null }
   /** `fit`: refused for its size (`exactCm`): the editor can make it fit. */
   | { status: "error"; name: string; message: string; fit?: boolean };
+
+/** The picked file of an uploaded one: the box comes back with its notice after another step was open. */
+const PICKED = new WeakMap<ShopFileRef, File>();
 
 const PILLOW_TYPES: readonly string[] = ["image/png", "image/jpeg", "image/webp"];
 
@@ -57,6 +62,7 @@ export function ArtworkUpload({
   withPicture = false,
   exactCm = null,
   onFit,
+  printMethod = null,
 }: {
   label: string;
   value: ArtworkState | null;
@@ -100,6 +106,8 @@ export function ArtworkUpload({
   exactCm?: { widthCm: number; heightCm: number } | null;
   /** «Подогнать»: opens the editor, where the picture is fitted to the print area (the refused file goes along). */
   onFit?: (file: File | null) => void;
+  /** UV / film: hidden half-transparent places of the picked file are pointed out. */
+  printMethod?: PickedPrintMethod | null;
 }) {
   const { t, lang } = useShopLang();
   const inputId = useId();
@@ -107,16 +115,17 @@ export function ArtworkUpload({
   const token = useRef(0);
   /** The file just refused for its size: «Ajustează în editor» takes it to the editor. */
   const refused = useRef<File | null>(null);
+  const [picked, setPicked] = useState<File | null>(null);
 
   /** A file standing on its end (2.5 × 17): measured and described as such, never taken for a wrong shape. */
   const uprightCm = lidEnd && printCm ? { widthCm: printCm.heightCm, heightCm: printCm.widthCm } : null;
   const isUpright = (px: { width: number; height: number } | null): boolean => !!uprightCm && !!px && !shapeFarFrom(px, uprightCm);
 
-  const onFile = async (picked: File | undefined) => {
-    if (!picked) return;
+  const onFile = async (chosen: File | undefined) => {
+    if (!chosen) return;
     const my = ++token.current;
     // «IMG_0001» from a phone: the server and the workshop tell a file by its extension.
-    const file: File = await withFileExtension(picked);
+    const file: File = await withFileExtension(chosen);
     if (token.current !== my) return;
     if ((pillow || imagesOnly) && !PILLOW_TYPES.includes(file.type)) {
       onChange({ status: "error", name: file.name, message: t(pillow ? "pillowWrongType" : "imagesWrongType") });
@@ -148,6 +157,7 @@ export function ArtworkUpload({
         return;
       }
     }
+    setPicked(file);
     onChange({ status: "uploading", name: file.name, pct: 0 });
     const pxPromise = readImageSize(file);
     // Pillow / puzzle: a small copy of the picture, for the cart (its own photo, not the shop's sample).
@@ -164,7 +174,9 @@ export function ArtworkUpload({
       const [px, whiteBg, thumb, picture, dpi] = await Promise.all([pxPromise, whitePromise, thumbPromise, picturePromise, dpiPromise]);
       if (token.current !== my) return;
       const q = exact ? exactQuality(px, printCm, shape) : artworkQuality(px, pillow ? pillowArtworkSize(px) : isUpright(px) ? uprightCm : printCm);
-      onChange({ status: "done", ref: { ...ref, ...(q?.low ? { lowRes: true } : {}), ...(thumb ? { thumb } : {}) }, px, ...(whiteBg ? { whiteBg } : {}), ...(picture !== undefined ? { picture } : {}), ...(dpi ? { dpi } : {}) });
+      const doneRef: ShopFileRef = { ...ref, ...(q?.low ? { lowRes: true } : {}), ...(thumb ? { thumb } : {}) };
+      PICKED.set(doneRef, file);
+      onChange({ status: "done", ref: doneRef, px, ...(whiteBg ? { whiteBg } : {}), ...(picture !== undefined ? { picture } : {}), ...(dpi ? { dpi } : {}) });
     } catch (e) {
       if (token.current !== my) return;
       onChange({
@@ -261,6 +273,13 @@ export function ArtworkUpload({
           ) : null}
         </div>
       </div>
+      {/* A file put on the order before (no picked copy here) is not looked at again. */}
+      <PickedFileNotice
+        locale={lang}
+        method={printMethod}
+        itemHex={bodyHex}
+        file={value?.status === "uploading" ? picked : value?.status === "done" ? (PICKED.get(value.ref) ?? null) : null}
+      />
       {value?.status === "uploading" ? (
         <div className="h-1.5 overflow-hidden rounded-full bg-(--soft)" aria-hidden>
           <div className="h-full bg-(--gold) transition-[width]" style={{ width: `${value.pct}%` }} />

@@ -77,7 +77,7 @@ describe("GET /api/download/[fileId]/clean", () => {
 
   it("compare: both pictures and what was found", async () => {
     const body = await (await get("?view=compare&strength=strong")).json();
-    expect(body.report).toEqual({ semiTransparent: true, haze: true, soft: false, faint: false });
+    expect(body.report).toEqual({ semiTransparent: true, haze: true, ghosts: false, soft: false, faint: false });
     expect(body.before).toMatch(/^data:image\/webp;base64,/);
     expect(body.after).toMatch(/^data:image\/webp;base64,/);
   });

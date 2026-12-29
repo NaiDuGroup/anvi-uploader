@@ -11,6 +11,8 @@
  * (film layout, clean download) and in the browser («Очистка файла»).
  */
 
+import { findSoftRegions, groupMask, scaleFor, SOLID_ALPHA, VISIBLE_ALPHA, type Rgba, type SoftRegions } from "./softRegions";
+
 export const PRINT_CLEAN_STRENGTHS = ["off", "weak", "normal", "strong"] as const;
 export type PrintCleanStrength = (typeof PRINT_CLEAN_STRENGTHS)[number];
 export const DEFAULT_PRINT_CLEAN_STRENGTH: PrintCleanStrength = "normal";
@@ -22,13 +24,8 @@ export const PRINT_CLEAN_THRESHOLD: Readonly<Record<Exclude<PrintCleanStrength, 
   strong: 128,
 };
 
-/** Below this a dot is practically invisible on any background. */
-const VISIBLE_ALPHA = 16;
-/** From here on a dot looks solid (cut-out tools leave 250–254 inside the artwork). */
-const SOLID_ALPHA = 240;
 /** A speck with a dot this opaque is part of the artwork (halftone, a full stop), not dust. */
 const SPECK_SOLID_ALPHA = 200;
-const REF_DPI = 300;
 /** Isolated specks smaller than this are dust (px at 300 dpi). */
 const SPECK_MIN_AREA = 40;
 /** A normal smoothed edge has both solid and empty dots this close (px at 300 dpi). */
@@ -46,21 +43,16 @@ export interface PrintCleanReport {
   soft: boolean;
   /** Almost nothing solid: a cleanup would erase the artwork, so the file is left as it is. */
   faint: boolean;
+  /** Noise between and around solid artwork (streaks, stray bits) that would print; the cleanup removes it. */
+  ghosts: boolean;
 }
 
-export const CLEAN_FILE_REPORT: PrintCleanReport = { semiTransparent: false, haze: false, soft: false, faint: false };
+export const CLEAN_FILE_REPORT: PrintCleanReport = { semiTransparent: false, haze: false, soft: false, faint: false, ghosts: false };
 
 export interface PrintCleanResult {
   report: PrintCleanReport;
   /** The pixels were changed (false: off, faint, or nothing semi-transparent). */
   changed: boolean;
-}
-
-type Rgba = Uint8Array | Uint8ClampedArray;
-
-function scaleFor(dpi: number | null | undefined): number {
-  const d = dpi && Number.isFinite(dpi) && dpi > 0 ? dpi : REF_DPI;
-  return Math.min(4, Math.max(0.1, d / REF_DPI));
 }
 
 /** Does the square around a dot hold a solid dot and an empty one? */
@@ -84,10 +76,20 @@ function nearSolidAndEmpty(px: Rgba, w: number, h: number, x: number, y: number,
 
 /** What a transparent picture hides; reads the pixels only. */
 export function inspectAlpha(px: Rgba, width: number, height: number, dpi?: number | null): PrintCleanReport {
+  return inspectSoftness(px, width, height, dpi).report;
+}
+
+/** The report together with the regions it was made from (null: nothing soft, or faint). */
+export function inspectSoftness(
+  px: Rgba,
+  width: number,
+  height: number,
+  dpi?: number | null,
+): { report: PrintCleanReport; regions: SoftRegions | null } {
   const n = width * height;
   const hist = new Uint32Array(256);
   for (let i = 3; i < n * 4; i += 4) hist[px[i]]++;
-  if (hist[0] + hist[255] === n) return CLEAN_FILE_REPORT;
+  if (hist[0] + hist[255] === n) return { report: CLEAN_FILE_REPORT, regions: null };
 
   let visible = 0;
   let nearlySolid = 0;
@@ -125,78 +127,54 @@ export function inspectAlpha(px: Rgba, width: number, height: number, dpi?: numb
       }
     }
   }
-  return { semiTransparent: true, haze: haze >= hazeMin, soft: faint || soft >= softMin, faint };
+  const regions = faint ? null : findSoftRegions(px, width, height, dpi);
+  return {
+    report: { semiTransparent: true, haze: haze >= hazeMin, soft: faint || soft >= softMin, faint, ghosts: !!regions?.ghosts },
+    regions,
+  };
 }
 
-/**
- * Remove dust from a 0/1 mask: 8-connected groups below `minArea` whose most
- * opaque dot is still soft. Row runs + union-find: linear, small memory.
- */
+/** Remove dust from a 0/1 mask: groups below `minArea` whose most opaque dot is still soft. */
 function dropSpecks(mask: Uint8Array, px: Rgba, width: number, height: number, minArea: number): void {
-  let runs = 0;
-  for (let y = 0; y < height; y++) {
-    let prev = 0;
-    for (let x = 0, i = y * width; x < width; x++, i++) {
-      if (mask[i] && !prev) runs++;
-      prev = mask[i];
-    }
-  }
-  if (runs === 0) return;
-  const start = new Int32Array(runs);
-  const end = new Int32Array(runs);
-  const parent = new Int32Array(runs);
+  const { runs, start, end, root } = groupMask(mask, width, height);
   const area = new Int32Array(runs);
   const peak = new Uint8Array(runs);
-  const find = (i: number): number => {
-    let k = i;
-    while (parent[k] !== k) {
-      parent[k] = parent[parent[k]];
-      k = parent[k];
+  for (let i = 0; i < runs; i++) {
+    const g = root(i);
+    area[g] += end[i] - start[i] + 1;
+    for (let p = start[i]; p <= end[i] && peak[g] < SPECK_SOLID_ALPHA; p++) {
+      if (px[p * 4 + 3] > peak[g]) peak[g] = px[p * 4 + 3];
     }
-    return k;
-  };
+  }
+  for (let i = 0; i < runs; i++) {
+    const g = root(i);
+    if (area[g] < minArea && peak[g] < SPECK_SOLID_ALPHA) mask.fill(0, start[i], end[i] + 1);
+  }
+}
 
-  let count = 0;
-  let prevFrom = 0;
-  let prevTo = 0;
-  for (let y = 0; y < height; y++) {
-    const row = y * width;
-    const from = count;
-    let p = prevFrom;
-    for (let x = 0; x < width; x++) {
-      if (!mask[row + x]) continue;
-      const s = x;
-      let top = 0;
-      while (x < width && mask[row + x]) {
-        const a = px[(row + x) * 4 + 3];
-        if (a > top) top = a;
-        x++;
-      }
-      const id = count++;
-      start[id] = row + s;
-      end[id] = row + x - 1;
-      parent[id] = id;
-      area[id] = x - s;
-      peak[id] = top;
-      // Runs of the row above touching this one, corners included.
-      const up = row - width;
-      while (p < prevTo && end[p] - up < s - 1) p++;
-      for (let q = p; q < prevTo && start[q] - up <= x; q++) {
-        const a = find(q);
-        const b = find(id);
-        if (a === b) continue;
-        parent[b] = a;
-        area[a] += area[b];
-        if (peak[b] > peak[a]) peak[a] = peak[b];
-      }
+/** Dots the cleanup prints, 1 each; null when nothing would be left. */
+export function printedMask(
+  px: Rgba,
+  width: number,
+  height: number,
+  strength: Exclude<PrintCleanStrength, "off">,
+  dpi: number | null | undefined,
+  ghosts: Uint8Array | null,
+): Uint8Array | null {
+  const n = width * height;
+  const threshold = PRINT_CLEAN_THRESHOLD[strength];
+  const mask = new Uint8Array(n);
+  let any = false;
+  for (let i = 0; i < n; i++) {
+    if (px[i * 4 + 3] >= threshold && !(ghosts && ghosts[i])) {
+      mask[i] = 1;
+      any = true;
     }
-    prevFrom = from;
-    prevTo = count;
   }
-  for (let i = 0; i < count; i++) {
-    const root = find(i);
-    if (area[root] < minArea && peak[root] < SPECK_SOLID_ALPHA) mask.fill(0, start[i], end[i] + 1);
-  }
+  if (!any) return null;
+  const scale = scaleFor(dpi);
+  dropSpecks(mask, px, width, height, SPECK_MIN_AREA * scale * scale);
+  return mask.includes(1) ? mask : null;
 }
 
 /** Every dot fully printed or empty (white, alpha 0) at `threshold`; in place. */
@@ -221,28 +199,27 @@ export function cleanAlphaInPlace(
   px: Rgba,
   width: number,
   height: number,
-  opts: { strength?: PrintCleanStrength; dpi?: number | null; report?: PrintCleanReport } = {},
+  opts: {
+    strength?: PrintCleanStrength;
+    dpi?: number | null;
+    /** Known already: saves the inspection. `ghosts: false` also skips the search for them. */
+    report?: PrintCleanReport;
+  } = {},
 ): PrintCleanResult {
   const strength = opts.strength ?? DEFAULT_PRINT_CLEAN_STRENGTH;
-  const report = opts.report ?? inspectAlpha(px, width, height, opts.dpi);
+  const inspected = opts.report ? null : inspectSoftness(px, width, height, opts.dpi);
+  const report = opts.report ?? inspected!.report;
   if (strength === "off" || !report.semiTransparent || report.faint) return { report, changed: false };
 
-  const n = width * height;
-  const threshold = PRINT_CLEAN_THRESHOLD[strength];
-  const mask = new Uint8Array(n);
-  let any = false;
-  for (let i = 0; i < n; i++) {
-    if (px[i * 4 + 3] >= threshold) {
-      mask[i] = 1;
-      any = true;
-    }
+  // «Weak» prints even faint parts, so it does not judge them.
+  let ghosts: Uint8Array | null = null;
+  if (strength !== "weak" && report.ghosts) {
+    ghosts = (inspected?.regions ?? findSoftRegions(px, width, height, opts.dpi)).ghosts;
   }
-  if (!any) return { report: { ...report, faint: true, soft: true }, changed: false };
-  const scale = scaleFor(opts.dpi);
-  dropSpecks(mask, px, width, height, SPECK_MIN_AREA * scale * scale);
-  if (!mask.includes(1)) return { report: { ...report, faint: true, soft: true }, changed: false };
+  const mask = printedMask(px, width, height, strength, opts.dpi, ghosts);
+  if (!mask) return { report: { ...report, faint: true, soft: true, ghosts: false }, changed: false };
 
-  for (let i = 0, p = 0; i < n; i++, p += 4) {
+  for (let i = 0, p = 0; i < width * height; i++, p += 4) {
     if (mask[i]) {
       px[p + 3] = 255;
     } else {

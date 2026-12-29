@@ -8,11 +8,13 @@ import type { TranslationDictionary } from "@/lib/i18n";
 import { CABINET_UNREAD_KEY } from "@/lib/swr";
 import { uploadFile } from "@/app/admin/_components/orderForms/uploadHelpers";
 import { ArtworkSizeCheckLine } from "@/components/ArtworkSizeCheckLine";
+import { PickedFileNotice } from "@/components/printClean/PickedFileNotice";
 import { checkArtworkSize } from "@/lib/files/artworkSizeCheck";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import { artworkProblem, artworkProblemOf, artworkProblemText, type LineArtworkRule } from "@/lib/files/lineArtwork";
 import type { PrintSizeCm } from "@/lib/files/declaredPrintSize";
 import { readLocalFileMetaCached, useLocalFileMeta } from "@/lib/files/useLocalFileMeta";
+import type { PickedPrintMethod } from "@/lib/printClean/uploadCheck";
 import { cn } from "@/lib/utils";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 import { Button } from "@/components/ui/button";
@@ -61,6 +63,8 @@ export function ReplaceLayoutFileDialog({
   card,
   realSize,
   minDpi,
+  printMethod = null,
+  itemHex = null,
   t,
   onDone,
   onClose,
@@ -85,6 +89,9 @@ export function ReplaceLayoutFileDialog({
   realSize?: LineArtworkRule["realSize"];
   /** Mugs / notebooks / pens: the least resolution the new file may have (`replacementMinDpi`). */
   minDpi?: number;
+  /** UV / film: hidden half-transparent places of the new file are pointed out. */
+  printMethod?: PickedPrintMethod | null;
+  itemHex?: string | null;
   t: TranslationDictionary;
   /** After a successful save (or when the line turned out not flagged any more): refresh the order. */
   onDone: () => void | Promise<unknown>;
@@ -257,6 +264,7 @@ export function ReplaceLayoutFileDialog({
               {file.name}
             </p>
             <ArtworkSizeCheckLine className="mt-1" file={file} declared={declared} exact={exact} card={card} realSize={realSize} minDpi={minDpi} />
+            <PickedFileNotice className="mt-2" file={file} method={printMethod} itemHex={itemHex} />
             <button
               type="button"
               onClick={() => inputRef.current?.click()}

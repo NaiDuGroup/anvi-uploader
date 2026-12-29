@@ -83,13 +83,15 @@ export function PrintCleanCompare({ before, after }: { before: string; after: st
 function resultText(report: PrintCleanReport, strength: PrintCleanStrength, copy: PrintCleanDictionary): string {
   if (report.faint) return copy.resultFaint;
   if (strength === "off" && report.semiTransparent) return copy.resultOff;
-  const lines = [report.haze ? copy.resultHaze : null, report.soft ? copy.resultSoft : null].filter(Boolean);
+  // «Weak» prints the faint spots too (`cleanAlphaInPlace`).
+  const ghosts = strength === "weak" ? copy.resultGhostsKept : copy.resultGhosts;
+  const lines = [report.haze ? copy.resultHaze : null, report.ghosts ? ghosts : null, report.soft ? copy.resultSoft : null].filter(Boolean);
   return lines.length > 0 ? lines.join(" ") : copy.resultNothing;
 }
 
 export function PrintCleanResultNote({ report, strength }: { report: PrintCleanReport; strength: PrintCleanStrength }) {
   const copy = printCleanDict(useLanguageStore((s) => s.locale));
-  const look: boolean = report.soft || (strength === "off" && report.haze);
+  const look: boolean = report.soft || (strength === "weak" && report.ghosts) || (strength === "off" && (report.haze || report.ghosts));
   return (
     <p
       data-testid="print-clean-result"
