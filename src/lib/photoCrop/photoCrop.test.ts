@@ -436,5 +436,10 @@ describe("the studio's ready file keeps the picture's own pixels", () => {
     // 48 MP on 10×15 stays far over 300 dpi.
     expect(dpiAfterLoss({ width: 8064, height: 6048 }, p10x15, fill)).toBeNull();
     expect(dpiAfterLoss(phone, p50x70, fill)).toBeNull();
+    // Whole pixels are no loss: stories, screenshots, an A4 at 150 dpi; nor are 293 of 300 dpi.
+    for (const [width, height, w, h] of [[1080, 1920, 13, 18], [1080, 2400, 13, 18], [1080, 2340, 13, 18], [1080, 1080, 13, 18], [1240, 1754, 10, 15], [1240, 1754, 30, 45], [4000, 6000, 30, 40]] as const) {
+      const type = `other:${w}x${h}`;
+      for (const mode of ["fill", "whole"] as const) expect(dpiAfterLoss({ width, height }, paperOfType(type)!, startChoice(mode)), `${width}×${height} on ${type} ${mode}`).toBeNull();
+    }
   });
 });

@@ -195,8 +195,11 @@ export function nativeCut(px: PhotoPx, paper: PaperCm, choice: CropChoice, { who
   return { size, from: trim ? pixels(size.width, size.height) : zone };
 }
 
-/** The resolution left when `nativeCut` has to make the picture smaller, under 300 dpi and under its own; else null. */
+/** Nobody sees less than this on paper; it also covers the hair trimmed to whole pixels (210.99 of 211.02 dpi). */
+const LOSS_MIN_SHARE = 0.03;
+
+/** The resolution left when `nativeCut` has to make the picture visibly smaller, under 300 dpi and under its own; else null. */
 export function dpiAfterLoss(px: PhotoPx, paper: PaperCm, choice: CropChoice): number | null {
   const { dpi } = nativeCut(px, paper, choice, { wholeDpi: false, minDpi: 1 }).size;
-  return Math.floor(dpi + 1e-6) < Math.min(READY_MAX_DPI, Math.floor(printedDpi(px, paper, choice) + 1e-6)) ? Math.floor(dpi) : null;
+  return dpi < Math.min(READY_MAX_DPI, printedDpi(px, paper, choice)) * (1 - LOSS_MIN_SHARE) ? Math.floor(dpi) : null;
 }
