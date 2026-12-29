@@ -119,6 +119,12 @@ async function wizardFiles(page: Page) {
   await pick("tricou.png", /^DTF-печать/);
 }
 
+/** On to the confirmation; the paper picture is not of the paper's proportions: its frame is accepted on the way. */
+async function wizardToConfirm(page: Page) {
+  await page.getByRole("button", { name: "Далее" }).click();
+  await page.getByRole("button", { name: "Подтвердить и продолжить" }).last().click();
+}
+
 test("dealer wizard, paper and DTF: the first order again; a changed note is a new one", async ({ page }) => {
   test.setTimeout(90_000);
   const numbers = await cutAnswers(page, 2, "**/api/cabinet/orders");
@@ -129,9 +135,9 @@ test("dealer wizard, paper and DTF: the first order again; a changed note is a n
   await expect(page).not.toHaveURL(/login/, { timeout: 20_000 });
   await page.goto("/cabinet/orders/new");
   await wizardFiles(page);
-  const next = page.getByRole("button", { name: "Далее" });
+  const back = page.getByRole("button", { name: "Назад" }).last();
   const submit = page.getByRole("button", { name: "Создать заказ" });
-  await next.click();
+  await wizardToConfirm(page);
   for (const n of [1, 2]) {
     await submit.click();
     await expect.poll(() => numbers.length, { timeout: 30_000 }).toBe(n);
@@ -139,9 +145,12 @@ test("dealer wizard, paper and DTF: the first order again; a changed note is a n
     await expect(page.getByText(LOST)).toBeVisible();
   }
   expect(numbers[1]).toBe(numbers[0]);
-  await page.getByRole("button", { name: "Назад" }).last().click();
+  await back.click();
+  await expect(page.getByTestId("wizard-photo-step")).toBeVisible();
+  await back.click();
   await page.locator("textarea").first().fill("к субботе");
-  await next.click();
+  // Accepted already: not asked again.
+  await page.getByRole("button", { name: "Далее" }).click();
   await submit.click();
   await expect(page).toHaveURL(/\/cabinet\/orders\/[0-9a-f-]{36}$/, { timeout: 30_000 });
   expect(numbers).toHaveLength(3);
@@ -163,7 +172,7 @@ test("staff wizard: a retry is the same order, the same order placed anew is ano
     await page.goto("/admin/orders/new");
     await wizardFiles(page);
     await page.locator("input[type=tel]").first().fill(phone);
-    await page.getByRole("button", { name: "Далее" }).click();
+    await wizardToConfirm(page);
   };
   await form();
   await submit.click();

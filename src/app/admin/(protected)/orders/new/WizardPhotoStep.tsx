@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { WALK_IN_CROP_SKIN } from "@/components/photoCrop/cropSkin";
 import { PhotoCropPanel, type CropPhoto } from "@/components/photoCrop/PhotoCropPanel";
 import type { PhotoDecision } from "@/lib/photoCrop/decision";
@@ -18,6 +18,8 @@ export function WizardPhotoStep({
   confirm: ReactNode;
 }) {
   const { t } = useLanguageStore();
+  // «Next» is under the rows: with many of them the pictures would open at their end.
+  useEffect(() => window.scrollTo(0, 0), []);
   const opened: number = photos.filter((p) => p.preview).length;
   return (
     <div className="flex flex-col gap-3" data-testid="wizard-photo-step">

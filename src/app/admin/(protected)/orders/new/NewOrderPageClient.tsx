@@ -689,7 +689,6 @@ type WizardStep = "files" | "crop" | "confirm";
  */
 const MAX_WIZARD_SLOTS = 50;
 
-
 const WIZARD_PRODUCT_TYPES: readonly ProductType[] = [
   "paper_print",
   "mug",
@@ -8553,7 +8552,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       setFailedRows({ slots, assign: assignBySlot });
       if (err instanceof PhotoPrepareError) setUnpreparedPhoto(err.rowId);
       setError(
-        err instanceof PhotoPrepareError ? t.photoCrop.staff.failed(err.fileName) :
+        (err instanceof PhotoPrepareError ? t.photoCrop.staff.failed(err.fileName) : null) ??
         orderSendText(orderSendFailure(err), t.orderSend, !dealerMode) ??
         artworkErrorText(err, t.fileMeta, locale) ??
         (err instanceof Error && err.message === "artwork_larger_than_ordered"
