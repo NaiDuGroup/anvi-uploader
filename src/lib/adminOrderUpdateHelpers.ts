@@ -29,7 +29,7 @@ import { carryShopSheetFields, shopPackRunToKeep } from "@/lib/shop/shopOrderEdi
 import { magnetAtPaperSize, photoMagnetsOfFiles, photoRecordAfterEdit, type PhotoMagnet, type PhotoRecordFile } from "@/lib/shop/photoLineRecord";
 import { returnMaterialStockForOrder } from "@/lib/stock/unified/materialOrderStock";
 import { applyGiftSetsToResolved } from "@/lib/giftSet/giftSetServer";
-import { storedGiftSetPrices } from "@/lib/giftSet/giftSet";
+import { storedGiftSetPrices, storedReadySets } from "@/lib/giftSet/giftSet";
 import { returnNotebookStockForOrder } from "@/lib/notebook/notebookOrderStock";
 import { returnPenStockForOrder } from "@/lib/pen/penOrderStock";
 import {
@@ -513,7 +513,12 @@ export async function resolveLinesForAdminOrderUpdate(
 
   // «Набор»: the set price wins over a line's manual price (staff may set the price of one set).
   // A saved set keeps its stored price when the template price changed since (season prices).
-  await applyGiftSetsToResolved(resolved, { allowManualPrice: true, storedPrices: storedGiftSetPrices(order.orderLines) });
+  // Same for a colour marked «Нет в наличии» since: the saved set may keep it.
+  await applyGiftSetsToResolved(resolved, {
+    allowManualPrice: true,
+    storedPrices: storedGiftSetPrices(order.orderLines),
+    storedReady: storedReadySets(order.orderLines),
+  });
 
   return resolved;
 }

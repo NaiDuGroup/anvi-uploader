@@ -1313,6 +1313,7 @@ model User {
   dtfConsumableMovementsCreated   DtfConsumableMovement[]     @relation("dtfConsumableMovementsCreated")
   bankStatementsUploaded          BankStatement[]             @relation("bankStatementsUploaded")
   paymentAllocationsMatched       PaymentAllocation[]         @relation("paymentAllocationsMatched")
+  fiscalInvoicesWrittenOff        FiscalInvoice[]             @relation("fiscalInvoicesWrittenOff")
   workshopBatchesCreated          WorkshopBatchLayout[]       @relation("workshopBatchesCreated")
   studioCustomer                  StudioCustomer?             @relation(fields: [studioCustomerId], references: [id], onDelete: SetNull)
   stockReceiptsCreated            StockReceipt[]              @relation("stockReceiptsCreated")
@@ -1896,12 +1897,22 @@ model FiscalInvoice {
   /// e-Factura `<Redirections>` / creation reason, e.g. "Non-livrare".
   /// Non-delivery invoices are excluded from receivables reconciliation.
   redirections     String?   @map("redirections")
+  /// «Закрыть остаток»: a small unpaid remainder closed by the studio (one per
+  /// invoice). Covers the invoice in every balance. `writtenOffKind`:
+  /// "cash_pko" — taken through the cash desk (ПКО), counts as cash received;
+  /// "write_off" — written off without money (never in received / income).
+  writtenOffAmount Decimal?  @map("written_off_amount") @db.Decimal(14, 2)
+  writtenOffAt     DateTime? @map("written_off_at")
+  writtenOffReason String?   @map("written_off_reason")
+  writtenOffKind   String    @default("cash_pko") @map("written_off_kind")
+  writtenOffById   String?   @map("written_off_by_id")
   lastSyncedAt     DateTime  @default(now()) @map("last_synced_at")
   createdAt        DateTime  @default(now()) @map("created_at")
   updatedAt        DateTime  @updatedAt @map("updated_at")
 
   invoice             Invoice?             @relation("invoiceFiscalDocs", fields: [invoiceId], references: [id], onDelete: SetNull)
   client              StudioCustomer?      @relation("clientFiscalInvoices", fields: [clientId], references: [id], onDelete: SetNull)
+  writtenOffBy        User?                @relation("fiscalInvoicesWrittenOff", fields: [writtenOffById], references: [id], onDelete: SetNull)
   allocations         PaymentAllocation[]
   accountantQuestions AccountantQuestion[]
 

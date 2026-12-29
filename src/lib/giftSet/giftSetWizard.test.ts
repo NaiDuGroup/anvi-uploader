@@ -4,6 +4,7 @@ import { DEFAULT_GIFT_SET_TEMPLATES } from "./giftSet";
 import {
   defaultGiftSetChoice,
   giftSetChoiceProblem,
+  isReadyGiftSetSoldOut,
   giftSetComponentOptions,
   giftSetGroupSlotIds,
   giftSetLineInput,
@@ -65,6 +66,27 @@ describe("gift set wizard", () => {
     expect(ready.readyVariantId).toBe("c2");
     expect(giftSetRowPlans(C, ready).map((r) => r.zoneId)).toEqual(["thermos", "notebook", "pen"]);
     expect(giftSetChoiceProblem(C, { ...ready, readyVariantId: null })).toBe("ready_item_missing");
+  });
+
+  it("sold-out colours: not the default, a problem in the dialog — except the colour the set was saved in", () => {
+    const [black, red] = readyGiftSetVariants(C, catalogs.uv);
+    const gone = { ...C, soldOutSkus: [red!.sku] };
+    const choice = defaultGiftSetChoice(gone, catalogs);
+    expect(choice.readyVariantId).toBe(black!.id);
+    const uvItems = catalogs.uv;
+    expect(giftSetChoiceProblem(gone, choice, { uvItems })).toBe(null);
+    const picked = { ...choice, readyVariantId: red!.id, quantity: 3 };
+    expect(giftSetChoiceProblem(gone, picked, { uvItems })).toBe("sold_out");
+    expect(giftSetChoiceProblem(gone, picked, { uvItems, savedReady: { variantId: black!.id, quantity: 9 } })).toBe("sold_out");
+    expect(giftSetChoiceProblem(gone, picked, { uvItems, savedReady: { variantId: red!.id, quantity: 3 } })).toBe(null);
+    expect(giftSetChoiceProblem(gone, picked, { uvItems, savedReady: { variantId: red!.id, quantity: 2 } })).toBe("sold_out_quantity");
+    const all = { ...C, soldOutSkus: [red!.sku, black!.sku] };
+    expect(isReadyGiftSetSoldOut(gone, uvItems)).toBe(false);
+    expect(isReadyGiftSetSoldOut(all, uvItems)).toBe(true);
+    expect(defaultGiftSetChoice(all, catalogs).readyVariantId).toBe(null);
+    expect(giftSetChoiceProblem(all, defaultGiftSetChoice(all, catalogs), { uvItems })).toBe("sold_out");
+    // Nothing marked: as before.
+    expect(giftSetChoiceProblem(C, picked, { uvItems })).toBe(null);
   });
 
   it("row totals add up to price × N (assembled and ready split by weight)", () => {

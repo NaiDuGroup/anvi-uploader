@@ -6,6 +6,7 @@ import { dtfEn } from "./dtf/en";
 import { uvEn } from "./uv/en";
 import { layoutIssueEn } from "./layoutIssue/en";
 import { orderMergeEn } from "./orderMerge/en";
+import { debtWriteOffEn } from "./debtWriteOff/en";
 import { orderPanelEn } from "./orderPanel/en";
 import { dealerUrgencyEn } from "./dealerUrgency/en";
 import { orderHistoryEn } from "./orderHistory/en";
@@ -3261,6 +3262,7 @@ export const en: TranslationDictionary = {
   },
   orderPanel: orderPanelEn,
   orderMerge: orderMergeEn,
+  debtWriteOff: debtWriteOffEn,
   dealerUrgency: dealerUrgencyEn,
   orderHistory: orderHistoryEn,
   sublimation: sublimationEn,
@@ -3813,6 +3815,9 @@ export const en: TranslationDictionary = {
     quantity: "Number of sets",
     colour: "Colour",
     variantOutOfStock: "out of stock",
+    soldOut: "Sold out",
+    soldOutSaved: "sold out · already in the order",
+    soldOutList: (colours) => `Sold out: ${colours}`,
     stockLeft: (n) => `${n} in stock`,
     noVariants: "No matching stock items",
     readyItemMissing: "The set's stock item does not exist yet — create it in «Settings → Gift set templates».",
@@ -3859,6 +3864,8 @@ export const en: TranslationDictionary = {
       quantity: "Enter the number of sets",
       variant: "One of the items has no product in stock",
       ready_item_missing: "The set's stock item is missing",
+      sold_out: "This colour is sold out — pick another colour",
+      sold_out_quantity: "This colour is sold out — the number of sets cannot be increased",
     },
     errors: {
       gift_set_template_unknown: "Gift set template not found",
@@ -3868,6 +3875,8 @@ export const en: TranslationDictionary = {
       gift_set_item_mismatch: "The colour is not a variant of the set item",
       gift_set_other_item: "Sets take stock items only",
       gift_set_box_mismatch: "A set needs exactly one box / set item line (as in its template)",
+      gift_set_colour_sold_out: "The set is sold out in this colour — pick another colour",
+      gift_set_sold_out_quantity: "The set is sold out in this colour — the quantity cannot be increased",
     },
     settingsTitle: "Gift set templates",
     settingsHint:
@@ -3895,6 +3904,8 @@ export const en: TranslationDictionary = {
     readyItemFound: (n) => `in stock: ${n} colours`,
     readyItemNotFound: "not in stock yet",
     readyPriceFromStock: (sku) => `The price comes from stock (card ${sku})`,
+    settingsSoldOut: "Colours: tick the ones that are sold out",
+    settingsSoldOutHint: "A ticked colour cannot be ordered by staff or dealers. Existing orders can still be edited. The stock count does not change.",
     createReadyItem: "Create item (6 colours)",
     readyItemCreated: "Item created — enter the stock with a receipt or «Stocktake»",
     zones: "Print places (one file each)",

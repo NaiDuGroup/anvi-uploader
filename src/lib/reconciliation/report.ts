@@ -21,6 +21,7 @@ import {
   suggestHistoricalDocument,
 } from "./match";
 import { DEFAULT_OPERATIONAL_IDNOS } from "./operational";
+import { writeOffKindOf } from "./writeOffKind";
 // Payment term: one source for «просрочено» (accounting settings, default 14 days).
 import { DEFAULT_PAYMENT_TERM_DAYS } from "@/lib/settlements/paymentTerm";
 import { loadPaymentTermDays } from "@/lib/settlements/paymentTermLoad";
@@ -44,9 +45,13 @@ export interface DebtorRow {
   daysOverdue: number | null;
 }
 
-/** Sums allocations per fiscal invoice id. */
+/**
+ * Sums allocations per fiscal invoice id, plus the written-off remainder
+ * («Списать остаток») of each invoice in `writtenOff`.
+ */
 async function allocatedByFiscal(
   ids: string[],
+  writtenOff: ReadonlyMap<string, Prisma.Decimal> = new Map(),
 ): Promise<Map<string, Prisma.Decimal>> {
   const map = new Map<string, Prisma.Decimal>();
   if (ids.length === 0) return map;
@@ -60,6 +65,9 @@ async function allocatedByFiscal(
     if (g.fiscalInvoiceId) {
       map.set(g.fiscalInvoiceId, (g._sum.amount ?? ZERO).plus(g._sum.feeWriteOff ?? ZERO));
     }
+  }
+  for (const [id, amount] of writtenOff) {
+    if (ids.includes(id)) map.set(id, (map.get(id) ?? ZERO).plus(amount));
   }
   return map;
 }
@@ -88,10 +96,14 @@ export async function computeDebtorReport(): Promise<{
       buyerName: true,
       clientId: true,
       redirections: true,
+      writtenOffAmount: true,
     },
   });
 
-  const allocated = await allocatedByFiscal(invoices.map((i) => i.id));
+  const allocated = await allocatedByFiscal(
+    invoices.map((i) => i.id),
+    new Map(invoices.flatMap((i) => (i.writtenOffAmount ? [[i.id, i.writtenOffAmount] as const] : []))),
+  );
   const now = Date.now();
 
   const byBuyer = new Map<
@@ -531,7 +543,11 @@ export type StatementEntryKind =
   | "receipt"
   | "paper_invoice"
   | "historical_invoice"
-  | "refund";
+  | "refund"
+  /** «Закрыть остаток» without money: the remainder the studio decided not to collect. */
+  | "write_off"
+  /** «Закрыть остаток» through the cash desk (ПКО): the remainder paid in cash — money received. */
+  | "cash_pko";
 
 export interface StatementEntry {
   kind: StatementEntryKind;
@@ -630,6 +646,10 @@ export async function computeClientStatement(
         receiptSettledAt: true,
         receiptPhotoKey: true,
         redirections: true,
+        writtenOffAmount: true,
+        writtenOffAt: true,
+        writtenOffReason: true,
+        writtenOffKind: true,
       },
     }),
     prisma.bankTransaction.findMany({
@@ -761,6 +781,28 @@ export async function computeClientStatement(
         settledAt: inv.receiptSettledAt,
         total,
         invoice: inv,
+      });
+    }
+
+    // «Закрыть остаток»: its own credit line on the closing day — cash through
+    // the cash desk (ПКО, money received) or a write-off without money. The
+    // reason goes in the description, the invoice is the document.
+    if (inv.writtenOffAmount && inv.writtenOffAmount.greaterThan(ZERO)) {
+      const at = inv.writtenOffAt ?? inv.issueDate;
+      const cash = writeOffKindOf(inv.writtenOffKind) === "cash_pko";
+      movements.push({
+        sort: sortKey(at) + 2,
+        entry: {
+          kind: cash ? "cash_pko" : "write_off",
+          date: at?.toISOString() ?? null,
+          document: `${inv.seria}${inv.number}`,
+          description: inv.writtenOffReason?.trim() || null,
+          debit: "0.00",
+          credit: inv.writtenOffAmount.toFixed(2),
+          paid: true,
+          sourceId: `${cash ? "pko" : "writeoff"}:${inv.id}`,
+          links: [{ invoiceId: inv.id, amount: Number(inv.writtenOffAmount) }],
+        },
       });
     }
   }

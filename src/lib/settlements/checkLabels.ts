@@ -156,6 +156,8 @@ interface DetailsDict {
   bankApiImport: (ok: boolean, inserted: unknown, errorKind: string | null) => string;
   /** «Старый период» (history mode) bank import. */
   bankApiHistory: string;
+  /** «Закрыть остаток»: how the remainder was closed (`details.kind`). */
+  writeOffKinds: Record<string, string>;
   /** Nightly job names (e-Factura sales / purchases, MAIB statements). */
   jobNames: Record<string, string>;
   /** Nightly job run: «повтор» slot, failure prefix. */
@@ -322,6 +324,12 @@ function makeDetails(w: DetailsDict): SettlementExtraLabels["journal"]["details"
       });
       if (list.length) parts.push(list.length > 5 ? `${list.slice(0, 5).join(", ")} +${list.length - 5}` : list.join(", "));
       parts.push(d.telegram === "failed" ? w.debtorPaid.failed : d.sentTo === "book" ? w.debtorPaid.book : w.debtorPaid.staff);
+    }
+    if (action === "invoice_write_off" || action === "invoice_write_off_undo") {
+      const kind = str(d.kind);
+      if (kind) parts.push(w.writeOffKinds[kind] ?? kind);
+      const reason = str(d.reason);
+      if (reason) parts.push(reason);
     }
     if (action === "payment_ignored" || action === "payment_unignored") {
       const payer = str(d.payer);
@@ -674,6 +682,8 @@ const RU: SettlementExtraLabels = {
       telegram_unmute: "Бот снова спрашивает про поставщика",
       telegram_group_migrated: "Группа Telegram сменила номер (супергруппа) — обновите TELEGRAM_BOOK_CHAT_ID",
       debtor_paid_notice: "Должники оплатили (сообщение в Telegram)",
+      invoice_write_off: "Закрыт остаток фактуры",
+      invoice_write_off_undo: "Закрытие остатка отменено",
     },
     colAt: "Когда",
     colUser: "Кто",
@@ -728,6 +738,7 @@ const RU: SettlementExtraLabels = {
       jobSlots: { midday: "дневная (13:00)", evening: "вечерняя (18:00)" },
       debtorPaid: { book: "в группу бухгалтерии", staff: "в чат сотрудников", failed: "сообщение не ушло" },
       bankApiHistory: "старый период (по дате и сумме)",
+      writeOffKinds: { cash_pko: "через кассу (ПКО)", write_off: "без денег" },
       jobFailed: (e) => `не прошла: ${e}`,
       jobRunning: "идёт…",
       jobAborted: "оборвана: не закончила за 5 минут, остаток — в следующий запуск",
@@ -998,6 +1009,8 @@ const RO: SettlementExtraLabels = {
       telegram_unmute: "Botul întreabă din nou despre furnizor",
       telegram_group_migrated: "Grupul Telegram și-a schimbat id-ul (supergrup) — actualizați TELEGRAM_BOOK_CHAT_ID",
       debtor_paid_notice: "Datornicii au plătit (mesaj în Telegram)",
+      invoice_write_off: "Sold de factură închis",
+      invoice_write_off_undo: "Închiderea soldului revocată",
     },
     colAt: "Când",
     colUser: "Cine",
@@ -1052,6 +1065,7 @@ const RO: SettlementExtraLabels = {
       jobSlots: { midday: "de zi (13:00)", evening: "de seară (18:00)" },
       debtorPaid: { book: "în grupul contabilității", staff: "în chatul angajaților", failed: "mesajul nu a plecat" },
       bankApiHistory: "perioadă veche (după dată și sumă)",
+      writeOffKinds: { cash_pko: "prin casă (PKO)", write_off: "fără bani" },
       jobFailed: (e) => `eșuat: ${e}`,
       jobRunning: "în curs…",
       jobAborted: "întreruptă: nu s-a terminat în 5 minute, restul — la următoarea rulare",
@@ -1322,6 +1336,8 @@ const EN: SettlementExtraLabels = {
       telegram_unmute: "The bot asks about the supplier again",
       telegram_group_migrated: "The Telegram group changed its id (supergroup) — update TELEGRAM_BOOK_CHAT_ID",
       debtor_paid_notice: "Debtors paid (Telegram message)",
+      invoice_write_off: "Invoice balance closed",
+      invoice_write_off_undo: "Balance closing undone",
     },
     colAt: "When",
     colUser: "Who",
@@ -1376,6 +1392,7 @@ const EN: SettlementExtraLabels = {
       jobSlots: { midday: "midday (13:00)", evening: "evening (18:00)" },
       debtorPaid: { book: "to the bookkeeping group", staff: "to the staff chat", failed: "message not sent" },
       bankApiHistory: "old period (by date and amount)",
+      writeOffKinds: { cash_pko: "through the cash desk (PKO)", write_off: "without money" },
       jobFailed: (e) => `failed: ${e}`,
       jobRunning: "running…",
       jobAborted: "cut off: did not finish within 5 minutes, the rest goes to the next run",

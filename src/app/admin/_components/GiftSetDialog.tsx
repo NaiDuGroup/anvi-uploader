@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { AlertTriangle, Gift, X } from "lucide-react";
+import { SoldOutCross } from "@/app/admin/_components/GiftSetPickerModal";
 import { GiftSetItemThumb } from "@/components/orders/GiftSetItemThumb";
 import { Button } from "@/components/ui/button";
 import type { TranslationDictionary } from "@/lib/i18n/types";
@@ -11,9 +12,11 @@ import {
   giftSetPriceOnSave,
   giftSetReadyUnitLabel,
   giftSetUnitPrice,
+  isReadyColourSoldOut,
   type GiftSetCustomerType,
   type GiftSetTemplate,
   type StoredGiftSetPrice,
+  type StoredReadySet,
 } from "@/lib/giftSet/giftSet";
 import {
   defaultGiftSetChoice,
@@ -22,6 +25,7 @@ import {
   giftSetPricedTemplate,
   giftSetShortNames,
   giftSetSwatchHex,
+  isReadyGiftSetSoldOut,
   readyGiftSetVariants,
   type GiftSetCatalogs,
   type GiftSetChoice,
@@ -41,6 +45,9 @@ function VariantPicker({
   onChange,
   available,
   procurementWhenOut = false,
+  soldOut,
+  savedId = null,
+  hideStock = false,
   t,
   testId,
 }: {
@@ -52,6 +59,12 @@ function VariantPicker({
   available: (i: UvStockItemJson) => number;
   /** Ready set colours: an empty one reads «нет на складе · Закупка» (the order still goes in). */
   procurementWhenOut?: boolean;
+  /** Ready set colours marked «Нет в наличии»: shown crossed out, not selectable. */
+  soldOut?: (i: UvStockItemJson) => boolean;
+  /** Edit: the colour the set was saved in — stays selectable when it is sold out. */
+  savedId?: string | null;
+  /** Dealers: no stock counts, no «Закупка» (only «Нет в наличии»). */
+  hideStock?: boolean;
   t: TranslationDictionary;
   testId: string;
 }) {
@@ -68,20 +81,34 @@ function VariantPicker({
           {items.map((i) => {
             const selected = i.id === value;
             const left = available(i);
-            const out = left <= 0;
+            const out = !hideStock && left <= 0;
+            const gone = soldOut?.(i) ?? false;
+            const goneText = i.id === savedId ? g.soldOutSaved : g.soldOut;
             return (
               <button
                 key={i.id}
                 type="button"
+                disabled={gone && i.id !== savedId}
                 onClick={() => onChange(i.id)}
-                title={`${i.itemNames.ru ?? i.name} · ${i.sku} · ${out ? g.variantOutOfStock : g.stockLeft(left)}`}
+                data-testid={`gift-set-variant-${i.sku}`}
+                title={[i.itemNames.ru ?? i.name, i.sku, gone ? goneText : hideStock ? null : out ? g.variantOutOfStock : g.stockLeft(left)].filter(Boolean).join(" · ")}
                 className={cn(
                   "inline-flex min-w-0 items-center gap-2 rounded-lg border py-1 pl-1 pr-2 text-left text-xs",
                   selected ? "border-amber-500 bg-amber-50 font-semibold text-amber-900 ring-1 ring-amber-400" : "border-gray-200 bg-white text-gray-700 hover:border-gray-300",
-                  out && !selected && "opacity-60",
+                  out && !gone && !selected && "opacity-60",
+                  gone && i.id !== savedId && "cursor-not-allowed bg-gray-50 text-gray-500 hover:border-gray-200",
                 )}
               >
-                <GiftSetItemThumb imageUrl={i.imageUrl} swatch={giftSetSwatchHex(i)} alt={giftSetItemAlt(i, names.get(i.id))} size="sm" />
+                {gone ? (
+                  <span className="relative shrink-0">
+                    <span className="block opacity-40">
+                      <GiftSetItemThumb imageUrl={i.imageUrl} swatch={giftSetSwatchHex(i)} alt={giftSetItemAlt(i, names.get(i.id))} size="sm" />
+                    </span>
+                    <SoldOutCross />
+                  </span>
+                ) : (
+                  <GiftSetItemThumb imageUrl={i.imageUrl} swatch={giftSetSwatchHex(i)} alt={giftSetItemAlt(i, names.get(i.id))} size="sm" />
+                )}
                 <span className="flex min-w-0 flex-col leading-tight">
                   <span className="inline-flex items-center gap-1">
                     {i.imageUrl ? (
@@ -91,12 +118,16 @@ function VariantPicker({
                         aria-hidden
                       />
                     ) : null}
-                    {names.get(i.id)}
+                    <span className={cn(gone && "line-through decoration-red-600")}>{names.get(i.id)}</span>
                   </span>
-                  <span className={cn("text-[10px] font-normal", out ? "text-red-600" : "text-gray-400")}>
-                    {out ? g.variantOutOfStock : g.stockLeft(left)}
-                    {out && procurementWhenOut ? ` · ${g.boardProcurement}` : ""}
-                  </span>
+                  {gone ? (
+                    <span className="text-[11px] font-semibold text-red-700">{goneText}</span>
+                  ) : hideStock ? null : (
+                    <span className={cn("text-[10px] font-normal", out ? "text-red-600" : "text-gray-400")}>
+                      {out ? g.variantOutOfStock : g.stockLeft(left)}
+                      {out && procurementWhenOut ? ` · ${g.boardProcurement}` : ""}
+                    </span>
+                  )}
                 </span>
               </button>
             );
@@ -120,6 +151,8 @@ export function GiftSetDialog({
   allowManualPrice,
   initial,
   savedPrice = null,
+  savedReady = null,
+  hideStock = false,
   reserved,
   boxStock,
   boxNames,
@@ -135,6 +168,10 @@ export function GiftSetDialog({
   initial: GiftSetChoice | null;
   /** Edit: the price the saved set was sold at (kept for the same template and customer type). */
   savedPrice?: StoredGiftSetPrice | null;
+  /** Edit: the colour and number of sets a ready set was saved with (valid even when sold out now). */
+  savedReady?: StoredReadySet | null;
+  /** Dealers: no stock counts, no «Закупка» (as in the set picker). */
+  hideStock?: boolean;
   /** Units the unsaved order already takes (other rows / sets): variant id, `box:<SKU>`. */
   reserved: ReadonlyMap<string, number>;
   /** Stock of the template boxes by SKU (staff); absent → not shown. */
@@ -166,7 +203,7 @@ export function GiftSetDialog({
         manualUnitPriceMdl: allowManualPrice && manual != null && Number.isFinite(manual) && manual > 0 ? manual : null,
       }
     : null;
-  const problem = template && effective ? giftSetChoiceProblem(template, effective) : "variant";
+  const problem = template && effective ? giftSetChoiceProblem(template, effective, { uvItems: catalogs.uv, savedReady }) : "variant";
   // A ready set is priced by the picked colour's stock card (template as fallback), as on the server.
   const priced = template ? giftSetPricedTemplate(template, choice?.readyVariantId, catalogs.uv) : null;
   const price = priced
@@ -230,9 +267,11 @@ export function GiftSetDialog({
                       type="radio"
                       name="gift-set-template"
                       checked={x.id === template?.id}
+                      disabled={x.id !== initial?.templateId && isReadyGiftSetSoldOut(x, catalogs.uv)}
                       onChange={() => setChoice({ ...defaultGiftSetChoice(x, catalogs), quantity: choice?.quantity ?? 1 })}
                     />
                     {x.name}
+                    {isReadyGiftSetSoldOut(x, catalogs.uv) ? <span className="text-xs font-semibold text-red-700">{g.soldOut}</span> : null}
                   </span>
                   <span className="text-xs text-gray-500">
                     {fmt(
@@ -272,6 +311,9 @@ export function GiftSetDialog({
                   onChange={(id) => setChoice({ ...choice, readyVariantId: id })}
                   available={available}
                   procurementWhenOut
+                  soldOut={(i) => isReadyColourSoldOut(template, i.sku)}
+                  savedId={savedReady?.variantId ?? null}
+                  hideStock={hideStock}
                   t={t}
                 />
                 {readyGiftSetVariants(template, catalogs.uv).length === 0 ? (
@@ -296,10 +338,12 @@ export function GiftSetDialog({
                         </span>
                         <span className="text-[10px] text-gray-500">
                           {g.boxStockNote}
-                          <span className={cn("ml-1", available(readyItem) < want ? "text-red-600" : "text-gray-400")}>
-                            · {available(readyItem) > 0 ? g.stockLeft(available(readyItem)) : g.variantOutOfStock}
-                            {available(readyItem) < want ? ` · ${g.boardProcurement}` : ""}
-                          </span>
+                          {hideStock ? null : (
+                            <span className={cn("ml-1", available(readyItem) < want ? "text-red-600" : "text-gray-400")}>
+                              · {available(readyItem) > 0 ? g.stockLeft(available(readyItem)) : g.variantOutOfStock}
+                              {available(readyItem) < want ? ` · ${g.boardProcurement}` : ""}
+                            </span>
+                          )}
                         </span>
                       </span>
                     </div>
@@ -357,7 +401,7 @@ export function GiftSetDialog({
             </div>
           ) : null}
 
-          {shortItems.length > 0 || boxShort ? (
+          {!hideStock && !problem?.startsWith("sold_out") && (shortItems.length > 0 || boxShort) ? (
             <p className="flex items-start gap-1.5 rounded-md bg-amber-50 px-2 py-1.5 text-xs text-amber-800" data-testid="gift-set-short">
               <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
               {g.shortWarning}
@@ -398,7 +442,7 @@ export function GiftSetDialog({
           ) : null}
         </div>
         <div className="flex items-center justify-end gap-2 border-t border-gray-200 px-4 py-3">
-          {problem ? <span className="mr-auto text-xs text-amber-700">{g.pickProblem[problem]}</span> : null}
+          {problem ? <span className={cn("mr-auto text-xs", problem.startsWith("sold_out") ? "font-medium text-red-700" : "text-amber-700")} data-testid="gift-set-problem">{g.pickProblem[problem]}</span> : null}
           <Button type="button" variant="outline" onClick={onClose}>
             {g.cancel}
           </Button>

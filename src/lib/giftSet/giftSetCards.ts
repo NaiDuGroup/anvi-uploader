@@ -19,7 +19,9 @@ import {
 import {
   defaultGiftSetChoice,
   giftSetPricedTemplate,
+  isReadyGiftSetSoldOut,
   readyGiftSetVariants,
+  readyGiftSetVariantsOnSale,
   type GiftSetCatalogs,
   type GiftSetChoice,
   type GiftSetRowAssign,
@@ -75,7 +77,8 @@ export function giftSetCardPhoto(
     // A colour the manager points at shows that colour, even over the template photo.
     if (picked?.imageUrl) return { kind: "photo", url: picked.imageUrl };
     if (opts.templateImageUrl) return { kind: "photo", url: opts.templateImageUrl };
-    const any = colours.find((i) => i.imageUrl);
+    // A colour that can be ordered first (a sold-out one only when there is no other photo).
+    const any = readyGiftSetVariantsOnSale(template, opts.catalogs.uv).find((i) => i.imageUrl) ?? colours.find((i) => i.imageUrl);
     if (any?.imageUrl) return { kind: "photo", url: any.imageUrl };
     return { kind: "icon" };
   }
@@ -124,17 +127,20 @@ export function giftSetCardPrice(
 /**
  * What a click on a set card adds: one set with the default items (the same
  * choice the set dialog starts with); a ready set takes the colour clicked,
- * else the first colour in stock (else the first colour).
+ * else the first colour in stock (else the first colour). Null: nothing to
+ * add — the clicked colour, or every colour, is «Нет в наличии».
  */
 export function giftSetQuickChoice(
   template: GiftSetTemplate,
   catalogs: GiftSetCatalogs,
   readyVariantId?: string | null,
-): GiftSetChoice {
+): GiftSetChoice | null {
+  if (isReadyGiftSetSoldOut(template, catalogs.uv)) return null;
   const base = defaultGiftSetChoice(template, catalogs);
   if (template.kind !== "ready" || !readyVariantId) return base;
   const ok = readyGiftSetVariants(template, catalogs.uv).some((i) => i.id === readyVariantId);
-  return ok ? { ...base, readyVariantId } : base;
+  if (!ok) return base;
+  return readyGiftSetVariantsOnSale(template, catalogs.uv).some((i) => i.id === readyVariantId) ? { ...base, readyVariantId } : null;
 }
 
 /** Number of sets typed in the set block: a whole number 1…9999, else null (the field keeps the old number). */

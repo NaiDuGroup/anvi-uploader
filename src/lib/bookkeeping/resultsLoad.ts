@@ -10,6 +10,7 @@ import { dayKeyOf } from "@/lib/shop/report/period";
 import { getOrCreateCompanyProfile } from "@/lib/invoice/companyProfile";
 import { STATEMENT_EFACTURA_STATUSES } from "@/lib/reconciliation/autoMatch";
 import { excludeNonDeliveryWhere } from "@/lib/reconciliation/fiscalFlags";
+import { writeOffKindOf } from "@/lib/reconciliation/writeOffKind";
 import {
   computeSettlementsReportFull,
   loadCardPurchases,
@@ -198,6 +199,23 @@ const purchaseExVat = (p: PurchaseRow): number =>
 const purchaseCategory = (p: PurchaseRow): ExpenseCategory | null =>
   effectiveExpenseCategory(p.expenseCategory, p._count.lines);
 
+/** Remainders closed through the cash desk (ПКО): cash paid on those invoices (only the remainder). */
+export function cashPkoPayments(
+  sales: ReadonlyArray<{
+    id: string;
+    issueDate: Date | null;
+    writtenOffAmount: Prisma.Decimal | null;
+    writtenOffAt: Date | null;
+    writtenOffKind: string;
+  }>,
+): Array<{ invoiceId: string; amount: number; day: string }> {
+  return sales.flatMap((s) => {
+    const at = s.writtenOffAt ?? s.issueDate;
+    if (!s.writtenOffAmount || !at || writeOffKindOf(s.writtenOffKind) !== "cash_pko") return [];
+    return [{ invoiceId: s.id, amount: num(s.writtenOffAmount), day: dayKeyOf(at) }];
+  });
+}
+
 export async function loadResults(period: ResultsPeriod): Promise<ResultsResponse> {
   const range = bounds(period);
   const [sales, purchases, { report, internals }, cutover] = await Promise.all([
@@ -216,6 +234,9 @@ export async function loadResults(period: ResultsPeriod): Promise<ResultsRespons
         vatAmount: true,
         issueDate: true,
         receiptSettledAt: true,
+        writtenOffAmount: true,
+        writtenOffAt: true,
+        writtenOffKind: true,
       },
     }),
     loadPeriodPurchases(period),
@@ -251,11 +272,16 @@ export async function loadResults(period: ResultsPeriod): Promise<ResultsRespons
       day: dayKeyOf(s.issueDate!),
       receiptDay: s.receiptSettledAt ? dayKeyOf(s.receiptSettledAt) : null,
     })),
-    allocations: allocations.map((a) => ({
-      invoiceId: a.fiscalInvoiceId!,
-      amount: num(a.amount) + num(a.feeWriteOff),
-      day: dayKeyOf(a.bankTransaction.bookingDate),
-    })),
+    allocations: [
+      ...allocations.map((a) => ({
+        invoiceId: a.fiscalInvoiceId!,
+        amount: num(a.amount) + num(a.feeWriteOff),
+        day: dayKeyOf(a.bankTransaction.bookingDate),
+      })),
+      // «Закрыть остаток» through the cash desk (ПКО): the remainder is paid in cash
+      // on that day. A write-off without money is not a payment.
+      ...cashPkoPayments(sales),
+    ],
     purchases: purchases.map((p) => ({
       id: p.id,
       exVat: purchaseExVat(p),
