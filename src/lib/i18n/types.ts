@@ -151,6 +151,15 @@ export interface TranslationDictionary {
     differentSettings: string;
     copiesLabel: string;
     copiesQuickPresetsAria: string;
+    /** «10×15 cm» in the format list. */
+    sizeCm: (size: string) => string;
+    /** Pictures and documents together, the colour not chosen by hand. */
+    colorByKind: string;
+    /** The order before it is sent. */
+    summaryTitle: string;
+    summaryColor: string;
+    summaryBw: string;
+    summaryCopies: (n: number) => string;
     gdprTitle: string;
     gdprBody: string;
     /** The single required checkbox (files checked + data consent), split so the policy link renders inline: before + link + after. */

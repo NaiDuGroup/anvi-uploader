@@ -6,13 +6,22 @@ export interface PhotoCropTexts {
   introWhole: string;
   introMixed: string;
   forAll: string;
+  /** The same switch while only the pictures to check are shown. */
+  forShown: string;
+  /** Some fill the sheet, some are printed whole: how many of each. */
+  mixedNow: (fill: number, whole: number) => string;
   fill: string;
   whole: string;
   cut: (pct: number) => string;
   margins: string;
-  /** Mark on a picture that loses a lot and was not looked at. */
+  /** Mark on a picture that loses a lot (or gets wide margins by itself) and was not looked at. */
   look: string;
   lookHint: (n: number) => string;
+  /** The switch between the marked pictures and all of them. */
+  showLabel: string;
+  showToCheck: (n: number) => string;
+  showAll: (n: number) => string;
+  nothingToCheck: string;
   open: (name: string) => string;
   showChosen: (n: number) => string;
   confirm: string;
