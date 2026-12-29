@@ -778,6 +778,7 @@ const STATEMENT_KIND: Record<string, LedgerEntryKind | null> = {
   historical_invoice: "historical_invoice",
   refund: "refund",
   write_off: "write_off",
+  cash_pko: "cash_pko",
   // Paper FF synthetic debits are an act-only device; balances never include them.
   paper_invoice: null,
 };
@@ -871,7 +872,9 @@ export async function loadSettlementLedger(
       invoiceKey: e.kind === "invoice" ? e.sourceId : null,
       links: e.links?.map((l) => ({ key: l.invoiceId, amount: l.amount })),
       sort: sortOf(e.date) + (Number(e.credit) > 0 ? 1 : 0),
-      ...(e.kind === "write_off" && e.links?.[0] ? { writeOffInvoiceId: e.links[0].invoiceId } : {}),
+      ...((e.kind === "write_off" || e.kind === "cash_pko") && e.links?.[0]
+        ? { writeOffInvoiceId: e.links[0].invoiceId }
+        : {}),
     });
   }
 

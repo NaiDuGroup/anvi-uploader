@@ -73,6 +73,8 @@ interface ActLabels {
   rowRefund: string;
   /** «Списать остаток»: a remainder the studio decided not to collect. */
   rowWriteOff: string;
+  /** «Закрыть остаток» through the cash desk: the remainder paid in cash with a ПКО. */
+  rowCashPko: string;
   /** Negative sales invoice (e-Factura reversal). */
   rowStorno: string;
   paidOnBehalf: string;
@@ -105,6 +107,7 @@ const LABELS: Record<Locale, ActLabels> = {
     rowHistoricalInvoice: "FF veche",
     rowRefund: "Restituire",
     rowWriteOff: "Anulare sold",
+    rowCashPko: "Plată numerar (PKO)",
     rowStorno: "Stornare / corectare",
     paidOnBehalf: "Achitat de",
     paperFiscalNote: "în afara e-Factura",
@@ -134,6 +137,7 @@ const LABELS: Record<Locale, ActLabels> = {
     rowHistoricalInvoice: "Старая ФФ",
     rowRefund: "Возврат",
     rowWriteOff: "Списание остатка",
+    rowCashPko: "Оплата наличными (ПКО)",
     rowStorno: "Сторно / корректировка",
     paidOnBehalf: "Оплатил",
     paperFiscalNote: "вне e-Factura",
@@ -163,6 +167,7 @@ const LABELS: Record<Locale, ActLabels> = {
     rowHistoricalInvoice: "Old FF",
     rowRefund: "Refund",
     rowWriteOff: "Balance write-off",
+    rowCashPko: "Cash payment (PKO)",
     rowStorno: "Reversal / correction",
     paidOnBehalf: "Paid by",
     paperFiscalNote: "outside e-Factura",
@@ -365,6 +370,8 @@ export async function renderActPdfBuffer(
                   <Text style={styles.docPrimary}>
                     {e.kind === "write_off"
                       ? `${L.rowWriteOff}: ${e.description ?? e.document}`
+                      : e.kind === "cash_pko"
+                      ? `${L.rowCashPko}: ${e.description ?? e.document}`
                       : e.kind === "payment" && e.bankFee
                       ? `${L.rowBankFee}: ${e.document}`
                       : e.kind === "payment"
@@ -388,7 +395,7 @@ export async function renderActPdfBuffer(
                       {e.payerIdno ? ` · ${e.payerIdno}` : ""}
                     </Text>
                   ) : null}
-                  {e.kind === "write_off" ? (
+                  {e.kind === "write_off" || e.kind === "cash_pko" ? (
                     <Text style={styles.docPurpose}>{e.document}</Text>
                   ) : e.description ? (
                     <Text style={styles.docPurpose}>{e.description}</Text>

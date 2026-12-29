@@ -14,8 +14,8 @@ const ZERO = new Prisma.Decimal(0);
 /**
  * Open (unpaid, not receipt-settled) fiscal invoices for a buyer — used by the
  * debtors "Close cash/card" modal — with what is still open on each (money and
- * a written-off remainder deducted) and the «Списать остаток» limit, plus the
- * buyer's written-off invoices (for «Отменить»).
+ * a written-off remainder deducted) and the «Закрыть остаток» limit, plus the
+ * buyer's closed remainders (for «Отменить»).
  */
 export async function GET(
   _request: NextRequest,
@@ -73,6 +73,7 @@ export async function GET(
           writtenOffAmount: true,
           writtenOffAt: true,
           writtenOffReason: true,
+          writtenOffKind: true,
         },
       }),
     ]);
@@ -106,6 +107,7 @@ export async function GET(
         amount: w.writtenOffAmount!.toFixed(2),
         at: w.writtenOffAt?.toISOString() ?? null,
         reason: w.writtenOffReason,
+        kind: w.writtenOffKind,
       })),
     });
   } catch (error) {

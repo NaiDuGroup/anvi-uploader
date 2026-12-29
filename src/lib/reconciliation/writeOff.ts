@@ -1,17 +1,33 @@
 /**
- * «Списать остаток»: close the small unpaid remainder of one sales fiscal
- * invoice that the studio decided not to collect (e.g. NILITAX paid 600 of a
- * 660 invoice). One write-off per invoice, stored on the invoice itself.
+ * «Закрыть остаток»: close the small unpaid remainder of one sales fiscal
+ * invoice (e.g. NILITAX paid 600 of a 660 invoice). One closing per invoice,
+ * stored on the invoice itself (`writtenOff*` columns).
  *
- * The written-off amount covers the invoice in every balance (paid state,
- * auto-match remaining, debts, reminders, the act), but it is never money:
- * bank / cash / income figures do not include it.
+ * Two kinds:
+ *  - `cash_pko` (default, the accountant's way): the remainder is taken in
+ *    through the cash desk with a cash receipt order (ПКО). It is cash received
+ *    on that day: the act, «получено» and «Итоги» count it as money — only the
+ *    remainder, never the invoice total (the B/f `receiptSettledAt` path is not
+ *    used for it).
+ *  - `write_off`: written off without money; never in received / income.
+ *
+ * Either kind covers the invoice in every balance (paid state, auto-match
+ * remaining, debts, reminders, the act).
  */
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { writeAudit, type AuditActor } from "@/lib/settlements/audit";
 import { STATEMENT_EFACTURA_STATUSES } from "./autoMatch";
 import { reopenUncoveredFiscalInvoices } from "./paidStatus";
+import { DEFAULT_WRITE_OFF_KIND, writeOffKindOf, type WriteOffKind } from "./writeOffKind";
+
+export {
+  DEFAULT_WRITE_OFF_KIND,
+  isWriteOffKind,
+  WRITE_OFF_KINDS,
+  writeOffKindOf,
+  type WriteOffKind,
+} from "./writeOffKind";
 
 type Db = typeof prisma | Prisma.TransactionClient;
 
@@ -23,6 +39,7 @@ export const WRITE_OFF_MAX_LEI = new Prisma.Decimal(500);
 export const WRITE_OFF_MAX_SHARE = new Prisma.Decimal("0.5");
 /** Longest reason kept. */
 export const WRITE_OFF_REASON_MAX = 300;
+
 
 /** Largest remainder that may be written off on an invoice of `total`. */
 export function writeOffLimit(total: Prisma.Decimal): Prisma.Decimal {
@@ -95,6 +112,7 @@ const SELECT = {
   writtenOffAmount: true,
   writtenOffAt: true,
   writtenOffReason: true,
+  writtenOffKind: true,
 } as const;
 
 export type WriteOffResult =
@@ -105,6 +123,7 @@ export type WriteOffResult =
       amount: string;
       writtenOffAt: string | null;
       reason: string | null;
+      kind: WriteOffKind;
       /** Undo only: the invoice is open again (paidAt cleared). */
       reopened?: boolean;
     }
@@ -116,8 +135,17 @@ export type WriteOffResult =
  */
 export async function writeOffRemainder(
   db: Db,
-  params: { fiscalInvoiceId: string; reason: string; userId: string | null; actor: AuditActor | null; now?: Date },
+  params: {
+    fiscalInvoiceId: string;
+    reason: string;
+    /** Default `cash_pko`. */
+    kind?: WriteOffKind;
+    userId: string | null;
+    actor: AuditActor | null;
+    now?: Date;
+  },
 ): Promise<WriteOffResult> {
+  const kind = params.kind ?? DEFAULT_WRITE_OFF_KIND;
   const reason = params.reason.trim().slice(0, WRITE_OFF_REASON_MAX);
   if (!reason) return { ok: false, error: "reason_required" };
   const inv = await db.fiscalInvoice.findUnique({ where: { id: params.fiscalInvoiceId }, select: SELECT });
@@ -140,6 +168,7 @@ export async function writeOffRemainder(
       writtenOffAmount: plan.amount,
       writtenOffAt: now,
       writtenOffReason: reason,
+      writtenOffKind: kind,
       writtenOffById: params.userId,
       // Closed now: auto-match / debts stop treating it as open.
       ...(inv.paidAt ? {} : { paidAt: now }),
@@ -157,13 +186,22 @@ export async function writeOffRemainder(
       details: {
         document,
         reason,
+        kind,
         total: inv.totalAmount?.toFixed(2) ?? null,
         buyer: inv.buyerName,
       },
     },
     db,
   );
-  return { ok: true, invoiceId: inv.id, document, amount: plan.amount.toFixed(2), writtenOffAt: now.toISOString(), reason };
+  return {
+    ok: true,
+    invoiceId: inv.id,
+    document,
+    amount: plan.amount.toFixed(2),
+    writtenOffAt: now.toISOString(),
+    reason,
+    kind,
+  };
 }
 
 /**
@@ -180,10 +218,17 @@ export async function undoWriteOff(
 
   await db.fiscalInvoice.update({
     where: { id: inv.id },
-    data: { writtenOffAmount: null, writtenOffAt: null, writtenOffReason: null, writtenOffById: null },
+    data: {
+      writtenOffAmount: null,
+      writtenOffAt: null,
+      writtenOffReason: null,
+      writtenOffKind: DEFAULT_WRITE_OFF_KIND,
+      writtenOffById: null,
+    },
   });
   const reopened = await reopenUncoveredFiscalInvoices(db, [inv.id]);
   const document = `${inv.seria}${inv.number}`;
+  const kind = writeOffKindOf(inv.writtenOffKind);
   await writeAudit(
     params.actor,
     {
@@ -192,7 +237,7 @@ export async function undoWriteOff(
       entityId: inv.id,
       counterpartyIdno: inv.buyerIdno,
       amount: inv.writtenOffAmount,
-      details: { document, reason: inv.writtenOffReason, buyer: inv.buyerName },
+      details: { document, reason: inv.writtenOffReason, kind, buyer: inv.buyerName },
     },
     db,
   );
@@ -203,6 +248,7 @@ export async function undoWriteOff(
     amount: inv.writtenOffAmount.toFixed(2),
     writtenOffAt: inv.writtenOffAt?.toISOString() ?? null,
     reason: inv.writtenOffReason,
+    kind,
     reopened: reopened.length > 0,
   };
 }

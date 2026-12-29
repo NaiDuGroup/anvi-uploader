@@ -6,12 +6,14 @@ import { Undo2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import { formatMoney } from "@/lib/reconciliation/labels";
+import { DEFAULT_WRITE_OFF_KIND, writeOffKindOf, type WriteOffKind } from "@/lib/reconciliation/writeOffKind";
 import { AdminConfirmDialog } from "./AdminConfirmDialog";
 
 /**
- * «Списать остаток»: the confirm with a required reason, the undo confirm and
- * the calm grey note on a written-off invoice. Super admin only (the API
- * refuses everyone else).
+ * «Закрыть остаток»: the confirm with a required reason (through the cash desk
+ * with a ПКО by default, «Списать без денег» as a small toggle), the undo
+ * confirm and the calm grey note on a closed invoice. Super admin only (the
+ * API refuses everyone else).
  */
 
 const api = (id: string) => `/api/admin/reconciliation/fiscal-invoices/${encodeURIComponent(id)}/write-off`;
@@ -34,7 +36,7 @@ export interface WriteOffTarget {
   open: string;
 }
 
-/** Confirm «Списать остаток» with the amount and a required reason. */
+/** Confirm «Закрыть остаток» with the amount, the kind and a required reason. */
 export function WriteOffDialog({
   target,
   onClose,
@@ -48,14 +50,19 @@ export function WriteOffDialog({
   const locale = useLanguageStore((s) => s.locale);
   const W = t.debtWriteOff;
   const [reason, setReason] = useState("");
+  const [kind, setKind] = useState<WriteOffKind>(DEFAULT_WRITE_OFF_KIND);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const amount = target ? formatMoney(target.open, "MDL", locale) : "";
 
+  const reset = () => {
+    setReason("");
+    setKind(DEFAULT_WRITE_OFF_KIND);
+    setError(null);
+  };
   const close = () => {
     if (busy) return;
-    setReason("");
-    setError(null);
+    reset();
     onClose();
   };
 
@@ -71,15 +78,15 @@ export function WriteOffDialog({
       const res = await fetch(api(target.id), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ reason: reason.trim() }),
+        body: JSON.stringify({ reason: reason.trim(), kind }),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok || !data?.ok) {
         setError(errorText(data?.error, W.failed, W.errors));
         return;
       }
-      toast.success(W.done(formatMoney(data.amount, "MDL", locale)));
-      setReason("");
+      toast.success(W.done(formatMoney(data.amount, "MDL", locale), writeOffKindOf(data.kind)));
+      reset();
       await onDone();
     } catch {
       setError(W.failed);
@@ -92,8 +99,8 @@ export function WriteOffDialog({
     <AdminConfirmDialog
       open={!!target}
       title={W.title}
-      description={target ? W.description(target.fullNumber, amount) : ""}
-      confirmLabel={W.confirm}
+      description={target ? W.description(target.fullNumber, amount, kind) : ""}
+      confirmLabel={W.confirm(kind)}
       cancelLabel={W.cancel}
       confirmVariant="default"
       tone="neutral"
@@ -111,12 +118,21 @@ export function WriteOffDialog({
             setReason(e.target.value);
             if (error) setError(null);
           }}
-          placeholder={W.reasonPlaceholder}
+          placeholder={W.reasonPlaceholder(kind)}
           maxLength={300}
           className="mt-1"
           disabled={busy}
         />
       </label>
+      <button
+        type="button"
+        aria-pressed={kind === "write_off"}
+        className="mt-2 text-xs text-gray-500 underline decoration-dotted underline-offset-2 hover:text-gray-800"
+        onClick={() => setKind(kind === "cash_pko" ? "write_off" : "cash_pko")}
+        disabled={busy}
+      >
+        {kind === "cash_pko" ? W.noMoneyToggle : W.cashToggle}
+      </button>
     </AdminConfirmDialog>
   );
 }
@@ -127,6 +143,8 @@ export interface WrittenOffInfo {
   amount: string;
   reason: string | null;
   at: string | null;
+  /** cash_pko (default) / write_off. */
+  kind?: string | null;
 }
 
 /** «Списано 60,00 MDL · причина · 29.12.2026» + «Отменить» (when allowed). */
@@ -171,7 +189,7 @@ export function WriteOffNote({
 
   return (
     <span className={className ?? "text-xs text-gray-500"}>
-      {W.note(amount, info.reason?.trim() || null, shortDate(info.at))}
+      {W.note(amount, info.reason?.trim() || null, shortDate(info.at), writeOffKindOf(info.kind))}
       {canUndo ? (
         <>
           {" · "}

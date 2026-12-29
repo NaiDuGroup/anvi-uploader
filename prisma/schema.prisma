@@ -1897,12 +1897,14 @@ model FiscalInvoice {
   /// e-Factura `<Redirections>` / creation reason, e.g. "Non-livrare".
   /// Non-delivery invoices are excluded from receivables reconciliation.
   redirections     String?   @map("redirections")
-  /// «Списать остаток»: a small unpaid remainder the studio decided not to
-  /// collect (one write-off per invoice). Covers the invoice like money does in
-  /// every balance, but is never money received (not in bank / income totals).
+  /// «Закрыть остаток»: a small unpaid remainder closed by the studio (one per
+  /// invoice). Covers the invoice in every balance. `writtenOffKind`:
+  /// "cash_pko" — taken through the cash desk (ПКО), counts as cash received;
+  /// "write_off" — written off without money (never in received / income).
   writtenOffAmount Decimal?  @map("written_off_amount") @db.Decimal(14, 2)
   writtenOffAt     DateTime? @map("written_off_at")
   writtenOffReason String?   @map("written_off_reason")
+  writtenOffKind   String    @default("cash_pko") @map("written_off_kind")
   writtenOffById   String?   @map("written_off_by_id")
   lastSyncedAt     DateTime  @default(now()) @map("last_synced_at")
   createdAt        DateTime  @default(now()) @map("created_at")

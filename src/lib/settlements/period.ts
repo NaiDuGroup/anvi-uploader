@@ -20,7 +20,8 @@ const cents = (n: number): number => Math.round(n * 100);
 const mdl = (c: number): number => c / 100;
 
 const SALES_INVOICE_KINDS: ReadonlySet<LedgerEntryKind> = new Set(["sale_invoice", "historical_invoice"]);
-const RECEIVED_KINDS: ReadonlySet<LedgerEntryKind> = new Set(["payment_in", "receipt"]);
+// A remainder closed through the cash desk (ПКО) is cash received; a write-off without money is not.
+const RECEIVED_KINDS: ReadonlySet<LedgerEntryKind> = new Set(["payment_in", "receipt", "cash_pko"]);
 const PAID_KINDS: ReadonlySet<LedgerEntryKind> = new Set(["payment_out", "card_payment_out", "receipt_out", "cash_out"]);
 
 /** Validates `from` / `to` query values; swaps them when given in reverse. */

@@ -36,7 +36,7 @@ type OpenInvoiceRow = {
   paid?: string;
   /** Still open (money and a written-off remainder deducted). */
   open?: string | null;
-  /** Largest remainder «Списать остаток» accepts. */
+  /** Largest remainder «Закрыть остаток» accepts. */
   writeOffLimit?: string | null;
   writtenOffAmount?: string | null;
 };
@@ -54,7 +54,7 @@ export default function PosSettleModal({
   row: PosSettleTarget;
   onClose: () => void;
   onSettled: () => void | Promise<void>;
-  /** A remainder was written off / the write-off taken back (the dialog stays open). */
+  /** A remainder was closed / the closing taken back (the dialog stays open). */
   onChanged?: () => void | Promise<void>;
 }) {
   useBodyScrollLock();
@@ -109,7 +109,7 @@ export default function PosSettleModal({
     await onChanged?.();
   }
 
-  /** «оплачено 600 · осталось 60» + «Списать остаток» under a partly paid invoice. */
+  /** «оплачено 600 · осталось 60» + «Закрыть остаток» under a partly paid invoice. */
   function remainderLine(inv: OpenInvoiceRow) {
     const paid = Number(inv.paid ?? 0);
     const open = inv.open == null ? null : Number(inv.open);

@@ -21,6 +21,7 @@ import {
   suggestHistoricalDocument,
 } from "./match";
 import { DEFAULT_OPERATIONAL_IDNOS } from "./operational";
+import { writeOffKindOf } from "./writeOffKind";
 // Payment term: one source for «просрочено» (accounting settings, default 14 days).
 import { DEFAULT_PAYMENT_TERM_DAYS } from "@/lib/settlements/paymentTerm";
 import { loadPaymentTermDays } from "@/lib/settlements/paymentTermLoad";
@@ -543,8 +544,10 @@ export type StatementEntryKind =
   | "paper_invoice"
   | "historical_invoice"
   | "refund"
-  /** «Списать остаток»: the remainder of an invoice the studio decided not to collect. */
-  | "write_off";
+  /** «Закрыть остаток» without money: the remainder the studio decided not to collect. */
+  | "write_off"
+  /** «Закрыть остаток» through the cash desk (ПКО): the remainder paid in cash — money received. */
+  | "cash_pko";
 
 export interface StatementEntry {
   kind: StatementEntryKind;
@@ -646,6 +649,7 @@ export async function computeClientStatement(
         writtenOffAmount: true,
         writtenOffAt: true,
         writtenOffReason: true,
+        writtenOffKind: true,
       },
     }),
     prisma.bankTransaction.findMany({
@@ -780,21 +784,23 @@ export async function computeClientStatement(
       });
     }
 
-    // «Списать остаток»: its own credit line on the write-off day. Not money:
-    // the reason goes in the description, the invoice is the document.
+    // «Закрыть остаток»: its own credit line on the closing day — cash through
+    // the cash desk (ПКО, money received) or a write-off without money. The
+    // reason goes in the description, the invoice is the document.
     if (inv.writtenOffAmount && inv.writtenOffAmount.greaterThan(ZERO)) {
       const at = inv.writtenOffAt ?? inv.issueDate;
+      const cash = writeOffKindOf(inv.writtenOffKind) === "cash_pko";
       movements.push({
         sort: sortKey(at) + 2,
         entry: {
-          kind: "write_off",
+          kind: cash ? "cash_pko" : "write_off",
           date: at?.toISOString() ?? null,
           document: `${inv.seria}${inv.number}`,
           description: inv.writtenOffReason?.trim() || null,
           debit: "0.00",
           credit: inv.writtenOffAmount.toFixed(2),
           paid: true,
-          sourceId: `writeoff:${inv.id}`,
+          sourceId: `${cash ? "pko" : "writeoff"}:${inv.id}`,
           links: [{ invoiceId: inv.id, amount: Number(inv.writtenOffAmount) }],
         },
       });

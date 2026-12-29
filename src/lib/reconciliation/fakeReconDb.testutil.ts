@@ -38,6 +38,7 @@ export interface FakeInvoice {
   writtenOffAmount?: string | number | null;
   writtenOffAt?: Date | null;
   writtenOffReason?: string | null;
+  writtenOffKind?: string;
 }
 
 export interface FakeAllocation {
@@ -100,6 +101,7 @@ export function createFakeReconDb(seed: {
     writtenOffAt: null,
     writtenOffReason: null,
     writtenOffById: null,
+    writtenOffKind: "cash_pko",
     createdAt: created(i),
     ...f,
     totalAmount: f.totalAmount == null ? null : D(f.totalAmount),

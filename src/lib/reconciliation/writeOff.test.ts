@@ -1,6 +1,8 @@
 /**
- * «Списать остаток» on an in-memory DB. Real case (2026-12): NILITAX,
- * EAY000177939 of 04.06.2025 for 660 lei, paid 600; the 60 left is not chased.
+ * «Закрыть остаток» on an in-memory DB. Real case (2026-12): NILITAX,
+ * EAY000177939 of 04.06.2025 for 660 lei, paid 600; the 60 left is closed
+ * through the cash desk with a ПКО (the accountant's way, default) or written
+ * off without money.
  */
 import { describe, it, expect, vi } from "vitest";
 import { Prisma } from "@prisma/client";
@@ -20,7 +22,16 @@ import { allocateRemainderFifo, applyAllocation } from "./autoMatch";
 import { reopenUncoveredFiscalInvoices } from "./paidStatus";
 import { loadCreditAttribution } from "./credits";
 import { computeClientStatement, computeDebtorReport, computeSalesBalances } from "./report";
-import { planWriteOff, undoWriteOff, writeOffLimit, writeOffRemainder, WRITE_OFF_MAX_LEI } from "./writeOff";
+import {
+  planWriteOff,
+  undoWriteOff,
+  writeOffLimit,
+  writeOffRemainder,
+  WRITE_OFF_MAX_LEI,
+  type WriteOffKind,
+} from "./writeOff";
+import { cashPkoPayments } from "@/lib/bookkeeping/resultsLoad";
+import { topClients } from "@/lib/bookkeeping/results";
 import { salesCutover } from "@/lib/settlements/cutover";
 import { ledgerTotals } from "@/lib/settlements/period";
 import type { LedgerEntry } from "@/lib/settlements/types";
@@ -71,15 +82,16 @@ function nilitax(extra: { invoices?: FakeInvoice[]; transactions?: FakeTx[]; all
 
 const invoice = (fake: Fake, id = "fi-660") => fake.invoices.find((f) => f.id === id)!;
 
-async function writeOff60(fake: Fake) {
+async function writeOff60(fake: Fake, kind?: WriteOffKind) {
   const res = await writeOffRemainder(db(), {
     fiscalInvoiceId: "fi-660",
     reason: "мелкий остаток, не взыскиваем",
+    ...(kind ? { kind } : {}),
     userId: ACTOR.id,
     actor: ACTOR,
     now: day("2026-12-29"),
   });
-  expect(res).toMatchObject({ ok: true, amount: "60.00", document: "EAY000177939" });
+  expect(res).toMatchObject({ ok: true, amount: "60.00", document: "EAY000177939", kind: kind ?? "cash_pko" });
   return fake;
 }
 
@@ -108,11 +120,13 @@ describe("limit", () => {
 });
 
 describe("writeOffRemainder", () => {
-  it("closes the invoice, stores who/why and writes the journal", async () => {
+  it("closes the invoice through the cash desk by default, stores who/why/how and writes the journal", async () => {
     const fake = await writeOff60(nilitax());
     const fi = invoice(fake);
     expect((fi.writtenOffAmount as Prisma.Decimal).toFixed(2)).toBe("60.00");
+    expect(fi.writtenOffKind).toBe("cash_pko");
     expect(fi.paidAt).toEqual(day("2026-12-29"));
+    expect(fi.receiptSettledAt).toBeNull();
     expect(fi.writtenOffReason).toBe("мелкий остаток, не взыскиваем");
     expect(fi.writtenOffById).toBe("u-owner");
     expect(fake.audit).toHaveLength(1);
@@ -121,7 +135,14 @@ describe("writeOffRemainder", () => {
       entityId: "fi-660",
       counterpartyIdno: NILITAX,
       userName: "Owner",
+      details: expect.objectContaining({ kind: "cash_pko" }),
     });
+  });
+
+  it("stores the write-off kind when asked", async () => {
+    const fake = await writeOff60(nilitax(), "write_off");
+    expect(invoice(fake).writtenOffKind).toBe("write_off");
+    expect(fake.audit[0]).toMatchObject({ details: expect.objectContaining({ kind: "write_off" }) });
   });
 
   it("removes the invoice from the debts", async () => {
@@ -187,20 +208,24 @@ describe("writeOffRemainder", () => {
 });
 
 describe("reconciliation act", () => {
-  it("shows the write-off as its own credit line and comes out at 0", async () => {
-    await writeOff60(nilitax());
+  it.each([
+    ["cash_pko", "cash_pko"],
+    ["write_off", "write_off"],
+  ] as const)("shows a %s closing as its own credit line and comes out at 0", async (kind, entryKind) => {
+    await writeOff60(nilitax(), kind);
     const act = await computeClientStatement(NILITAX);
     expect(act).not.toBeNull();
     const kinds = act!.entries.map((e) => [e.kind, e.debit, e.credit, e.balance]);
     expect(kinds).toEqual([
       ["invoice", "660.00", "0.00", "660.00"],
       ["payment", "0.00", "600.00", "60.00"],
-      ["write_off", "0.00", "60.00", "0.00"],
+      [entryKind, "0.00", "60.00", "0.00"],
     ]);
     const line = act!.entries[2];
     expect(line.document).toBe("EAY000177939");
     expect(line.description).toBe("мелкий остаток, не взыскиваем");
     expect(line.date).toBe(day("2026-12-29").toISOString());
+    expect(act!.totalPaid).toBe("660.00");
     expect(act!.totalOutstanding).toBe("0.00");
   });
 });
@@ -271,6 +296,44 @@ describe("undo", () => {
   });
 });
 
+describe("cash received", () => {
+  const sale = { id: "fi-660", buyerIdno: NILITAX, buyerName: "NILITAX", total: 660, vat: 110, day: "2025-06-04", receiptDay: null };
+  const bank = { invoiceId: "fi-660", amount: 600, day: "2025-06-20" };
+  const row = (kind: string) => ({
+    id: "fi-660",
+    issueDate: day("2025-06-04"),
+    writtenOffAmount: D("60"),
+    writtenOffAt: day("2026-12-29"),
+    writtenOffKind: kind,
+  });
+
+  it("a ПКО closing is cash paid once — only the remainder, on its day", () => {
+    const pko = cashPkoPayments([row("cash_pko")]);
+    expect(pko).toEqual([{ invoiceId: "fi-660", amount: 60, day: "2026-12-29" }]);
+    const res = topClients([sale], [bank, ...pko], new Map(), 14);
+    expect(res.rows[0].paid).toBe(660);
+  });
+
+  it("a write-off without money is not paid", () => {
+    expect(cashPkoPayments([row("write_off")])).toEqual([]);
+    const res = topClients([sale], [bank, ...cashPkoPayments([row("write_off")])], new Map(), 14);
+    expect(res.rows[0].paid).toBe(600);
+  });
+
+  it("the card's «получено» counts the ПКО line, not the write-off", () => {
+    const base: LedgerEntry[] = [
+      { kind: "sale_invoice", date: "2025-06-04", document: "EAY000177939", description: null, amount: 660, balance: 660 },
+      { kind: "payment_in", date: "2025-06-20", document: "1", description: null, amount: -600, balance: 60 },
+    ];
+    const pko = ledgerTotals([
+      ...base,
+      { kind: "cash_pko", date: "2026-12-29", document: "EAY000177939", description: "r", amount: -60, balance: 0 },
+    ]);
+    expect(pko.received).toBe(660);
+    expect(pko.debit - pko.credit).toBe(0);
+  });
+});
+
 describe("not money", () => {
   it("settles the debt in «Взаиморасчёты» but is never counted as received", () => {
     const sides = salesCutover({
@@ -308,7 +371,7 @@ describe("not money", () => {
   });
 
   it("is a write_off line in the act, not a payment", async () => {
-    await writeOff60(nilitax());
+    await writeOff60(nilitax(), "write_off");
     const act = await computeClientStatement(NILITAX);
     const payments = act!.entries.filter((e) => e.kind === "payment");
     expect(payments.reduce((t, e) => t + Number(e.credit), 0)).toBe(600);

@@ -532,9 +532,10 @@ function LedgerTable({
   // The server's period: already normalized (reversed dates swapped).
   const openingDate = data.period.from ? ymd(data.period.from) : opening.day ? ymd(opening.day) : "";
   const closingDate = data.period.to ? ymd(data.period.to) : "";
-  /** «Списать остаток» line: the calm note «Списано N · причина · дата» (+ «Отменить»). */
+  /** «Закрыть остаток» line: the calm note «Закрыто через кассу (ПКО) N · причина · дата» (+ «Отменить»). */
+  const isClosing = (e: SettlementLedgerResponse["entries"][number]) => e.kind === "write_off" || e.kind === "cash_pko";
   const writeOffNote = (e: SettlementLedgerResponse["entries"][number]) =>
-    e.kind === "write_off" && e.writeOffInvoiceId ? (
+    isClosing(e) && e.writeOffInvoiceId ? (
       <WriteOffNote
         info={{
           id: e.writeOffInvoiceId,
@@ -542,6 +543,7 @@ function LedgerTable({
           amount: Math.abs(e.amount).toFixed(2),
           reason: e.description,
           at: e.date,
+          kind: e.kind,
         }}
         canUndo={canUndoWriteOff}
         onChanged={onChanged}
@@ -599,7 +601,7 @@ function LedgerTable({
                   </span>
                   <span className="shrink-0 tabular-nums text-gray-500">{money(e.balance)}</span>
                 </div>
-                {e.kind === "write_off" ? (
+                {isClosing(e) ? (
                   <div className="break-words">{writeOffNote(e)}</div>
                 ) : note ? (
                   <div className="break-words text-gray-400">{note}</div>
@@ -674,7 +676,7 @@ function LedgerTable({
                     </td>
                     <td className="max-w-[24rem] truncate px-3 py-1.5 text-xs text-gray-500" title={note ?? undefined}>
                       <InvoiceSignChip mark={e.signMark} labels={signLabels} className="mr-1" />
-                      {e.kind === "write_off" ? writeOffNote(e) : note}
+                      {isClosing(e) ? writeOffNote(e) : note}
                     </td>
                     <td className="whitespace-nowrap px-3 py-1.5 text-right">{plain(e, "invoice")}</td>
                     <td className="whitespace-nowrap px-3 py-1.5 text-right">{plain(e, "payment")}</td>

@@ -11,11 +11,14 @@ import {
   WRITE_OFF_REASON_MAX,
   type WriteOffResult,
 } from "@/lib/reconciliation/writeOff";
+import { WRITE_OFF_KINDS } from "@/lib/reconciliation/writeOffKind";
 
 export const runtime = "nodejs";
 
 const bodySchema = z.object({
   reason: z.string().trim().min(1).max(WRITE_OFF_REASON_MAX),
+  /** cash_pko (default): through the cash desk with a ПКО; write_off: without money. */
+  kind: z.enum(WRITE_OFF_KINDS).optional(),
 });
 
 /** `[id]`: the fiscal invoice id, or its full number (e.g. EAY000177939). */
@@ -47,22 +50,27 @@ async function guard() {
 }
 
 /**
- * «Списать остаток»: writes off the current open remainder of one sales
- * invoice (super admin only). Body: `{ "reason": "…" }`. Refused when nothing
- * is open or the remainder is over the limit (see WRITE_OFF_MAX_*).
+ * «Закрыть остаток»: closes the current open remainder of one sales invoice
+ * (super admin only). Body: `{ "reason": "…", "kind"?: "cash_pko" | "write_off" }`
+ * (default cash_pko — cash received through the cash desk, ПКО). Refused when
+ * nothing is open or the remainder is over the limit (see WRITE_OFF_MAX_*).
  */
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const g = await guard();
   if (g.error) return g.error;
   try {
     const parsed = bodySchema.safeParse(await request.json().catch(() => null));
-    if (!parsed.success) return NextResponse.json({ ok: false, error: "reason_required" }, { status: 400 });
+    if (!parsed.success) {
+      const kindBad = parsed.error.issues.some((i) => i.path[0] === "kind");
+      return NextResponse.json({ ok: false, error: kindBad ? "invalid_kind" : "reason_required" }, { status: 400 });
+    }
     const id = await resolveInvoiceId((await params).id);
     if (!id) return NextResponse.json({ ok: false, error: "not_found" }, { status: 404 });
     const result = await prisma.$transaction((tx) =>
       writeOffRemainder(tx, {
         fiscalInvoiceId: id,
         reason: parsed.data.reason,
+        kind: parsed.data.kind,
         userId: g.user.id,
         actor: actorOf(g.user),
       }),
