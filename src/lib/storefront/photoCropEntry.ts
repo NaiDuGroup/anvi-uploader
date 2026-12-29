@@ -1,14 +1,14 @@
-import { choiceKey, decisionFor, type PhotoDecision } from "@/lib/photoCrop/decision";
+import { choiceKey, decisionFor, exactKey, type PhotoDecision } from "@/lib/photoCrop/decision";
 import { photoNeedsChoice, printedDpi, type PaperCm, type PhotoPx } from "@/lib/photoCrop/geometry";
 import { paperOfType } from "@/lib/photoCrop/paper";
 import type { ShopStringKey } from "./i18n";
 import { shopPhotoSize } from "./printPrices";
 import type { ShopFileRef } from "./types";
 
-/** Which file of a photo goes into the order (`PrintView`): the picked one, or the ready one the customer framed. Pure. */
+/** Which file of a photo goes into the order (`PrintView`): the picked one, or the ready one made for the paper. Pure. */
 
 export interface ReadyRef {
-  /** `choiceKey` it was made for: another size or frame needs another file. */
+  /** `choiceKey` / `exactKey` it was made for: another size or frame needs another file. */
   key: string;
   ref: ShopFileRef;
   px: PhotoPx;
@@ -31,6 +31,8 @@ export interface CropEntry {
   storedSize?: string;
   /** The picked file of a cart line could not be read back from the storage. */
   missing?: boolean;
+  /** No file of the paper's size could be made for this paper type, though the picture matches it: it goes as picked. */
+  exactFailed?: string;
 }
 
 /** The sheet of a photo size; null for the polaroid card (its own layout, no choice). */
@@ -45,7 +47,7 @@ export function cropPaper(sizeId: string): PaperCm | null {
 }
 
 export function entryDecision(e: CropEntry): PhotoDecision {
-  return decisionFor(e.crop, cropPaperType(e.photo.size) ?? "");
+  return decisionFor(e.crop, cropPaperType(e.photo.size) ?? "", e.px);
 }
 
 /**
@@ -54,26 +56,51 @@ export function entryDecision(e: CropEntry): PhotoDecision {
  * - `ask`: the customer has to confirm what is printed;
  * - `prepare`: confirmed, the ready file is still to be made;
  * - `ready`: the ready file goes into the order;
+ * - `exact`: the picture matches its paper, nothing is asked; a file of the paper's size is still to be made;
+ * - `exact_ready`: that file goes into the order, the picked one is kept in the storage for another size;
  * - `pick_again`: a cart line needs another file for its new size, and the picture itself is gone.
  */
-export type CropState = "plain" | "reading" | "ask" | "prepare" | "ready" | "pick_again";
+export type CropState = "plain" | "reading" | "ask" | "prepare" | "ready" | "exact" | "exact_ready" | "pick_again";
 
 export function cropState(e: CropEntry): CropState {
   const paper = cropPaper(e.photo.size);
   if (!e.file) {
     if (!e.storedSize || e.storedSize === e.photo.size) return "plain";
-    if (e.ref?.printReady) return "pick_again";
-    if (!paper || (e.px ? !photoNeedsChoice(e.px, paper) : /\.(hei[cf]|tiff?)$/i.test(e.name))) return "plain";
-    return e.ref?.fileKey.startsWith("uploads/") && !e.missing ? "reading" : "pick_again";
+    const untouched: boolean = !e.ref?.printReady;
+    if (untouched && (!paper || (!e.px && /\.(hei[cf]|tiff?)$/i.test(e.name)))) return "plain";
+    if (originalRef(e)?.fileKey.startsWith("uploads/") && !e.missing) return "reading";
+    return untouched && e.px && !photoNeedsChoice(e.px, paper) ? "plain" : "pick_again";
   }
   if (!e.px) return e.pxFailed ? "plain" : "reading";
-  if (!photoNeedsChoice(e.px, paper)) return "plain";
+  if (!paper) return "plain";
+  if (!photoNeedsChoice(e.px, paper)) {
+    const type = cropPaperType(e.photo.size)!;
+    return e.exactFailed === type ? "plain" : e.ready?.key === exactKey(type) ? "exact_ready" : "exact";
+  }
   const d = entryDecision(e);
   if (!d.confirmed) return "ask";
   return e.ready?.key === choiceKey(d.paperType, d.choice) ? "ready" : "prepare";
 }
 
-/** A cart line's picture went out untouched and now needs a choice: the stored file is the original. */
+/** The ready file the photo needs now: one made for a size or a frame chosen before may still be on its way. */
+export function wantsReady(e: CropEntry, key: string): boolean {
+  const type = cropPaperType(e.photo.size);
+  if (!type || !e.px) return false;
+  const d = entryDecision(e);
+  return key === (photoNeedsChoice(e.px, paperOfType(type)) ? choiceKey(d.paperType, d.choice) : exactKey(type));
+}
+
+/** The picked file itself is uploaded: it is ordered, or kept for another size later. */
+export function uploadsOwn(e: CropEntry): boolean {
+  return ["plain", "exact", "exact_ready"].includes(cropState(e));
+}
+
+/** Where the picked picture is stored; undefined when only a file made for one size is. */
+export function originalRef(e: Pick<CropEntry, "ref">): ShopFileRef | undefined {
+  return e.ref?.printReady ? e.ref.original : e.ref;
+}
+
+/** A cart line needs a file for another size, and its picture is in the storage. */
 export function needsOriginal(e: CropEntry): boolean {
   return !e.file && cropState(e) === "reading";
 }

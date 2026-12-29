@@ -124,8 +124,8 @@ export interface ReadySize {
   height: number;
 }
 
-/** Pixels and dpi of the ready file: the sheet's exact size, no more pixels than the picture has. */
-export function readySize(px: PhotoPx, paper: PaperCm, choice: CropChoice): ReadySize {
+/** Pixels and dpi of the ready file: the sheet's exact size, no more pixels than the picture has (from `minDpi` on). */
+export function readySize(px: PhotoPx, paper: PaperCm, choice: CropChoice, minDpi: number = READY_MIN_DPI): ReadySize {
   const p = turnPaper(px, paper);
   const at = (dpi: number): ReadySize => ({
     dpi,
@@ -133,11 +133,16 @@ export function readySize(px: PhotoPx, paper: PaperCm, choice: CropChoice): Read
     height: Math.max(1, Math.round((p.heightCm / CM_PER_INCH) * dpi)),
   });
   // The epsilon keeps an exact 300 from becoming 299 in floating point.
-  let out: ReadySize = at(clamp(Math.floor(printedDpi(px, paper, choice) + 1e-6), READY_MIN_DPI, READY_MAX_DPI));
+  let out: ReadySize = at(clamp(Math.floor(printedDpi(px, paper, choice) + 1e-6), minDpi, READY_MAX_DPI));
   while (out.width * out.height > READY_MAX_PIXELS && out.dpi > 1) {
     out = at(Math.min(out.dpi - 1, Math.floor(out.dpi * Math.sqrt(READY_MAX_PIXELS / (out.width * out.height)))));
   }
   return out;
+}
+
+/** Whether the ready file keeps what the picture has, up to 300 dpi: a large sheet can need more pixels than a phone can draw. */
+export function drawKeepsDpi(px: PhotoPx, paper: PaperCm, choice: CropChoice): boolean {
+  return readySize(px, paper, choice, 1).dpi >= Math.min(READY_MAX_DPI, Math.floor(printedDpi(px, paper, choice) + 1e-6));
 }
 
 /** Where the picture lands on the ready file, px (`whole`: centred, white around). */

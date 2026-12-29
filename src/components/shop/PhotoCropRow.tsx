@@ -1,6 +1,7 @@
 "use client";
 
 import { PrintedPhoto } from "@/components/photoCrop/PrintedPhoto";
+import { needsLook } from "@/lib/photoCrop/decision";
 import { cutPct } from "@/lib/photoCrop/geometry";
 import { cropPaper, cropState, entryDecision, type CropEntry } from "@/lib/storefront/photoCropEntry";
 import { PRINT_ACCEPT } from "@/lib/storefront/printFiles";
@@ -53,10 +54,11 @@ export function PhotoCropRow({
       </span>
     );
   }
-  if (!e.px || !paper || state === "plain" || state === "reading") return null;
-  const { choice, confirmed } = entryDecision(e);
+  if (!e.px || !paper || ["plain", "reading", "exact", "exact_ready"].includes(state)) return null;
+  const decision = entryDecision(e);
+  const { choice, confirmed } = decision;
   const pct: number = cutPct(e.px, paper, choice);
-  const better = !confirmed && choice.mode === "fill" ? shopPhotoSize(betterPhotoSize(e.px, e.photo.size, e.photo.magnet) ?? "") : null;
+  const better = !confirmed && (choice.mode === "fill" || decision.square) ? shopPhotoSize(betterPhotoSize(e.px, e.photo.size, e.photo.magnet) ?? "") : null;
   const src = e.preview ?? e.thumb;
   return (
     <div className="flex items-center gap-3">
@@ -65,7 +67,7 @@ export function PhotoCropRow({
           <PrintedPhoto src={src} px={e.px} paper={paper} choice={choice} />
         </span>
       ) : null}
-      <span className={`text-sm ${!confirmed && pct >= CROP_WARN_PCT ? "font-semibold text-(--warn)" : "text-(--muted)"}`}>
+      <span className={`text-sm ${!confirmed && (pct >= CROP_WARN_PCT || needsLook(e.px, paper, decision)) ? "font-semibold text-(--warn)" : "text-(--muted)"}`}>
         {confirmed ? t(choice.mode === "whole" ? "cropRowWhole" : "cropRowFill", { size, pct }) : t("cropRowAsk", { size })}{" "}
         <button type="button" onClick={onChoose} className={LINK}>
           {t(confirmed ? "cropRowChange" : "cropRowChoose")}

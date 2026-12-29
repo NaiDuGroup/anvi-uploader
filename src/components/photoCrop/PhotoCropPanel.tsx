@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { needsLook, withMode, type PhotoDecision } from "@/lib/photoCrop/decision";
 import { cutPct, type CropMode, type PaperCm, type PhotoPx } from "@/lib/photoCrop/geometry";
 import type { PhotoCropTexts } from "@/lib/photoCrop/texts";
@@ -50,34 +50,77 @@ export function PhotoCropPanel({
   // What was confirmed when the step opened: a picture confirmed now does not vanish from under the finger.
   const [settled] = useState<ReadonlySet<string>>(() => new Set(photos.filter((p) => p.decision.confirmed).map((p) => p.id)));
   const hidden: number = photos.filter((p) => settled.has(p.id)).length;
-  const shown: readonly CropPhoto[] = showAll || hidden === photos.length ? photos : photos.filter((p) => !settled.has(p.id));
-  const modeOfAll = (m: CropMode): boolean => shown.every((p) => p.decision.choice.mode === m);
-  const toLook: number = shown.filter((p) => needsLook(p.px, p.paper, p.decision)).length;
-  const intro: string = modeOfAll("fill") ? t.introFill : modeOfAll("whole") ? t.introWhole : t.introMixed;
+  const base: readonly CropPhoto[] = showAll || hidden === photos.length ? photos : photos.filter((p) => !settled.has(p.id));
+  /** «To check»: the pictures marked when it was pressed. One that has been looked at stays until the customer switches. */
+  const [checking, setChecking] = useState<ReadonlySet<string> | null>(null);
+  const toLook: readonly CropPhoto[] = base.filter((p) => needsLook(p.px, p.paper, p.decision));
+  const picked: readonly CropPhoto[] = checking ? base.filter((p) => checking.has(p.id)) : base;
+  const onlyMarked: boolean = checking != null && picked.length > 0;
+  const shown: readonly CropPhoto[] = onlyMarked ? picked : base;
+  // Once there was something to check, the lines about it stay: the grid must not jump when the last mark goes.
+  const [hadMarks, setHadMarks] = useState<boolean>(toLook.length > 0);
+  if (!hadMarks && toLook.length > 0) setHadMarks(true);
+  const wholeCount: number = shown.filter((p) => p.decision.choice.mode === "whole").length;
+  const modeOfAll: CropMode | null = wholeCount === 0 ? "fill" : wholeCount === shown.length ? "whole" : null;
+  const intro: string = modeOfAll === "fill" ? t.introFill : modeOfAll === "whole" ? t.introWhole : t.introMixed;
   const openAt: number = shown.findIndex((p) => p.id === openId);
+
+  // Back from the large view: the grid is where the last picture looked at is, not where the first one was opened.
+  const listRef = useRef<HTMLUListElement>(null);
+  const trip = useRef<{ from: string; to: string } | null>(null);
+  useEffect(() => {
+    if (openId) {
+      trip.current = { from: trip.current?.from ?? openId, to: openId };
+      return;
+    }
+    const done = trip.current;
+    trip.current = null;
+    if (!done || done.from === done.to) return;
+    const tile = [...(listRef.current?.querySelectorAll<HTMLElement>("[data-crop-tile]") ?? [])].find((el) => el.dataset.cropTile === done.to);
+    tile?.focus({ preventScroll: true });
+    tile?.scrollIntoView({ block: "center" });
+  }, [openId]);
 
   return (
     <div className={`flex flex-col gap-3 ${skin.text}`} data-crop-panel>
       <p className={`m-0 text-sm leading-snug ${skin.muted}`}>{intro}</p>
+      {hadMarks ? (
+        <p role="status" data-crop-look className={`m-0 text-sm font-semibold ${toLook.length ? skin.warnText : skin.muted}`}>
+          {toLook.length ? t.lookHint(toLook.length) : t.nothingToCheck}
+        </p>
+      ) : null}
+      {hadMarks && base.length > 1 ? (
+        <Segmented
+          value={onlyMarked ? "check" : "all"}
+          label={t.showLabel}
+          skin={skin}
+          options={[
+            { value: "check", label: t.showToCheck(toLook.length), disabled: !toLook.length && !onlyMarked },
+            { value: "all", label: t.showAll(base.length) },
+          ]}
+          // Pressed again: only what is still left. Nothing left: the list stays as it is.
+          onChange={(v) => (v === "all" ? setChecking(null) : toLook.length ? setChecking(new Set(toLook.map((p) => p.id))) : undefined)}
+        />
+      ) : null}
       {shown.length > 1 ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-          <span className="text-sm font-semibold">{t.forAll}</span>
+          <span className="text-sm font-semibold">{onlyMarked ? t.forShown : t.forAll}</span>
           <ModeSwitch
-            value={modeOfAll("fill") ? "fill" : modeOfAll("whole") ? "whole" : null}
+            value={modeOfAll}
             texts={t}
             skin={skin}
             disabled={busy}
-            label={t.forAll}
+            label={onlyMarked ? t.forShown : t.forAll}
             onChange={(m) => onChange(new Map(shown.map((p) => [p.id, withMode(p.decision, m)])))}
           />
+          {modeOfAll == null ? (
+            <span className={`w-full text-sm ${skin.muted}`} data-crop-mixed>
+              {t.mixedNow(shown.length - wholeCount, wholeCount)}
+            </span>
+          ) : null}
         </div>
       ) : null}
-      {toLook > 0 ? (
-        <p role="status" className={`m-0 text-sm font-semibold ${skin.warnText}`}>
-          {t.lookHint(toLook)}
-        </p>
-      ) : null}
-      <ul className="m-0 grid list-none grid-cols-2 gap-2.5 p-0 sm:grid-cols-3">
+      <ul ref={listRef} className="m-0 grid list-none grid-cols-2 gap-2.5 p-0 sm:grid-cols-3">
         {shown.map((p) => {
           const look: boolean = needsLook(p.px, p.paper, p.decision);
           const whole: boolean = p.decision.choice.mode === "whole";
@@ -104,9 +147,9 @@ export function PhotoCropPanel({
           );
         })}
       </ul>
-      {shown.length < photos.length ? (
+      {base.length < photos.length && !onlyMarked ? (
         <button type="button" onClick={() => setShowAll(true)} className={`min-h-10 self-start text-sm font-semibold underline ${skin.muted}`}>
-          {t.showChosen(photos.length - shown.length)}
+          {t.showChosen(photos.length - base.length)}
         </button>
       ) : null}
       {children}
@@ -125,33 +168,45 @@ export function PhotoCropPanel({
   );
 }
 
-export function ModeSwitch({
+export function ModeSwitch({ texts, ...rest }: { value: CropMode | null; texts: PhotoCropTexts; skin: CropSkin; label: string; disabled?: boolean; onChange: (m: CropMode) => void }) {
+  return (
+    <Segmented
+      {...rest}
+      options={[
+        { value: "fill", label: texts.fill },
+        { value: "whole", label: texts.whole },
+      ]}
+    />
+  );
+}
+
+function Segmented<T extends string>({
   value,
-  texts,
+  options,
   skin,
   label,
   disabled = false,
   onChange,
 }: {
-  value: CropMode | null;
-  texts: PhotoCropTexts;
+  value: T | null;
+  options: readonly { value: T; label: string; disabled?: boolean }[];
   skin: CropSkin;
   label: string;
   disabled?: boolean;
-  onChange: (m: CropMode) => void;
+  onChange: (v: T) => void;
 }) {
   return (
     <div role="group" aria-label={label} className={`flex overflow-hidden rounded-lg border md:shrink-0 ${skin.line}`}>
-      {(["fill", "whole"] as const).map((m) => (
+      {options.map((o, i) => (
         <button
-          key={m}
+          key={o.value}
           type="button"
-          disabled={disabled}
-          aria-pressed={value === m}
-          onClick={() => onChange(m)}
-          className={`min-h-10 flex-1 px-3 text-sm font-semibold whitespace-nowrap transition-colors ${value === m ? skin.selected : "bg-white"}`}
+          disabled={disabled || o.disabled}
+          aria-pressed={value === o.value}
+          onClick={() => onChange(o.value)}
+          className={`min-h-10 flex-1 px-3 text-sm font-semibold whitespace-nowrap transition-colors disabled:cursor-default ${i ? `border-l ${skin.line}` : ""} ${o.disabled ? "opacity-50" : ""} ${value === o.value ? skin.selected : "bg-white"}`}
         >
-          {m === "fill" ? texts.fill : texts.whole}
+          {o.label}
         </button>
       ))}
     </div>

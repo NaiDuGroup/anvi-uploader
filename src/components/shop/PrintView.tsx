@@ -9,7 +9,7 @@ import { dispatchCart, useCart, useHydrated } from "@/lib/storefront/cartStore";
 import { readPhoto } from "@/lib/photoCrop/browser";
 import type { PhotoDecision } from "@/lib/photoCrop/decision";
 import { fetchOriginal, keepOriginal, originalOf } from "@/lib/storefront/photoOriginals";
-import { cropDpi, cropPaper, cropProblem, cropState, entryDecision, needsOriginal, type ReadyRef } from "@/lib/storefront/photoCropEntry";
+import { cropDpi, cropPaper, cropPaperType, cropProblem, cropState, entryDecision, needsOriginal, originalRef, uploadsOwn, wantsReady, type ReadyRef } from "@/lib/storefront/photoCropEntry";
 import { formatPrice } from "@/lib/storefront/format";
 import type { ShopT } from "@/lib/storefront/i18n";
 import {
@@ -61,7 +61,7 @@ import { PRINT_ORIGIN } from "@/lib/storefront/shopHost";
 import type { ShopFileRef } from "@/lib/storefront/types";
 import { ShopUploadError, uploadArtwork } from "@/lib/storefront/upload";
 import { AddedToast } from "./AddedToast";
-import { PhotoCropDialog, type ShopCropPhoto } from "./PhotoCropDialog";
+import { PhotoCropDialog, type ExactPhoto, type ShopCropPhoto } from "./PhotoCropDialog";
 import { PhotoCropRow } from "./PhotoCropRow";
 import { QtyStepper, StickyCtaLabel } from "./ProductBits";
 import { UploadIcon } from "./ShopIcons";
@@ -105,6 +105,7 @@ interface Entry extends PhotoChoice {
   ready?: ReadyRef;
   storedSize?: string;
   missing?: boolean;
+  exactFailed?: string;
   doc: DocOptions;
 }
 
@@ -133,12 +134,12 @@ function initialLists(editLine: CartLine | null, start: ShopPrintMode): { mode: 
     const px = ref?.pixelWidth && ref.pixelHeight ? { width: ref.pixelWidth, height: ref.pixelHeight } : null;
     // A photo of this visit: its picture is still here, so the size and the frame can be changed.
     const kept = q.mode === "photo" && ref ? originalOf(ref.fileKey) : null;
-    const name: string = kept?.file.name ?? ref?.fileName ?? `#${i + 1}`;
+    const name: string = kept?.file.name ?? ref?.original?.fileName ?? ref?.fileName ?? `#${i + 1}`;
     const kind: PrintFileKind = q.mode === "photo" ? "image" : (printFileKind({ name }, "doc") ?? "pdf");
     return {
       id: entryId(),
       name,
-      sizeBytes: kept?.file.size ?? ref?.sizeBytes ?? 0,
+      sizeBytes: kept?.file.size ?? ref?.original?.sizeBytes ?? ref?.sizeBytes ?? 0,
       kind,
       status: ref ? "done" : "error",
       pct: 100,
@@ -208,15 +209,18 @@ function PrintEditor({ editLine, magnets }: { editLine: CartLine | null; magnets
   const listsRef = useRef<Lists>(lists);
   const pumpRef = useRef<() => void>(() => undefined);
   const fetching = useRef(new Set<string>());
+  /** Entries being uploaded: the lists of an older render still call them queued. */
+  const sending = useRef(new Set<string>());
   useEffect(() => {
     listsRef.current = lists;
-    // A photo's own file is uploaded only once it is known to be printed as it is.
+    // A photo's own file is uploaded only once it is known that nothing has to be chosen on it.
     pumpRef.current();
     for (const e of lists.photo) {
       if (!needsOriginal(e) || fetching.current.has(e.id)) continue;
       fetching.current.add(e.id);
-      void fetchOriginal(e.ref!)
-        .then(async (file) => (file ? { file, ...((await readPhoto(file)) ?? { px: null, pxFailed: true }) } : { missing: true }))
+      const ref = originalRef(e)!;
+      void fetchOriginal(ref)
+        .then(async (file) => (file ? { file, ref, ...((await readPhoto(file)) ?? { px: null, pxFailed: true }) } : { missing: true }))
         .then((p) => setLists((s) => ({ ...s, photo: s.photo.map((x) => (x.id === e.id && !x.file ? { ...x, ...p } : x)) })));
     }
   }, [lists]);
@@ -231,8 +235,9 @@ function PrintEditor({ editLine, magnets }: { editLine: CartLine | null; magnets
     for (const m of ["doc", "photo"] as const) {
       for (const e of listsRef.current[m]) {
         if (running.current >= UPLOAD_CONCURRENCY) return;
-        if (e.status !== "queued" || !e.file || (m === "photo" && cropState(e) !== "plain")) continue;
+        if (e.status !== "queued" || !e.file || sending.current.has(e.id) || (m === "photo" && !uploadsOwn(e))) continue;
         running.current++;
+        sending.current.add(e.id);
         const file = e.file;
         // Mark it now so the next pass does not start it again.
         listsRef.current = { ...listsRef.current, [m]: listsRef.current[m].map((x) => (x.id === e.id ? { ...x, status: "uploading" } : x)) };
@@ -247,6 +252,7 @@ function PrintEditor({ editLine, magnets }: { editLine: CartLine | null; magnets
           )
           .finally(() => {
             running.current--;
+            sending.current.delete(e.id);
             pump();
           });
       }
@@ -302,7 +308,8 @@ function PrintEditor({ editLine, magnets }: { editLine: CartLine | null; magnets
     if (inputRef.current) inputRef.current.value = "";
     if (fresh.length === 0) return;
     listsRef.current = { ...listsRef.current, [m]: [...listsRef.current[m], ...fresh] };
-    setLists(listsRef.current);
+    // Added to the latest list, not to `listsRef`: that one may lack what was set since the last render.
+    setLists((s) => ({ ...s, [m]: [...s[m], ...fresh] }));
     // Facts read in the browser: PDF pages, photo pixels + thumbnail.
     for (const e of fresh) {
       const file = e.file!;
@@ -347,7 +354,7 @@ function PrintEditor({ editLine, magnets }: { editLine: CartLine | null; magnets
 
   /** The picture again for a cart line whose file was made for another size. */
   const pickAgain = (id: string, file: File) => {
-    patch("photo", id, { file, name: file.name, sizeBytes: file.size, status: "queued", pct: 0, error: undefined, ref: undefined, px: null, pxFailed: false, thumb: undefined, preview: undefined, crop: undefined, ready: undefined });
+    patch("photo", id, { file, name: file.name, sizeBytes: file.size, status: "queued", pct: 0, error: undefined, ref: undefined, px: null, pxFailed: false, exactFailed: undefined, thumb: undefined, preview: undefined, crop: undefined, ready: undefined });
     void readPhoto(file).then((facts) => patch("photo", id, facts ?? { pxFailed: true }));
   };
 
@@ -364,8 +371,8 @@ function PrintEditor({ editLine, magnets }: { editLine: CartLine | null; magnets
     const q = buildQuote(mode, [e]);
     return q ? (shopPrintPrice(q)?.total ?? null) : null;
   };
-  // Only files that go into the order as picked have to be uploaded.
-  const own: readonly Entry[] = mode === "photo" ? entries.filter((e) => cropState(e) === "plain") : entries;
+  // The picked files that go into the order, or are kept for another size; of a framed photo only the ready file is.
+  const own: readonly Entry[] = mode === "photo" ? entries.filter(uploadsOwn) : entries;
   const uploading: boolean = own.some((e) => e.status === "queued" || e.status === "uploading");
   const failed: boolean = own.some((e) => e.status === "error");
   const noPages: boolean = mode === "doc" && entries.some((e) => e.pages == null);
@@ -374,9 +381,10 @@ function PrintEditor({ editLine, magnets }: { editLine: CartLine | null; magnets
   const hint: string | null = tried && problemKey ? t(problemKey) : null;
 
   const cropPhotos: ShopCropPhoto[] = mode === "photo" && cropping ? entries.flatMap(toCropPhoto) : [];
+  const cropExact: ExactPhoto[] = mode === "photo" && cropping && !cropping.id ? entries.flatMap(toExactPhoto) : [];
 
   const addToCart = () => {
-    const toConfirm: boolean = mode === "photo" && entries.some((e) => cropState(e) === "ask" || cropState(e) === "prepare");
+    const toConfirm: boolean = mode === "photo" && entries.some((e) => ["ask", "prepare", "exact"].includes(cropState(e)));
     if (toConfirm && !cropProblem(entries)) {
       setCropping({ id: null });
       return;
@@ -610,13 +618,18 @@ function PrintEditor({ editLine, magnets }: { editLine: CartLine | null; magnets
       </div>
 
       <AddedToast show={added} />
-      {cropping && cropPhotos.length ? (
+      {cropping && (cropPhotos.length || cropExact.length) ? (
         <PhotoCropDialog
           photos={cropPhotos}
+          exact={cropExact}
           startWith={cropping.id}
           confirm={cropping.id ? "only" : editLine ? "save" : "add"}
           onChange={(changes) => setLists((s) => ({ ...s, photo: s.photo.map((e) => (changes.has(e.id) ? { ...e, crop: changes.get(e.id) } : e)) }))}
-          onReady={(id, ready) => patch("photo", id, { ready })}
+          // The size or the frame may have changed since these were started.
+          onReady={(id, ready) => setLists((s) => ({ ...s, photo: s.photo.map((e) => (e.id === id && wantsReady(e, ready.key) ? { ...e, ready } : e)) }))}
+          onExactFailed={(id, paperType) =>
+            setLists((s) => ({ ...s, photo: s.photo.map((e) => (e.id === id && cropPaperType(e.photo.size) === paperType ? { ...e, exactFailed: paperType } : e)) }))
+          }
           uploads={cropping.id ? [] : own}
           onRetryUpload={retry}
           onDone={() => {
@@ -644,15 +657,22 @@ function PrintEditor({ editLine, magnets }: { editLine: CartLine | null; magnets
   );
 }
 
-/** The entry with the file that is ordered: a framed photo goes as its ready file. */
+/** The entry with the file that is ordered: the one made for its paper, if there is one. */
 function orderedEntry(e: Entry): Entry {
-  const ready = cropState(e) === "ready" ? e.ready : undefined;
+  const ready = ["ready", "exact_ready"].includes(cropState(e)) ? e.ready : undefined;
   if (e.file) {
     const { file, px, preview, thumb, ref, crop } = e;
     keepOriginal((ready?.ref ?? ref!).fileKey, { file, px, preview, thumb, ref, decision: crop, ready: e.ready });
   }
   if (!ready) return e;
-  return { ...e, ref: { ...ready.ref, printReady: true }, px: ready.px, thumb: ready.thumb };
+  const own = originalRef(e);
+  const original = own ? { fileKey: own.fileKey, fileName: own.fileName, sizeBytes: own.sizeBytes } : undefined;
+  return { ...e, ref: { ...ready.ref, printReady: true, ...(original ? { original } : {}) }, px: ready.px, thumb: ready.thumb || e.thumb };
+}
+
+function toExactPhoto(e: Entry): ExactPhoto[] {
+  if (!e.file || !["exact", "exact_ready"].includes(cropState(e))) return [];
+  return [{ id: e.id, file: e.file, paperType: cropPaperType(e.photo.size)!, thumb: e.thumb, ready: e.ready }];
 }
 
 function toCropPhoto(e: Entry): ShopCropPhoto[] {
@@ -839,7 +859,8 @@ function FileRow({
   const chosen: boolean = state === "ask" || state === "prepare" || state === "ready";
   const dpi: number | null = mode !== "photo" || state === "pick_again" ? null : chosen ? cropDpi(e) : photoDpi(e.px, e.photo.size);
   const low: boolean = dpi != null && dpi < SHOP_LOW_DPI;
-  const sending: boolean = state === "plain" && (e.status === "queued" || e.status === "uploading");
+  const own: boolean = state === "plain" || state === "exact" || state === "exact_ready";
+  const sending: boolean = own && (e.status === "queued" || e.status === "uploading");
   // A landscape photo goes on a landscape polaroid: «Polaroid 10×7,5».
   const card: PhotoCard | null = mode === "photo" && size ? photoCard(size, e.px) : null;
   const sizeLabel: string = size ? photoSizeText({ ...size, ...card?.card }) : e.photo.size;
@@ -877,7 +898,7 @@ function FileRow({
               {t("uploading", { pct: e.pct })}
             </span>
           ) : null}
-          {e.status === "error" && state === "plain" ? (
+          {e.status === "error" && own ? (
             <span role="alert" className="text-sm text-(--err)">
               {e.error ?? t("uploadFailed")}{" "}
               {e.file ? (

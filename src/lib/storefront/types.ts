@@ -352,6 +352,8 @@ export interface ShopFileRef {
   thumb?: string;
   /** Photo printing: made in the browser for exactly this size (framed by the customer) — never cut again (client-only). */
   printReady?: boolean;
+  /** With `printReady`: the picked picture itself, also in the storage — another size is made from it (client-only). */
+  original?: { fileKey: string; fileName: string; sizeBytes?: number };
   /** Photo / document printing: pixel size of an image and the page count read in the browser (client-only). */
   pixelWidth?: number;
   pixelHeight?: number;
