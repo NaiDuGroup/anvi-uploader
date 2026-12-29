@@ -69,6 +69,8 @@ export type StockPickerItem = Pick<
   sizeDealerPricesMdl?: number[];
   /** Print already in the item price (a logo on caps / socks); the card says so. */
   includedPrint?: { widthCm: number; heightCm: number } | null;
+  /** The print is not in the dealer price (soft toys). */
+  includedPrintRetailOnly?: true;
   methodLabel?: string;
   /** Replaces the print-size line (e.g. the sizes of a garment). */
   note?: string;
@@ -420,7 +422,7 @@ function PickerDialog({
             <span className="mt-auto pt-1 text-[15px] font-semibold tabular-nums text-gold-text">
               {price != null ? formatStockPickerPrice(price, locale, cur) : "—"}
             </span>
-            {item.includedPrint && (
+            {item.includedPrint && !(item.includedPrintRetailOnly && customerType === "dealer") && (
               <span className="text-[11px] text-gray-500">
                 {p.includedPrint(
                   `${formatNumber(item.includedPrint.widthCm, locale)}×${formatNumber(item.includedPrint.heightCm, locale)}`,

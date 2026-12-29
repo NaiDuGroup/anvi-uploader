@@ -234,6 +234,8 @@ export interface ShopPrintOption {
   widthCm: number;
   heightCm: number;
   price: number;
+  /** List price of the print the item price already holds (toys): only the difference is added. */
+  includedPrice?: number;
 }
 
 /**

@@ -59,35 +59,35 @@ const PROD_DTF_SETTINGS = parseDtfSettingsJson({
 
 /**
  * Totals from the LIVE `POST https://anvi.md/api/public/quote` (2026-11-04)
- * for the shop's lines: front logo, front A4, or (bags) front logo + back A6.
+ * (toys: less the logo, in their price since 2026-12-29) for the shop's lines: front logo, front A4, or (bags) front logo + back A6.
  */
 const LIVE_TOTALS: [sku: string, print: "logo" | "A4" | "logo+A6back", qty: number, total: number][] = [
   ["BO7614S129", "logo", 1, 121],
   ["BO7614S129", "logo", 10, 1060],
-  ["FT1853S101", "logo", 1, 365],
-  ["FT1853S101", "logo", 10, 3500],
-  ["FT1853S105", "logo", 1, 365],
-  ["FT1853S105", "logo", 10, 3500],
-  ["FT1853S1226", "logo", 1, 365],
-  ["FT1853S1226", "logo", 10, 3500],
-  ["FT1853S131", "logo", 1, 365],
-  ["FT1853S131", "logo", 10, 3500],
-  ["FT1853S155", "logo", 1, 365],
-  ["FT1853S155", "logo", 10, 3500],
-  ["FT1853S160", "logo", 1, 365],
-  ["FT1853S160", "logo", 10, 3500],
-  ["FT2051S1924", "logo", 1, 382],
-  ["FT2051S1924", "logo", 10, 3670],
-  ["FT2051S1925", "logo", 1, 382],
-  ["FT2051S1925", "logo", 10, 3670],
-  ["FT2051S1926", "logo", 1, 382],
-  ["FT2051S1926", "logo", 10, 3670],
-  ["FT2051S1927", "logo", 1, 382],
-  ["FT2051S1927", "logo", 10, 3670],
-  ["FT2051S1928", "logo", 1, 382],
-  ["FT2051S1928", "logo", 10, 3670],
-  ["FT2051S1997", "logo", 1, 382],
-  ["FT2051S1997", "logo", 10, 3670],
+  ["FT1853S101", "logo", 1, 265],
+  ["FT1853S101", "logo", 10, 2650],
+  ["FT1853S105", "logo", 1, 265],
+  ["FT1853S105", "logo", 10, 2650],
+  ["FT1853S1226", "logo", 1, 265],
+  ["FT1853S1226", "logo", 10, 2650],
+  ["FT1853S131", "logo", 1, 265],
+  ["FT1853S131", "logo", 10, 2650],
+  ["FT1853S155", "logo", 1, 265],
+  ["FT1853S155", "logo", 10, 2650],
+  ["FT1853S160", "logo", 1, 265],
+  ["FT1853S160", "logo", 10, 2650],
+  ["FT2051S1924", "logo", 1, 282],
+  ["FT2051S1924", "logo", 10, 2820],
+  ["FT2051S1925", "logo", 1, 282],
+  ["FT2051S1925", "logo", 10, 2820],
+  ["FT2051S1926", "logo", 1, 282],
+  ["FT2051S1926", "logo", 10, 2820],
+  ["FT2051S1927", "logo", 1, 282],
+  ["FT2051S1927", "logo", 10, 2820],
+  ["FT2051S1928", "logo", 1, 282],
+  ["FT2051S1928", "logo", 10, 2820],
+  ["FT2051S1997", "logo", 1, 282],
+  ["FT2051S1997", "logo", 10, 2820],
   ["NE7565S102", "logo", 1, 126],
   ["NE7565S102", "logo", 10, 1110],
   ["NE7565S105", "logo", 1, 126],
@@ -100,10 +100,10 @@ const LIVE_TOTALS: [sku: string, print: "logo" | "A4" | "logo+A6back", qty: numb
   ["BO7614S129", "A4", 10, 1760],
   ["NE7565S102", "A4", 1, 206],
   ["NE7565S102", "A4", 10, 1810],
-  ["FT2051S1924", "A4", 1, 462],
-  ["FT2051S1924", "A4", 10, 4370],
-  ["FT1853S101", "A4", 1, 445],
-  ["FT1853S101", "A4", 10, 4200],
+  ["FT2051S1924", "A4", 1, 362],
+  ["FT2051S1924", "A4", 10, 3520],
+  ["FT1853S101", "A4", 1, 345],
+  ["FT1853S101", "A4", 10, 3350],
   ["BO7614S129", "logo+A6back", 1, 221],
   ["BO7614S129", "logo+A6back", 10, 1910],
   ["NE7565S160", "logo+A6back", 1, 226],
@@ -121,6 +121,7 @@ function shopRows(): CatalogItemRow[] {
     imageUrl: `catalog/stock/1793204180000-${sku}.jpg`,
     galleryImages: [],
     attributes: {},
+    categoryCode: r.category,
     variants: [
       { id: r.variantId, isActive: true, options: {}, sellPrice: r.price, priceTiers: null, sortOrder: 0, label: null, stockQuantity: r.stock },
     ],
@@ -204,14 +205,17 @@ describe("shop DTF items (bags, toys)", () => {
       // No print area on these cards: the product's fallback limit (NAPA ≤ A5, the rest ≤ A6).
       const upTo: number = p.slug === "geanta-napa" ? 3 : 2;
       expect(p.dtf!.prints.map((x) => x.presetId), p.slug).toEqual(PROD_PRESETS.slice(0, upTo).map((x) => x.id));
-      expect(p.dtf!.printDiscount).not.toBeNull();
+      // Toys (2026-12-29): the print is in the price, nothing to add and no run price to promise.
+      const toy: boolean = p.category === "jucarii";
+      expect(p.dtf!.printDiscount == null).toBe(toy);
+      if (toy) expect(p.unitFrom).toBeNull();
       for (const c of p.dtf!.colors) {
         expect(c.sizes).toEqual(["—"]);
         expect(c.garmentId).toBe(`${PROD_DTF_ITEMS[c.key]!.itemId}:`);
         expect(c.itemPrice).toBe(PROD_DTF_ITEMS[c.key]!.price);
       }
       const cheapest = Math.min(...p.dtf!.colors.map((c) => c.itemPrice!));
-      expect(p.fromPrice).toBe(cheapest + 100);
+      expect(p.fromPrice).toBe(cheapest + (toy ? 0 : 100));
     }
     const sides = Object.fromEntries(ps.map((p) => [p.slug, p.dtf!.itemZones.map((z) => z.side)]));
     expect(sides).toEqual({
@@ -256,6 +260,21 @@ describe("shop DTF items (bags, toys)", () => {
       expect(data.zones.every((z) => z.placement === "other" && Boolean(z.placementNote))).toBe(true);
     }
     expect(checked).toBe(LIVE_TOTALS.filter(([sku, print]) => print === "logo" || (print === "logo+A6back" && sku !== "BO7614S129")).length);
+  });
+
+  it("adds the print to a toy's dealer price only", () => {
+    const garment = dtfGarmentsFromStockItem(wizardRow("FT2051S1924"))[0]!;
+    garment.variants[0]!.dealerPriceMdl = 136;
+    const input = dtfLineInputSchema.parse({
+      garmentSource: "stock",
+      garmentProductId: garment.id,
+      sizes: [{ size: garment.variants[0]!.size, quantity: 1 }],
+      zones: [{ id: "z", placement: "other", placementNote: "спереди", presetId: A6 }],
+    });
+    const presets = WIZARD_PRESETS.map((p) => ({ ...p, dealerPrice: 40 }));
+    const ctx = { garment, presets, settings: PROD_DTF_SETTINGS, unitCosts: { filmPerLinearMeterMdl: 0, powderPerGramMdl: 0, inkPerMlMdl: 0 } };
+    expect(buildDtfLineData(input, "retail", ctx).pricing.totalSellPriceMdl).toBe(282);
+    expect(buildDtfLineData(input, "dealer", ctx).pricing.totalSellPriceMdl).toBe(176);
   });
 
   it("never offers a print bigger than the item takes (fallback limits until the stock card has a print area)", () => {

@@ -1127,7 +1127,8 @@ function ShirtPrintPicker({
               </button>
               {prints.map((p) => {
                 const on: boolean = value[side] === p.presetId;
-                const price: string = formatPrice(printUnitPrice(p, pieces, discount, pressFeeMdl), lang);
+                const added: number = printUnitPrice(p, pieces, discount, pressFeeMdl);
+                const price: string = added > 0 ? formatPrice(added, lang) : t("printIncluded");
                 return (
                   <button
                     key={p.presetId}
@@ -1140,7 +1141,7 @@ function ShirtPrintPicker({
                     }`}
                   >
                     <span className="text-sm font-bold">{p.label}</span>
-                    <span className="text-xs text-(--muted2)">+{price}</span>
+                    <span className="text-xs text-(--muted2)">{added > 0 ? `+${price}` : t("printIncluded")}</span>
                   </button>
                 );
               })}

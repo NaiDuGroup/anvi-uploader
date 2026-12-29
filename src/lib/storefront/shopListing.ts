@@ -433,9 +433,9 @@ export function evaluateShopListing(
     else if (new Set(active.map((v) => v.color.trim().toLowerCase())).size > 1) add("several_colors");
   }
   if (kind && garment) {
-    const included = dtfIncludedPrintFor(f.attributes, garmentKindForStockItem(f));
-    // The shop prices T-shirts and bags as item + print, and a cap with its 9×5 logo.
-    const standard: boolean = kind === "cap" ? included?.widthCm === 9 && included.heightCm === 5 : included == null;
+    const included = dtfIncludedPrintFor(f.attributes, garmentKindForStockItem(f), f.category.code);
+    // The shop prices T-shirts and bags as item + print, a cap with its 9×5 logo and a toy with its category's print.
+    const standard: boolean = kind === "cap" ? included?.widthCm === 9 && included.heightCm === 5 : JSON.stringify(included) === JSON.stringify(dtfIncludedPrintFor(null, garmentKindForStockItem(f), f.category.code));
     if (!standard) add("included_print");
   }
   if (kind && kind !== "tshirt" && kind !== "cap") {

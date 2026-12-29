@@ -1,3 +1,4 @@
+import type { DtfIncludedPrint } from "@/lib/dtf/dtfLineCalc";
 import type { DtfGarmentJson } from "@/lib/dtf/dtfDto";
 import {
   computeDtfLineTotals,
@@ -78,6 +79,12 @@ function resolveStockSizes(
   };
 }
 
+/** Print held by the item price for this customer (`includedPrintRetailOnly`: not for a dealer). */
+function includedPrintOf(garment: DtfPricingContext["garment"], customerType: DtfCustomerType): DtfIncludedPrint | null {
+  if (!garment || (garment.includedPrintRetailOnly && customerType === "dealer")) return null;
+  return garment.includedPrint ?? null;
+}
+
 /** Garment + print + press of the line's own pieces priced at a run of `runQuantity`. */
 function lineSubtotalAt(
   input: DtfLineInput,
@@ -94,7 +101,7 @@ function lineSubtotalAt(
     garmentSource: input.garmentSource,
     quantity: runQuantity,
     settings: ctx.settings,
-    includedPrint: isStock ? (ctx.garment?.includedPrint ?? null) : null,
+    includedPrint: isStock ? includedPrintOf(ctx.garment, customerType) : null,
     maxPrint: isStock ? (ctx.garment?.maxPrint ?? null) : null,
   });
   const pieces: number = sizes.reduce((sum, s) => sum + s.quantity, 0);
@@ -226,7 +233,7 @@ export function buildDtfLineData(
     garmentSource: input.garmentSource,
     quantity: runQuantity,
     settings: ctx.settings,
-    includedPrint: isStock ? (ctx.garment?.includedPrint ?? null) : null,
+    includedPrint: isStock ? includedPrintOf(ctx.garment, customerType) : null,
     maxPrint: isStock ? (ctx.garment?.maxPrint ?? null) : null,
   });
   const ownSubtotal: number = lineSubtotalAt(input, customerType, ctx, runQuantity);

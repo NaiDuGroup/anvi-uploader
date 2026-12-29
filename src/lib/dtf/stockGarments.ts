@@ -160,12 +160,16 @@ export const DTF_INCLUDED_PRINT_HEIGHT_KEY = "dtfIncludedPrintHeightCm";
 /**
  * Print included in an item's price by kind — only where the studio price
  * list sells the item as a set with a print: a logo on caps and socks.
- * Everything else (T-shirts, bags, toys, polos…) is the bare item plus the print.
+ * Soft toys hold a print too, at retail only (`TOY_PRINT`).
+ * Everything else (T-shirts, bags, polos…) is the bare item plus the print.
  * A cap takes at most 5×9 (either way round; 9 wide × 5 high on the front),
  * priced as the list's logo format.
  */
 const LOGO_PRINT: DtfIncludedPrint = { widthCm: 10, heightCm: 10 };
 const CAP_PRINT: DtfIncludedPrint = { widthCm: 9, heightCm: 5 };
+/** Soft toys (studio, 2026-12-29): the retail price holds a print up to A6; a dealer pays the print on top. */
+const TOY_CATEGORY = "plush_toys";
+const TOY_PRINT: DtfIncludedPrint = { widthCm: 10, heightCm: 15 };
 
 function kindIncludedPrint(kind: GarmentKind): DtfIncludedPrint | null {
   if (kind === "cap") return CAP_PRINT;
@@ -185,7 +189,11 @@ function positiveNumber(value: unknown): number | null {
  * «Chipiu» / «Ciorapi»), none on other items: a T-shirt is the bare item plus
  * the print by the list (100 + A4 180 = «Tricou (A4)» 280).
  */
-export function dtfIncludedPrintFor(attributes: unknown, kind: GarmentKind): DtfIncludedPrint | null {
+export function dtfIncludedPrintFor(
+  attributes: unknown,
+  kind: GarmentKind,
+  categoryCode?: string,
+): DtfIncludedPrint | null {
   if (attributes != null && typeof attributes === "object" && !Array.isArray(attributes)) {
     const a = attributes as Record<string, unknown>;
     if (DTF_INCLUDED_PRINT_WIDTH_KEY in a || DTF_INCLUDED_PRINT_HEIGHT_KEY in a) {
@@ -194,7 +202,7 @@ export function dtfIncludedPrintFor(attributes: unknown, kind: GarmentKind): Dtf
       return w != null && h != null ? { widthCm: w, heightCm: h } : null;
     }
   }
-  return kindIncludedPrint(kind);
+  return categoryCode === TOY_CATEGORY ? TOY_PRINT : kindIncludedPrint(kind);
 }
 
 /** Largest print an item takes by kind: caps 5×9, socks 10×10; others no limit (null). */
@@ -257,7 +265,8 @@ export function dtfGarmentsFromStockItem(item: DtfStockItemRow): DtfGarmentJson[
         colorName: color,
         colorHex: null,
         imageUrl: publicAssetUrlFromStorageKey(item.imageUrl),
-        includedPrint: dtfIncludedPrintFor(item.attributes, kind),
+        includedPrint: dtfIncludedPrintFor(item.attributes, kind, item.category.code),
+        ...(item.category.code === TOY_CATEGORY ? { includedPrintRetailOnly: true as const } : {}),
         maxPrint: dtfMaxPrintFor(kind),
         variants: [],
       };
