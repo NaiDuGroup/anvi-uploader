@@ -15,11 +15,12 @@ import { useLanguageStore } from "@/stores/useLanguageStore";
 import { fetcher } from "@/lib/swr/fetcher";
 import { formatMoney, formatShortDate } from "@/lib/reconciliation/labels";
 import { downloadPdf } from "@/lib/reconciliation/downloadActPdf";
+import { WriteOffNote } from "./DebtWriteOff";
 import { dayKeyOf } from "@/lib/shop/report/period";
 import { actFileName } from "@/lib/settlements/http";
 import { formatCutoverWindow, getSettlementLabels, type PeriodPreset, type SettlementLabels } from "@/lib/settlements/labels";
 import type { LedgerCutover, OpeningBalanceDto, SettlementLedgerResponse } from "@/lib/settlements/types";
-import { canSendDebtReminders, isAccountant } from "@/lib/roles";
+import { canSendDebtReminders, isAccountant, isSuperAdmin } from "@/lib/roles";
 import type { ReminderContextResponse } from "@/lib/bookkeeping/reminderLoad";
 import { getReminderLabels } from "@/lib/bookkeeping/reminderLabels";
 import { ReminderContactsBlock, ReminderDialog, ReminderState, RemindButton, reminderApi } from "./bookkeeping/reminders";
@@ -437,7 +438,18 @@ export default function SettlementCardClient({ idno, role }: { idno: string; rol
             </div>
           ) : null}
 
-          <LedgerTable data={data} L={L} S={S} money={money} hasPeriod={hasPeriod} />
+          <LedgerTable
+            data={data}
+            L={L}
+            S={S}
+            money={money}
+            hasPeriod={hasPeriod}
+            canUndoWriteOff={isSuperAdmin(role)}
+            onChanged={() => {
+              setJournalKey((k) => k + 1);
+              void mutate();
+            }}
+          />
 
           {data.cutover && data.cutover.archive.length > 0 ? (
             <ArchiveSection c={data.cutover} L={L} S={S} money={money} />
@@ -501,12 +513,16 @@ function LedgerTable({
   S,
   money,
   hasPeriod,
+  canUndoWriteOff,
+  onChanged,
 }: {
   data: SettlementLedgerResponse;
   L: SettlementLabels;
   S: SimpleLabels;
   money: (n: number) => string;
   hasPeriod: boolean;
+  canUndoWriteOff: boolean;
+  onChanged: () => void;
 }) {
   const C = L.cardPage;
   const signLabels = getBookkeepingLabels(useLanguageStore((s) => s.locale)).debtSplit;
@@ -516,6 +532,21 @@ function LedgerTable({
   // The server's period: already normalized (reversed dates swapped).
   const openingDate = data.period.from ? ymd(data.period.from) : opening.day ? ymd(opening.day) : "";
   const closingDate = data.period.to ? ymd(data.period.to) : "";
+  /** «Списать остаток» line: the calm note «Списано N · причина · дата» (+ «Отменить»). */
+  const writeOffNote = (e: SettlementLedgerResponse["entries"][number]) =>
+    e.kind === "write_off" && e.writeOffInvoiceId ? (
+      <WriteOffNote
+        info={{
+          id: e.writeOffInvoiceId,
+          fullNumber: e.document,
+          amount: Math.abs(e.amount).toFixed(2),
+          reason: e.description,
+          at: e.date,
+        }}
+        canUndo={canUndoWriteOff}
+        onChanged={onChanged}
+      />
+    ) : null;
   /** Plain «Фактура» / «Оплата» cell: unsigned amount + whose it is. */
   const plain = (e: SettlementLedgerResponse["entries"][number], column: "invoice" | "payment") => {
     const c = entryColumn(e);
@@ -568,7 +599,11 @@ function LedgerTable({
                   </span>
                   <span className="shrink-0 tabular-nums text-gray-500">{money(e.balance)}</span>
                 </div>
-                {note ? <div className="break-words text-gray-400">{note}</div> : null}
+                {e.kind === "write_off" ? (
+                  <div className="break-words">{writeOffNote(e)}</div>
+                ) : note ? (
+                  <div className="break-words text-gray-400">{note}</div>
+                ) : null}
               </li>
             );
           })
@@ -639,7 +674,7 @@ function LedgerTable({
                     </td>
                     <td className="max-w-[24rem] truncate px-3 py-1.5 text-xs text-gray-500" title={note ?? undefined}>
                       <InvoiceSignChip mark={e.signMark} labels={signLabels} className="mr-1" />
-                      {note}
+                      {e.kind === "write_off" ? writeOffNote(e) : note}
                     </td>
                     <td className="whitespace-nowrap px-3 py-1.5 text-right">{plain(e, "invoice")}</td>
                     <td className="whitespace-nowrap px-3 py-1.5 text-right">{plain(e, "payment")}</td>

@@ -9,6 +9,7 @@ import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import { getReconLabels, formatMoney } from "@/lib/reconciliation/labels";
 import { autoSelectOpenInvoiceIds, type PosSettleMethod } from "@/lib/reconciliation/posSettle";
+import { WriteOffDialog, WriteOffNote, type WriteOffTarget, type WrittenOffInfo } from "./DebtWriteOff";
 
 type Loc = ReturnType<typeof useLanguageStore.getState>["locale"];
 type Labels = ReturnType<typeof getReconLabels>;
@@ -31,6 +32,13 @@ type OpenInvoiceRow = {
   totalAmount: string | null;
   issueDate: string | null;
   currency: string;
+  /** Money + bank fees already on it. */
+  paid?: string;
+  /** Still open (money and a written-off remainder deducted). */
+  open?: string | null;
+  /** Largest remainder «Списать остаток» accepts. */
+  writeOffLimit?: string | null;
+  writtenOffAmount?: string | null;
 };
 
 export default function PosSettleModal({
@@ -39,14 +47,21 @@ export default function PosSettleModal({
   row,
   onClose,
   onSettled,
+  onChanged,
 }: {
   L: Labels;
   locale: Loc;
   row: PosSettleTarget;
   onClose: () => void;
   onSettled: () => void | Promise<void>;
+  /** A remainder was written off / the write-off taken back (the dialog stays open). */
+  onChanged?: () => void | Promise<void>;
 }) {
   useBodyScrollLock();
+  const W = useLanguageStore((s) => s.t.debtWriteOff);
+  const [writtenOff, setWrittenOff] = useState<WrittenOffInfo[]>([]);
+  const [writeOff, setWriteOff] = useState<WriteOffTarget | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [invoices, setInvoices] = useState<OpenInvoiceRow[]>([]);
@@ -71,6 +86,7 @@ export default function PosSettleModal({
         if (cancelled) return;
         const list = (data.invoices ?? []) as OpenInvoiceRow[];
         setInvoices(list);
+        setWrittenOff((data.writtenOff ?? []) as WrittenOffInfo[]);
         setSelected(new Set(autoSelectOpenInvoiceIds(list)));
       } catch (err) {
         if (!cancelled) {
@@ -84,8 +100,41 @@ export default function PosSettleModal({
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- load once per idno open
-  }, [row.buyerIdno]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- load once per idno open (and after a write-off)
+  }, [row.buyerIdno, reloadKey]);
+
+  async function changed() {
+    setWriteOff(null);
+    setReloadKey((k) => k + 1);
+    await onChanged?.();
+  }
+
+  /** «оплачено 600 · осталось 60» + «Списать остаток» under a partly paid invoice. */
+  function remainderLine(inv: OpenInvoiceRow) {
+    const paid = Number(inv.paid ?? 0);
+    const open = inv.open == null ? null : Number(inv.open);
+    if (!(paid > 0.005) || open == null || !(open > 0.005)) return null;
+    const cur = inv.currency || "MDL";
+    const limit = inv.writeOffLimit == null ? null : Number(inv.writeOffLimit);
+    const canWriteOff = limit != null && open <= limit + 0.0001 && !inv.writtenOffAmount;
+    return (
+      <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-gray-500">
+        <span>{W.paidOpen(formatMoney(inv.paid ?? "0", cur, locale), formatMoney(inv.open ?? "0", cur, locale))}</span>
+        {canWriteOff ? (
+          <button
+            type="button"
+            className="font-medium text-gray-700 underline decoration-dotted underline-offset-2 hover:text-gray-900"
+            onClick={() => setWriteOff({ id: inv.id, fullNumber: inv.fullNumber, open: inv.open ?? "0" })}
+            disabled={saving}
+          >
+            {W.action}
+          </button>
+        ) : limit != null && !inv.writtenOffAmount ? (
+          <span className="text-gray-400">{W.overLimit(formatMoney(inv.writeOffLimit ?? "0", cur, locale))}</span>
+        ) : null}
+      </div>
+    );
+  }
 
   const single = invoices.length === 1;
   const canSubmit =
@@ -167,6 +216,23 @@ export default function PosSettleModal({
     });
   }
 
+  function writtenOffList() {
+    if (writtenOff.length === 0) return null;
+    return (
+      <div className="mb-4">
+        <div className="mb-1 text-xs font-medium text-gray-600">{W.writtenOffHeading}</div>
+        <ul className="space-y-1 rounded-lg bg-gray-50 px-3 py-2">
+          {writtenOff.map((w) => (
+            <li key={w.id} className="text-xs text-gray-500">
+              <span className="mr-1 font-medium text-gray-700">{w.fullNumber}</span>
+              <WriteOffNote info={w} canUndo={!saving} onChanged={changed} />
+            </li>
+          ))}
+        </ul>
+      </div>
+    );
+  }
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div className="absolute inset-0 touch-none bg-black/50" />
@@ -206,7 +272,10 @@ export default function PosSettleModal({
             <Loader2 className="h-6 w-6 animate-spin text-gray-400" />
           </div>
         ) : invoices.length === 0 ? (
-          <p className="py-6 text-center text-sm text-gray-500">{L.settlePosNoOpen}</p>
+          <>
+            <p className="py-6 text-center text-sm text-gray-500">{L.settlePosNoOpen}</p>
+            {writtenOffList()}
+          </>
         ) : (
           <>
             <div className="mb-4">
@@ -223,6 +292,7 @@ export default function PosSettleModal({
                       locale,
                     )}
                   </span>
+                  {remainderLine(invoices[0])}
                 </div>
               ) : (
                 <ul className="max-h-48 space-y-1 overflow-y-auto rounded-lg border border-gray-200 p-2">
@@ -244,11 +314,14 @@ export default function PosSettleModal({
                           )}
                         </span>
                       </label>
+                      <div className="pl-8 pr-2">{remainderLine(inv)}</div>
                     </li>
                   ))}
                 </ul>
               )}
             </div>
+
+            {writtenOffList()}
 
             <div className="mb-4 flex gap-2">
               <Button
@@ -335,6 +408,7 @@ export default function PosSettleModal({
           </>
         )}
       </div>
+      <WriteOffDialog target={writeOff} onClose={() => setWriteOff(null)} onDone={changed} />
     </div>
   );
 }

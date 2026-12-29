@@ -83,6 +83,9 @@ export const AUDIT_ACTIONS = [
   "telegram_group_migrated",
   /** After a real bank import: payments from clients who owed us, told in Telegram (one entry per run). */
   "debtor_paid_notice",
+  /** «Списать остаток»: the small unpaid remainder of a sales invoice written off / the write-off taken back. */
+  "invoice_write_off",
+  "invoice_write_off_undo",
 ] as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];

@@ -520,6 +520,8 @@ export async function computeSettlementsReportFull(): Promise<{
           receiptRef: true,
           receiptSettledAt: true,
           eFacturaStatus: true,
+          writtenOffAmount: true,
+          writtenOffAt: true,
         },
       }),
       prisma.bankTransaction.findMany({
@@ -611,6 +613,19 @@ export async function computeSettlementsReportFull(): Promise<{
       amount: num(r.amount),
       date: r.transaction.bookingDate,
     })),
+    writeOffs: salesInvoices.flatMap((i) =>
+      i.writtenOffAmount && i.buyerIdno
+        ? [
+            {
+              buyerIdno: i.buyerIdno,
+              invoiceId: i.id,
+              invoiceDate: i.issueDate,
+              amount: num(i.writtenOffAmount),
+              date: i.writtenOffAt ?? i.issueDate ?? new Date(),
+            },
+          ]
+        : [],
+    ),
   });
   // Names of buyers known only from the payer side.
   for (const side of salesSides.values()) {
@@ -762,6 +777,7 @@ const STATEMENT_KIND: Record<string, LedgerEntryKind | null> = {
   receipt: "receipt",
   historical_invoice: "historical_invoice",
   refund: "refund",
+  write_off: "write_off",
   // Paper FF synthetic debits are an act-only device; balances never include them.
   paper_invoice: null,
 };
@@ -855,6 +871,7 @@ export async function loadSettlementLedger(
       invoiceKey: e.kind === "invoice" ? e.sourceId : null,
       links: e.links?.map((l) => ({ key: l.invoiceId, amount: l.amount })),
       sort: sortOf(e.date) + (Number(e.credit) > 0 ? 1 : 0),
+      ...(e.kind === "write_off" && e.links?.[0] ? { writeOffInvoiceId: e.links[0].invoiceId } : {}),
     });
   }
 

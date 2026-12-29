@@ -71,6 +71,8 @@ interface ActLabels {
   rowPaperInvoice: string;
   rowHistoricalInvoice: string;
   rowRefund: string;
+  /** «Списать остаток»: a remainder the studio decided not to collect. */
+  rowWriteOff: string;
   /** Negative sales invoice (e-Factura reversal). */
   rowStorno: string;
   paidOnBehalf: string;
@@ -102,6 +104,7 @@ const LABELS: Record<Locale, ActLabels> = {
     rowPaperInvoice: "FF pe hârtie",
     rowHistoricalInvoice: "FF veche",
     rowRefund: "Restituire",
+    rowWriteOff: "Anulare sold",
     rowStorno: "Stornare / corectare",
     paidOnBehalf: "Achitat de",
     paperFiscalNote: "în afara e-Factura",
@@ -130,6 +133,7 @@ const LABELS: Record<Locale, ActLabels> = {
     rowPaperInvoice: "Бумажная FF",
     rowHistoricalInvoice: "Старая ФФ",
     rowRefund: "Возврат",
+    rowWriteOff: "Списание остатка",
     rowStorno: "Сторно / корректировка",
     paidOnBehalf: "Оплатил",
     paperFiscalNote: "вне e-Factura",
@@ -158,6 +162,7 @@ const LABELS: Record<Locale, ActLabels> = {
     rowPaperInvoice: "Paper FF",
     rowHistoricalInvoice: "Old FF",
     rowRefund: "Refund",
+    rowWriteOff: "Balance write-off",
     rowStorno: "Reversal / correction",
     paidOnBehalf: "Paid by",
     paperFiscalNote: "outside e-Factura",
@@ -358,7 +363,9 @@ export async function renderActPdfBuffer(
                 </Text>
                 <View style={[styles.td, styles.cDoc]}>
                   <Text style={styles.docPrimary}>
-                    {e.kind === "payment" && e.bankFee
+                    {e.kind === "write_off"
+                      ? `${L.rowWriteOff}: ${e.description ?? e.document}`
+                      : e.kind === "payment" && e.bankFee
                       ? `${L.rowBankFee}: ${e.document}`
                       : e.kind === "payment"
                       ? `${L.rowPayment}: ${e.document}`
@@ -381,7 +388,9 @@ export async function renderActPdfBuffer(
                       {e.payerIdno ? ` · ${e.payerIdno}` : ""}
                     </Text>
                   ) : null}
-                  {e.description ? (
+                  {e.kind === "write_off" ? (
+                    <Text style={styles.docPurpose}>{e.document}</Text>
+                  ) : e.description ? (
                     <Text style={styles.docPurpose}>{e.description}</Text>
                   ) : e.kind === "paper_invoice" ||
                     e.kind === "historical_invoice" ? (

@@ -323,6 +323,10 @@ function makeDetails(w: DetailsDict): SettlementExtraLabels["journal"]["details"
       if (list.length) parts.push(list.length > 5 ? `${list.slice(0, 5).join(", ")} +${list.length - 5}` : list.join(", "));
       parts.push(d.telegram === "failed" ? w.debtorPaid.failed : d.sentTo === "book" ? w.debtorPaid.book : w.debtorPaid.staff);
     }
+    if (action === "invoice_write_off" || action === "invoice_write_off_undo") {
+      const reason = str(d.reason);
+      if (reason) parts.push(reason);
+    }
     if (action === "payment_ignored" || action === "payment_unignored") {
       const payer = str(d.payer);
       if (payer) parts.push(payer);
@@ -674,6 +678,8 @@ const RU: SettlementExtraLabels = {
       telegram_unmute: "Бот снова спрашивает про поставщика",
       telegram_group_migrated: "Группа Telegram сменила номер (супергруппа) — обновите TELEGRAM_BOOK_CHAT_ID",
       debtor_paid_notice: "Должники оплатили (сообщение в Telegram)",
+      invoice_write_off: "Списан остаток фактуры",
+      invoice_write_off_undo: "Списание остатка отменено",
     },
     colAt: "Когда",
     colUser: "Кто",
@@ -998,6 +1004,8 @@ const RO: SettlementExtraLabels = {
       telegram_unmute: "Botul întreabă din nou despre furnizor",
       telegram_group_migrated: "Grupul Telegram și-a schimbat id-ul (supergrup) — actualizați TELEGRAM_BOOK_CHAT_ID",
       debtor_paid_notice: "Datornicii au plătit (mesaj în Telegram)",
+      invoice_write_off: "Sold de factură anulat",
+      invoice_write_off_undo: "Anularea soldului revocată",
     },
     colAt: "Când",
     colUser: "Cine",
@@ -1322,6 +1330,8 @@ const EN: SettlementExtraLabels = {
       telegram_unmute: "The bot asks about the supplier again",
       telegram_group_migrated: "The Telegram group changed its id (supergroup) — update TELEGRAM_BOOK_CHAT_ID",
       debtor_paid_notice: "Debtors paid (Telegram message)",
+      invoice_write_off: "Invoice balance written off",
+      invoice_write_off_undo: "Balance write-off undone",
     },
     colAt: "When",
     colUser: "Who",
