@@ -676,6 +676,8 @@ export const ru: TranslationDictionary = {
       bulkSetProduct: "Тип для выбранных",
       bulkApply: "Применить",
       bulkSelectRowsHint: "Отметьте строки галочками",
+      bulkSetSize: "Размер для выбранных",
+      bulkSizeRowsHint: "Отметьте строки «Печать на бумаге»",
       addOrderPosition: "Добавить позицию",
       attachFileRowAriaLabel: "Прикрепить файл для этой строки",
       attachFileRow: "Прикрепить файл",

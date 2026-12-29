@@ -644,6 +644,8 @@ export const ro: TranslationDictionary = {
       bulkSetProduct: "Setează produs pentru selectate",
       bulkApply: "Aplică",
       bulkSelectRowsHint: "Bifați mai întâi rândurile",
+      bulkSetSize: "Mărime pentru selectate",
+      bulkSizeRowsHint: "Bifați rânduri cu tipar pe hârtie",
       addOrderPosition: "Adaugă poziție",
       attachFileRowAriaLabel: "Atașează fișier pentru această poziție",
       attachFileRow: "Atașează fișier",

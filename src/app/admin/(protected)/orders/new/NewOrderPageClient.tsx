@@ -64,6 +64,7 @@ import { PhotoRowNote } from "@/components/photoCrop/PhotoRowNote";
 import { PhotoPrepareError, usePhotoRows, type PhotoRow } from "@/components/photoCrop/usePhotoRows";
 import { FileDropzone } from "@/components/upload/FileDropzone";
 import { isCroppablePicture } from "@/lib/photoCrop/staffPhotos";
+import { BulkPaperSize, type PaperSizeFields } from "./BulkPaperSize";
 import { WizardPhotoStep } from "./WizardPhotoStep";
 import { NavLinkButton } from "@/components/ui/NavLinkButton";
 import { useLanguageStore } from "@/stores/useLanguageStore";
@@ -9058,6 +9059,23 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     }
   }
 
+  /** Ticked rows «Размер для выбранных» goes to: plain printing on paper (a magnet's size is its product). */
+  function bulkSizeTargetIds(): string[] {
+    return bulkTargetIds().filter((id) => {
+      const a = assignBySlot[id];
+      return a?.productType === "paper_print" && a.paperPrint != null && !a.paperPrint.magnet && !untypedSlotIds.has(id);
+    });
+  }
+
+  /** The same as typing the size in each of the rows; a row that has it already stays untouched. */
+  function applyBulkSize(size: PaperSizeFields): void {
+    for (const id of bulkSizeTargetIds()) {
+      const pp = assignBySlot[id]!.paperPrint!;
+      const next: SlotPaperPrint = { ...pp, ...(size.paperType === "other" ? size : { paperType: size.paperType }) };
+      if (resolvedPaperStorageValue(next) !== resolvedPaperStorageValue(pp)) updateSlot(id, { paperPrint: next });
+    }
+  }
+
   /** «Применить»: the stock item / client service last picked in the bulk menu, else the product type. */
   function applyBulkSelection(): void {
     if (bulkPick) applyBulkPick(bulkPick);
@@ -9823,6 +9841,9 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                     <Plus className="mr-1.5 size-4" aria-hidden />
                     {t.admin.newOrderPage.addOrderPosition}
                   </Button>
+                  {slots.some((s) => assignBySlot[s.id]?.productType === "paper_print" && !untypedSlotIds.has(s.id)) ? (
+                    <BulkPaperSize rows={bulkSizeTargetIds().length} onApply={applyBulkSize} t={t} />
+                  ) : null}
                 </div>
                 {openQuantityRows.length > 1 ? (
                   <div

@@ -725,6 +725,8 @@ export interface TranslationDictionary {
       bulkSetProduct: string;
       bulkApply: string;
       bulkSelectRowsHint: string;
+      bulkSetSize: string;
+      bulkSizeRowsHint: string;
       /** Append an empty wizard row (up to catalog limit). */
       addOrderPosition: string;
       /** Per-row file picker label when no upload yet (`aria-label` on input wrapper). */

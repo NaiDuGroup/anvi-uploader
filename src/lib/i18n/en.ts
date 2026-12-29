@@ -636,6 +636,8 @@ export const en: TranslationDictionary = {
       bulkSetProduct: "Set product for selected",
       bulkApply: "Apply",
       bulkSelectRowsHint: "Tick the rows first",
+      bulkSetSize: "Size for selected",
+      bulkSizeRowsHint: "Tick rows of printing on paper",
       addOrderPosition: "Add row",
       attachFileRowAriaLabel: "Attach file for this line",
       attachFileRow: "Attach file",
