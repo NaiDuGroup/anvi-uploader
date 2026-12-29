@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { needsLook, withMode, type PhotoDecision } from "@/lib/photoCrop/decision";
+import { needsLook, withAsIs, withMode, type PhotoDecision } from "@/lib/photoCrop/decision";
 import { cutPct, type CropMode, type PaperCm, type PhotoPx } from "@/lib/photoCrop/geometry";
 import type { PhotoCropTexts } from "@/lib/photoCrop/texts";
 import type { CropSkin } from "./cropSkin";
@@ -33,6 +33,7 @@ export function PhotoCropPanel({
   skin,
   busy = false,
   startWith = null,
+  columns = "grid-cols-2 sm:grid-cols-3",
   onChange,
   children,
 }: {
@@ -42,6 +43,8 @@ export function PhotoCropPanel({
   busy?: boolean;
   /** A picture opened large at once. */
   startWith?: string | null;
+  /** Column classes of the grid. */
+  columns?: string;
   onChange: (changes: ReadonlyMap<string, PhotoDecision>) => void;
   children?: React.ReactNode;
 }) {
@@ -60,9 +63,11 @@ export function PhotoCropPanel({
   // Once there was something to check, the lines about it stay: the grid must not jump when the last mark goes.
   const [hadMarks, setHadMarks] = useState<boolean>(toLook.length > 0);
   if (!hadMarks && toLook.length > 0) setHadMarks(true);
-  const wholeCount: number = shown.filter((p) => p.decision.choice.mode === "whole").length;
-  const modeOfAll: CropMode | null = wholeCount === 0 ? "fill" : wholeCount === shown.length ? "whole" : null;
-  const intro: string = modeOfAll === "fill" ? t.introFill : modeOfAll === "whole" ? t.introWhole : t.introMixed;
+  const count = (way: PrintWay): number => shown.filter((p) => printWay(p.decision) === way).length;
+  const wholeCount: number = count("whole");
+  const asIsCount: number = count("asIs");
+  const wayOfAll: PrintWay | null = asIsCount && asIsCount === shown.length ? "asIs" : asIsCount ? null : wholeCount === 0 ? "fill" : wholeCount === shown.length ? "whole" : null;
+  const intro: string = wayOfAll === "asIs" && t.asIs ? t.asIs.intro : wayOfAll === "fill" ? t.introFill : wayOfAll === "whole" ? t.introWhole : t.introMixed;
   const openAt: number = shown.findIndex((p) => p.id === openId);
 
   // Back from the large view: the grid is where the last picture looked at is, not where the first one was opened.
@@ -102,45 +107,49 @@ export function PhotoCropPanel({
           onChange={(v) => (v === "all" ? setChecking(null) : toLook.length ? setChecking(new Set(toLook.map((p) => p.id))) : undefined)}
         />
       ) : null}
-      {shown.length > 1 ? (
+      {shown.length > 1 || t.asIs ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-          <span className="text-sm font-semibold">{onlyMarked ? t.forShown : t.forAll}</span>
+          {shown.length > 1 ? <span className="text-sm font-semibold">{onlyMarked ? t.forShown : t.forAll}</span> : null}
           <ModeSwitch
-            value={modeOfAll}
+            value={wayOfAll}
             texts={t}
             skin={skin}
             disabled={busy}
             label={onlyMarked ? t.forShown : t.forAll}
-            onChange={(m) => onChange(new Map(shown.map((p) => [p.id, withMode(p.decision, m)])))}
+            onChange={(way) => onChange(new Map(shown.map((p) => [p.id, way === "asIs" ? withAsIs(p.decision) : withMode(p.decision, way)])))}
           />
-          {modeOfAll == null ? (
+          {wayOfAll == null ? (
             <span className={`w-full text-sm ${skin.muted}`} data-crop-mixed>
-              {t.mixedNow(shown.length - wholeCount, wholeCount)}
+              {asIsCount && t.asIs ? t.asIs.mixedNow(shown.length - wholeCount - asIsCount, wholeCount, asIsCount) : t.mixedNow(shown.length - wholeCount, wholeCount)}
             </span>
           ) : null}
         </div>
       ) : null}
-      <ul ref={listRef} className="m-0 grid list-none grid-cols-2 gap-2.5 p-0 sm:grid-cols-3">
+      <ul ref={listRef} className={`m-0 grid list-none gap-2.5 p-0 ${columns}`}>
         {shown.map((p) => {
           const look: boolean = needsLook(p.px, p.paper, p.decision);
-          const whole: boolean = p.decision.choice.mode === "whole";
+          const outcome: string = outcomeText(t, p);
           return (
             <li key={p.id} className="min-w-0">
               <button
                 type="button"
-                disabled={busy}
+                disabled={busy || !p.preview}
                 onClick={() => setOpenId(p.id)}
-                aria-label={`${t.open(p.name)}. ${p.sizeText}. ${whole ? t.margins : t.cut(cutPct(p.px, p.paper, p.decision.choice))}${look ? `. ${t.look}` : ""}`}
+                aria-label={`${t.open(p.name)}. ${p.sizeText}. ${outcome}${look ? `. ${t.look}` : ""}`}
                 className="flex w-full cursor-pointer flex-col gap-1 text-left disabled:cursor-default disabled:opacity-70"
                 data-crop-tile={p.id}
               >
                 <span className={`relative block w-full rounded-lg p-2.5 ${skin.soft} ${look ? skin.warnRing : ""}`}>
-                  <PrintedPhoto src={p.preview} px={p.px} paper={p.paper} choice={p.decision.choice} gray={p.gray} />
+                  {p.preview ? (
+                    <PrintedPhoto src={p.preview} px={p.px} paper={p.paper} choice={p.decision.choice} gray={p.gray} asIs={p.decision.asIs} />
+                  ) : (
+                    <span className="block aspect-square w-full animate-pulse rounded bg-white/70" />
+                  )}
                   {look ? <span className={`absolute top-1.5 left-1.5 rounded-md px-2 py-0.5 text-xs font-bold ${skin.warnBadge}`}>{t.look}</span> : null}
                 </span>
                 <span className="w-full truncate text-xs font-semibold">{p.name}</span>
                 <span className={`text-xs ${look ? `font-semibold ${skin.warnText}` : skin.muted}`}>
-                  {p.sizeText} · {whole ? t.margins : t.cut(cutPct(p.px, p.paper, p.decision.choice))}
+                  {p.sizeText} · {outcome}
                 </span>
               </button>
             </li>
@@ -168,13 +177,27 @@ export function PhotoCropPanel({
   );
 }
 
-export function ModeSwitch({ texts, ...rest }: { value: CropMode | null; texts: PhotoCropTexts; skin: CropSkin; label: string; disabled?: boolean; onChange: (m: CropMode) => void }) {
+/** `asIs` is offered only where the texts have it. */
+export type PrintWay = CropMode | "asIs";
+
+export function printWay(d: PhotoDecision): PrintWay {
+  return d.asIs ? "asIs" : d.choice.mode;
+}
+
+/** «Cut 12%», «White margins», «File unchanged». */
+export function outcomeText(t: PhotoCropTexts, p: Pick<CropPhoto, "px" | "paper" | "decision">): string {
+  const way = printWay(p.decision);
+  return way === "asIs" && t.asIs ? t.asIs.note : way === "whole" ? t.margins : t.cut(cutPct(p.px, p.paper, p.decision.choice));
+}
+
+export function ModeSwitch({ texts, ...rest }: { value: PrintWay | null; texts: PhotoCropTexts; skin: CropSkin; label: string; disabled?: boolean; onChange: (way: PrintWay) => void }) {
   return (
-    <Segmented
+    <Segmented<PrintWay>
       {...rest}
       options={[
         { value: "fill", label: texts.fill },
         { value: "whole", label: texts.whole },
+        ...(texts.asIs ? [{ value: "asIs" as const, label: texts.asIs.label }] : []),
       ]}
     />
   );

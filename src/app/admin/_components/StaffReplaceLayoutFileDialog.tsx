@@ -7,6 +7,8 @@ import { useLanguageStore } from "@/stores/useLanguageStore";
 import { uploadFile } from "@/app/admin/_components/orderForms/uploadHelpers";
 import { ArtworkSizeCheckLine } from "@/components/ArtworkSizeCheckLine";
 import { PickedFileNotice } from "@/components/printClean/PickedFileNotice";
+import { useReplacePhoto, UnpreparedPhoto } from "@/components/photoCrop/useReplacePhoto";
+import { PhotoPrepareError } from "@/components/photoCrop/usePhotoRows";
 import { checkArtworkSize } from "@/lib/files/artworkSizeCheck";
 import { artworkProblem, artworkProblemText, ArtworkSizeError, replacementMinDpi, ruleSizeForFile, type LineArtworkRule } from "@/lib/files/lineArtwork";
 import type { PrintSizeCm } from "@/lib/files/declaredPrintSize";
@@ -32,6 +34,8 @@ export interface StaffReplaceTarget {
   declared: PrintSizeCm | null;
   /** Line with an exact layout size (`lineArtwork.ts`): the size its files must have. */
   artworkRule?: LineArtworkRule | null;
+  /** A plain print on paper (`replacePhotoPaper`): the sheet of each file a new picture is framed for, by file id. */
+  photoPapers?: Readonly<Record<string, string>>;
   /** The line's current files (shown with their size line; with several, the one to replace is picked). */
   currentFiles: readonly { id: string; fileName: string; paperType?: string | null }[];
   /** Pre-selected file to replace (e.g. a per-file button); otherwise the only file, or none until picked. */
@@ -79,6 +83,7 @@ export default function StaffReplaceLayoutFileDialog({
   const [link, setLink] = useState("");
   const [phase, setPhase] = useState<"idle" | "uploading" | "saving">("idle");
   const [error, setError] = useState<string | null>(null);
+  const [unprepared, setUnprepared] = useState<PhotoPrepareError | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const rule = target.artworkRule ?? null;
   const exactFor = (f: { paperType?: string | null } | undefined): boolean => rule !== null && ruleSizeForFile(rule, f?.paperType) !== null;
@@ -90,6 +95,7 @@ export default function StaffReplaceLayoutFileDialog({
   const exact = exactFor(replaced);
   const declared = declaredFor(replaced);
   const busy = phase !== "idle";
+  const photo = useReplacePhoto(file, (fileId && target.photoPapers?.[fileId]) || null);
 
   const meta = useLocalFileMeta(file);
   const tooLarge = Boolean(
@@ -98,7 +104,7 @@ export default function StaffReplaceLayoutFileDialog({
   const trimmedLink = link.trim();
   const linkInvalid = !file && trimmedLink.length > 0 && !isHttpLink(trimmedLink);
   const needsPick = multiFile && fileId === null;
-  const canSave = !busy && !tooLarge && !needsPick && (file !== null || (trimmedLink.length > 0 && !linkInvalid));
+  const canSave = !busy && !tooLarge && !needsPick && !photo.waiting && (file !== null || (trimmedLink.length > 0 && !linkInvalid));
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -115,6 +121,7 @@ export default function StaffReplaceLayoutFileDialog({
     }
     if (!canSave) return;
     setError(null);
+    setUnprepared(null);
     let artwork: { fileName: string; fileUrl: string };
     if (file) {
       if (declared) {
@@ -133,9 +140,13 @@ export default function StaffReplaceLayoutFileDialog({
       }
       setPhase("uploading");
       try {
-        artwork = await uploadFile(file);
-      } catch {
+        artwork = await uploadFile(await photo.fileToSend());
+      } catch (e) {
         setPhase("idle");
+        if (e instanceof PhotoPrepareError) {
+          setUnprepared(e);
+          return;
+        }
         setError(L.replaceUploadFailed);
         return;
       }
@@ -271,6 +282,7 @@ export default function StaffReplaceLayoutFileDialog({
             setFile(next);
             setLink("");
             setError(null);
+            setUnprepared(null);
           }}
         />
 
@@ -311,6 +323,17 @@ export default function StaffReplaceLayoutFileDialog({
             {L.replacePick}
           </button>
         )}
+
+        {photo.view}
+        {unprepared && !busy ? (
+          <UnpreparedPhoto
+            error={unprepared}
+            onSendAsIs={() => {
+              photo.sendAsPicked();
+              void handleSave();
+            }}
+          />
+        ) : null}
 
         {linkAllowed && !file ? (
           <div className="mt-3 space-y-1.5">

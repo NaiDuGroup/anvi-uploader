@@ -41,4 +41,18 @@ export interface PhotoCropTexts {
   position: (i: number, n: number) => string;
   done: string;
   lowDpi: (dpi: number) => string;
+  /** Given: every picture can also be left as it is (studio and dealers). */
+  asIs?: AsIsTexts;
+}
+
+export interface AsIsTexts {
+  /** The third button of the switch. */
+  label: string;
+  /** Under a picture. */
+  note: string;
+  /** In the large editor. */
+  hint: string;
+  /** Every picture shown is left as it is. */
+  intro: string;
+  mixedNow: (fill: number, whole: number, asIs: number) => string;
 }

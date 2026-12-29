@@ -42,4 +42,17 @@ export const photoCropRo: PhotoCropDictionary = {
   notOpened: "Fotografia nu se poate deschide în browser, deci nu puteți alege zona. O tipărim așa cum este.",
   reading: "Deschidem fotografiile. Așteptați câteva secunde.",
   prepareFailed: (name) => `Nu am putut pregăti „${name}” pentru tipar. Trimiteți din nou sau înlocuiți fotografia.`,
+  staff: {
+    asIs: {
+      label: "Neschimbat",
+      note: "Fișier fără modificări",
+      hint: "Fișierul merge la tipar neschimbat: nu se taie nimic.",
+      intro: "Fișierele merg la tipar fără modificări.",
+      mixedNow: (fill, whole, asIs) => `Acum: umplu foaia – ${fill}, întregi – ${whole}, neschimbate – ${asIs}.`,
+    },
+    confirmAll: "Confirm, continuă",
+    opening: (done, total) => `Deschidem fotografiile: ${done} din ${total}`,
+    failed: (name) => `Nu am putut pregăti „${name}” la mărimea comandată. Reîncercați sau trimiteți fișierul neschimbat.`,
+    sendAsIs: "Trimite acest fișier neschimbat",
+  },
 };

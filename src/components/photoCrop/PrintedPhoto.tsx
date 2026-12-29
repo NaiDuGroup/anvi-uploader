@@ -1,10 +1,27 @@
-import { printedRect, turnPaper, type CropChoice, type PaperCm, type PhotoPx } from "@/lib/photoCrop/geometry";
+import { printedRect, startChoice, turnPaper, type CropChoice, type PaperCm, type PhotoPx } from "@/lib/photoCrop/geometry";
 
 /**
  * A picture as it comes out: `fill` — the whole picture, what is cut dimmed;
  * `whole` — the sheet with its white margins. Fits a square parent (its width).
  */
-export function PrintedPhoto({ src, px, paper, choice, gray = false }: { src: string; px: PhotoPx; paper: PaperCm; choice: CropChoice; gray?: boolean }) {
+export function PrintedPhoto({
+  src,
+  px,
+  paper: ordered,
+  choice: chosen,
+  gray = false,
+  asIs = false,
+}: {
+  src: string;
+  px: PhotoPx;
+  paper: PaperCm;
+  choice: CropChoice;
+  gray?: boolean;
+  /** The picture alone, without its sheet. */
+  asIs?: boolean;
+}) {
+  const paper: PaperCm = asIs ? { widthCm: px.width, heightCm: px.height } : ordered;
+  const choice: CropChoice = asIs ? startChoice("whole") : chosen;
   const sheet = turnPaper(px, paper);
   const picture: number = px.width / px.height;
   const box: number = choice.mode === "whole" ? sheet.widthCm / sheet.heightCm : picture;

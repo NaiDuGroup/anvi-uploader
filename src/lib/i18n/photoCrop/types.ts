@@ -1,4 +1,4 @@
-import type { PhotoCropTexts } from "@/lib/photoCrop/texts";
+import type { AsIsTexts, PhotoCropTexts } from "@/lib/photoCrop/texts";
 
 /** «What gets printed»: the crop step of the walk-in upload. */
 export interface PhotoCropDictionary extends PhotoCropTexts {
@@ -10,4 +10,15 @@ export interface PhotoCropDictionary extends PhotoCropTexts {
   reading: string;
   /** The ready file of this picture could not be made when the order was sent. */
   prepareFailed: (name: string) => string;
+  /** The order wizard and «replace file» (studio, dealers). */
+  staff: {
+    asIs: AsIsTexts;
+    /** The confirm button: all the pictures at once. */
+    confirmAll: string;
+    /** The pictures are still being opened. */
+    opening: (done: number, total: number) => string;
+    /** The ready file could not be made. */
+    failed: (name: string) => string;
+    sendAsIs: string;
+  };
 }

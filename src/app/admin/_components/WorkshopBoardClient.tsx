@@ -51,6 +51,8 @@ import type {
   LfRollCandidate,
   BoardSectionKey,
 } from "@/lib/workshopBoard/types";
+import { replacePhotoPaper } from "@/lib/photoCrop/staffPhotos";
+import { paperFormatLabelRu } from "@/lib/workshopBoard/paperLineLabel";
 import { subcategorySection } from "@/lib/workshopBoard/types";
 import { freshMugTiles, mugSectionProblems } from "@/lib/workshopBoard/mugBatchFromSection";
 import { isUvDtfFacts } from "@/lib/workshopBoard/groupLines";
@@ -75,6 +77,7 @@ import type { TranslationDictionary } from "@/lib/i18n/types";
 import { BoardQueueChips, BoardQueueSidebar } from "./workshopBoard/BoardQueue";
 import { PRODUCT_TYPE_UI, SUBCATEGORY_UI, boardSectionLabel } from "./workshopBoard/productTypeUi";
 import { PRODUCT_TYPE_ICONS } from "@/lib/productTypeIcons";
+import { photoPapersOf } from "./AdminLineLayoutIssue";
 import { DtfFilmLayoutButton, UvDtfFilmLayoutButton, UvDtfFilmLayoutModal } from "./workshopBoard/DtfBoardParts";
 import { BoardLineFacts } from "./workshopBoard/BoardLineFacts";
 import { StickerSheetDownloadButtons } from "./workshopBoard/StickerSheetBoardParts";
@@ -1312,6 +1315,12 @@ function boardStickyCoveredTop(): number {
 
 // ─── Main component ───────────────────────────────────────────────────────────
 
+/** The board gets no print record of a line, only its name: a plain print is named by its format alone (no magnets, no calendar). */
+function boardPhotoPapers({ productType, facts, files }: WorkshopBoardLine): Record<string, string> {
+  if (facts.kind !== "paper" || facts.data.label !== paperFormatLabelRu(facts.data.paperType)) return {};
+  return photoPapersOf(files, (paperType) => replacePhotoPaper({ productType }, paperType));
+}
+
 export default function WorkshopBoardClient({ currentUser }: WorkshopBoardClientProps) {
   const { t, locale } = useLanguageStore();
   const data = useWorkshopBoardStore((s) => s.data);
@@ -1785,6 +1794,7 @@ export default function WorkshopBoardClient({ currentUser }: WorkshopBoardClient
                 ? { widthCm: replaceLayoutLine.facts.data.widthCm, heightCm: replaceLayoutLine.facts.data.heightCm }
                 : null,
             artworkRule: replaceLayoutLine.facts.kind === "uv" ? (replaceLayoutLine.facts.data.artworkRule ?? null) : null,
+            photoPapers: boardPhotoPapers(replaceLayoutLine),
             currentFiles: replaceLayoutLine.files.map((f) => ({ id: f.id, fileName: f.fileName, paperType: f.paperType })),
           }}
           onDone={() => fetchBoard(true).catch(() => {})}

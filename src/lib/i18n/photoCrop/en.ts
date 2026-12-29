@@ -42,4 +42,17 @@ export const photoCropEn: PhotoCropDictionary = {
   notOpened: "Your browser cannot open this photo, so the area cannot be chosen. We print it as it is.",
   reading: "Opening your photos. Please wait a few seconds.",
   prepareFailed: (name) => `Could not prepare “${name}” for printing. Send again or replace the photo.`,
+  staff: {
+    asIs: {
+      label: "As it is",
+      note: "File unchanged",
+      hint: "The file goes to print as it is: nothing is cut or changed.",
+      intro: "The files go to print unchanged.",
+      mixedNow: (fill, whole, asIs) => `Now: filling the sheet – ${fill}, whole – ${whole}, as they are – ${asIs}.`,
+    },
+    confirmAll: "Confirm and continue",
+    opening: (done, total) => `Opening photos: ${done} of ${total}`,
+    failed: (name) => `Could not prepare “${name}” for the ordered size. Try again or send the file as it is.`,
+    sendAsIs: "Send this file as it is",
+  },
 };

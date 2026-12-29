@@ -57,7 +57,10 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type React
 import { useRouter, useSearchParams } from "next/navigation";
 import { AlertTriangle, Check, ChevronLeft, Copy, FileText, Flame, Link2, Loader2, Magnet, Plus, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { PhotoPrepareError, usePhotoRows, type PhotoRow } from "@/components/photoCrop/usePhotoRows";
 import { FileDropzone } from "@/components/upload/FileDropzone";
+import { isCroppablePicture } from "@/lib/photoCrop/staffPhotos";
+import { WizardPhotoStep } from "./WizardPhotoStep";
 import { NavLinkButton } from "@/components/ui/NavLinkButton";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import { useOrdersStore } from "@/stores/useOrdersStore";
@@ -676,7 +679,8 @@ function lfMatFitsPiece(mat: AdminLargeFormatMaterialJson, w: number, h: number)
   return lfPieceFitsAcrossPrintableWidthCm(w, h, lfSkuPrintableWidthCm(mat));
 }
 
-type WizardStep = "files" | "confirm";
+/** `crop`: only when a photo has to be framed for its paper (`usePhotoRows`). */
+type WizardStep = "files" | "crop" | "confirm";
 
 /**
  * Client-side cap on wizard slots. Keep in sync with the server-side
@@ -685,7 +689,6 @@ type WizardStep = "files" | "confirm";
  */
 const MAX_WIZARD_SLOTS = 50;
 
-const STEP_ORDER: WizardStep[] = ["files", "confirm"];
 
 const WIZARD_PRODUCT_TYPES: readonly ProductType[] = [
   "paper_print",
@@ -3188,6 +3191,8 @@ async function slotZoneCreateFiles(
   });
 }
 
+type PaperRowUpload = (file: File, slotId: string) => Promise<UploadResult>;
+
 async function buildAdminOrderUpdateLines(
   slots: AdminWizardSlot[],
   assignBySlot: Record<string, SlotAssign>,
@@ -3210,6 +3215,8 @@ async function buildAdminOrderUpdateLines(
    * price that was agreed (the studio list may differ).
    */
   shopPricing?: { rowTotal: (slotId: string) => number | null },
+  /** Uploads the new file of a paper print row (made to the size of its paper). */
+  uploadPaper: PaperRowUpload = uploadArtwork,
 ): Promise<AdminOrderUpdateLineInput[]> {
   const out: AdminOrderUpdateLineInput[] = [];
   // «Резка по контуру»: rows with the same cut line settings are one line (`lfCutMergeRows.ts`).
@@ -3430,7 +3437,7 @@ async function buildAdminOrderUpdateLines(
         // A pasted link is stored as is (name = address), like on create;
         // a reused library / stored key as well (no copy).
         const { fileName, fileUrl } = slot.file
-          ? await uploadArtwork(slot.file)
+          ? await (a.productType === "paper_print" ? uploadPaper(slot.file, slot.id) : uploadArtwork(slot.file))
           : slot.reuse
             ? { fileName: slot.reuse.fileName, fileUrl: slot.reuse.fileUrl }
             : { fileName: slot.linkUrl!, fileUrl: slot.linkUrl! };
@@ -5277,8 +5284,26 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     };
   }, [step]);
 
-  const totalSteps = STEP_ORDER.length;
-  const stepIndex = STEP_ORDER.indexOf(step);
+  /** New pictures of plain paper print rows and the size each is printed at. */
+  const paperPhotos = useMemo(
+    (): PhotoRow[] =>
+      slots.flatMap((s) => {
+        const a = assignBySlot[s.id];
+        if (!s.file || !a?.paperPrint || a.productType !== "paper_print" || untypedSlotIds.has(s.id)) return [];
+        // A magnet, a set, a pack and a Design Studio render have their own layout.
+        if (a.paperPrint.magnet || a.giftSet || a.cardPack || a.designId || isBulkSlot(s) || !isCroppablePicture(s.file)) return [];
+        return [{ id: s.id, file: s.file, paperType: resolvedPaperStorageValue(a.paperPrint), gray: a.paperPrint.color === "bw" }];
+      }),
+    [slots, assignBySlot, untypedSlotIds],
+  );
+  const photoRows = usePhotoRows(paperPhotos, step === "crop");
+  /** Row whose photo could not be made to its size when the order was sent. */
+  const [unpreparedPhoto, setUnpreparedPhoto] = useState<string | null>(null);
+  const cropWaits: boolean = photoRows.photos.some((p) => !p.preview);
+
+  const stepOrder: WizardStep[] = photoRows.photos.length > 0 || step === "crop" ? ["files", "crop", "confirm"] : ["files", "confirm"];
+  const totalSteps = stepOrder.length;
+  const stepIndex = stepOrder.indexOf(step);
 
   const mugById = useMemo(
     () => new Map(mugProductItems.map((m) => [m.id, m])),
@@ -7343,6 +7368,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         out.push(np.advanceBlockerRow(index + 1, name, reason));
       }
     });
+    if (photoRows.measuring) out.push(t.photoCrop.reading);
     if (!dealerMode && customer.phone.length < 8) out.push(np.blockPhone);
     // Storefront order: every line needs a price — the buyer sees it on anvi.md.
     if (shopEdit) {
@@ -7942,15 +7968,12 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
 
   function goNext(): void {
     if (stopAtOpenQuantity()) return;
-    const idx = STEP_ORDER.indexOf(step);
-    if (idx < STEP_ORDER.length - 1) {
-      setStep(STEP_ORDER[idx + 1]!);
-    }
+    if (step === "crop") photoRows.confirmAll();
+    setStep(step === "files" && photoRows.toConfirm ? "crop" : "confirm");
   }
 
   function goBack(): void {
-    const idx = STEP_ORDER.indexOf(step);
-    if (idx > 0) setStep(STEP_ORDER[idx - 1]!);
+    if (stepIndex > 0) setStep(stepOrder[stepIndex - 1]!);
   }
 
   /**
@@ -7962,6 +7985,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     onSlot?: (slotId: string, status: "uploading" | "done") => void,
     /** «Пакет файлов»: files uploaded so far of a bulk row. */
     onBulkProgress?: (slotId: string, done: number, total: number) => void,
+    /** Uploads the file of a paper print row (made to the size of its paper). */
+    uploadPaper: PaperRowUpload = uploadArtwork,
   ): Promise<AdminOrderLineInput[]> {
     const lines: AdminOrderLineInput[] = [];
     // «Резка по контуру»: rows with the same cut settings are one line, sent with its first row.
@@ -8085,7 +8110,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         if (paperCopies === null) throw new Error("Invalid copies");
         const pp = a.paperPrint;
         if (!pp) throw new Error("Paper options missing");
-        const { fileName, fileUrl } = await upload(localFile);
+        const { fileName, fileUrl } = localFile ? await uploadPaper(localFile, slot.id) : await upload(undefined);
         lines.push({
           productType: "paper_print",
           designId: a.designId ?? undefined,
@@ -8353,7 +8378,11 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
    * opening of the wizard and every placed order starts anew.
    */
   async function contentSubmitId(form: Record<string, unknown>): Promise<string> {
-    const lines = await buildCreateLines(async (file) => ({ fileName: file.name, fileUrl: `picked:${pickedFileId(file)}` }));
+    const picked = async (file: File, slotId?: string): Promise<UploadResult> => ({
+      fileName: file.name,
+      fileUrl: [`picked:${pickedFileId(file)}`, slotId ? photoRows.keyOf(slotId) : ""].filter(Boolean).join("|"),
+    });
+    const lines = await buildCreateLines((file) => picked(file), undefined, undefined, picked);
     return submitIds.for({
       ...form,
       lines: lines.map((l) => ({ ...l, files: l.files.map((f) => ({ ...f, pageCount: undefined })) })),
@@ -8367,9 +8396,20 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     // button). The ref flips synchronously and short-circuits the
     // second invocation, preventing duplicate orders.
     if (submittingRef.current || stopAtOpenQuantity()) return;
+    if (photoRows.toConfirm) {
+      setStep("crop");
+      return;
+    }
     submittingRef.current = true;
     setSubmitting(true);
     setError("");
+    setUnpreparedPhoto(null);
+    const uploadPicked = uploadOncePerFile(uploadFile);
+    // One file at a time, right before it is sent: fifty ready photos at once are too much for a phone.
+    const uploadPaperRow: PaperRowUpload = async (file, slotId) => {
+      const ready = await photoRows.readyFile(slotId);
+      return ready ? uploadFile(ready) : uploadPicked(file);
+    };
     let navigated = false;
     try {
       const priceField = parseAmountMdl(customer.priceStr) ?? undefined;
@@ -8400,12 +8440,13 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
           bcPaperById,
           (slotId, status) =>
             setUploadStatuses((prev) => ({ ...prev, [slotId]: status })),
-          uploadOncePerFile(uploadFile),
+          uploadPicked,
           giftSetTemplates,
           storedLineTypesRef.current,
           setBoxLineIdsRef.current,
           onBulkProgress,
           shopEdit ? { rowTotal: shopRowTotalOrNull } : undefined,
+          uploadPaperRow,
         );
         setUploadPhase("creating");
         const trimmedPrice = customer.priceStr.trim();
@@ -8487,9 +8528,10 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         dealerMode ? { notes: customer.notes.trim(), urgent: dealerUrgentForSubmit() === true } : staffForm,
       );
       const lines: AdminOrderLineInput[] = await buildCreateLines(
-        uploadOncePerFile(uploadFile),
+        uploadPicked,
         (slotId, status) => setUploadStatuses((prev) => ({ ...prev, [slotId]: status })),
         onBulkProgress,
+        uploadPaperRow,
       );
 
       setUploadPhase("creating");
@@ -8509,7 +8551,9 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       navigated = true;
     } catch (err) {
       setFailedRows({ slots, assign: assignBySlot });
+      if (err instanceof PhotoPrepareError) setUnpreparedPhoto(err.rowId);
       setError(
+        err instanceof PhotoPrepareError ? t.photoCrop.staff.failed(err.fileName) :
         orderSendText(orderSendFailure(err), t.orderSend, !dealerMode) ??
         artworkErrorText(err, t.fileMeta, locale) ??
         (err instanceof Error && err.message === "artwork_larger_than_ordered"
@@ -8541,6 +8585,13 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         setUploadPhase("idle");
       }
     }
+  }
+
+  /** The photo whose file could not be made goes as it was picked, and the order is sent again. */
+  function sendUnpreparedAsIs(): void {
+    if (!unpreparedPhoto) return;
+    photoRows.sendAsPicked(unpreparedPhoto);
+    void handleSubmit();
   }
 
   const [linkInput, setLinkInput] = useState("");
@@ -9097,6 +9148,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
 
   const stepLabels = [
     t.admin.newOrderPage.stepOrderBuilderLabel,
+    ...(stepOrder.includes("crop") ? [t.photoCrop.title] : []),
     t.admin.newOrderPage.stepConfirmLabel,
   ];
 
@@ -10075,6 +10127,9 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                     itemSize={!a.giftSet && a.productType === "uv_print" && a.uv ? uvDraftItemSize(a.uv) : null}
                                   />
                                 )}
+                                {photoRows.unopened.has(s.id) ? (
+                                  <p className="ml-7 text-[11px] leading-snug text-amber-800">{t.photoCrop.notOpened}</p>
+                                ) : null}
                                 <PickedFileNotice
                                   className="ml-7"
                                   file={s.file}
@@ -11822,6 +11877,17 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
           </>
         )}
 
+        {step === "crop" && (
+          <WizardPhotoStep
+            photos={photoRows.photos}
+            onChange={photoRows.decide}
+            confirm={
+              <Button onClick={goNext} disabled={cropWaits}>
+                {t.photoCrop.staff.confirmAll}
+              </Button>
+            }
+          />
+        )}
         {step === "confirm" && (
           <MultiConfirmStep
             t={t}
@@ -11845,6 +11911,13 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         {error && (
           <p className="mt-4 text-sm text-red-500 text-center">{error}</p>
         )}
+        {error && unpreparedPhoto && !submitting ? (
+          <div className="mt-2 text-center">
+            <Button variant="outline" size="sm" onClick={sendUnpreparedAsIs} data-testid="photo-send-as-is">
+              {t.photoCrop.staff.sendAsIs}
+            </Button>
+          </div>
+        ) : null}
 
         {step === "confirm" && uploadPhase !== "idle" && (
           <div className="mt-4 rounded-xl border border-gray-200 bg-gray-50 p-4">
@@ -11954,11 +12027,12 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                 disabled={
                   // An open quantity question keeps it clickable: the click leads to the question.
                   (!canAdvance() && openQuantityRows.length === 0) ||
+                  (step === "crop" && cropWaits) ||
                   submitting ||
                   Boolean(editOrderId && editPageBlocking)
                 }
               >
-                {t.admin.newOrderPage.next}
+                {step === "crop" ? t.photoCrop.staff.confirmAll : t.admin.newOrderPage.next}
               </Button>
             ) : (
               <Button

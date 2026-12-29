@@ -5,12 +5,12 @@ import { createPortal } from "react-dom";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 import { useDialogFocus, useEscapeToClose } from "@/hooks/useDialogFocus";
 import { editorPreview } from "@/lib/photoCrop/browser";
-import { withChoice, type PhotoDecision } from "@/lib/photoCrop/decision";
-import { CROP_MAX_ZOOM, cutPct, moveChoice, printedDpi, printedRect, startChoice, turnPaper, zoomChoice, type CropChoice } from "@/lib/photoCrop/geometry";
+import { withAsIs, withChoice, type PhotoDecision } from "@/lib/photoCrop/decision";
+import { CROP_MAX_ZOOM, moveChoice, printedDpi, printedRect, startChoice, turnPaper, zoomChoice, type CropChoice } from "@/lib/photoCrop/geometry";
 import type { PhotoCropTexts } from "@/lib/photoCrop/texts";
 import { SHOP_LOW_DPI } from "@/lib/storefront/dtfPrint";
 import { cropDialogHost, type CropSkin } from "./cropSkin";
-import { ModeSwitch, type CropPhoto } from "./PhotoCropPanel";
+import { ModeSwitch, outcomeText, printWay, type CropPhoto } from "./PhotoCropPanel";
 
 const ZOOM_STEP = 1.15;
 const ARROW_STEP = 0.04;
@@ -36,7 +36,8 @@ export function PhotoCropEditor({
   const photo = photos[index]!;
   const { px, paper, decision } = photo;
   const choice = decision.choice;
-  const fill: boolean = choice.mode === "fill";
+  const asIs: boolean = decision.asIs === true;
+  const fill: boolean = choice.mode === "fill" && !asIs;
   const titleId = useId();
   const cardRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -57,14 +58,15 @@ export function PhotoCropEditor({
   useEffect(() => {
     latest.current = decision;
   }, [decision]);
-  const apply = (next: (c: CropChoice) => CropChoice) => {
-    const d = withChoice(latest.current, next(latest.current.choice));
+  const apply = (next: (c: CropChoice) => CropChoice) => change((d) => withChoice(d, next(d.choice)));
+  const change = (next: (d: PhotoDecision) => PhotoDecision) => {
+    const d = next(latest.current);
     latest.current = d;
     onChange(photo.id, d);
   };
   const zoomTo = (zoom: (now: number) => number, at?: { x: number; y: number }) =>
-    apply((c) => (c.mode === "fill" ? zoomChoice(px, paper, c, zoom(c.zoom), at) : c));
-  const move = (dx: number, dy: number) => apply((c) => (c.mode === "fill" ? moveChoice(px, paper, c, dx, dy) : c));
+    fill && apply((c) => (c.mode === "fill" ? zoomChoice(px, paper, c, zoom(c.zoom), at) : c));
+  const move = (dx: number, dy: number) => fill && apply((c) => (c.mode === "fill" ? moveChoice(px, paper, c, dx, dy) : c));
 
   // Opened = looked at.
   useEffect(() => {
@@ -99,7 +101,7 @@ export function PhotoCropEditor({
   }, []);
 
   // The sheet on the stage, with room around it for what is cut.
-  const sheet = turnPaper(px, paper);
+  const sheet = asIs ? { widthCm: px.width, heightCm: px.height } : turnPaper(px, paper);
   const pad: number = Math.max(20, Math.min(stage.width, stage.height) * 0.09);
   const k: number = Math.max(0, Math.min((stage.width - 2 * pad) / sheet.widthCm, (stage.height - 2 * pad) / sheet.heightCm));
   const frame = { width: sheet.widthCm * k, height: sheet.heightCm * k };
@@ -165,7 +167,8 @@ export function PhotoCropEditor({
   };
 
   const dpi: number = Math.floor(printedDpi(px, paper, choice) + 1e-6);
-  const low: boolean = dpi < SHOP_LOW_DPI;
+  const low: boolean = !asIs && dpi < SHOP_LOW_DPI;
+  const hint: string = asIs && t.asIs ? t.asIs.hint : fill ? t.dragHint : t.wholeHint;
   const moved: boolean = choice.zoom !== 1 || choice.cx !== 0.5 || choice.cy !== 0.5;
   const round = `grid h-11 w-11 shrink-0 place-items-center rounded-full border bg-white text-xl leading-none disabled:opacity-35 ${skin.line}`;
 
@@ -199,7 +202,7 @@ export function PhotoCropEditor({
             ref={stageRef}
             tabIndex={0}
             role="application"
-            aria-label={fill ? t.dragHint : t.wholeHint}
+            aria-label={hint}
             data-crop-stage
             className={`relative min-h-0 flex-1 touch-none overflow-hidden bg-[#dfe4ec] outline-offset-[-3px] select-none ${fill ? "cursor-grab active:cursor-grabbing" : ""}`}
             onPointerDown={(e) => {
@@ -233,10 +236,10 @@ export function PhotoCropEditor({
           <div className="flex flex-col gap-2.5 px-4 pt-3 pb-[max(14px,env(safe-area-inset-bottom))]">
             <div className="flex flex-col gap-0.5 md:min-h-10" aria-live="polite">
               <span className="text-sm font-semibold">
-                {photo.sizeText} · {fill ? t.cut(cutPct(px, paper, choice)) : t.margins}
+                {photo.sizeText} · {outcomeText(t, photo)}
               </span>
               <span className={`text-sm leading-snug ${low ? `font-semibold ${skin.warnText}` : skin.muted}`} data-crop-hint>
-                {low ? t.lowDpi(dpi) : fill ? t.dragHint : t.wholeHint}
+                {low ? t.lowDpi(dpi) : hint}
               </span>
             </div>
             <div className="flex flex-col gap-2.5 md:flex-row md:items-center md:gap-4">
@@ -271,7 +274,13 @@ export function PhotoCropEditor({
                   {t.reset}
                 </button>
               </div>
-              <ModeSwitch value={choice.mode} texts={t} skin={skin} label={t.editorTitle} onChange={(mode) => apply((c) => ({ ...c, mode }))} />
+              <ModeSwitch
+                value={printWay(decision)}
+                texts={t}
+                skin={skin}
+                label={t.editorTitle}
+                onChange={(way) => (way === "asIs" ? change((d) => ({ ...withAsIs(d), seen: true })) : apply((c) => ({ ...c, mode: way })))}
+              />
               <button type="button" onClick={onClose} className={`min-h-12 px-8 text-base md:min-h-11 ${skin.primary}`} data-crop-done>
                 {t.done}
               </button>

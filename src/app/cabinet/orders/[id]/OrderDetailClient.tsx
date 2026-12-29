@@ -84,6 +84,7 @@ import {
   type CabinetLinePill,
 } from "@/lib/ownerLineFileReplace";
 import { pickedPrintMethod } from "@/lib/printClean/uploadCheck";
+import { replacePhotoPaper } from "@/lib/photoCrop/staffPhotos";
 import { ReplaceLayoutFileDialog } from "./ReplaceLayoutFileDialog";
 import { formatAmountMdl } from "@/lib/money";
 import { formatOrderLineItemRef } from "@/app/admin/_lib/orderLines";
@@ -383,6 +384,12 @@ export default function OrderDetailClient({ orderId }: { orderId: string }) {
   // A flagged position keeps the «Нужен макет» dialog; a waiting one gets the plain replace.
   const artworkRule = replaceLine?.artworkRule ?? null;
   const replaceArtworkSize = artworkRule ? ruleSizeForFile(artworkRule, replaceFile?.paperType) : null;
+  // Dealers' own prints on paper; a line with magnets and anything ordered on anvi.md keep the picked file.
+  const dealerOrder: boolean = (order.dealerActions ?? "hidden") !== "hidden" || order.dealerLockReason != null;
+  const replacePhoto =
+    replaceLine && dealerOrder && order.dealerLockReason !== "shop" && !replaceLine.photoItems
+      ? replacePhotoPaper({ productType: replaceLine.productType }, replaceFile?.paperType)
+      : null;
   const replaceMode = replaceLine && layoutByLine.get(replaceLine.id)?.issue ? "layout" : "replace";
   // The shell poll lists only the newest orders: an older one still gets its banner
   // from the order's own unread count (title + «К чату ↓», no snippet).
@@ -711,6 +718,7 @@ export default function OrderDetailClient({ orderId }: { orderId: string }) {
           minDpi={replacementMinDpi(replaceLine.productType)}
           printMethod={pickedPrintMethod(replaceLine.uvSummary?.transfer ? "uv_dtf" : replaceLine.productType)}
           itemHex={replaceLine.uvSummary?.item?.colorHex ?? null}
+          photoPaper={replacePhoto}
           t={t}
           onDone={() => mutateOrder()}
           onClose={() => setReplaceTarget(null)}

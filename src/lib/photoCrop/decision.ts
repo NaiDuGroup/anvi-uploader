@@ -18,6 +18,8 @@ export interface PhotoDecision {
   confirmed: boolean;
   /** Printed whole because it is about square, not because the customer said so: worth a look. */
   square?: boolean;
+  /** Studio and dealers only: the picked file is sent byte for byte, `choice` waits for a change of mind. */
+  asIs?: boolean;
 }
 
 /** About square, and filling this sheet would cut a lot of it (never on square paper). */
@@ -36,24 +38,35 @@ export function decisionFor(prev: PhotoDecision | null | undefined, paperType: s
 
 /** A new choice has to be confirmed again; the same one stays as it was. */
 export function withChoice(d: PhotoDecision, choice: CropChoice): PhotoDecision {
-  const same: boolean = choiceKey(d.paperType, d.choice) === choiceKey(d.paperType, choice);
-  return { ...d, choice, seen: true, confirmed: d.confirmed && same };
+  const same: boolean = !d.asIs && choiceKey(d.paperType, d.choice) === choiceKey(d.paperType, choice);
+  return { ...d, choice, seen: true, confirmed: d.confirmed && same, ...(d.asIs ? { asIs: false } : {}) };
 }
 
 /** «For all»: only the way it is printed; a frame already moved stays where it is. */
 export function withMode(d: PhotoDecision, mode: CropMode): PhotoDecision {
+  if (d.asIs) return { ...d, choice: { ...d.choice, mode }, confirmed: false, square: false, asIs: false };
   if (d.choice.mode === mode) return d.square ? { ...d, square: false } : d;
   return { ...d, choice: { ...d.choice, mode }, confirmed: false, square: false };
 }
 
+/** «As it is»: nothing is done to the file; the frame is kept for the way back. */
+export function withAsIs(d: PhotoDecision): PhotoDecision {
+  return d.asIs ? d : { ...d, asIs: true, confirmed: false };
+}
+
 /** A big cut, or a square picture with wide margins, that the customer has not looked at yet. */
 export function needsLook(px: PhotoPx, paper: PaperCm, d: PhotoDecision): boolean {
-  return !d.seen && !d.confirmed && (d.square === true || cutPct(px, paper, d.choice) >= CROP_WARN_PCT);
+  return !d.asIs && !d.seen && !d.confirmed && (d.square === true || cutPct(px, paper, d.choice) >= CROP_WARN_PCT);
 }
 
 /** Identity of the ready file of a picture that matches its paper (`makeExactPhoto`). */
 export function exactKey(paperType: string): string {
   return `${paperType}|exact`;
+}
+
+/** What becomes of the picked file: the same key = the same file is sent. */
+export function decisionKey(d: PhotoDecision): string {
+  return d.asIs ? `${d.paperType}|as_is` : choiceKey(d.paperType, d.choice);
 }
 
 /** Identity of the ready file: the same key = the same bytes. */
