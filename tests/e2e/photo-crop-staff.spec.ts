@@ -420,3 +420,68 @@ test("dealer: the wizard has the same step, «Заменить файл» as wel
   expect(now).toMatchObject({ fileName: "new.jpg", paperType: "other:18x24" });
   await expectPrinted(page, now!.fileUrl, [24, 18], RIGHT_END);
 });
+
+const uploads = "**/api/upload-url**";
+
+test("staff: slow uploads, a double click, a refused upload: one order, every photo in its own frame", async ({ page }) => {
+  const names = ["a.jpg", "b.jpg", "c.jpg"];
+  await staffForm(page, await Promise.all(names.map((n) => wide(n))));
+  await setSize(page, "a.jpg", ["18", "24"]);
+  await setSize(page, "b.jpg", ["10", "10"]);
+  await setSize(page, "c.jpg", ["18", "24"]);
+  await next(page);
+  await tile(page, "c.jpg").click();
+  await dragToRightEnd(page);
+  await accept(page);
+  let puts = 0;
+  let orders = 0;
+  page.on("request", (r) => r.method() === "POST" && r.url().endsWith("/api/admin/orders") && orders++);
+  await page.route(uploads, async (r) => {
+    if (r.request().method() === "PUT" && ++puts === 2) return r.abort("connectionreset");
+    await new Promise((done) => setTimeout(done, 300));
+    return r.continue();
+  });
+  const submit = page.getByRole("button", { name: "Создать заказ" });
+  await submit.dblclick();
+  await expect(page.locator("p.text-red-500")).toBeVisible({ timeout: 30_000 });
+  await expect(submit).toBeEnabled();
+  expect(orders).toBe(0);
+  const created = page.waitForResponse((r) => r.url().endsWith("/api/admin/orders") && r.request().method() === "POST", { timeout: 60_000 });
+  await submit.dblclick();
+  const { id } = (await (await created).json()) as { id: string };
+  orderIds.push(id);
+  await expect(page).not.toHaveURL(/orders\/new/, { timeout: 30_000 });
+  expect(orders).toBe(1);
+  const stored = await storedFiles(id);
+  expect(stored.map((f) => f.fileName)).toEqual(names);
+  await expectPrinted(page, stored[0]!.fileUrl, [24, 18], MIDDLE);
+  await expectPrinted(page, stored[1]!.fileUrl, [10, 10], [0.3, 0.7, 0, 1]);
+  await expectPrinted(page, stored[2]!.fileUrl, [24, 18], RIGHT_END);
+});
+
+test("staff: sizes changed, rows removed and added back and forth between the steps", async ({ page }) => {
+  await staffForm(page, await Promise.all(["a.jpg", "b.jpg", "c.jpg"].map((n) => wide(n))));
+  for (const n of ["a.jpg", "b.jpg", "c.jpg"]) await setSize(page, n, ["18", "24"]);
+  await next(page);
+  await tile(page, "b.jpg").click();
+  await dragToRightEnd(page);
+  await accept(page);
+  const back = page.getByRole("button", { name: "Назад" }).last();
+  await back.click();
+  await back.click();
+  await row(page, "a.jpg").getByRole("button", { name: "Убрать файл из заказа" }).click();
+  await expect(row(page, "a.jpg")).toHaveCount(0);
+  // Straight on while the new picture is still being read.
+  await setSize(page, "c.jpg", ["10", "10"]);
+  await pick(page, [await wide("d.jpg")]);
+  await setSize(page, "d.jpg", ["18", "24"]);
+  await next(page);
+  // Only what is new is asked: the size of one, the other picture itself.
+  await expect(page.locator("[data-crop-tile]")).toHaveCount(2);
+  await accept(page);
+  const stored = await storedFiles(await create(page));
+  expect(stored.map((f) => [f.fileName, f.paperType])).toEqual([["b.jpg", "other:18x24"], ["c.jpg", "other:10x10"], ["d.jpg", "other:18x24"]]);
+  await expectPrinted(page, stored[0]!.fileUrl, [24, 18], RIGHT_END);
+  await expectPrinted(page, stored[1]!.fileUrl, [10, 10], [0.3, 0.7, 0, 1]);
+  await expectPrinted(page, stored[2]!.fileUrl, [24, 18], MIDDLE);
+});
