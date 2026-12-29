@@ -1,12 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { makeExactPhoto, makeReadyPhoto, readPhoto } from "@/lib/photoCrop/browser";
+import { makeNativeExact, makeNativePhoto, readPhoto, type ReadyPhoto } from "@/lib/photoCrop/browser";
 import { decisionKey, exactKey, withAsIs, type PhotoDecision } from "@/lib/photoCrop/decision";
-import type { PhotoPx } from "@/lib/photoCrop/geometry";
-import { fileReader, hasMoreFrames, isCmykJpeg } from "@/lib/photoCrop/multiFrame";
+import type { CropChoice, PaperCm, PhotoPx } from "@/lib/photoCrop/geometry";
+import { fileReader, hasMoreFrames, pictureKind, type PictureKind } from "@/lib/photoCrop/multiFrame";
 import { paperNamePart, paperOfType } from "@/lib/photoCrop/paper";
-import { hasBleed, ownFileName, photoPlan, type PhotoPlan, type PhotoSize, type PhotoSizeMm } from "@/lib/photoCrop/staffPhotos";
+import { hasBleed, keepsPixels, lowerDpi, otherOwnSize, ownFileName, photoPlan, type PhotoPlan, type PhotoSize, type PhotoSizeMm } from "@/lib/photoCrop/staffPhotos";
+import { sizeCm } from "@/lib/files/fileMetaFormat";
+import { useLanguageStore } from "@/stores/useLanguageStore";
 import { readLocalFileMetaCached } from "@/lib/files/useLocalFileMeta";
 import type { ArtworkSizeIssue } from "@/lib/files/artworkSizeCheck";
 import type { CropPhoto } from "./PhotoCropPanel";
@@ -23,7 +25,7 @@ interface PhotoRead {
   /** Null: the browser cannot open it. */
   px: PhotoPx | null;
   mm: PhotoSizeMm | null;
-  cmyk?: boolean;
+  kind?: PictureKind;
   /** Read only for a picture that is asked about. */
   preview?: string;
 }
@@ -41,25 +43,26 @@ export class PhotoPrepareError extends Error {
   }
 }
 
-const sizeOf = (read: PhotoRead | undefined): PhotoSize | null => (read?.px ? { px: read.px, mm: read.mm, cmyk: read.cmyk } : null);
+const sizeOf = (read: PhotoRead | undefined): PhotoSize | null => (read?.px ? { px: read.px, mm: read.mm, ...read.kind } : null);
 
 /** Header facts first: only a picture nobody can measure that way is opened for them. */
 async function readFacts(file: File): Promise<PhotoRead> {
   const none: PhotoRead = { px: null, mm: null };
+  let kind: PictureKind | undefined;
   try {
     const read = fileReader(file);
     if (await hasMoreFrames(read)) return none;
-    const cmyk: boolean = await isCmykJpeg(read);
+    kind = await pictureKind(read);
     const meta = await readLocalFileMetaCached(file);
     if (meta.pixelWidth && meta.pixelHeight) {
       const mm = meta.widthMm && meta.heightMm && !meta.dpiXY ? { widthMm: meta.widthMm, heightMm: meta.heightMm } : null;
-      return { px: { width: meta.pixelWidth, height: meta.pixelHeight }, mm, cmyk };
+      return { px: { width: meta.pixelWidth, height: meta.pixelHeight }, mm, kind };
     }
   } catch {
     // Opened below.
   }
   const opened = await readPhoto(file);
-  return opened ? { px: opened.px, mm: null, preview: opened.preview } : none;
+  return opened ? { px: opened.px, mm: null, kind, preview: opened.preview } : none;
 }
 
 /** The size at its own dpi, turned as the picture is seen (a PNG's turn is not in its header facts). */
@@ -72,6 +75,17 @@ function turnedLike({ px, mm }: PhotoRead, seen: PhotoPx): PhotoSizeMm | null {
 export interface PhotoRowState {
   kind: "next" | "framed" | "matches" | "asIs";
   mute: readonly ArtworkSizeIssue[];
+  /** It goes as it is, and measures this: «20×30 см». */
+  ownSize?: string;
+  /** It goes as it is because framing would leave it fewer dpi. */
+  tooLarge?: boolean;
+}
+
+/** The chosen frame; the file's own bytes where the choice is all of a picture that has the sheet's proportions. */
+async function framedPhoto({ file, paperType }: PhotoRow, size: PhotoSize | null, choice: CropChoice): Promise<ReadyPhoto> {
+  const paper = paperOfType(paperType);
+  const same = size && paper && keepsPixels(size, paper, choice) ? await makeNativeExact(file, paperType, false) : null;
+  return same ?? makeNativePhoto(file, paperType, choice);
 }
 
 const MUTE_ALL: readonly ArtworkSizeIssue[] = ["larger", "aspect", "nodpi"];
@@ -82,6 +96,7 @@ const MUTE_ALL: readonly ArtworkSizeIssue[] = ["larger", "aspect", "nodpi"];
  * Everything is worked out from the picked file, for the paper the row has now.
  */
 export function usePhotoRows(rows: readonly PhotoRow[], stepOpen: boolean, framing: string | null = null) {
+  const { t, locale } = useLanguageStore();
   const [reads, setReads] = useState<ReadonlyMap<File, PhotoRead>>(() => new Map());
   const [choices, setChoices] = useState<ReadonlyMap<string, { file: File; decision: PhotoDecision }>>(() => new Map());
 
@@ -126,12 +141,23 @@ export function usePhotoRows(rows: readonly PhotoRow[], stepOpen: boolean, frami
     }
   }, [plans, stepOpen, framing]);
 
+  /** The size a file was made for, when it is not the ordered one. */
+  const ownSizeText = useCallback(
+    (size: PhotoSize, paper: PaperCm): string | undefined => {
+      const mm = otherOwnSize(size, paper);
+      return mm ? sizeCm(mm.widthMm, mm.heightMm, t.fileMeta, locale) : undefined;
+    },
+    [t, locale],
+  );
+
   /** Pictures of the crop step. */
   const photos = useMemo(
     (): CropPhoto[] =>
       plans.flatMap(({ row, read, plan }) => {
         const paper = paperOfType(row.paperType);
-        if (plan.kind !== "choice" || !read?.px || !paper) return [];
+        const size = sizeOf(read);
+        if (plan.kind !== "choice" || !read?.px || !paper || !size) return [];
+        const { choice } = plan.decision;
         return [
           {
             id: row.id,
@@ -144,11 +170,13 @@ export function usePhotoRows(rows: readonly PhotoRow[], stepOpen: boolean, frami
             gray: row.gray,
             decision: plan.decision,
             aside: plan.aside,
-            cmyk: read.cmyk,
+            cmykLost: size.cmyk && !keepsPixels(size, paper, choice),
+            lowerDpi: lowerDpi(size, paper, choice),
+            ownSize: ownSizeText(size, paper),
           },
         ];
       }),
-    [plans],
+    [plans, ownSizeText],
   );
 
   /** Files that could not be prepared for this paper and go as they were picked: read at once by the sending code. */
@@ -194,7 +222,7 @@ export function usePhotoRows(rows: readonly PhotoRow[], stepOpen: boolean, frami
       const { file, paperType } = p.row;
       if (p.plan.kind === "choice" && p.plan.decision.asIs) return null;
       try {
-        const made = p.plan.kind === "exact" ? await makeExactPhoto(file, paperType, p.plan.keepPixels) : await makeReadyPhoto(file, paperType, p.plan.decision.choice);
+        const made = p.plan.kind === "exact" ? await makeNativeExact(file, paperType, p.plan.redraw) : await framedPhoto(p.row, sizeOf(p.read), p.plan.decision.choice);
         return made && new File([made.file], ownFileName(file.name, made.file.type), { type: made.file.type });
       } catch {
         throw new PhotoPrepareError(id, file.name);
@@ -228,14 +256,20 @@ export function usePhotoRows(rows: readonly PhotoRow[], stepOpen: boolean, frami
       const paper = paperOfType(row.paperType);
       const size = sizeOf(read);
       if (!paper || !size || plan.kind === "as_picked") continue;
-      // Only the density of such a file may change: the usual checks stay true.
-      if (plan.kind === "exact") {
-        if (!plan.keepPixels) out.set(row.id, { kind: "matches", mute: MUTE_ALL });
-      } else if (plan.decision.asIs) out.set(row.id, { kind: "asIs", mute: hasBleed(size, paper) ? MUTE_ALL : ["aspect", "nodpi"] });
+      if (plan.kind === "exact") out.set(row.id, { kind: "matches", mute: MUTE_ALL });
+      else if (plan.decision.asIs) {
+        const bleed: boolean = hasBleed(size, paper);
+        out.set(row.id, {
+          kind: "asIs",
+          mute: bleed ? MUTE_ALL : ["aspect", "nodpi"],
+          ownSize: ownSizeText(size, paper),
+          tooLarge: !bleed && !size.camera && lowerDpi(size, paper, plan.decision.choice) !== null,
+        });
+      }
       else out.set(row.id, { kind: plan.decision.confirmed ? "framed" : "next", mute: MUTE_ALL });
     }
     return out;
-  }, [plans]);
+  }, [plans, ownSizeText]);
 
   return {
     photos,

@@ -11,7 +11,7 @@ export function PhotoRowNote({ state, onFrame, className }: { state: PhotoRowSta
   const text = t.photoCrop.staff.row;
   return (
     <p className={cn("text-[11px] leading-snug text-gray-600", className)} data-testid="photo-row-note" data-state={state.kind}>
-      {text[state.kind]}
+      {state.ownSize ? text.ownSize(state.ownSize) : state.tooLarge ? text.tooLarge : text[state.kind]}
       {state.kind === "asIs" || state.kind === "framed" ? (
         <button type="button" onClick={onFrame} className="ml-1.5 font-semibold text-gray-800 underline underline-offset-2 hover:text-gold">
           {text.frame}

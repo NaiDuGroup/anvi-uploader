@@ -1,7 +1,7 @@
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import { exactJpeg } from "./exact";
-import { fileReader, hasMoreFrames, isCmykJpeg, isTiff } from "./multiFrame";
+import { fileReader, hasMoreFrames, isTiff, pictureKind } from "./multiFrame";
 
 const more = (b: Uint8Array): Promise<boolean> => hasMoreFrames(fileReader(new Blob([b as BlobPart])));
 
@@ -75,9 +75,11 @@ describe("files of several pictures", () => {
   });
 });
 
+const kind = (b: Uint8Array) => pictureKind(fileReader(new Blob([b as BlobPart])));
+
 describe("print colours", () => {
   const picture = sharp({ create: { width: 1800, height: 1200, channels: 3, background: "#c03020" } });
-  const is = async (b: Buffer): Promise<boolean> => isCmykJpeg(fileReader(new Blob([b as BlobPart])));
+  const is = async (b: Buffer): Promise<boolean> => (await kind(b)).cmyk;
 
   it("a CMYK JPEG is told from any other picture, also behind a long header", async () => {
     const cmyk = await picture.clone().toColourspace("cmyk").withIccProfile("cmyk").jpeg().toBuffer();
@@ -94,5 +96,28 @@ describe("print colours", () => {
     expect(await sharp(made).metadata()).toMatchObject({ space: "cmyk", channels: 4, density: 305 });
     const raw = (b: Buffer) => sharp(b).toColourspace("cmyk").raw().toBuffer();
     expect((await raw(made)).equals(await raw(cmyk))).toBe(true);
+  });
+});
+
+describe("a camera's photo", () => {
+  const picture = sharp({ create: { width: 300, height: 200, channels: 3, background: "#c03020" } }).withMetadata({ density: 300 });
+
+  it("is told by the maker or the model in its EXIF, or by being a HEIC", async () => {
+    const makers: Record<string, string>[] = [{ Make: "Canon", Model: "Canon EOS R6" }, { Make: "Apple" }, { Model: "iPhone 15" }, { Make: "LG" }];
+    for (const IFD0 of makers) {
+      expect(await kind(await picture.clone().withExif({ IFD0 }).jpeg().toBuffer()), JSON.stringify(IFD0)).toMatchObject({ camera: true, cmyk: false, png: false });
+    }
+    expect(await kind(Uint8Array.from([0, 0, 0, 24, ...Buffer.from("ftypheic"), 0, 0, 0, 0]))).toMatchObject({ camera: true });
+  });
+
+  it("is not a file with other EXIF, a density or an empty maker", async () => {
+    const others: Record<string, string>[] = [{ Software: "Adobe Photoshop 25.0", ImageDescription: "Canon" }, { Make: " " }];
+    for (const IFD0 of others) {
+      expect(await kind(await picture.clone().withExif({ IFD0 }).jpeg().toBuffer()), JSON.stringify(IFD0)).toMatchObject({ camera: false });
+    }
+    expect(await kind(await picture.clone().jpeg().toBuffer())).toMatchObject({ camera: false });
+    expect(await kind(await picture.clone().png().toBuffer())).toEqual({ camera: false, cmyk: false, png: true });
+    const cut = await picture.clone().withExif({ IFD0: { Make: "Canon" } }).jpeg().toBuffer();
+    for (const n of [0, 5, 20, 30, 60, 90]) expect(await kind(cut.subarray(0, n))).toMatchObject({ cmyk: false });
   });
 });

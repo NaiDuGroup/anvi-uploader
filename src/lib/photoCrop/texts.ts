@@ -59,4 +59,8 @@ export interface AsIsTexts {
   showRest: (n: number) => string;
   /** Added to the outcome of a CMYK picture that is drawn anew. */
   cmykLost: string;
+  /** Added where the picture has to be made smaller. */
+  lowerDpi: (dpi: number) => string;
+  /** Added to a file made for another size («22×30 см»). */
+  ownSize: (size: string) => string;
 }

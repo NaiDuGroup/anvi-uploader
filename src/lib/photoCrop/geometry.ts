@@ -124,8 +124,21 @@ export interface ReadySize {
   height: number;
 }
 
+/** A file this much off the paper at most, mm a side; it still reads as the ordered size in cm. */
+export const EXACT_OFF_MM = 0.4;
+
+/** The dpi (`whole`: a whole one) at which the picture's own pixels measure the paper; null when none does. */
+export function losslessDpi(px: PhotoPx, paper: PaperCm, whole = true): number | null {
+  const p = turnPaper(px, paper);
+  const best: number = ((px.width / p.widthCm + px.height / p.heightCm) / 2) * 2.54;
+  const dpi: number = whole ? Math.round(best) : best;
+  if (dpi < 2) return null;
+  const off = (pixels: number, cm: number): number => Math.abs((pixels * 25.4) / dpi - cm * 10);
+  return Math.max(off(px.width, p.widthCm), off(px.height, p.heightCm)) <= EXACT_OFF_MM ? dpi : null;
+}
+
 /** Pixels and dpi of the ready file: the sheet's exact size, no more pixels than the picture has (from `minDpi` on). */
-export function readySize(px: PhotoPx, paper: PaperCm, choice: CropChoice, minDpi: number = READY_MIN_DPI): ReadySize {
+export function readySize(px: PhotoPx, paper: PaperCm, choice: CropChoice, minDpi: number = READY_MIN_DPI, maxDpi: number = READY_MAX_DPI): ReadySize {
   const p = turnPaper(px, paper);
   const at = (dpi: number): ReadySize => ({
     dpi,
@@ -133,7 +146,7 @@ export function readySize(px: PhotoPx, paper: PaperCm, choice: CropChoice, minDp
     height: Math.max(1, Math.round((p.heightCm / CM_PER_INCH) * dpi)),
   });
   // The epsilon keeps an exact 300 from becoming 299 in floating point.
-  let out: ReadySize = at(clamp(Math.floor(printedDpi(px, paper, choice) + 1e-6), minDpi, READY_MAX_DPI));
+  let out: ReadySize = at(clamp(Math.floor(printedDpi(px, paper, choice) + 1e-6), minDpi, maxDpi));
   while (out.width * out.height > READY_MAX_PIXELS && out.dpi > 1) {
     out = at(Math.min(out.dpi - 1, Math.floor(out.dpi * Math.sqrt(READY_MAX_PIXELS / (out.width * out.height)))));
   }
@@ -152,4 +165,38 @@ export function placeOnSheet(px: PhotoPx, size: ReadySize, mode: CropMode): { x:
   const width: number = Math.round(px.width * k);
   const height: number = Math.round(px.height * k);
   return { x: Math.round((size.width - width) / 2), y: Math.round((size.height - height) / 2), width, height };
+}
+
+/** From this resolution on a frame is trimmed by a hair rather than resampled to a whole dpi. */
+const TRIM_MIN_DPI = 150;
+
+/**
+ * Studio and dealers: the ready file with the picture's own pixels, not cut down to 300 dpi, only to what a
+ * phone can draw. `from`: the part of the picture that is drawn, px; mostly one to one. `wholeDpi`: JPEG.
+ */
+export function nativeCut(px: PhotoPx, paper: PaperCm, choice: CropChoice, { wholeDpi = true, minDpi = READY_MIN_DPI } = {}): { size: ReadySize; from: CropRect } {
+  const p = turnPaper(px, paper);
+  const r = printedRect(px, paper, choice);
+  const zone: CropRect = { x: r.x * px.width, y: r.y * px.height, width: r.width * px.width, height: r.height * px.height };
+  /** `width` × `height` whole pixels in the middle of the zone. */
+  const pixels = (width: number, height: number): CropRect => ({
+    x: clamp(Math.round(zone.x + (zone.width - width) / 2), 0, px.width - width),
+    y: clamp(Math.round(zone.y + (zone.height - height) / 2), 0, px.height - height),
+    width,
+    height,
+  });
+  const fill: boolean = choice.mode === "fill";
+  const width: number = fill ? Math.round(zone.width) : Math.max(px.width, Math.round((px.height * p.widthCm) / p.heightCm));
+  const height: number = fill ? Math.round(zone.height) : Math.max(px.height, Math.round((px.width * p.heightCm) / p.widthCm));
+  const dpi = losslessDpi({ width, height }, paper, wholeDpi);
+  if (dpi && dpi >= minDpi && width * height <= READY_MAX_PIXELS) return { size: { dpi, width, height }, from: fill ? pixels(width, height) : zone };
+  const size = readySize(px, paper, choice, minDpi, Infinity);
+  const trim: boolean = fill && size.dpi >= TRIM_MIN_DPI && size.dpi === Math.floor(printedDpi(px, paper, choice) + 1e-6) && size.width <= px.width && size.height <= px.height;
+  return { size, from: trim ? pixels(size.width, size.height) : zone };
+}
+
+/** The resolution left when `nativeCut` has to make the picture smaller, under 300 dpi and under its own; else null. */
+export function dpiAfterLoss(px: PhotoPx, paper: PaperCm, choice: CropChoice): number | null {
+  const { dpi } = nativeCut(px, paper, choice, { wholeDpi: false, minDpi: 1 }).size;
+  return Math.floor(dpi + 1e-6) < Math.min(READY_MAX_DPI, Math.floor(printedDpi(px, paper, choice) + 1e-6)) ? Math.floor(dpi) : null;
 }

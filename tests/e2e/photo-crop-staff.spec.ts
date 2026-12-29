@@ -6,6 +6,7 @@
 import { PrismaClient } from "@prisma/client";
 import { test, expect, type Locator, type Page, type Response } from "@playwright/test";
 import sharp from "sharp";
+import { parsePngHead } from "../../src/lib/files/localFileMeta";
 
 const prisma = new PrismaClient();
 const orderIds: string[] = [];
@@ -223,7 +224,6 @@ test("staff: photos on A4 have no step and stay as they are; one is framed from 
   expect((await bytesOf(page, b!.fileUrl)).equals(files[1]!.buffer)).toBe(true);
   // Its proportions are the sheet's: only the density is written.
   await expectPrinted(page, fits!.fileUrl, [21, 29.7]);
-  const pixels = async (x: Buffer) => sharp(x).raw().toBuffer();
   expect((await pixels(await bytesOf(page, fits!.fileUrl))).equals(await pixels(files[2]!.buffer))).toBe(true);
 });
 
@@ -421,6 +421,33 @@ test("dealer: the wizard has the same step, «Заменить файл» as wel
   await expectPrinted(page, now!.fileUrl, [24, 18], RIGHT_END);
 });
 
+test("dealer: «Заменить файл» leaves artwork made for another size as it is, says so and fits it on request", async ({ page }) => {
+  await dealerLogin(page);
+  await page.goto("/cabinet/orders/new");
+  await pick(page, [await gradient("old.jpg", 1800, 1200)]);
+  await setType(page, "old.jpg", /^Выберите тип/, /^Печать на бумаге/);
+  await setSize(page, "old.jpg", ["10", "15"]);
+  await next(page);
+  const id = await create(page);
+  await page.goto(`/cabinet/orders/${id}`);
+  const dialog = page.getByTestId("replace-file-dialog");
+  const poster = await artwork("poster.jpg", 200, 300);
+  for (const fitted of [false, true]) {
+    await page.getByRole("button", { name: "Заменить файл" }).click({ timeout: 30_000 });
+    await dialog.locator("input[type=file]").setInputFiles(poster);
+    await expect(dialog.getByTestId("photo-row-note")).toContainText("Файл 20×30 см, уйдёт как есть");
+    if (fitted) {
+      await dialog.getByRole("button", { name: "Выбрать кадр" }).click();
+      await dialog.getByRole("button", { name: "На весь лист" }).click();
+    }
+    await dialog.getByTestId("replace-file-confirm").click();
+    await expect(dialog).toHaveCount(0, { timeout: 30_000 });
+    const sent = await bytesOf(page, (await storedFiles(id))[0]!.fileUrl);
+    if (fitted) expect(await sharp(sent).metadata()).toMatchObject({ width: 2362, height: 3543, density: 600 });
+    else expect(sent.equals(poster.buffer)).toBe(true);
+  }
+});
+
 const uploads = "**/api/upload-url**";
 
 test("staff: slow uploads, a double click, a refused upload: one order, every photo in its own frame", async ({ page }) => {
@@ -484,4 +511,81 @@ test("staff: sizes changed, rows removed and added back and forth between the st
   await expectPrinted(page, stored[0]!.fileUrl, [24, 18], RIGHT_END);
   await expectPrinted(page, stored[1]!.fileUrl, [10, 10], [0.3, 0.7, 0, 1]);
   await expectPrinted(page, stored[2]!.fileUrl, [24, 18], MIDDLE);
+});
+
+/** Artwork this large, mm, at its dpi. */
+const artwork = (name: string, w: number, h: number, dpi = 300) => gradient(name, Math.round((w / 25.4) * dpi), Math.round((h / 25.4) * dpi), dpi);
+
+/** A phone's 3:2 photo, held upright: stored lying, with the turn and the maker in its EXIF. */
+async function phonePhoto(name: string, width: number, height: number): Promise<Picked> {
+  const { buffer } = await gradient(name, width, height);
+  return { name, mimeType: "image/jpeg", buffer: await sharp(buffer).withExif({ IFD0: { Make: "Apple", Model: "iPhone 15" } }).withMetadata({ orientation: 6, density: 300 }).jpeg({ quality: 95 }).toBuffer() };
+}
+
+const pixels = (b: Buffer): Promise<Buffer> => sharp(b).raw().toBuffer();
+
+test("staff: artwork made for another size goes as it is and says so; camera photos and lost dpi are handled", async ({ page }) => {
+  const lossless = async (name: string, width: number, height: number): Promise<Picked> => ({ name, mimeType: "image/png", buffer: await sharp((await gradient(name, width, height)).buffer).png().toBuffer() });
+  const asPicked: [Picked, [string, string] | null, string][] = [
+    [await artwork("a-20x30.jpg", 200, 300), ["10", "15"], "Файл 20×30 см, уйдёт как есть"],
+    [await artwork("b-marks.jpg", 220, 220), ["20", "20"], "Файл 22×22 см, уйдёт как есть"],
+    [await artwork("c-bleed1.jpg", 102, 152), ["10", "15"], "Файл 10,2×15,2 см, уйдёт как есть"],
+    [await artwork("d-a3.jpg", 297, 420), null, "Файл 29,7×42 см, уйдёт как есть"],
+    [await artwork("e-bleed-nodpi.jpg", 106, 156), ["10", "15"], "Файл уйдёт как есть"],
+  ];
+  const last = asPicked[4]![0];
+  last.buffer = await sharp(last.buffer).withMetadata({ density: 72 }).jpeg().toBuffer();
+  const phone = await phonePhoto("f-phone.jpg", 3000, 2000);
+  const png = await lossless("g-crop.png", 3000, 1200);
+  const fits = await lossless("h-fits.png", 1800, 1200);
+  await staffForm(page, [...asPicked.map(([f]) => f), phone, png, fits]);
+  for (const [f, size] of asPicked) if (size) await setSize(page, f.name, size);
+  await setSize(page, phone.name, ["10", "15"]);
+  await setSize(page, png.name, ["18", "24"]);
+  await setSize(page, fits.name, ["10", "15"]);
+  for (const [f, , note] of asPicked) {
+    await expect(row(page, f.name).getByTestId("photo-row-note")).toContainText(note);
+    await expect(row(page, f.name).getByRole("button", { name: "Выбрать кадр" })).toBeVisible();
+  }
+  // The old warning stays where the file really prints larger.
+  for (const name of ["a-20x30", "b-marks", "d-a3"]) await expect(row(page, name)).toContainText(/больше/);
+  await expect(row(page, phone.name)).not.toContainText(/больше/);
+  await next(page);
+  await expect(page.locator("[data-crop-tile]")).toHaveCount(1);
+  await accept(page);
+  const stored = await storedFiles(await create(page));
+  expect(stored.map((f) => f.fileName)).toEqual([...asPicked.map(([f]) => f.name), phone.name, png.name, fits.name]);
+  for (const [i, [f]] of asPicked.entries()) expect((await bytesOf(page, stored[i]!.fileUrl)).equals(f.buffer), f.name).toBe(true);
+  // The phone's own pixels and turn: only the density is new.
+  const sentPhone = await bytesOf(page, stored[5]!.fileUrl);
+  expect(await sharp(sentPhone).metadata()).toMatchObject({ width: 3000, height: 2000, orientation: 6, density: 508 });
+  expect((await pixels(sentPhone)).equals(await pixels(phone.buffer))).toBe(true);
+  // A framed PNG is a PNG, one to one: 8/15 of 3000 px.
+  const sentPng = await bytesOf(page, stored[6]!.fileUrl);
+  expect(await sharp(sentPng).metadata()).toMatchObject({ format: "png", width: 1600, height: 1200 });
+  expect((await sharp(sentPng).removeAlpha().raw().toBuffer()).equals(await sharp(png.buffer).extract({ left: 700, top: 0, width: 1600, height: 1200 }).raw().toBuffer())).toBe(true);
+  // Its own density, 169.33: sharp tells only whole ones.
+  expect((1600 / parsePngHead(sentPng)!.dpi!) * 2.54).toBeCloseTo(24, 2);
+  const sentFits = await bytesOf(page, stored[7]!.fileUrl);
+  expect((await pixels(sentFits)).equals(await pixels(fits.buffer))).toBe(true);
+  await expectPrinted(page, stored[7]!.fileUrl, [15, 10]);
+});
+
+test("staff: artwork of another size is fitted on purpose, with its own pixels; the frame of a large photo is not cut to 300 dpi", async ({ page }) => {
+  const poster = await artwork("a-poster.jpg", 200, 300);
+  const photo = await gradient("b-photo.jpg", 4000, 3000);
+  await staffForm(page, [poster, photo]);
+  for (const f of [poster, photo]) await setSize(page, f.name, ["10", "15"]);
+  await row(page, poster.name).getByRole("button", { name: "Выбрать кадр" }).click();
+  await expect(page.getByRole("dialog")).toContainText("файл 20×30 см");
+  await page.getByRole("dialog").getByRole("button", { name: "На весь лист" }).click();
+  await page.locator("[data-crop-done]").click();
+  await next(page);
+  await accept(page);
+  const [a, b] = await storedFiles(await create(page));
+  const fitted = await bytesOf(page, a!.fileUrl);
+  expect(await sharp(fitted).metadata()).toMatchObject({ width: 2362, height: 3543, density: 600 });
+  expect((await pixels(fitted)).equals(await pixels(poster.buffer))).toBe(true);
+  expect(await sharp(await bytesOf(page, b!.fileUrl)).metadata()).toMatchObject({ width: 4000, height: 2667, density: 677 });
+  await expectPrinted(page, b!.fileUrl, [15, 10]);
 });

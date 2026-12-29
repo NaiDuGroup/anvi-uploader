@@ -1,5 +1,5 @@
 import { parseJpegHead, parseJpegOrientation } from "@/lib/files/localFileMeta";
-import { turnPaper, type PaperCm, type PhotoPx } from "./geometry";
+import { losslessDpi, type PaperCm, type PhotoPx } from "./geometry";
 import { withJpegDensity } from "./jfif";
 import { fileReader } from "./multiFrame";
 
@@ -8,19 +8,6 @@ import { fileReader } from "./multiFrame";
  * file still has to measure the paper. Here its pixels stay as they are and it
  * only gets the right density.
  */
-
-/** A file this much off the paper at most, mm a side; it still reads as the ordered size in cm. */
-export const EXACT_OFF_MM = 0.4;
-
-/** The dpi (`whole`: a whole one) at which the picture's own pixels measure the paper; null when none does. */
-export function losslessDpi(px: PhotoPx, paper: PaperCm, whole = true): number | null {
-  const p = turnPaper(px, paper);
-  const best: number = ((px.width / p.widthCm + px.height / p.heightCm) / 2) * 2.54;
-  const dpi: number = whole ? Math.round(best) : best;
-  if (dpi < 2) return null;
-  const off = (pixels: number, cm: number): number => Math.abs((pixels * 25.4) / dpi - cm * 10);
-  return Math.max(off(px.width, p.widthCm), off(px.height, p.heightCm)) <= EXACT_OFF_MM ? dpi : null;
-}
 
 /** Pixels as seen and the EXIF turn of a JPEG; null for anything else. */
 export function jpegFacts(jpeg: Uint8Array): { px: PhotoPx; orientation: number } | null {
@@ -47,7 +34,12 @@ export function exactJpeg(jpeg: Uint8Array, paper: PaperCm): { bytes: Uint8Array
  */
 export async function exactPng(png: Blob, px: PhotoPx, paper: PaperCm): Promise<{ parts: BlobPart[]; dpi: number } | null> {
   const dpi = losslessDpi(px, paper, false);
-  if (!dpi) return null;
+  const parts = dpi ? await pngWithDensity(png, dpi) : null;
+  return dpi && parts ? { parts, dpi: Math.round(dpi) } : null;
+}
+
+/** Null when it is not a PNG. */
+export async function pngWithDensity(png: Blob, dpi: number): Promise<BlobPart[] | null> {
   const read = fileReader(png);
   const head = await read(0, 33);
   if (head.length < 33 || String.fromCharCode(...head.subarray(1, 4), ...head.subarray(12, 16)) !== "PNGIHDR") return null;
@@ -57,7 +49,7 @@ export async function exactPng(png: Blob, px: PhotoPx, paper: PaperCm): Promise<
     const c = await read(at, 8);
     if (c.length < 8) return null;
     const type: string = String.fromCharCode(...c.subarray(4, 8));
-    if (type === "IDAT") return { parts: [...parts, png.slice(at)], dpi: Math.round(dpi) };
+    if (type === "IDAT") return [...parts, png.slice(at)];
     const end: number = at + 12 + new DataView(c.buffer).getUint32(0);
     if (type !== "pHYs") parts.push(png.slice(at, end));
     at = end;

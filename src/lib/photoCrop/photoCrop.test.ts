@@ -5,13 +5,17 @@ import { parseJpegHead, parseJpegOrientation } from "@/lib/files/localFileMeta";
 import { photoCrop } from "@/lib/storefront/printFit";
 import { SHOP_PHOTO_SIZES } from "@/lib/storefront/printPrices";
 import { choiceKey, decisionFor, needsLook, squareOnLongPaper, SQUARE_PHOTO_MAX_RATIO, withChoice, withMode } from "./decision";
-import { EXACT_OFF_MM, exactJpeg, exactPng, losslessDpi } from "./exact";
+import { exactJpeg, exactPng } from "./exact";
 import {
   CROP_MAX_ZOOM,
   clampChoice,
   cutPct,
+  dpiAfterLoss,
   drawKeepsDpi,
+  EXACT_OFF_MM,
+  losslessDpi,
   moveChoice,
+  nativeCut,
   photoNeedsChoice,
   placeOnSheet,
   printedDpi,
@@ -388,5 +392,49 @@ describe("the density written in the JPEG", () => {
 
   it("is not for other files", () => {
     expect(withJpegDensity(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0]), 300)).toBeNull();
+  });
+});
+
+describe("the studio's ready file keeps the picture's own pixels", () => {
+  const p10x15 = paperOfType("other:10x15")!;
+  const phone = { width: 4032, height: 3024 };
+
+  it("a frame of a 12 MP photo is copied pixel for pixel, whichever part it is", () => {
+    for (const choice of [fill, { ...fill, zoom: 2.3, cx: 0.9, cy: 0.1 }]) {
+      const { size, from } = nativeCut(phone, p10x15, choice);
+      expect(from).toMatchObject({ width: size.width, height: size.height });
+      expect([from.x, from.y, from.width, from.height].every(Number.isInteger)).toBe(true);
+      expect(from.x + from.width).toBeLessThanOrEqual(phone.width);
+      expect(from.y + from.height).toBeLessThanOrEqual(phone.height);
+      expect(Math.abs((size.width / size.dpi) * 2.54 - 15)).toBeLessThanOrEqual(0.04);
+      expect(Math.abs((size.height / size.dpi) * 2.54 - 10)).toBeLessThanOrEqual(0.04);
+    }
+    expect(nativeCut(phone, p10x15, fill).size).toEqual({ dpi: 683, width: 4032, height: 2688 });
+  });
+
+  it("printed whole: the picture is not scaled, white is added", () => {
+    const { size } = nativeCut(phone, p10x15, startChoice("whole"));
+    expect(size).toMatchObject({ width: 4536, height: 3024 });
+    expect(placeOnSheet(phone, size, "whole")).toEqual({ x: 252, y: 0, width: 4032, height: 3024 });
+  });
+
+  it("a size no whole dpi fits is trimmed by a hair, not resampled; a PNG is not even trimmed", () => {
+    const px = { width: 3000, height: 1200 };
+    const jpeg = nativeCut(px, p18x24, fill);
+    expect(jpeg.size).toEqual({ dpi: 169, width: 1597, height: 1198 });
+    expect(jpeg.from).toMatchObject({ width: 1597, height: 1198 });
+    const png = nativeCut(px, p18x24, fill, { wholeDpi: false });
+    expect(png.size).toMatchObject({ width: 1600, height: 1200 });
+  });
+
+  it("no more than a phone can draw, and it is known when that costs resolution", () => {
+    const p50x70 = paperOfType("other:50x70")!;
+    const big = { width: 9000, height: 6000 };
+    const { size } = nativeCut(big, p50x70, fill);
+    expect(size.width * size.height).toBeLessThanOrEqual(READY_MAX_PIXELS);
+    expect(dpiAfterLoss(big, p50x70, fill)).toBe(171);
+    // 48 MP on 10×15 stays far over 300 dpi.
+    expect(dpiAfterLoss({ width: 8064, height: 6048 }, p10x15, fill)).toBeNull();
+    expect(dpiAfterLoss(phone, p50x70, fill)).toBeNull();
   });
 });

@@ -95,22 +95,56 @@ async function gifFrames(read: ByteReader): Promise<boolean> {
   return false;
 }
 
-/** A JPEG in print colours (four components): drawn by a browser it would come out as RGB. */
-export async function isCmykJpeg(read: ByteReader): Promise<boolean> {
-  const head = await read(0, 2);
-  if (head[0] !== 0xff || head[1] !== 0xd8) return false;
+/** What a picked picture is, by its header. */
+export interface PictureKind {
+  png: boolean;
+  /** A JPEG in print colours (four components): drawn by a browser it would come out as RGB. */
+  cmyk: boolean;
+  /** Taken by a camera or a phone: the maker or the model is in its EXIF, or it is a HEIC. */
+  camera: boolean;
+}
+
+export async function pictureKind(read: ByteReader): Promise<PictureKind> {
+  const head = await read(0, 12);
+  const kind: PictureKind = {
+    png: text(head, 1, 3) === "PNG",
+    cmyk: false,
+    camera: text(head, 4, 4) === "ftyp" && /hei[cxms]|mif1/.test(text(head, 8, 4)),
+  };
+  if (head[0] !== 0xff || head[1] !== 0xd8) return kind;
   let at = 2;
   for (let n = 0; n < MAX_STEPS; n++) {
     const c = await read(at, 10);
-    if (c.length < 10 || c[0] !== 0xff) return false;
+    if (c.length < 10 || c[0] !== 0xff) return kind;
     const marker: number = c[1]!;
     if (marker === 0xff) {
       at++;
       continue;
     }
-    if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) return c[9] === 4;
-    if (marker === 0xda || marker === 0xd9) return false;
-    at += 2 + view(c).getUint16(2);
+    if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) return { ...kind, cmyk: c[9] === 4 };
+    if (marker === 0xda || marker === 0xd9) return kind;
+    const length: number = view(c).getUint16(2);
+    if (marker === 0xe1 && text(c, 4, 4) === "Exif") kind.camera ||= namesCamera(await read(at + 10, length - 8));
+    at += 2 + length;
+  }
+  return kind;
+}
+
+/** Whether the first list of an EXIF block (from its TIFF header) names a maker or a model. */
+function namesCamera(b: Uint8Array): boolean {
+  if (b.length < 8) return false;
+  const v = view(b);
+  const le: boolean = b[0] === 0x49;
+  const ifd: number = v.getUint32(4, le);
+  if (ifd + 2 > b.length) return false;
+  for (let i = 0, n = v.getUint16(ifd, le); i < n; i++) {
+    const e: number = ifd + 2 + i * 12;
+    if (e + 12 > b.length) return false;
+    const tag: number = v.getUint16(e, le);
+    const length: number = v.getUint32(e + 4, le);
+    if ((tag !== 0x010f && tag !== 0x0110) || v.getUint16(e + 2, le) !== 2) continue;
+    const from: number = length <= 4 ? e + 8 : v.getUint32(e + 8, le);
+    if (/[a-z0-9]/i.test(text(b, from, Math.min(length, 64)))) return true;
   }
   return false;
 }

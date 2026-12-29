@@ -1,5 +1,5 @@
 import { decisionFor, withAsIs, type PhotoDecision } from "./decision";
-import { photoNeedsChoice, turnPaper, type PaperCm, type PhotoPx } from "./geometry";
+import { dpiAfterLoss, EXACT_OFF_MM, losslessDpi, photoNeedsChoice, turnPaper, type CropChoice, type PaperCm, type PhotoPx } from "./geometry";
 import { paperOfType } from "./paper";
 import { hasPhotoMagnets, photoSizeOfPaperType } from "@/lib/shop/photoLineRecord";
 import { shopPhotoSize } from "@/lib/storefront/printPrices";
@@ -11,12 +11,15 @@ import { shopPhotoSize } from "@/lib/storefront/printPrices";
  * that must never be cut or redrawn by surprise. Pure, client-safe.
  */
 
-/** A file this much off the sheet at its own dpi, mm a side at most, already measures it. */
-const SIZE_OFF_MM = 0.4;
+/** From this dpi on a file was made for a print size; 72 and 96 are written by habit. */
+const OWN_SIZE_MIN_DPI = 150;
 /** Bleed: larger than the sheet by this much in all (both edges together), mm, about the same both ways. */
 const BLEED_MIN_MM = 3;
 const BLEED_MAX_MM = 12;
 const BLEED_UNEVEN_MM = 1.5;
+/** The ordinary bleed, 3 mm a side, of artwork whose dpi got lost: its pixels are counted at 300 dpi. */
+const PLAIN_BLEED_MM = 6;
+const PRINT_DPI = 300;
 const INCH_MM = 25.4;
 
 export interface PhotoSizeMm {
@@ -30,6 +33,9 @@ export interface PhotoSize {
   mm: PhotoSizeMm | null;
   /** A JPEG in print colours: anything drawn from it is RGB. */
   cmyk?: boolean;
+  png?: boolean;
+  /** Taken by a camera: they write 300 dpi by habit, so its size says nothing. */
+  camera?: boolean;
 }
 
 /** Pictures a browser may open. Never print artwork formats (TIFF, PSD, PDF, SVG…), whatever the browser says it can show. */
@@ -50,22 +56,35 @@ function overSheet(f: PhotoSize, paper: PaperCm): [number, number] | null {
 /** The file measures its sheet as it is: nothing to do with it. */
 export function alreadyPaperSize(f: PhotoSize, paper: PaperCm): boolean {
   const over = overSheet(f, paper);
-  return !!over && over.every((mm) => Math.abs(mm) <= SIZE_OFF_MM);
+  return !!over && over.every((mm) => Math.abs(mm) <= EXACT_OFF_MM);
+}
+
+const ownDpi = (f: PhotoSize): number => (f.mm ? (Math.max(f.px.width, f.px.height) * INCH_MM) / Math.max(f.mm.widthMm, f.mm.heightMm) : 0);
+/** Half a dpi: sizes are kept to 0.1 mm. */
+const hasOwnDpi = (f: PhotoSize): boolean => ownDpi(f) >= OWN_SIZE_MIN_DPI - 0.5;
+
+/** The print size artwork was made for, when that is another one than its sheet. */
+export function otherOwnSize(f: PhotoSize, paper: PaperCm): PhotoSizeMm | null {
+  return !f.camera && hasOwnDpi(f) && !alreadyPaperSize(f, paper) ? f.mm : null;
 }
 
 /** Artwork with bleed: a few mm larger than its sheet all around. An 8×10 inch photo on 20×25 is a photo, not a bleed. */
 export function hasBleed(f: PhotoSize, paper: PaperCm): boolean {
+  if (!f.camera && !hasOwnDpi(f)) {
+    const at300: PhotoSizeMm = { widthMm: (f.px.width / PRINT_DPI) * INCH_MM, heightMm: (f.px.height / PRINT_DPI) * INCH_MM };
+    if (overSheet({ ...f, mm: at300 }, paper)!.every((mm) => Math.abs(mm - PLAIN_BLEED_MM) <= EXACT_OFF_MM)) return true;
+  }
   const over = overSheet(f, paper);
   if (!over || !f.mm) return false;
-  const inches: boolean = [f.mm.widthMm, f.mm.heightMm].every((mm) => Math.abs(mm - Math.round(mm / INCH_MM) * INCH_MM) <= SIZE_OFF_MM);
+  const inches: boolean = [f.mm.widthMm, f.mm.heightMm].every((mm) => Math.abs(mm - Math.round(mm / INCH_MM) * INCH_MM) <= EXACT_OFF_MM);
   return !inches && over.every((mm) => mm >= BLEED_MIN_MM && mm <= BLEED_MAX_MM) && Math.abs(over[0] - over[1]) <= BLEED_UNEVEN_MM;
 }
 
 export type PhotoPlan =
   /** Sent byte for byte, nothing to choose. */
   | { kind: "as_picked" }
-  /** Its proportions match the paper: made to the paper's size without a question (`makeExactPhoto`). */
-  | { kind: "exact"; keepPixels: boolean }
+  /** Its proportions match the paper: made to the paper's size without a question (`makeNativeExact`). `redraw`: also where its density alone does not do. */
+  | { kind: "exact"; redraw: boolean }
   /** Shown in the crop step. `aside`: left as it is without a question, among the others only on request. */
   | { kind: "choice"; decision: PhotoDecision; aside: boolean };
 
@@ -80,10 +99,26 @@ export function photoPlan(f: PhotoSize | null, paperType: string, prev?: PhotoDe
   const start: PhotoDecision = decisionFor(null, paperType, f.px);
   const aside: PhotoPlan = { kind: "choice", decision: { ...withAsIs(start), confirmed: true }, aside: true };
   if (hasBleed(f, paper)) return aside;
-  // Artwork rather than a photo: never drawn anew unless somebody asks for it.
-  const artwork: boolean = isSheetFormat(paperType) || f.cmyk === true;
-  if (!photoNeedsChoice(f.px, paper)) return { kind: "exact", keepPixels: artwork };
-  return artwork ? aside : { kind: "choice", decision: start, aside: false };
+  // Artwork rather than a photo, or one too large to draw without loss: never drawn anew unless somebody asks for it.
+  const drawn: boolean = !isSheetFormat(paperType) && !f.cmyk && (f.camera === true || dpiAfterLoss(f.px, paper, start.choice) === null);
+  if (photoNeedsChoice(f.px, paper)) return drawn ? { kind: "choice", decision: start, aside: false } : aside;
+  if (otherOwnSize(f, paper)) return aside;
+  return drawn || fitsByDensity(f, paper) ? { kind: "exact", redraw: drawn } : aside;
+}
+
+/** Its own pixels measure the sheet at some dpi: nothing has to be drawn. */
+function fitsByDensity(f: PhotoSize, paper: PaperCm): boolean {
+  return !photoNeedsChoice(f.px, paper) && losslessDpi(f.px, paper, !f.png) !== null;
+}
+
+/** The same for what was chosen in the crop step: the whole of a picture that has the sheet's proportions. */
+export function keepsPixels(f: PhotoSize, paper: PaperCm, choice: CropChoice): boolean {
+  return choice.zoom === 1 && fitsByDensity(f, paper);
+}
+
+/** Resolution left when this choice has to make the picture smaller; null when nothing is lost. */
+export function lowerDpi(f: PhotoSize, paper: PaperCm, choice: CropChoice): number | null {
+  return keepsPixels(f, paper, choice) ? null : dpiAfterLoss(f.px, paper, choice);
 }
 
 /** The ready file under the picked file's own name (hints and searches read names): only a changed format shows. */

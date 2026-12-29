@@ -22,7 +22,12 @@ export interface CropPhoto {
   decision: PhotoDecision;
   /** Nothing is asked about it: listed only on request (studio and dealers). */
   aside?: boolean;
-  cmyk?: boolean;
+  /** A CMYK picture this choice turns into RGB. */
+  cmykLost?: boolean;
+  /** Resolution left when this choice has to make the picture smaller. */
+  lowerDpi?: number | null;
+  /** «22×30 см»: the size the file was made for, when it is not the ordered one. */
+  ownSize?: string;
 }
 
 /**
@@ -189,11 +194,13 @@ export function printWay(d: PhotoDecision): PrintWay {
 }
 
 /** «Cut 12%», «White margins», «File unchanged». */
-export function outcomeText(t: PhotoCropTexts, p: Pick<CropPhoto, "px" | "paper" | "decision" | "cmyk">): string {
+export function outcomeText(t: PhotoCropTexts, p: Pick<CropPhoto, "px" | "paper" | "decision" | "cmykLost" | "lowerDpi" | "ownSize">): string {
   const way = printWay(p.decision);
-  if (way === "asIs" && t.asIs) return t.asIs.note;
   const outcome: string = way === "whole" ? t.margins : t.cut(cutPct(p.px, p.paper, p.decision.choice));
-  return p.cmyk && t.asIs ? `${outcome} · ${t.asIs.cmykLost}` : outcome;
+  if (!t.asIs) return outcome;
+  const own = p.ownSize && t.asIs.ownSize(p.ownSize);
+  const all = way === "asIs" ? [t.asIs.note, own] : [outcome, p.cmykLost && t.asIs.cmykLost, p.lowerDpi && t.asIs.lowerDpi(p.lowerDpi), own];
+  return all.filter(Boolean).join(" · ");
 }
 
 export function ModeSwitch({ texts, ...rest }: { value: PrintWay | null; texts: PhotoCropTexts; skin: CropSkin; label: string; disabled?: boolean; onChange: (way: PrintWay) => void }) {

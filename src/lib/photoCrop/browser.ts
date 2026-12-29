@@ -1,6 +1,6 @@
 "use client";
 
-import { drawKeepsDpi, placeOnSheet, printedRect, readySize, startChoice, type CropChoice, type PhotoPx } from "./geometry";
+import { drawKeepsDpi, nativeCut, placeOnSheet, printedRect, readySize, startChoice, type CropChoice, type CropRect, type PhotoPx, type ReadySize } from "./geometry";
 import { withJpegDensity } from "./jfif";
 import { fileReader, hasMoreFrames, isTiff } from "./multiFrame";
 import { defaultCropMode, paperOfType, readyFileName } from "./paper";
@@ -64,6 +64,8 @@ function sheet(width: number, height: number): { canvas: HTMLCanvasElement; ctx:
   };
 }
 
+const isJpeg = (head: Uint8Array): boolean => head[0] === 0xff && head[1] === 0xd8;
+
 /** Whether anything is there but transparency, looked at on `side` × `side`. */
 function hasInk(src: HTMLImageElement | HTMLCanvasElement, side: number): boolean {
   const probe = sheet(side, side);
@@ -81,7 +83,7 @@ async function drawSurely(img: HTMLImageElement, file: Blob, canvas: HTMLCanvasE
   draw();
   if (hasInk(canvas, 16)) return;
   const head = new Uint8Array(await file.slice(0, 2).arrayBuffer());
-  if ((head[0] === 0xff && head[1] === 0xd8) || !hasInk(img, 256)) throw new Error("the picture was not drawn");
+  if (isJpeg(head) || !hasInk(img, 256)) throw new Error("the picture was not drawn");
   draw();
 }
 
@@ -91,11 +93,11 @@ function whiteUnder(s: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2
   s.ctx.fillRect(0, 0, s.canvas.width, s.canvas.height);
 }
 
-function toJpeg(canvas: HTMLCanvasElement, quality: number): Promise<Blob> {
-  return new Promise((resolve, reject) =>
-    canvas.toBlob((b) => (b && b.size > 0 ? resolve(b) : reject(new Error("no jpeg"))), "image/jpeg", quality),
-  );
+function toBlob(canvas: HTMLCanvasElement, type: string, quality?: number): Promise<Blob> {
+  return new Promise((resolve, reject) => canvas.toBlob((b) => (b && b.size > 0 && b.type === type ? resolve(b) : reject(new Error("no picture made"))), type, quality));
 }
+
+const toJpeg = (canvas: HTMLCanvasElement, quality: number): Promise<Blob> => toBlob(canvas, "image/jpeg", quality);
 
 function smaller(src: HTMLImageElement | HTMLCanvasElement, w: number, h: number, side: number) {
   const k: number = Math.min(1, side / Math.max(w, h));
@@ -176,12 +178,43 @@ export function makeReadyPhoto(file: File, paperType: string, choice: CropChoice
   return inTurn(() => withImage(file, (img) => drawReady(img, file, paperType, choice)));
 }
 
+/** The same for the studio and dealers: the picture's own pixels, not at most 300 dpi; a PNG stays a PNG. */
+export function makeNativePhoto(file: File, paperType: string, choice: CropChoice): Promise<ReadyPhoto> {
+  return inTurn(() => withImage(file, (img) => drawNative(img, file, paperType, choice)));
+}
+
+/**
+ * Studio and dealers: a picture that matches its paper. Its own bytes with another density, turned as it was;
+ * drawn anew (`redraw`) only where no density fits. Null: it goes as it was picked.
+ */
+export function makeNativeExact(file: File, paperType: string, redraw: boolean): Promise<ReadyPhoto | null> {
+  return inTurn(async () => {
+    const paper = paperOfType(paperType);
+    if (!paper) return null;
+    const read = fileReader(file);
+    const head = await read(0, 4);
+    if (isTiff(head) || (await hasMoreFrames(read))) return null;
+    const { exactJpeg, exactPng } = await import("./exact");
+    if (isJpeg(head)) {
+      const same = exactJpeg(new Uint8Array(await file.arrayBuffer()), paper);
+      if (same) return { file: readyFile([same.bytes as BlobPart], file.name, paperType), px: same.px, dpi: same.dpi };
+    }
+    if (!redraw && head[0] !== 0x89) return null;
+    return withImage(file, async (img) => {
+      const px: PhotoPx = { width: img.naturalWidth, height: img.naturalHeight };
+      const same = head[0] === 0x89 ? await exactPng(file, px, paper) : null;
+      if (same) return { file: readyFile(same.parts, file.name, paperType, "png"), px, dpi: same.dpi };
+      return redraw ? drawNative(img, file, paperType, startChoice(defaultCropMode(paperType)), 1) : null;
+    });
+  });
+}
+
 /**
  * The same for a picture that matches its paper, without a question: its own pixels where that is possible,
  * otherwise drawn anew, but never with less resolution than it has (up to 300 dpi) and never a TIFF or one
- * frame of several. Null: it goes as it was picked. `keepPixels`: only its density may change, nothing is drawn.
+ * frame of several. Null: it goes as it was picked.
  */
-export function makeExactPhoto(file: File, paperType: string, keepPixels = false): Promise<ReadyPhoto | null> {
+export function makeExactPhoto(file: File, paperType: string): Promise<ReadyPhoto | null> {
   return inTurn(async () => {
     const paper = paperOfType(paperType);
     if (!paper) return null;
@@ -191,10 +224,10 @@ export function makeExactPhoto(file: File, paperType: string, keepPixels = false
     const choice: CropChoice = startChoice(defaultCropMode(paperType));
     // On demand: the header readers bring the PDF library with them.
     const { exactJpeg, exactPng, jpegFacts } = await import("./exact");
-    if (head[0] === 0xff && head[1] === 0xd8) {
+    if (isJpeg(head)) {
       const bytes = new Uint8Array(await file.arrayBuffer());
       const facts = jpegFacts(bytes);
-      const drawable: boolean = !keepPixels && (!facts || drawKeepsDpi(facts.px, paper, choice));
+      const drawable: boolean = !facts || drawKeepsDpi(facts.px, paper, choice);
       // A turned one is drawn upright where nothing is lost: not every program looks at the turn.
       const same = facts?.orientation === 1 || !drawable ? exactJpeg(bytes, paper) : null;
       if (same) return { file: readyFile([same.bytes as BlobPart], file.name, paperType), px: same.px, dpi: same.dpi };
@@ -202,7 +235,7 @@ export function makeExactPhoto(file: File, paperType: string, keepPixels = false
     }
     return withImage(file, async (img) => {
       const px: PhotoPx = { width: img.naturalWidth, height: img.naturalHeight };
-      if (!keepPixels && drawKeepsDpi(px, paper, choice)) return drawReady(img, file, paperType, choice, 1);
+      if (drawKeepsDpi(px, paper, choice)) return drawReady(img, file, paperType, choice, 1);
       const same = head[0] === 0x89 ? await exactPng(file, px, paper) : null;
       return same && { file: readyFile(same.parts, file.name, paperType, "png"), px, dpi: same.dpi };
     });
@@ -217,23 +250,44 @@ async function drawReady(img: HTMLImageElement, file: File, paperType: string, c
   const paper = paperOfType(paperType);
   if (!paper) throw new Error("no paper size");
   const px: PhotoPx = { width: img.naturalWidth, height: img.naturalHeight };
-  const size = readySize(px, paper, choice, minDpi);
   const r = printedRect(px, paper, choice);
-  const to = placeOnSheet(px, size, choice.mode);
+  const from: CropRect = { x: r.x * px.width, y: r.y * px.height, width: r.width * px.width, height: r.height * px.height };
+  return drawOn(img, file, paperType, choice, readySize(px, paper, choice, minDpi), from);
+}
+
+async function drawNative(img: HTMLImageElement, file: File, paperType: string, choice: CropChoice, minDpi?: number): Promise<ReadyPhoto> {
+  const paper = paperOfType(paperType);
+  if (!paper) throw new Error("no paper size");
+  const png: boolean = (await fileReader(file)(0, 1))[0] === 0x89;
+  const { size, from } = nativeCut({ width: img.naturalWidth, height: img.naturalHeight }, paper, choice, { wholeDpi: !png, minDpi });
+  return drawOn(img, file, paperType, choice, size, from, png);
+}
+
+async function drawOn(img: HTMLImageElement, file: File, paperType: string, choice: CropChoice, size: ReadySize, from: CropRect, png = false): Promise<ReadyPhoto> {
+  const to = placeOnSheet({ width: img.naturalWidth, height: img.naturalHeight }, size, choice.mode);
   const s = sheet(size.width, size.height);
   try {
-    await drawSurely(img, file, s.canvas, () =>
-      s.ctx.drawImage(img, r.x * px.width, r.y * px.height, r.width * px.width, r.height * px.height, to.x, to.y, to.width, to.height),
-    );
+    await drawSurely(img, file, s.canvas, () => s.ctx.drawImage(img, from.x, from.y, from.width, from.height, to.x, to.y, to.width, to.height));
     whiteUnder(s);
     const small = smaller(s.canvas, size.width, size.height, THUMB_SIDE);
     const thumb: string = small.canvas.toDataURL("image/jpeg", 0.7);
     small.free();
-    const blob = await toJpeg(s.canvas, 0.95);
-    const bytes = withJpegDensity(new Uint8Array(await blob.arrayBuffer()), size.dpi);
-    if (!bytes) throw new Error("no jpeg");
-    return { file: readyFile([bytes as BlobPart], file.name, paperType), px: { width: size.width, height: size.height }, dpi: size.dpi, thumb };
+    const parts = png ? await densePng(s.canvas, size.dpi) : await denseJpeg(s.canvas, size.dpi);
+    return { file: readyFile(parts, file.name, paperType, png ? "png" : "jpg"), px: { width: size.width, height: size.height }, dpi: Math.round(size.dpi), thumb };
   } finally {
     s.free();
   }
+}
+
+async function denseJpeg(canvas: HTMLCanvasElement, dpi: number): Promise<BlobPart[]> {
+  const bytes = withJpegDensity(new Uint8Array(await (await toJpeg(canvas, 0.95)).arrayBuffer()), dpi);
+  if (!bytes) throw new Error("no jpeg");
+  return [bytes as BlobPart];
+}
+
+async function densePng(canvas: HTMLCanvasElement, dpi: number): Promise<BlobPart[]> {
+  const { pngWithDensity } = await import("./exact");
+  const parts = await pngWithDensity(await toBlob(canvas, "image/png"), dpi);
+  if (!parts) throw new Error("no png");
+  return parts;
 }

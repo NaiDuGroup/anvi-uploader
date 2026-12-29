@@ -24,6 +24,10 @@ export interface PhotoCropDictionary extends PhotoCropTexts {
     row: {
       next: string;
       framed: string;
+      /** As it is, and made for another size: «20×30 см». */
+      ownSize: (size: string) => string;
+      /** As it is, because a frame would cost resolution. */
+      tooLarge: string;
       matches: string;
       asIs: string;
       /** The link that opens the picture large. */
