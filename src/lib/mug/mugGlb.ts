@@ -28,7 +28,7 @@ import type { MugShape } from "./mugShape";
  *
  * On / off and which mugs: `mugGlbConfig.ts`.
  */
-export { MUG_3D_GLB_ENABLED, MUG_GLB_URL, mugUsesGlb } from "./mugGlbConfig";
+export { MUG_3D_GLB_ENABLED, MUG_GLB_URL, mugHasCork, mugUsesGlb } from "./mugGlbConfig";
 
 /** GLB sizes (model units, Y up, handle towards −Z). */
 const GLB_BOTTOM_Y = 0.002776;

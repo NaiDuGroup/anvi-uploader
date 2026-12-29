@@ -39,6 +39,9 @@ export type MugProductOption = {
   topDiameterCm?: number;
   bottomDiameterCm?: number;
   handleStyle?: MugHandleStyle;
+  /** Cork cup under the ceramic (cm) and a lid; only on mugs that have them. */
+  corkBaseHeightCm?: number | null;
+  hasLid?: boolean;
   /** Per-product print area (cm) used to size the editor canvas. */
   printWidthCm: number;
   printHeightCm: number;

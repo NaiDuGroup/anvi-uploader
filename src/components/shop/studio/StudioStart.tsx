@@ -22,7 +22,7 @@ import { type StudioFields } from "@/lib/studio/smartFields";
 import { docThermosLayout } from "@/lib/thermos/thermosPrint";
 import { isNearWhite } from "@/lib/studio/contrast";
 import { use3dAvailable } from "@/lib/studio/webgl";
-import { mugUsesGlb } from "@/lib/mug/mugGlbConfig";
+import { mugHas3dThumbs } from "@/lib/mug/mugGlbConfig";
 import { evaluateStudioQuality } from "@/lib/studio/quality";
 import { initialSurfaceBases, pillowFormatOf, pillowSpecs, puzzleSpecs, thermosSpecs, type StudioSurfaceSpec } from "@/lib/studio/surfaces";
 import {
@@ -296,7 +296,7 @@ export function TemplateGrid({
   }, [api.kind, api.specs, api.productColor, api.bodyColor, filter, photos.length, occasion, forHost, layouts, fields.name, shape]);
   // Mugs: on the same 3D mug as «Оформление», where that one shows it.
   const can3d: boolean = use3dAvailable();
-  const shots: MugShotsState = useMugShots(can3d && api.kind === "mug" && api.item?.has3dPreview !== false && look.mug != null && mugUsesGlb(look.mug.shape));
+  const shots: MugShotsState = useMugShots(can3d && api.kind === "mug" && api.item?.has3dPreview !== false && look.mug != null && mugHas3dThumbs(look.mug.shape));
   // Notebook / mug / pen / thermos: thumbnails on a white sheet / product, inks for a light surface (the pick still takes the real colour).
   const input: ThumbInput = { kind: api.kind, specs: gallerySpecs(api.kind, api.specs), lang: api.lang, fields, photos, assets, look: galleryLook(look), productColor: galleryInkColor(api.kind, api.productColor), shots };
   if (list.length === 0) return <p className="m-0 py-6 text-center text-sm text-(--muted2)">{t("noTemplates")}</p>;

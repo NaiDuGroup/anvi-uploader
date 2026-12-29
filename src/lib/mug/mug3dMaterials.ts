@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { corkTexture } from "./mugCorkTexture";
 import { MUG_SURFACE_DEFAULTS, type MugFinish, type MugSurface } from "./mugSurface";
 
 /**
@@ -9,12 +10,18 @@ export const MUG_MESH_BODY = "Mug_Body";
 export const MUG_MESH_HANDLE = "Mug_Handle";
 export const MUG_MESH_INSIDE = "Mug_Inside";
 export const MUG_MESH_FRINGE = "Mug_Fringe";
+/** Cork cup and lid (their own materials, whatever the mug's colours and finish). */
+export const MUG_MESH_CORK = "Mug_Cork";
+export const MUG_MESH_LID = "Mug_Lid";
 /** Handle vertex attribute (0 = body colour, 1 = handle colour); see `mugGeometry.ts`. */
 export const MUG_HANDLE_BLEND_ATTR = "handleBlend";
 /** Inside vertex attribute: ambient occlusion (1 = open, lower = darker down the cup). */
 export const MUG_AO_ATTR = "mugAo";
 
 export const MUG_BODY_COLOR_HEX = "#f5f5f0";
+
+/** Lids are white plastic. */
+const MUG_LID_COLOR_HEX = "#f7f7f5";
 
 /** Ceramic-ish neutral when no preference is stored. */
 export const DEFAULT_MUG_HANDLE_COLOR_HEX = "#a8a29e";
@@ -265,6 +272,14 @@ export function applyMugCeramicMaterials(
 
   root.traverse((child) => {
     if (!(child instanceof THREE.Mesh)) return;
+    if (child.name === MUG_MESH_CORK) {
+      child.material = new THREE.MeshStandardMaterial({ map: corkTexture(), roughness: 0.95, metalness: 0 });
+      return;
+    }
+    if (child.name === MUG_MESH_LID) {
+      child.material = new THREE.MeshStandardMaterial({ color: MUG_LID_COLOR_HEX, roughness: 0.55, metalness: 0, vertexColors: true });
+      return;
+    }
 
     const meshToRoot = child.matrixWorld.clone();
     const isBody = child.name !== MUG_MESH_HANDLE && child.name !== MUG_MESH_INSIDE && child.name !== MUG_MESH_FRINGE;

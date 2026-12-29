@@ -1077,6 +1077,9 @@ export interface TranslationDictionary {
     mugCatalogBodyHeight: string;
     mugCatalogTopDiameter: string;
     mugCatalogBottomDiameter: string;
+    mugCatalogCorkHeight: string;
+    mugCatalogCorkHint: string;
+    mugCatalogHasLid: string;
     mugCatalogHandle: string;
     mugCatalogHandleClassic: string;
     mugCatalogHandleHeart: string;

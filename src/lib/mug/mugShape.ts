@@ -13,6 +13,10 @@ export type MugShape = {
   topDiameterCm: number;
   bottomDiameterCm: number;
   handleStyle: MugHandleStyle;
+  /** Height of the cork cup the ceramic stands in (cm), part of `bodyHeightCm`; absent = no cork. */
+  corkBaseHeightCm?: number;
+  /** Comes with a drink-through lid; absent = none. */
+  hasLid?: true;
 };
 
 /** Standard 11 oz (320–350 ml) sublimation mug. */
@@ -24,6 +28,9 @@ export const MUG_SHAPE_DEFAULTS: MugShape = {
 };
 
 export const MUG_SHAPE_LIMITS = { minCm: 4, maxCm: 30 } as const;
+
+/** Cork cup height: from a thin plate to this share of the mug (the rest is ceramic). */
+export const MUG_CORK_LIMITS = { minCm: 0.5, maxShare: 0.6 } as const;
 
 export type MugShapePresetKey = "std330" | "tall450" | "conical" | "enamel" | "tumbler";
 export type MugShapePreset = { key: MugShapePresetKey; shape: MugShape };
@@ -59,15 +66,33 @@ function cm(v: unknown, fallback: number): number {
   return Math.min(MUG_SHAPE_LIMITS.maxCm, Math.max(MUG_SHAPE_LIMITS.minCm, Math.round(n * 10) / 10));
 }
 
+/** Cork height for a mug of this height, or null for a mug without cork (0, empty, not a number). */
+export function parseMugCorkHeight(v: unknown, bodyHeightCm: number): number | null {
+  const n: number = typeof v === "string" && v.trim() !== "" ? Number(v) : (v as number);
+  if (typeof n !== "number" || !Number.isFinite(n) || n <= 0) return null;
+  const max: number = bodyHeightCm * MUG_CORK_LIMITS.maxShare;
+  return Math.round(Math.min(max, Math.max(MUG_CORK_LIMITS.minCm, n)) * 100) / 100;
+}
+
+/** Where the ceramic wall starts above the table (cm): the top of the cork, 0 without one. */
+export function mugCeramicBaseCm(shape: Pick<MugShape, "corkBaseHeightCm">): number {
+  return shape.corkBaseHeightCm ?? 0;
+}
+
 /** Read shape fields from any loose object (item attributes, order snapshot). */
 export function parseMugShape(raw: unknown): MugShape {
   const r: Record<string, unknown> =
     raw != null && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
   const d = MUG_SHAPE_DEFAULTS;
+  const bodyHeightCm: number = cm(r.bodyHeightCm, d.bodyHeightCm);
+  const cork: number | null = parseMugCorkHeight(r.corkBaseHeightCm, bodyHeightCm);
   return {
-    bodyHeightCm: cm(r.bodyHeightCm, d.bodyHeightCm),
+    bodyHeightCm,
     topDiameterCm: cm(r.topDiameterCm, d.topDiameterCm),
     bottomDiameterCm: cm(r.bottomDiameterCm, d.bottomDiameterCm),
     handleStyle: isMugHandleStyle(r.handleStyle) ? r.handleStyle : d.handleStyle,
+    // Only on mugs that have them: every other mug keeps the shape object it always had.
+    ...(cork != null ? { corkBaseHeightCm: cork } : {}),
+    ...(r.hasLid === true ? { hasLid: true as const } : {}),
   };
 }

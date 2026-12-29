@@ -4,7 +4,7 @@ import { useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { MUG_UNIT_PER_CM, mugFrameHalfExtents, mugStage } from "@/lib/mug/mugGeometry";
-import { glbMugFrameHalfExtents, mugUsesGlb } from "@/lib/mug/mugGlb";
+import { glbMugFrameHalfExtents, mugHasCork, mugUsesGlb } from "@/lib/mug/mugGlb";
 import type { MugShape } from "@/lib/mug/mugShape";
 import { MUG_CAMERA_DIRECTION, MUG_CAMERA_FOV, MugCameraFit } from "./MugStudioEnvironment";
 import { ProductStudio } from "./ProductStudio";
@@ -41,7 +41,7 @@ export function MugStage({ shape, fill }: { shape: MugShape; /** Share of the pi
     <>
       <ProductStudio floorY={stage.floorY} shadowScale={stage.shadowScale} shadowFar={stage.shadowFar} />
       {/* A soft light from the viewer: white glaze reads white, not light grey, on the side one looks at. */}
-      {glb ? <CameraLight intensity={1.1} /> : null}
+      {glb || mugHasCork(shape) ? <CameraLight intensity={1.1} /> : null}
       <MugCameraFit direction={MUG_CAMERA_DIRECTION} halfHeight={frame.halfHeight} halfWidth={frame.halfWidth} fovDeg={MUG_CAMERA_FOV} seenHalfHeight={seenHalfHeight} />
     </>
   );

@@ -207,4 +207,22 @@ describe("print size: the wrap runs along the width", () => {
     expect(itemUpdates).toHaveLength(2);
     expect(itemUpdates[1]!.attributes).toMatchObject({ printWidthCm: 21, printHeightCm: 9.6 });
   });
+
+  it("cork and lid: kept by other edits, taken off for good, never written on a mug without them", async () => {
+    const row = stored({ bodyHeightCm: 10.6, corkBaseHeightCm: 2.75, hasLid: true, other: 1 });
+    const { t, itemUpdates } = tx(row);
+    await updateMugCatalogItem(t, row, { isActive: false }, null);
+    await updateMugCatalogItem(t, row, { corkBaseHeightCm: null, hasLid: false }, null);
+    expect(itemUpdates[0]!.attributes).toMatchObject({ corkBaseHeightCm: 2.75, hasLid: true, other: 1 });
+    expect(itemUpdates[1]!.attributes).not.toHaveProperty("corkBaseHeightCm");
+    expect(itemUpdates[1]!.attributes).not.toHaveProperty("hasLid");
+    expect(itemUpdates[1]!.attributes).toMatchObject({ other: 1 });
+
+    const plain = stored({ bodyHeightCm: 9.6 });
+    const p = tx(plain);
+    await updateMugCatalogItem(p.t, plain, { corkBaseHeightCm: null, hasLid: false }, null);
+    await updateMugCatalogItem(p.t, plain, { corkBaseHeightCm: 3 }, null);
+    expect(p.itemUpdates[0]!.attributes).not.toHaveProperty("corkBaseHeightCm");
+    expect(p.itemUpdates[1]!.attributes).toMatchObject({ corkBaseHeightCm: 3 });
+  });
 });
