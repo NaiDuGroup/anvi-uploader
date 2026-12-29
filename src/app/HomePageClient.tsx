@@ -673,9 +673,9 @@ export default function HomePageClient({
               },
             )
           : walkInExact(entry)
-            ? // Nothing was asked about it: if its file cannot be made, the picture goes as it is.
+            ? // Nothing was asked about it: if its file cannot be made without a loss, the picture goes as it is.
               await makeExactPhoto(entry.file, entry.paperType).then(
-                (made) => made.file,
+                (made) => made?.file ?? entry.file,
                 () => entry.file,
               )
             : entry.file;

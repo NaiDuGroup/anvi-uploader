@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { choiceKey, exactKey } from "@/lib/photoCrop/decision";
 import { shopCropTexts } from "./cropTexts";
 import { shopT } from "./i18n";
-import { cropDpi, cropPaperType, cropProblem, cropState, entryDecision, needsOriginal, originalRef, uploadsOwn, type CropEntry } from "./photoCropEntry";
+import { cropDpi, cropPaperType, cropProblem, cropState, entryDecision, needsOriginal, originalRef, uploadsOwn, wantsReady, type CropEntry } from "./photoCropEntry";
 import { patchPhotoChoice } from "./printForm";
 import { printItemPaperType, SHOP_PHOTO_SIZES, type ShopPhotoItem } from "./printPrices";
 
@@ -35,6 +35,17 @@ describe("which file of a photo is ordered", () => {
     expect(cropState(entry())).toBe("ask");
     expect(cropState(confirmed(entry()))).toBe("prepare");
     expect(cropState(ready(entry()))).toBe("ready");
+  });
+
+  it("a file made for a size or a frame chosen before is not wanted any more", () => {
+    const match = entry({ photo: { size: "20x30" } });
+    expect([exactKey("other:20x30"), exactKey("other:10x15")].map((k) => wantsReady(match, k))).toEqual([true, false]);
+    const framed = confirmed(entry());
+    const key = choiceKey(framed.crop!.paperType, framed.crop!.choice);
+    expect(wantsReady(framed, key)).toBe(true);
+    expect(wantsReady({ ...framed, photo: { size: "30x40" } }, key)).toBe(false);
+    expect(wantsReady({ ...framed, crop: { ...framed.crop!, choice: { ...framed.crop!.choice, cx: 0.45 } } }, key)).toBe(false);
+    expect(wantsReady({ ...match, photo: { size: "polaroid" } }, exactKey("other:20x30"))).toBe(false);
   });
 
   it("another size or frame asks again", () => {

@@ -42,7 +42,8 @@ const isMade = (p: ExactPhoto): boolean => p.ready?.key === exactKey(p.paperType
  * are made one by one and uploaded, and the uploads of the other photos are
  * waited for. `onDone` comes once, when every file is there; anything that
  * failed keeps the dialog open, and confirming again repeats only it.
- * With nothing to frame it starts at once and shows only the progress.
+ * With nothing to ask (no photo to frame, or each already confirmed) it starts
+ * at once and shows only the progress.
  */
 export function PhotoCropDialog({
   photos,
@@ -64,7 +65,7 @@ export function PhotoCropDialog({
   confirm: "add" | "save" | "only";
   onChange: (changes: ReadonlyMap<string, PhotoDecision>) => void;
   onReady: (id: string, ready: ReadyRef) => void;
-  /** Its file could not be made: it goes as it was picked. */
+  /** Its file could not be made, or only with a loss: it goes as it was picked. */
   onExactFailed: (id: string, paperType: string) => void;
   onRetryUpload: (id: string) => void;
   onDone: () => void;
@@ -105,7 +106,7 @@ export function PhotoCropDialog({
     if (busy) return;
     onChange(new Map(photos.map((p) => [p.id, { ...p.decision, confirmed: true }])));
     for (const u of uploads) if (u.status === "error") onRetryUpload(u.id);
-    const todo: { id: string; key: string; make: () => Promise<ReadyPhoto>; thumb?: string; exactFor?: string }[] = [
+    const todo: { id: string; key: string; make: () => Promise<ReadyPhoto | null>; thumb?: string; exactFor?: string }[] = [
       ...photos.filter((p) => !isReady(p)).map(({ id, file, decision: { paperType, choice } }) => ({ id, key: choiceKey(paperType, choice), make: () => makeReadyPhoto(file, paperType, choice) })),
       ...exact.filter((p) => !isMade(p)).map(({ id, file, paperType, thumb }) => ({ id, key: exactKey(paperType), make: () => makeExactPhoto(file, paperType), thumb, exactFor: paperType })),
     ];
@@ -114,8 +115,18 @@ export function PhotoCropDialog({
     for (const p of todo) {
       if (closed.current) return;
       if (jobs.size >= UPLOADS) await Promise.race(jobs);
+      // Nothing was asked about an exact one, so nothing is lost when it goes as picked.
+      const asPicked = () => {
+        if (!p.exactFor) return;
+        onExactFailed(p.id, p.exactFor);
+        setRun((r) => r && { ...r, made: r.made + 1 });
+      };
       try {
         const made = await p.make();
+        if (!made) {
+          asPicked();
+          continue;
+        }
         const job: Promise<void> = uploadArtwork(made.file, () => undefined)
           .then((ref) => {
             onReady(p.id, { key: p.key, ref, px: made.px, thumb: made.thumb ?? p.thumb ?? "" });
@@ -125,18 +136,15 @@ export function PhotoCropDialog({
           .finally(() => jobs.delete(job));
         jobs.add(job);
       } catch {
-        // Not ready: counted by `notMade`. Nothing was asked about an exact one, so nothing is lost when it goes as picked.
-        if (p.exactFor) {
-          onExactFailed(p.id, p.exactFor);
-          setRun((r) => r && { ...r, made: r.made + 1 });
-        }
+        // A framed one is not ready: counted by `notMade`.
+        asPicked();
       }
     }
     await Promise.all(jobs);
     setRun((r) => r && { ...r, over: true });
   };
 
-  const quiet: boolean = photos.length === 0;
+  const [quiet] = useState<boolean>(() => !startWith && photos.every((p) => p.decision.confirmed));
   const started = useRef(false);
   useEffect(() => {
     if (!quiet || started.current) return;

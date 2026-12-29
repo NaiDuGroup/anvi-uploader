@@ -9,7 +9,7 @@ import { dispatchCart, useCart, useHydrated } from "@/lib/storefront/cartStore";
 import { readPhoto } from "@/lib/photoCrop/browser";
 import type { PhotoDecision } from "@/lib/photoCrop/decision";
 import { fetchOriginal, keepOriginal, originalOf } from "@/lib/storefront/photoOriginals";
-import { cropDpi, cropPaper, cropPaperType, cropProblem, cropState, entryDecision, needsOriginal, originalRef, uploadsOwn, type ReadyRef } from "@/lib/storefront/photoCropEntry";
+import { cropDpi, cropPaper, cropPaperType, cropProblem, cropState, entryDecision, needsOriginal, originalRef, uploadsOwn, wantsReady, type ReadyRef } from "@/lib/storefront/photoCropEntry";
 import { formatPrice } from "@/lib/storefront/format";
 import type { ShopT } from "@/lib/storefront/i18n";
 import {
@@ -209,6 +209,8 @@ function PrintEditor({ editLine, magnets }: { editLine: CartLine | null; magnets
   const listsRef = useRef<Lists>(lists);
   const pumpRef = useRef<() => void>(() => undefined);
   const fetching = useRef(new Set<string>());
+  /** Entries being uploaded: the lists of an older render still call them queued. */
+  const sending = useRef(new Set<string>());
   useEffect(() => {
     listsRef.current = lists;
     // A photo's own file is uploaded only once it is known that nothing has to be chosen on it.
@@ -233,8 +235,9 @@ function PrintEditor({ editLine, magnets }: { editLine: CartLine | null; magnets
     for (const m of ["doc", "photo"] as const) {
       for (const e of listsRef.current[m]) {
         if (running.current >= UPLOAD_CONCURRENCY) return;
-        if (e.status !== "queued" || !e.file || (m === "photo" && !uploadsOwn(e))) continue;
+        if (e.status !== "queued" || !e.file || sending.current.has(e.id) || (m === "photo" && !uploadsOwn(e))) continue;
         running.current++;
+        sending.current.add(e.id);
         const file = e.file;
         // Mark it now so the next pass does not start it again.
         listsRef.current = { ...listsRef.current, [m]: listsRef.current[m].map((x) => (x.id === e.id ? { ...x, status: "uploading" } : x)) };
@@ -249,6 +252,7 @@ function PrintEditor({ editLine, magnets }: { editLine: CartLine | null; magnets
           )
           .finally(() => {
             running.current--;
+            sending.current.delete(e.id);
             pump();
           });
       }
@@ -304,7 +308,8 @@ function PrintEditor({ editLine, magnets }: { editLine: CartLine | null; magnets
     if (inputRef.current) inputRef.current.value = "";
     if (fresh.length === 0) return;
     listsRef.current = { ...listsRef.current, [m]: [...listsRef.current[m], ...fresh] };
-    setLists(listsRef.current);
+    // Added to the latest list, not to `listsRef`: that one may lack what was set since the last render.
+    setLists((s) => ({ ...s, [m]: [...s[m], ...fresh] }));
     // Facts read in the browser: PDF pages, photo pixels + thumbnail.
     for (const e of fresh) {
       const file = e.file!;
@@ -620,8 +625,11 @@ function PrintEditor({ editLine, magnets }: { editLine: CartLine | null; magnets
           startWith={cropping.id}
           confirm={cropping.id ? "only" : editLine ? "save" : "add"}
           onChange={(changes) => setLists((s) => ({ ...s, photo: s.photo.map((e) => (changes.has(e.id) ? { ...e, crop: changes.get(e.id) } : e)) }))}
-          onReady={(id, ready) => patch("photo", id, { ready })}
-          onExactFailed={(id, paperType) => patch("photo", id, { exactFailed: paperType })}
+          // The size or the frame may have changed since these were started.
+          onReady={(id, ready) => setLists((s) => ({ ...s, photo: s.photo.map((e) => (e.id === id && wantsReady(e, ready.key) ? { ...e, ready } : e)) }))}
+          onExactFailed={(id, paperType) =>
+            setLists((s) => ({ ...s, photo: s.photo.map((e) => (e.id === id && cropPaperType(e.photo.size) === paperType ? { ...e, exactFailed: paperType } : e)) }))
+          }
           uploads={cropping.id ? [] : own}
           onRetryUpload={retry}
           onDone={() => {

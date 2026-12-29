@@ -17,7 +17,7 @@ export function paperNamePart(paperType: string): string {
 }
 
 /** «33323.HEIC» on 18×24 → «33323_18x24.jpg». */
-export function readyFileName(name: string, paperType: string): string {
+export function readyFileName(name: string, paperType: string, ext: "jpg" | "png" = "jpg"): string {
   const base: string = name.replace(/\.[a-z0-9]{1,5}$/i, "").trim() || "photo";
-  return `${base}_${paperNamePart(paperType)}.jpg`;
+  return `${base}_${paperNamePart(paperType)}.${ext}`;
 }

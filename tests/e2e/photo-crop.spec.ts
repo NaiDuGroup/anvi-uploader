@@ -158,6 +158,27 @@ test.describe("print.anvi.md", () => {
     expect((await res.body()).toString()).toBe("contract");
   });
 
+  test("a large sheet keeps the picture's resolution: a PNG its pixels, a turned JPEG its pixels and its turn", async ({ page }) => {
+    const keys = watchUploads(page);
+    const sheet = () => sharp({ create: { width: 4961, height: 7016, channels: 3, background: "#a33a55" } });
+    const lying = sharp({ create: { width: 7016, height: 4961, channels: 3, background: "#a33a55" } });
+    await page.goto("/");
+    await expect(page.getByTestId("upload-step1-next")).toBeVisible({ timeout: 20_000 });
+    await page.getByTestId("upload-file-input").setInputFiles([
+      { name: "plan.png", mimeType: "image/png", buffer: await sheet().png().toBuffer() },
+      { name: "foto.jpg", mimeType: "image/jpeg", buffer: await lying.withMetadata({ orientation: 6 }).jpeg().toBuffer() },
+    ]);
+    await expect(page.locator('img[src^="data:image"]')).toHaveCount(2, { timeout: 20_000 });
+    await page.getByRole("combobox", { name: /^Размер/ }).click();
+    await page.getByRole("option", { name: "A2", exact: true }).click();
+    await page.getByTestId("upload-step1-next").click();
+    await order(page);
+    expect(keys.map((k) => k.replace(/^.*-/, ""))).toEqual(["plan_A2.png", "foto_A2.jpg"]);
+    const meta = async (key: string) => sharp(await (await page.request.get(`/api/public/file?key=${encodeURIComponent(key)}`)).body()).metadata();
+    expect(await meta(keys[0]!)).toMatchObject({ width: 4961, height: 7016, density: 300, format: "png" });
+    expect(await meta(keys[1]!)).toMatchObject({ width: 7016, height: 4961, density: 300, orientation: 6 });
+  });
+
   test("a colour chosen by hand stays when a photo is added", async ({ page }) => {
     await page.goto("/");
     await expect(page.getByTestId("upload-step1-next")).toBeVisible({ timeout: 20_000 });
@@ -395,5 +416,78 @@ test.describe("anvi.md /printare", () => {
     expect(await cart(page)).toHaveLength(0);
     await toCart(page).click();
     await expect.poll(async () => (await cart(page)).length).toBe(1);
+  });
+
+  test("photos added while others are being opened: every one is opened and uploaded", async ({ page }) => {
+    test.setTimeout(90_000);
+    await page.goto("/shop/printare?lang=ru");
+    await page.getByRole("tab", { name: /Фото/ }).click();
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
+    // Picked one after another from the page itself: the moments between two renders are too short for the test's own clicks.
+    await page.evaluate(async () => {
+      const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+      const canvas = document.createElement("canvas");
+      [canvas.width, canvas.height] = [900, 600];
+      const ctx = canvas.getContext("2d")!;
+      for (let i = 0; i < 30; i++) {
+        ctx.fillStyle = `hsl(${i * 12} 70% 50%)`;
+        ctx.fillRect(0, 0, 900, 600);
+        const blob = await new Promise<Blob>((ok) => canvas.toBlob((b) => ok(b!), "image/jpeg"));
+        const dt = new DataTransfer();
+        dt.items.add(new File([blob], `p${i}.jpg`, { type: "image/jpeg" }));
+        input.files = dt.files;
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+        await new Promise((ok) => setTimeout(ok, (i * 7) % 40));
+      }
+    });
+    await expect(rows(page)).toHaveCount(30);
+    await expect(rows(page).filter({ hasText: /\d+×\d+ px/ })).toHaveCount(30, { timeout: 45_000 });
+    await expect(rows(page).filter({ hasText: "Загру" })).toHaveCount(0, { timeout: 30_000 });
+  });
+
+  test("photos confirmed from their rows are not asked about again beside a matching one", async ({ page }) => {
+    await pick(page, [await gradient("match.jpg", 1800, 1200), await wide()]);
+    await rows(page).nth(1).getByRole("button", { name: "Выбрать зону" }).click();
+    await page.locator("[data-crop-done]").click();
+    await page.locator("[data-crop-confirm]").click();
+    await expect(page.locator("[data-crop-dialog]")).toHaveCount(0, { timeout: 20_000 });
+    await page.route("**/api/upload-url?key=*match_10x15*", async (route) => {
+      await new Promise((ok) => setTimeout(ok, 1000));
+      await route.continue();
+    });
+    await toCart(page).click();
+    await expect(page.locator("[data-crop-dialog]")).toContainText("Готовим фото");
+    await expect(page.locator("[data-crop-tile], [data-crop-confirm]")).toHaveCount(0);
+    await expect.poll(async () => (await cart(page)).length, { timeout: 20_000 }).toBe(1);
+    expect((await cart(page))[0]!.files.map((f) => f.fileName)).toEqual(["match_10x15.jpg", "wide_10x15.jpg"]);
+  });
+
+  test("a file still on its way for the size chosen before does not replace the new one", async ({ page }) => {
+    const letGo: Record<string, () => void> = {};
+    for (const name of ["a_10x15", "b_20x30"]) {
+      const held = new Promise<void>((resolve) => (letGo[name] = resolve));
+      await page.route(`**/api/upload-url?key=*${name}*`, async (route) => {
+        await held;
+        await route.continue();
+      });
+    }
+    const sent = (name: string) => page.waitForResponse((r) => r.request().method() === "PUT" && r.url().includes(name));
+    await pick(page, [await gradient("a.jpg", 1800, 1200), await gradient("b.jpg", 1800, 1200)]);
+    const old = page.waitForRequest((r) => r.method() === "PUT" && r.url().includes("a_10x15"));
+    await toCart(page).click();
+    await old;
+    await page.keyboard.press("Escape");
+    await setSize(page, 0, "20×30");
+    await setSize(page, 1, "20×30");
+    const fresh = sent("a_20x30");
+    await toCart(page).click();
+    await fresh;
+    const late = sent("a_10x15");
+    letGo["a_10x15"]!();
+    await late;
+    letGo["b_20x30"]!();
+    await expect.poll(async () => (await cart(page)).length, { timeout: 20_000 }).toBe(1);
+    expect((await cart(page))[0]!.files.map((f) => f.fileName)).toEqual(["a_20x30.jpg", "b_20x30.jpg"]);
   });
 });

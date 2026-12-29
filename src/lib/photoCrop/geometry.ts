@@ -140,6 +140,11 @@ export function readySize(px: PhotoPx, paper: PaperCm, choice: CropChoice, minDp
   return out;
 }
 
+/** Whether the ready file keeps what the picture has, up to 300 dpi: a large sheet can need more pixels than a phone can draw. */
+export function drawKeepsDpi(px: PhotoPx, paper: PaperCm, choice: CropChoice): boolean {
+  return readySize(px, paper, choice, 1).dpi >= Math.min(READY_MAX_DPI, Math.floor(printedDpi(px, paper, choice) + 1e-6));
+}
+
 /** Where the picture lands on the ready file, px (`whole`: centred, white around). */
 export function placeOnSheet(px: PhotoPx, size: ReadySize, mode: CropMode): { x: number; y: number; width: number; height: number } {
   if (mode === "fill") return { x: 0, y: 0, width: size.width, height: size.height };

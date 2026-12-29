@@ -82,6 +82,14 @@ export function cropState(e: CropEntry): CropState {
   return e.ready?.key === choiceKey(d.paperType, d.choice) ? "ready" : "prepare";
 }
 
+/** The ready file the photo needs now: one made for a size or a frame chosen before may still be on its way. */
+export function wantsReady(e: CropEntry, key: string): boolean {
+  const type = cropPaperType(e.photo.size);
+  if (!type || !e.px) return false;
+  const d = entryDecision(e);
+  return key === (photoNeedsChoice(e.px, paperOfType(type)) ? choiceKey(d.paperType, d.choice) : exactKey(type));
+}
+
 /** The picked file itself is uploaded: it is ordered, or kept for another size later. */
 export function uploadsOwn(e: CropEntry): boolean {
   return ["plain", "exact", "exact_ready"].includes(cropState(e));
