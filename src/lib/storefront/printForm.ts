@@ -1,5 +1,5 @@
 import type { ShopStringKey } from "./i18n";
-import { isMagnetSize, shopPhotoSize, SHOP_MAGNET_SIZES, SHOP_PRINT_MAX_PAGES, type ShopPhotoItem } from "./printPrices";
+import { defaultPhotoFinish, isMagnetSize, shopPhotoSize, SHOP_MAGNET_SIZES, SHOP_PRINT_MAX_PAGES, type ShopPhotoFinish, type ShopPhotoItem } from "./printPrices";
 
 /**
  * The print page's form rules (`PrintView`), pure for tests.
@@ -40,6 +40,8 @@ export interface PhotoChoice {
   photo: ShopPhotoItem;
   /** The size the customer had, when it is not made as a magnet and `photo.size` replaced it: the form must say so. */
   resizedFrom?: string;
+  /** The finish the photo had on paper before it became a magnet (matte by default); back on paper it returns. */
+  paperFinish?: ShopPhotoFinish;
 }
 
 export type PhotoChoicePatch = Partial<Omit<ShopPhotoItem, "magnet">> & { magnet?: boolean };
@@ -60,6 +62,8 @@ export function nearestMagnetSize(sizeId: string): string {
  * A magnet never keeps a size that is not made as one: the closest size is
  * taken and `resizedFrom` names the old one, so the change is shown. Back on
  * paper the customer's own size returns.
+ * A photo that becomes a magnet starts with the magnet's usual finish; back on
+ * paper its own finish returns, unless another one was picked meanwhile.
  */
 export function patchPhotoChoice(prev: PhotoChoice, patch: PhotoChoicePatch): PhotoChoice {
   const { magnet: wasMagnet, ...rest } = prev.photo;
@@ -67,9 +71,18 @@ export function patchPhotoChoice(prev: PhotoChoice, patch: PhotoChoicePatch): Ph
   const magnet: boolean = nextMagnet ?? wasMagnet === true;
   const wanted: string = fields.size ?? prev.resizedFrom ?? prev.photo.size;
   const size: string = magnet ? nearestMagnetSize(wanted) : wanted;
+  let finish: ShopPhotoFinish = fields.finish ?? prev.photo.finish;
+  let paperFinish: ShopPhotoFinish | undefined = magnet && !fields.finish ? prev.paperFinish : undefined;
+  if (!fields.finish && magnet !== (wasMagnet === true)) {
+    if (magnet) {
+      paperFinish = prev.photo.finish;
+      finish = defaultPhotoFinish(true);
+    } else finish = prev.paperFinish ?? prev.photo.finish;
+  }
   return {
-    photo: { ...rest, ...fields, size, ...(magnet ? { magnet: true as const } : {}) },
+    photo: { ...rest, ...fields, size, finish, ...(magnet ? { magnet: true as const } : {}) },
     // Always there: spread over a list entry it clears the old note.
     resizedFrom: size !== wanted ? wanted : undefined,
+    paperFinish,
   };
 }

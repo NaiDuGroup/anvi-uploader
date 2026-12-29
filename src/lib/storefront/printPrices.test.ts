@@ -191,13 +191,27 @@ describe("photo magnets", () => {
     expect(nearestMagnetSize("polaroid")).toBe("polaroid");
     const start = { photo: { size: "30x45", finish: "matte" as const, copies: 2 } };
     const on = patchPhotoChoice(start, { magnet: true });
-    expect(on).toEqual({ photo: { size: "30x42", finish: "matte", copies: 2, magnet: true }, resizedFrom: "30x45" });
+    expect(on).toEqual({ photo: { size: "30x42", finish: "matte", copies: 2, magnet: true }, resizedFrom: "30x45", paperFinish: "matte" });
     // Other fields keep the message, a new size clears it.
     expect(patchPhotoChoice(on, { copies: 5 }).resizedFrom).toBe("30x45");
-    expect(patchPhotoChoice(on, { size: "10x15" })).toEqual({ photo: { size: "10x15", finish: "matte", copies: 2, magnet: true } });
+    expect(patchPhotoChoice(on, { size: "10x15" })).toEqual({ photo: { size: "10x15", finish: "matte", copies: 2, magnet: true }, paperFinish: "matte" });
     // «For all files» with 30×45 while this one is a magnet.
     expect(patchPhotoChoice({ photo: { ...start.photo, size: "10x15", magnet: true } }, { size: "30x45" }).resizedFrom).toBe("30x45");
     expect(patchPhotoChoice(on, { magnet: false })).toEqual(start);
+  });
+
+  it("starts a magnet matte and gives the paper finish back", () => {
+    const paper = { photo: { size: "10x15", finish: "glossy" as const, copies: 1 } };
+    const magnet = patchPhotoChoice(paper, { magnet: true });
+    expect(magnet.photo.finish).toBe("matte");
+    expect(patchPhotoChoice(patchPhotoChoice(magnet, { copies: 3 }), { magnet: false }).photo.finish).toBe("glossy");
+    // A finish picked on the magnet stays, on it and back on paper.
+    const glossy = patchPhotoChoice(magnet, { finish: "glossy" });
+    expect(glossy.photo.finish).toBe("glossy");
+    expect(patchPhotoChoice(glossy, { size: "13x18" }).photo.finish).toBe("glossy");
+    expect(patchPhotoChoice(patchPhotoChoice(magnet, { finish: "matte" }), { magnet: false }).photo.finish).toBe("matte");
+    // «Magnet» again on a glossy magnet changes nothing.
+    expect(patchPhotoChoice(glossy, { magnet: true }).photo.finish).toBe("glossy");
   });
 
   it("never suggests a size that is not made as a magnet", () => {

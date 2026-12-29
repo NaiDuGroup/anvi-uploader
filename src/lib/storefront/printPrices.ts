@@ -152,6 +152,12 @@ export const SHOP_PHOTO_FINISHES = ["glossy", "matte"] as const;
 export type ShopPhotoFinish = (typeof SHOP_PHOTO_FINISHES)[number];
 /** GUESS: the list does not say which finish the studio prints by default (draft question 7). */
 export const SHOP_PHOTO_DEFAULT_FINISH: ShopPhotoFinish = "glossy";
+/** Magnets are printed matte unless the customer asks for glossy (studio, 2026-12-29). */
+export const SHOP_MAGNET_DEFAULT_FINISH: ShopPhotoFinish = "matte";
+/** The finish a photo starts with: on paper, or as a magnet. */
+export function defaultPhotoFinish(magnet: boolean): ShopPhotoFinish {
+  return magnet ? SHOP_MAGNET_DEFAULT_FINISH : SHOP_PHOTO_DEFAULT_FINISH;
+}
 
 export interface ShopPhotoItem {
   size: string;

@@ -125,7 +125,7 @@ const ro = {
   photoTileTitle: "Printare foto și documente",
   // Photo & document printing (`/printare`) — `printPrices.ts`
   printIntro:
-    "Încarcă documentele sau fotografiile, alege formatul și numărul de copii — le tipărim în atelier și le ridici sau le primești prin curier.",
+    "Încarcă documentele sau fotografiile, alege formatul și numărul de copii — le tipărim, iar tu le ridici sau le primești prin curier.",
   printWalkIn: "În atelier? Încarcă aici",
   printModeDoc: "Documente",
   printModePhoto: "Fotografii",
@@ -885,7 +885,7 @@ const ru: Record<ShopStringKey, string> = {
   photoTileTitle: "Печать фото и документов",
   // Photo & document printing (`/printare`) — `printPrices.ts`
   printIntro:
-    "Загрузите документы или фотографии, выберите формат и число копий — мы напечатаем их в студии, а вы заберёте их сами или получите курьером.",
+    "Загрузите документы или фотографии, выберите формат и число копий — мы напечатаем их, а вы заберёте их сами или получите курьером.",
   printWalkIn: "В студии? Загрузите здесь",
   printModeDoc: "Документы",
   printModePhoto: "Фотографии",
@@ -1630,7 +1630,7 @@ const en: Record<ShopStringKey, string> = {
   photoTileTitle: "Photo and document printing",
   // Photo & document printing (`/printare`) — `printPrices.ts`
   printIntro:
-    "Upload your documents or photos, choose the format and the number of copies — we print them at the studio, and you pick them up or get them by courier.",
+    "Upload your documents or photos, choose the format and the number of copies — we print them, and you pick them up or get them by courier.",
   printWalkIn: "At the studio? Upload here",
   printModeDoc: "Documents",
   printModePhoto: "Photos",
