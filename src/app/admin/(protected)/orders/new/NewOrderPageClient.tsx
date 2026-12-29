@@ -253,7 +253,7 @@ import { isMagnetCopies, photoMagnetsOfFiles, type PhotoMagnet } from "@/lib/sho
 import {
   magnetUnitPrice,
   photoSizeText,
-  SHOP_PHOTO_DEFAULT_FINISH,
+  SHOP_MAGNET_DEFAULT_FINISH,
   SHOP_PHOTO_DEFAULT_SIZE,
   SHOP_PRINT_MAX_COPIES,
   shopPhotoSize,
@@ -1305,7 +1305,7 @@ interface SlotAssign {
   giftSet?: GiftSetRowAssign | null;
 }
 
-const DEFAULT_MAGNET: PhotoMagnet = { size: SHOP_PHOTO_DEFAULT_SIZE, finish: SHOP_PHOTO_DEFAULT_FINISH };
+const DEFAULT_MAGNET: PhotoMagnet = { size: SHOP_PHOTO_DEFAULT_SIZE, finish: SHOP_MAGNET_DEFAULT_FINISH };
 
 /** «10×15 · матовая». */
 function magnetText(m: PhotoMagnet, t: TranslationDictionary): string {

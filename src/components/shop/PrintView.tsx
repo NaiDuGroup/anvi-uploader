@@ -33,6 +33,7 @@ import {
   shopPrintPrice,
   SHOP_DOC_FORMATS,
   SHOP_PHOTO_DEFAULT_FINISH,
+  defaultPhotoFinish,
   SHOP_PHOTO_DEFAULT_SIZE,
   SHOP_PHOTO_FINISHES,
   SHOP_PHOTO_SIZES,
@@ -809,7 +810,7 @@ function PhotoOptionFields({
           onChange={(finish) => onChange({ finish })}
           options={SHOP_PHOTO_FINISHES.map((f) => ({
             value: f,
-            label: `${f === "matte" ? t("printMatte") : t("printGlossy")}${f === SHOP_PHOTO_DEFAULT_FINISH ? ` (${t("printDefault")})` : ""}`,
+            label: `${f === "matte" ? t("printMatte") : t("printGlossy")}${f === defaultPhotoFinish(magnet) ? ` (${t("printDefault")})` : ""}`,
           }))}
         />
       </Field>
