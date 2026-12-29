@@ -160,14 +160,14 @@ export const DTF_INCLUDED_PRINT_HEIGHT_KEY = "dtfIncludedPrintHeightCm";
 /**
  * Print included in an item's price by kind — only where the studio price
  * list sells the item as a set with a print: a logo on caps and socks.
- * Soft toys hold a print too, at retail only (`TOY_PRINT`).
+ * Soft toys hold a print too (`TOY_PRINT`).
  * Everything else (T-shirts, bags, polos…) is the bare item plus the print.
  * A cap takes at most 5×9 (either way round; 9 wide × 5 high on the front),
  * priced as the list's logo format.
  */
 const LOGO_PRINT: DtfIncludedPrint = { widthCm: 10, heightCm: 10 };
 const CAP_PRINT: DtfIncludedPrint = { widthCm: 9, heightCm: 5 };
-/** Soft toys (studio, 2026-12-29): the retail price holds a print up to A6; a dealer pays the print on top. */
+/** Soft toys (studio, 2026-12-29): the item price, retail and dealer, holds a print up to A6. */
 const TOY_CATEGORY = "plush_toys";
 const TOY_PRINT: DtfIncludedPrint = { widthCm: 10, heightCm: 15 };
 
@@ -266,7 +266,6 @@ export function dtfGarmentsFromStockItem(item: DtfStockItemRow): DtfGarmentJson[
         colorHex: null,
         imageUrl: publicAssetUrlFromStorageKey(item.imageUrl),
         includedPrint: dtfIncludedPrintFor(item.attributes, kind, item.category.code),
-        ...(item.category.code === TOY_CATEGORY ? { includedPrintRetailOnly: true as const } : {}),
         maxPrint: dtfMaxPrintFor(kind),
         variants: [],
       };

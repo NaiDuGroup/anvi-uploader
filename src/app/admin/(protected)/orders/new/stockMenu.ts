@@ -89,7 +89,6 @@ function garmentEntry(g: DtfGarmentJson): StockMenuEntry {
       .map((v) => v.dealerPriceMdl ?? oneSizePrice(v))
       .filter((n): n is number => n != null),
     includedPrint: g.includedPrint ?? null,
-    ...(g.includedPrintRetailOnly ? { includedPrintRetailOnly: true as const } : {}),
     printArea: null,
     methods: ["dtf_apparel"],
     ...(g.firstReceivedAt !== undefined ? { firstReceivedAt: g.firstReceivedAt } : {}),

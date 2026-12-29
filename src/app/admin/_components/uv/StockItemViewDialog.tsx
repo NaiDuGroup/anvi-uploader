@@ -333,7 +333,7 @@ function ViewBody({ item, items, value, customerType, onChoose, onClose, t, loca
               <p className="text-xl font-semibold tabular-nums text-gold-text">
                 {price != null ? formatStockPickerPrice(price, locale, cur) : "—"}
               </p>
-              {current.includedPrint && !(current.includedPrintRetailOnly && customerType === "dealer") && (
+              {current.includedPrint && (
                 <p className="text-xs text-gray-500">
                   {p.includedPrint(
                     `${formatNumber(current.includedPrint.widthCm, locale)}×${formatNumber(current.includedPrint.heightCm, locale)}`,

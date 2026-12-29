@@ -43,7 +43,6 @@ export function publicGarment(g: DtfGarmentJson): DtfGarmentJson {
     colorName: g.colorName,
     colorHex: g.colorHex,
     ...(g.includedPrint !== undefined ? { includedPrint: g.includedPrint } : {}),
-    ...(g.includedPrintRetailOnly ? { includedPrintRetailOnly: true as const } : {}),
     ...(g.maxPrint !== undefined ? { maxPrint: g.maxPrint } : {}),
     variants: g.variants.map((v) => ({ id: v.id, size: v.size, sortOrder: v.sortOrder, stockQuantity: 0, unitCostMdl: null, priceTiers: v.priceTiers })),
   };

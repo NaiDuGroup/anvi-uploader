@@ -262,7 +262,7 @@ describe("shop DTF items (bags, toys)", () => {
     expect(checked).toBe(LIVE_TOTALS.filter(([sku, print]) => print === "logo" || (print === "logo+A6back" && sku !== "BO7614S129")).length);
   });
 
-  it("adds the print to a toy's dealer price only", () => {
+  it("holds a print up to A6 in a toy's price, retail and dealer", () => {
     const garment = dtfGarmentsFromStockItem(wizardRow("FT2051S1924"))[0]!;
     garment.variants[0]!.dealerPriceMdl = 136;
     const input = dtfLineInputSchema.parse({
@@ -274,7 +274,7 @@ describe("shop DTF items (bags, toys)", () => {
     const presets = WIZARD_PRESETS.map((p) => ({ ...p, dealerPrice: 40 }));
     const ctx = { garment, presets, settings: PROD_DTF_SETTINGS, unitCosts: { filmPerLinearMeterMdl: 0, powderPerGramMdl: 0, inkPerMlMdl: 0 } };
     expect(buildDtfLineData(input, "retail", ctx).pricing.totalSellPriceMdl).toBe(282);
-    expect(buildDtfLineData(input, "dealer", ctx).pricing.totalSellPriceMdl).toBe(176);
+    expect(buildDtfLineData(input, "dealer", ctx).pricing.totalSellPriceMdl).toBe(136);
   });
 
   it("never offers a print bigger than the item takes (fallback limits until the stock card has a print area)", () => {
