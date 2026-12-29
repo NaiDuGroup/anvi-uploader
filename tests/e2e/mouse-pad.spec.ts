@@ -112,9 +112,6 @@ test("a paper line becomes a pad, the «Коврики» sheet has it at 24 × 2
   await page.getByPlaceholder(/Телефон/).fill(staffPhone);
   await page.getByPlaceholder(/150/).first().fill("50");
   await page.getByRole("button", { name: "Далее" }).click();
-  // Not a photo for an A4 sheet: the file stays as it is.
-  await page.getByTestId("wizard-photo-step").getByRole("button", { name: "Как есть" }).click();
-  await page.getByRole("button", { name: "Подтвердить и продолжить" }).last().click();
   const created = page.waitForResponse((r) => r.url().endsWith("/api/admin/orders") && r.request().method() === "POST");
   await page.getByRole("button", { name: "Создать заказ" }).click();
   const { id, orderNumber } = (await (await created).json()) as { id: string; orderNumber: number };

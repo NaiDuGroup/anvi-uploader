@@ -20,16 +20,17 @@ export function WizardPhotoStep({
   const { t } = useLanguageStore();
   // «Next» is under the rows: with many of them the pictures would open at their end.
   useEffect(() => window.scrollTo(0, 0), []);
-  const opened: number = photos.filter((p) => p.preview).length;
+  const asked = photos.filter((p) => !p.aside);
+  const opened: number = asked.filter((p) => p.preview).length;
   return (
     <div className="flex flex-col gap-3" data-testid="wizard-photo-step">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <h2 className="text-lg font-semibold text-gray-900">{t.photoCrop.title}</h2>
         {confirm}
       </div>
-      {opened < photos.length ? (
+      {opened < asked.length ? (
         <p role="status" className="text-sm font-medium text-gray-600">
-          {t.photoCrop.staff.opening(opened, photos.length)}
+          {t.photoCrop.staff.opening(opened, asked.length)}
         </p>
       ) : null}
       <PhotoCropPanel

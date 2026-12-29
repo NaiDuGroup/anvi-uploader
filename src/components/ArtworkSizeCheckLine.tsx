@@ -29,6 +29,7 @@ export function ArtworkSizeCheckLine({
   realSize,
   strict = false,
   minDpi,
+  mute = [],
 }: {
   file?: File | null;
   fileId?: string | null;
@@ -51,6 +52,8 @@ export function ArtworkSizeCheckLine({
   strict?: boolean;
   /** «Заменить файл» on a mug / notebook / pen (`replacementMinDpi`): fewer dpi are refused, under the usual 300 a note is shown. */
   minDpi?: number;
+  /** Warnings that do not hold for this file (a photo that is framed before it is sent). */
+  mute?: readonly ArtworkSizeIssue[];
 }) {
   const { t, locale } = useLanguageStore();
   const local = useLocalFileMeta(file ?? null);
@@ -95,7 +98,7 @@ export function ArtworkSizeCheckLine({
   // Neither the print nor the item size: one warning instead of «larger» / «aspect» (UV is not blocked).
   // An exact size judges the size itself (above); only the resolution warning stays.
   // With a least dpi the refusal and the note below speak of the resolution.
-  const issues = (check?.issues ?? []).filter((i) =>
+  const issues = (check?.issues ?? []).filter((i) => !mute.includes(i)).filter((i) =>
     exact ? i === "lowres" && !minDpi : against !== "neither" || (i !== "larger" && i !== "aspect"),
   );
 

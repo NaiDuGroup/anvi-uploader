@@ -58,6 +58,9 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type React
 import { useRouter, useSearchParams } from "next/navigation";
 import { AlertTriangle, Check, ChevronLeft, Copy, FileText, Flame, Link2, Loader2, Magnet, Plus, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { WALK_IN_CROP_SKIN } from "@/components/photoCrop/cropSkin";
+import { PhotoCropEditor } from "@/components/photoCrop/PhotoCropEditor";
+import { PhotoRowNote } from "@/components/photoCrop/PhotoRowNote";
 import { PhotoPrepareError, usePhotoRows, type PhotoRow } from "@/components/photoCrop/usePhotoRows";
 import { FileDropzone } from "@/components/upload/FileDropzone";
 import { isCroppablePicture } from "@/lib/photoCrop/staffPhotos";
@@ -5299,12 +5302,14 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       }),
     [slots, assignBySlot, untypedSlotIds],
   );
-  const photoRows = usePhotoRows(paperPhotos, step === "crop");
+  /** Row whose photo is framed right in the rows. */
+  const [framingId, setFramingId] = useState<string | null>(null);
+  const photoRows = usePhotoRows(paperPhotos, step === "crop", framingId);
+  const framing = photoRows.photos.find((p) => p.id === framingId && p.preview);
   /** Row whose photo could not be made to its size when the order was sent. */
   const [unpreparedPhoto, setUnpreparedPhoto] = useState<string | null>(null);
-  const cropWaits: boolean = photoRows.photos.some((p) => !p.preview);
 
-  const stepOrder: WizardStep[] = photoRows.photos.length > 0 || step === "crop" ? ["files", "crop", "confirm"] : ["files", "confirm"];
+  const stepOrder: WizardStep[] = photoRows.hasStep || step === "crop" ? ["files", "crop", "confirm"] : ["files", "confirm"];
   const totalSteps = stepOrder.length;
   const stepIndex = stepOrder.indexOf(step);
 
@@ -10149,8 +10154,10 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                         : slotDeclaredSize(a, slotRowFilePaperType(a, s.existingFile?.paperType ?? null), dtfCatalog))
                                     }
                                     itemSize={!a.giftSet && a.productType === "uv_print" && a.uv ? uvDraftItemSize(a.uv) : null}
+                                    mute={photoRows.states.get(s.id)?.mute}
                                   />
                                 )}
+                                <PhotoRowNote className="ml-7" state={photoRows.states.get(s.id)} onFrame={() => setFramingId(s.id)} />
                                 {photoRows.unopened.has(s.id) ? (
                                   <p className="ml-7 text-[11px] leading-snug text-amber-800">{t.photoCrop.notOpened}</p>
                                 ) : null}
@@ -11906,7 +11913,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
             photos={photoRows.photos}
             onChange={photoRows.decide}
             confirm={
-              <Button onClick={goNext} disabled={cropWaits}>
+              <Button onClick={goNext} disabled={photoRows.waiting}>
                 {t.photoCrop.staff.confirmAll}
               </Button>
             }
@@ -12051,7 +12058,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                 disabled={
                   // An open quantity question keeps it clickable: the click leads to the question.
                   (!canAdvance() && openQuantityRows.length === 0) ||
-                  (step === "crop" && cropWaits) ||
+                  (step === "crop" && photoRows.waiting) ||
                   submitting ||
                   Boolean(editOrderId && editPageBlocking)
                 }
@@ -12095,6 +12102,17 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         ) : null}
       </div>
     </div>
+      {step === "files" && framing ? (
+        <PhotoCropEditor
+          photos={[framing]}
+          index={0}
+          texts={{ ...t.photoCrop, asIs: t.photoCrop.staff.asIs }}
+          skin={WALK_IN_CROP_SKIN}
+          onIndex={() => undefined}
+          onChange={photoRows.frame}
+          onClose={() => setFramingId(null)}
+        />
+      ) : null}
       {libraryPickFor !== null ? (
         <LibraryPickerDialog
           usedKeys={libraryKeysInOrder}

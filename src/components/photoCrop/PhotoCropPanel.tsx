@@ -20,6 +20,9 @@ export interface CropPhoto {
   /** Ordered black and white. */
   gray?: boolean;
   decision: PhotoDecision;
+  /** Nothing is asked about it: listed only on request (studio and dealers). */
+  aside?: boolean;
+  cmyk?: boolean;
 }
 
 /**
@@ -52,8 +55,9 @@ export function PhotoCropPanel({
   const [showAll, setShowAll] = useState<boolean>(startWith != null);
   // What was confirmed when the step opened: a picture confirmed now does not vanish from under the finger.
   const [settled] = useState<ReadonlySet<string>>(() => new Set(photos.filter((p) => p.decision.confirmed).map((p) => p.id)));
-  const hidden: number = photos.filter((p) => settled.has(p.id)).length;
-  const base: readonly CropPhoto[] = showAll || hidden === photos.length ? photos : photos.filter((p) => !settled.has(p.id));
+  const open: readonly CropPhoto[] = photos.filter((p) => !settled.has(p.id));
+  const asked: readonly CropPhoto[] = photos.filter((p) => !p.aside || !settled.has(p.id));
+  const base: readonly CropPhoto[] = showAll ? photos : [open, asked].find((list) => list.length) ?? photos;
   /** «To check»: the pictures marked when it was pressed. One that has been looked at stays until the customer switches. */
   const [checking, setChecking] = useState<ReadonlySet<string> | null>(null);
   const toLook: readonly CropPhoto[] = base.filter((p) => needsLook(p.px, p.paper, p.decision));
@@ -158,7 +162,7 @@ export function PhotoCropPanel({
       </ul>
       {base.length < photos.length && !onlyMarked ? (
         <button type="button" onClick={() => setShowAll(true)} className={`min-h-10 self-start text-sm font-semibold underline ${skin.muted}`}>
-          {t.showChosen(photos.length - base.length)}
+          {t.asIs ? t.asIs.showRest(photos.length - base.length) : t.showChosen(photos.length - base.length)}
         </button>
       ) : null}
       {children}
@@ -185,9 +189,11 @@ export function printWay(d: PhotoDecision): PrintWay {
 }
 
 /** «Cut 12%», «White margins», «File unchanged». */
-export function outcomeText(t: PhotoCropTexts, p: Pick<CropPhoto, "px" | "paper" | "decision">): string {
+export function outcomeText(t: PhotoCropTexts, p: Pick<CropPhoto, "px" | "paper" | "decision" | "cmyk">): string {
   const way = printWay(p.decision);
-  return way === "asIs" && t.asIs ? t.asIs.note : way === "whole" ? t.margins : t.cut(cutPct(p.px, p.paper, p.decision.choice));
+  if (way === "asIs" && t.asIs) return t.asIs.note;
+  const outcome: string = way === "whole" ? t.margins : t.cut(cutPct(p.px, p.paper, p.decision.choice));
+  return p.cmyk && t.asIs ? `${outcome} · ${t.asIs.cmykLost}` : outcome;
 }
 
 export function ModeSwitch({ texts, ...rest }: { value: PrintWay | null; texts: PhotoCropTexts; skin: CropSkin; label: string; disabled?: boolean; onChange: (way: PrintWay) => void }) {
@@ -218,8 +224,10 @@ function Segmented<T extends string>({
   disabled?: boolean;
   onChange: (v: T) => void;
 }) {
+  // Three words side by side on a phone: they wrap rather than run out of the card.
+  const three: boolean = options.length > 2;
   return (
-    <div role="group" aria-label={label} className={`flex overflow-hidden rounded-lg border md:shrink-0 ${skin.line}`}>
+    <div role="group" aria-label={label} className={`flex overflow-hidden rounded-lg border md:shrink-0 ${three ? "w-full sm:w-auto" : ""} ${skin.line}`}>
       {options.map((o, i) => (
         <button
           key={o.value}
@@ -227,7 +235,7 @@ function Segmented<T extends string>({
           disabled={disabled || o.disabled}
           aria-pressed={value === o.value}
           onClick={() => onChange(o.value)}
-          className={`min-h-10 flex-1 px-3 text-sm font-semibold whitespace-nowrap transition-colors disabled:cursor-default ${i ? `border-l ${skin.line}` : ""} ${o.disabled ? "opacity-50" : ""} ${value === o.value ? skin.selected : "bg-white"}`}
+          className={`min-h-10 flex-1 text-sm font-semibold transition-colors ${three ? "px-1.5 leading-tight sm:px-3 sm:whitespace-nowrap" : "px-3 whitespace-nowrap"} disabled:cursor-default ${i ? `border-l ${skin.line}` : ""} ${o.disabled ? "opacity-50" : ""} ${value === o.value ? skin.selected : "bg-white"}`}
         >
           {o.label}
         </button>

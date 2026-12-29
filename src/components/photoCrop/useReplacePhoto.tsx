@@ -1,8 +1,9 @@
 "use client";
 
-import { useMemo, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { isCroppablePicture } from "@/lib/photoCrop/staffPhotos";
 import { useLanguageStore } from "@/stores/useLanguageStore";
+import { PhotoRowNote } from "./PhotoRowNote";
 import { WALK_IN_CROP_SKIN } from "./cropSkin";
 import { PhotoCropPanel } from "./PhotoCropPanel";
 import { PhotoPrepareError, usePhotoRows } from "./usePhotoRows";
@@ -24,8 +25,12 @@ export function useReplacePhoto(file: File | null, paperType: string | null): {
   const { t } = useLanguageStore();
   const rows = useMemo(() => (file && paperType && isCroppablePicture(file) ? [{ id: ROW, file, paperType }] : []), [file, paperType]);
   const photo = usePhotoRows(rows, true);
+  const [framed, setFramed] = useState<File | null>(null);
+  const aside: boolean = photo.photos.some((p) => p.aside) && framed !== file;
   return {
-    view: photo.photos.length ? (
+    view: aside ? (
+      <PhotoRowNote state={photo.states.get(ROW)} onFrame={() => setFramed(file)} className="mt-2" />
+    ) : photo.photos.length ? (
       <div className="mt-3" data-testid="replace-photo">
         <p className="mb-1 text-sm font-semibold text-gray-900">{t.photoCrop.title}</p>
         <PhotoCropPanel
@@ -39,7 +44,7 @@ export function useReplacePhoto(file: File | null, paperType: string | null): {
     ) : photo.unopened.size ? (
       <p className="mt-2 text-xs leading-snug text-amber-800">{t.photoCrop.notOpened}</p>
     ) : null,
-    waiting: photo.measuring || photo.photos.some((p) => !p.preview),
+    waiting: photo.measuring || photo.waiting,
     fileToSend: async () => (await photo.readyFile(ROW)) ?? file!,
     sendAsPicked: () => photo.sendAsPicked(ROW),
   };

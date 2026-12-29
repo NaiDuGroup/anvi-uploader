@@ -34,6 +34,12 @@ async function gradient(name: string, width: number, height: number, dpi?: numbe
   return { name, mimeType: "image/jpeg", buffer: await (dpi ? image.withMetadata({ density: dpi }) : image).jpeg({ quality: 95 }).toBuffer() };
 }
 
+const cmyk = async (name: string, width: number, height: number): Promise<Picked> => ({
+  name,
+  mimeType: "image/jpeg",
+  buffer: await sharp({ create: { width, height, channels: 3, background: "#c03020" } }).toColourspace("cmyk").jpeg().toBuffer(),
+});
+
 const pdf = (name: string): Picked => ({
   name,
   mimeType: "application/pdf",
@@ -151,35 +157,74 @@ test("staff: photos, a document, a bleed and another product; one click accepts 
     await gradient("c-bleed.jpg", 1252, 1843, 300),
     await gradient("d-a4.jpg", 1600, 1200),
     pdf("e-doc.pdf"),
-    await wide("f-card.jpg"),
+    await wide("f-other.jpg"),
+    await cmyk("g-cmyk.jpg", 1600, 1200),
+    await cmyk("h-cmyk-fits.jpg", 1800, 1200),
   ];
   await staffForm(page, files);
   await setSize(page, "a-fill.jpg", ["18", "24"]);
   await setSize(page, "b-match", ["10", "15"]);
-  await setSize(page, "c-bleed", ["10", "15"]);
+  for (const name of ["c-bleed", "g-cmyk", "h-cmyk-fits"]) await setSize(page, name, ["10", "15"]);
+  // Said in the rows, instead of «will be cut or stretched».
+  for (const [name, state] of [["a-fill", "next"], ["b-match", "matches"], ["c-bleed", "asIs"], ["d-a4", "asIs"], ["g-cmyk", "asIs"]] as const) {
+    await expect(row(page, name).getByTestId("photo-row-note")).toHaveAttribute("data-state", state);
+    await expect(row(page, name)).not.toContainText(/растянут|больше заказанного/);
+  }
   // The quantity in the name is still asked about, as before.
   await page.getByTestId("name-quantity-ask").getByRole("button").first().click();
-  await setType(page, "f-card.jpg", /^Печать на бумаге/, /^DTF-печать/);
+  await expect(row(page, "f-other").getByTestId("photo-row-note")).toHaveCount(1);
+  await setType(page, "f-other.jpg", /^Печать на бумаге/, /^DTF-печать/);
+  await expect(row(page, "f-other").getByTestId("photo-row-note")).toHaveCount(0);
   await next(page);
 
   await expect(step(page)).toBeVisible();
   // It opens at its first picture.
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
-  // The matching photo, the document and the other product are not here; the bleed is behind «confirmed».
-  await expect(page.locator("[data-crop-tile]")).toHaveCount(2);
+  // Only the photo that has to be framed; what goes as it is comes on request.
+  await expect(page.locator("[data-crop-tile]")).toHaveCount(1);
   await expect(tile(page, "a-fill.jpg")).toContainText("18×24");
-  await expect(tile(page, "d-a4.jpg")).toContainText(/пол/i);
+  await page.getByRole("button", { name: "Показать остальные фото: 3" }).click();
+  await expect(page.locator("[data-crop-tile]")).toHaveCount(4);
+  await expect(tile(page, "d-a4.jpg")).toContainText("Файл без изменений");
   await accept(page);
   const id = await create(page);
 
   const stored = await storedFiles(id);
   expect(stored.map((f) => f.fileName)).toEqual(files.map((f) => f.name));
-  const [fill, match, bleed, a4, doc, card] = stored;
+  const [fill, match, bleed, a4, doc, other, print, printFits] = stored;
   expect(match!.copies).toBe(20);
   await expectPrinted(page, fill!.fileUrl, [24, 18], MIDDLE);
   await expectPrinted(page, match!.fileUrl, [15, 10], [0, 1, 0, 1]);
-  await expectPrinted(page, a4!.fileUrl, [29.7, 21]);
-  for (const [f, i] of [[bleed, 2], [doc, 4], [card, 5]] as const) expect((await bytesOf(page, f!.fileUrl)).equals(files[i]!.buffer), f!.fileName).toBe(true);
+  for (const [f, i] of [[bleed, 2], [a4, 3], [doc, 4], [other, 5], [print, 6]] as const) expect((await bytesOf(page, f!.fileUrl)).equals(files[i]!.buffer), f!.fileName).toBe(true);
+  // 1800 px over 15 cm: only the density is written, the print colours stay.
+  expect(await sharp(await bytesOf(page, printFits!.fileUrl)).metadata()).toMatchObject({ space: "cmyk", width: 1800, density: 305 });
+});
+
+test("staff: photos on A4 have no step and stay as they are; one is framed from its row", async ({ page }) => {
+  const files = [await wide("a.jpg"), await gradient("b.jpg", 1600, 1200), await gradient("c-fits.png.jpg", 1240, 1754)];
+  await staffForm(page, files);
+  await next(page);
+  await expect(page.getByRole("button", { name: "Создать заказ" })).toBeVisible();
+  await page.getByRole("button", { name: "Назад" }).last().click();
+  // Opened and closed: nothing changes. Framed: accepted at once.
+  const frame = row(page, "a.jpg").getByRole("button", { name: "Выбрать кадр" });
+  await frame.click();
+  await page.locator("[data-crop-done]").click();
+  await expect(row(page, "a.jpg").getByTestId("photo-row-note")).toHaveAttribute("data-state", "asIs");
+  await frame.click();
+  await page.getByRole("dialog").getByRole("button", { name: "На весь лист" }).click();
+  await dragToRightEnd(page);
+  await expect(row(page, "a.jpg").getByTestId("photo-row-note")).toHaveAttribute("data-state", "framed");
+  await next(page);
+  await expect(page.getByRole("button", { name: "Создать заказ" })).toBeVisible();
+  const [a, b, fits] = await storedFiles(await create(page));
+  // 2.5 on 1.414: 0.566 of the width.
+  await expectPrinted(page, a!.fileUrl, [29.7, 21], [1 - 297 / 210 / 2.5, 1, 0, 1]);
+  expect((await bytesOf(page, b!.fileUrl)).equals(files[1]!.buffer)).toBe(true);
+  // Its proportions are the sheet's: only the density is written.
+  await expectPrinted(page, fits!.fileUrl, [21, 29.7]);
+  const pixels = async (x: Buffer) => sharp(x).raw().toBuffer();
+  expect((await pixels(await bytesOf(page, fits!.fileUrl))).equals(await pixels(files[2]!.buffer))).toBe(true);
 });
 
 test("staff: the moved frame is stored; after Back another size starts from the picked photo", async ({ page }) => {
@@ -209,6 +254,7 @@ test("staff: the moved frame is stored; after Back another size starts from the 
 test("staff: «как есть» for all leaves the bytes, a matching photo has no step at all", async ({ page }) => {
   const files = [await wide("one.jpg"), await gradient("two.jpg", 1000, 1000)];
   await staffForm(page, files);
+  for (const f of files) await setSize(page, f.name, ["10", "15"]);
   await next(page);
   await step(page).getByRole("button", { name: "Как есть" }).click();
   await expect(tile(page, "one.jpg")).toContainText("Файл без изменений");
@@ -227,6 +273,7 @@ test("staff: «как есть» for all leaves the bytes, a matching photo has 
 test("staff: a photo that cannot be prepared can be sent as it is", async ({ page }) => {
   const photo = await wide();
   await staffForm(page, [photo]);
+  await setSize(page, "wide.jpg", ["18", "24"]);
   await next(page);
   await accept(page);
   await page.evaluate(() => {
@@ -248,8 +295,6 @@ test("staff: a photo added to a saved order; the saved files stay as they are", 
   const first = await wide("first.jpg");
   await staffForm(page, [first]);
   await next(page);
-  await step(page).getByRole("button", { name: "Как есть" }).click();
-  await accept(page);
   const id = await create(page);
   const [before] = await storedFiles(id);
 
@@ -324,6 +369,33 @@ test("staff: «Заменить файл» frames the new photo in the dialog, f
   [file] = await storedFiles(id);
   expect(file!.fileName).toBe("third.jpg");
   await expectPrinted(page, file!.fileUrl, [24, 18], RIGHT_END);
+});
+
+test("dealer: «Заменить файл» on A4 sends the file as it is, framed on request", async ({ page }) => {
+  await dealerLogin(page);
+  await page.goto("/cabinet/orders/new");
+  await pick(page, [await wide("old.jpg")]);
+  await setType(page, "old.jpg", /^Выберите тип/, /^Печать на бумаге/);
+  await next(page);
+  const id = await create(page);
+  await page.goto(`/cabinet/orders/${id}`);
+  const dialog = page.getByTestId("replace-file-dialog");
+  for (const framed of [false, true]) {
+    const photo = await wide(framed ? "two.jpg" : "one.jpg");
+    await page.getByRole("button", { name: "Заменить файл" }).click({ timeout: 30_000 });
+    await dialog.locator("input[type=file]").setInputFiles(photo);
+    await expect(dialog.getByTestId("photo-row-note")).toContainText("Файл уйдёт как есть");
+    if (framed) {
+      await dialog.getByRole("button", { name: "Выбрать кадр" }).click();
+      await dialog.getByRole("button", { name: "Фото целиком" }).click();
+    }
+    await dialog.getByTestId("replace-file-confirm").click();
+    await expect(dialog).toHaveCount(0, { timeout: 30_000 });
+    const [file] = await storedFiles(id);
+    expect(file!.fileName).toBe(photo.name);
+    if (framed) await expectPrinted(page, file!.fileUrl, [29.7, 21]);
+    else expect((await bytesOf(page, file!.fileUrl)).equals(photo.buffer)).toBe(true);
+  }
 });
 
 test("dealer: the wizard has the same step, «Заменить файл» as well", async ({ page }) => {

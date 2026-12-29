@@ -28,6 +28,8 @@ export interface PhotoSizeMm {
 export interface PhotoSize {
   px: PhotoPx;
   mm: PhotoSizeMm | null;
+  /** A JPEG in print colours: anything drawn from it is RGB. */
+  cmyk?: boolean;
 }
 
 /** Pictures a browser may open. Never print artwork formats (TIFF, PSD, PDF, SVG…), whatever the browser says it can show. */
@@ -63,20 +65,25 @@ export type PhotoPlan =
   /** Sent byte for byte, nothing to choose. */
   | { kind: "as_picked" }
   /** Its proportions match the paper: made to the paper's size without a question (`makeExactPhoto`). */
-  | { kind: "exact" }
-  /** Shown in the crop step (`decision.confirmed`: only when there are others to look at). */
-  | { kind: "choice"; decision: PhotoDecision };
+  | { kind: "exact"; keepPixels: boolean }
+  /** Shown in the crop step. `aside`: left as it is without a question, among the others only on request. */
+  | { kind: "choice"; decision: PhotoDecision; aside: boolean };
+
+/** «A4»: the size a row starts with, and mostly documents. A photo size typed in is meant. */
+const isSheetFormat = (paperType: string): boolean => /^A\d$/.test(paperType);
 
 /** `prev`: the choice made for this very file; it holds for the paper it was made for. */
 export function photoPlan(f: PhotoSize | null, paperType: string, prev?: PhotoDecision | null): PhotoPlan {
   const paper = paperOfType(paperType);
   if (!f || !paper || alreadyPaperSize(f, paper)) return { kind: "as_picked" };
-  if (prev?.paperType === paperType) return { kind: "choice", decision: prev };
-  if (hasBleed(f, paper)) {
-    return { kind: "choice", decision: { ...withAsIs(decisionFor(null, paperType, f.px)), confirmed: true } };
-  }
-  if (!photoNeedsChoice(f.px, paper)) return { kind: "exact" };
-  return { kind: "choice", decision: decisionFor(null, paperType, f.px) };
+  if (prev?.paperType === paperType) return { kind: "choice", decision: prev, aside: false };
+  const start: PhotoDecision = decisionFor(null, paperType, f.px);
+  const aside: PhotoPlan = { kind: "choice", decision: { ...withAsIs(start), confirmed: true }, aside: true };
+  if (hasBleed(f, paper)) return aside;
+  // Artwork rather than a photo: never drawn anew unless somebody asks for it.
+  const artwork: boolean = isSheetFormat(paperType) || f.cmyk === true;
+  if (!photoNeedsChoice(f.px, paper)) return { kind: "exact", keepPixels: artwork };
+  return artwork ? aside : { kind: "choice", decision: start, aside: false };
 }
 
 /** The ready file under the picked file's own name (hints and searches read names): only a changed format shows. */

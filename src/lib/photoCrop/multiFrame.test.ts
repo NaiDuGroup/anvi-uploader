@@ -1,6 +1,7 @@
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
-import { fileReader, hasMoreFrames, isTiff } from "./multiFrame";
+import { exactJpeg } from "./exact";
+import { fileReader, hasMoreFrames, isCmykJpeg, isTiff } from "./multiFrame";
 
 const more = (b: Uint8Array): Promise<boolean> => hasMoreFrames(fileReader(new Blob([b as BlobPart])));
 
@@ -71,5 +72,27 @@ describe("files of several pictures", () => {
     expect(await more(heif("msf1", "\0\0\0\0", "hevc"))).toBe(true);
     expect(await more(new Uint8Array(await page.clone().jpeg().toBuffer()))).toBe(false);
     expect(await more(new Uint8Array(0))).toBe(false);
+  });
+});
+
+describe("print colours", () => {
+  const picture = sharp({ create: { width: 1800, height: 1200, channels: 3, background: "#c03020" } });
+  const is = async (b: Buffer): Promise<boolean> => isCmykJpeg(fileReader(new Blob([b as BlobPart])));
+
+  it("a CMYK JPEG is told from any other picture, also behind a long header", async () => {
+    const cmyk = await picture.clone().toColourspace("cmyk").withIccProfile("cmyk").jpeg().toBuffer();
+    expect(await is(cmyk)).toBe(true);
+    expect(await is(await picture.clone().jpeg().toBuffer())).toBe(false);
+    expect(await is(await picture.clone().greyscale().jpeg().toBuffer())).toBe(false);
+    expect(await is(await picture.clone().png().toBuffer())).toBe(false);
+    expect(await is(cmyk.subarray(0, 40))).toBe(false);
+  });
+
+  it("the ordered size is written into it without touching its colours", async () => {
+    const cmyk = await picture.clone().toColourspace("cmyk").withIccProfile("cmyk").jpeg().toBuffer();
+    const made = Buffer.from(exactJpeg(cmyk, { widthCm: 10, heightCm: 15 })!.bytes);
+    expect(await sharp(made).metadata()).toMatchObject({ space: "cmyk", channels: 4, density: 305 });
+    const raw = (b: Buffer) => sharp(b).toColourspace("cmyk").raw().toBuffer();
+    expect((await raw(made)).equals(await raw(cmyk))).toBe(true);
   });
 });

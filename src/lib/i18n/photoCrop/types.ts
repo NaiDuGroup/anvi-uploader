@@ -20,5 +20,14 @@ export interface PhotoCropDictionary extends PhotoCropTexts {
     /** The ready file could not be made. */
     failed: (name: string) => string;
     sendAsIs: string;
+    /** Under the file in the rows. */
+    row: {
+      next: string;
+      framed: string;
+      matches: string;
+      asIs: string;
+      /** The link that opens the picture large. */
+      frame: string;
+    };
   };
 }

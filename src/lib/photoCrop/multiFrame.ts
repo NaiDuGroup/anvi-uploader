@@ -95,6 +95,26 @@ async function gifFrames(read: ByteReader): Promise<boolean> {
   return false;
 }
 
+/** A JPEG in print colours (four components): drawn by a browser it would come out as RGB. */
+export async function isCmykJpeg(read: ByteReader): Promise<boolean> {
+  const head = await read(0, 2);
+  if (head[0] !== 0xff || head[1] !== 0xd8) return false;
+  let at = 2;
+  for (let n = 0; n < MAX_STEPS; n++) {
+    const c = await read(at, 10);
+    if (c.length < 10 || c[0] !== 0xff) return false;
+    const marker: number = c[1]!;
+    if (marker === 0xff) {
+      at++;
+      continue;
+    }
+    if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) return c[9] === 4;
+    if (marker === 0xda || marker === 0xd9) return false;
+    at += 2 + view(c).getUint16(2);
+  }
+  return false;
+}
+
 /** Reads a picked file by parts. */
 export function fileReader(file: Blob): ByteReader {
   return async (offset, length) => new Uint8Array(await file.slice(offset, Math.min(file.size, offset + length)).arrayBuffer());

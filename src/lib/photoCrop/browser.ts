@@ -179,9 +179,9 @@ export function makeReadyPhoto(file: File, paperType: string, choice: CropChoice
 /**
  * The same for a picture that matches its paper, without a question: its own pixels where that is possible,
  * otherwise drawn anew, but never with less resolution than it has (up to 300 dpi) and never a TIFF or one
- * frame of several. Null: it goes as it was picked.
+ * frame of several. Null: it goes as it was picked. `keepPixels`: only its density may change, nothing is drawn.
  */
-export function makeExactPhoto(file: File, paperType: string): Promise<ReadyPhoto | null> {
+export function makeExactPhoto(file: File, paperType: string, keepPixels = false): Promise<ReadyPhoto | null> {
   return inTurn(async () => {
     const paper = paperOfType(paperType);
     if (!paper) return null;
@@ -194,7 +194,7 @@ export function makeExactPhoto(file: File, paperType: string): Promise<ReadyPhot
     if (head[0] === 0xff && head[1] === 0xd8) {
       const bytes = new Uint8Array(await file.arrayBuffer());
       const facts = jpegFacts(bytes);
-      const drawable: boolean = !facts || drawKeepsDpi(facts.px, paper, choice);
+      const drawable: boolean = !keepPixels && (!facts || drawKeepsDpi(facts.px, paper, choice));
       // A turned one is drawn upright where nothing is lost: not every program looks at the turn.
       const same = facts?.orientation === 1 || !drawable ? exactJpeg(bytes, paper) : null;
       if (same) return { file: readyFile([same.bytes as BlobPart], file.name, paperType), px: same.px, dpi: same.dpi };
@@ -202,7 +202,7 @@ export function makeExactPhoto(file: File, paperType: string): Promise<ReadyPhot
     }
     return withImage(file, async (img) => {
       const px: PhotoPx = { width: img.naturalWidth, height: img.naturalHeight };
-      if (drawKeepsDpi(px, paper, choice)) return drawReady(img, file, paperType, choice, 1);
+      if (!keepPixels && drawKeepsDpi(px, paper, choice)) return drawReady(img, file, paperType, choice, 1);
       const same = head[0] === 0x89 ? await exactPng(file, px, paper) : null;
       return same && { file: readyFile(same.parts, file.name, paperType, "png"), px, dpi: same.dpi };
     });

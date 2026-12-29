@@ -55,4 +55,8 @@ export interface AsIsTexts {
   /** Every picture shown is left as it is. */
   intro: string;
   mixedNow: (fill: number, whole: number, asIs: number) => string;
+  /** The pictures nothing is asked about. */
+  showRest: (n: number) => string;
+  /** Added to the outcome of a CMYK picture that is drawn anew. */
+  cmykLost: string;
 }

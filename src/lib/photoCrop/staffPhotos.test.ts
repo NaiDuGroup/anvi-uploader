@@ -28,8 +28,8 @@ describe("which files are pictures to frame", () => {
 
 describe("what is done with a picture", () => {
   it("asks about a phone photo, a size its proportions fit is made without a question", () => {
-    expect(photoPlan(at(4000, 3000, 72), P10x15)).toEqual({ kind: "choice", decision: decisionFor(null, P10x15, { width: 4000, height: 3000 }) });
-    expect(photoPlan(at(6000, 4000, 72), P10x15)).toEqual({ kind: "exact" });
+    expect(photoPlan(at(4000, 3000, 72), P10x15)).toEqual({ kind: "choice", decision: decisionFor(null, P10x15, { width: 4000, height: 3000 }), aside: false });
+    expect(photoPlan(at(6000, 4000, 72), P10x15)).toEqual({ kind: "exact", keepPixels: false });
   });
 
   it("a file that measures its sheet is not touched, either way up", () => {
@@ -48,14 +48,27 @@ describe("what is done with a picture", () => {
       [mm(110, 160), P10x15],
     ] as const) {
       const plan = photoPlan(f, paper);
-      expect(plan).toMatchObject({ kind: "choice", decision: { asIs: true, confirmed: true } });
+      expect(plan).toMatchObject({ kind: "choice", decision: { asIs: true, confirmed: true }, aside: true });
     }
+  });
+
+  it("on A formats, and in CMYK, a picture goes as it is unless somebody frames it", () => {
+    const f = at(4000, 3000, 72);
+    for (const paper of ["A0", "A3", "A4", "A5", "A6"]) {
+      expect(photoPlan(f, paper)).toMatchObject({ kind: "choice", decision: { asIs: true, confirmed: true }, aside: true });
+      expect(photoPlan(at(2480, 3508, 72), paper)).toEqual({ kind: "exact", keepPixels: true });
+    }
+    expect(photoPlan({ ...f, cmyk: true }, P10x15)).toMatchObject({ decision: { asIs: true, confirmed: true }, aside: true });
+    expect(photoPlan({ ...at(6000, 4000, 72), cmyk: true }, P10x15)).toEqual({ kind: "exact", keepPixels: true });
+    // Framed on request: the way of printing starts as on the sites, whole.
+    const framed = { ...withMode(withAsIs(decisionFor(null, "A4", f.px)), "whole"), confirmed: true };
+    expect(photoPlan(f, "A4", framed)).toEqual({ kind: "choice", decision: framed, aside: false });
   });
 
   it("photo formats in inches and clearly larger pictures are photos, not bleed", () => {
     const paper = paperOfType(P10x15)!;
     expect(hasBleed(at(1800, 1200, 300), paper)).toBe(false);
-    expect(photoPlan(at(1800, 1200, 300), P10x15)).toEqual({ kind: "exact" });
+    expect(photoPlan(at(1800, 1200, 300), P10x15)).toEqual({ kind: "exact", keepPixels: false });
     expect(hasBleed(at(2400, 3000, 300), paperOfType("other:20x25")!)).toBe(false);
     expect(hasBleed(mm(115, 165), paper)).toBe(false);
     expect(hasBleed(mm(104, 150), paper)).toBe(false);
@@ -70,12 +83,12 @@ describe("what is done with a picture", () => {
   it("another size starts a new choice; the same one keeps it", () => {
     const f = at(4000, 3000, 72);
     const mine = { ...withAsIs(decisionFor(null, P10x15, f.px)), confirmed: true };
-    expect(photoPlan(f, P10x15, mine)).toEqual({ kind: "choice", decision: mine });
+    expect(photoPlan(f, P10x15, mine)).toEqual({ kind: "choice", decision: mine, aside: false });
     expect(photoPlan(f, "other:13x18", mine)).toMatchObject({ decision: { paperType: "other:13x18", confirmed: false } });
-    expect(photoPlan(f, "other:15x20", mine)).toEqual({ kind: "exact" });
+    expect(photoPlan(f, "other:15x20", mine)).toEqual({ kind: "exact", keepPixels: false });
     // Left as it is by hand: also a picture that would be made to size silently.
     const kept = { ...withAsIs(decisionFor(null, "other:15x20", f.px)), confirmed: true };
-    expect(photoPlan(f, "other:15x20", kept)).toEqual({ kind: "choice", decision: kept });
+    expect(photoPlan(f, "other:15x20", kept)).toEqual({ kind: "choice", decision: kept, aside: false });
   });
 });
 
