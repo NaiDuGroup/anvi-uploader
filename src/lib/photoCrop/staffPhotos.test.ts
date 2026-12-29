@@ -72,6 +72,11 @@ describe("what is done with a picture", () => {
     const paper = paperOfType(P10x15)!;
     expect(hasBleed(at(1800, 1200, 300), paper)).toBe(false);
     expect(photoPlan({ ...at(1800, 1200, 300), camera: true }, P10x15)).toEqual({ kind: "exact", redraw: true });
+    // Exported without the camera's data, 4×6 and 8×12 inches still are 10×15 and 20×30.
+    expect(photoPlan(at(1800, 1200, 300), P10x15).kind).toBe("exact");
+    expect(photoPlan(at(2400, 3600, 300), "other:20x30").kind).toBe("exact");
+    // Twice as large on the same sheet is another size.
+    expect(photoPlan(at(3600, 2400, 300), P10x15)).toMatchObject({ kind: "choice", aside: true });
     expect(hasBleed(at(2400, 3000, 300), paperOfType("other:20x25")!)).toBe(false);
     expect(hasBleed(mm(115, 165), paper)).toBe(false);
     expect(hasBleed(mm(104, 150), paper)).toBe(false);

@@ -21,6 +21,8 @@ const BLEED_UNEVEN_MM = 1.5;
 const PLAIN_BLEED_MM = 6;
 const PRINT_DPI = 300;
 const INCH_MM = 25.4;
+/** An inch photo format and its centimetre name differ by this much a side at most. */
+const INCH_TWIN_MM = 6;
 
 export interface PhotoSizeMm {
   widthMm: number;
@@ -63,9 +65,17 @@ const ownDpi = (f: PhotoSize): number => (f.mm ? (Math.max(f.px.width, f.px.heig
 /** Half a dpi: sizes are kept to 0.1 mm. */
 const hasOwnDpi = (f: PhotoSize): boolean => ownDpi(f) >= OWN_SIZE_MIN_DPI - 0.5;
 
+const wholeInches = (mm: PhotoSizeMm): boolean =>
+  [mm.widthMm, mm.heightMm].every((v) => Math.abs(v - Math.round(v / INCH_MM) * INCH_MM) <= EXACT_OFF_MM);
+
+/** A photo exported in the inch format its sheet is named after: 4×6 for 10×15, 5×7 for 13×18, 8×12 for 20×30. */
+function inchTwin(f: PhotoSize, paper: PaperCm): boolean {
+  return !!f.mm && wholeInches(f.mm) && overSheet(f, paper)!.every((mm) => Math.abs(mm) <= INCH_TWIN_MM);
+}
+
 /** The print size artwork was made for, when that is another one than its sheet. */
 export function otherOwnSize(f: PhotoSize, paper: PaperCm): PhotoSizeMm | null {
-  return !f.camera && hasOwnDpi(f) && !alreadyPaperSize(f, paper) ? f.mm : null;
+  return !f.camera && hasOwnDpi(f) && !alreadyPaperSize(f, paper) && !inchTwin(f, paper) ? f.mm : null;
 }
 
 /** Artwork with bleed: a few mm larger than its sheet all around. An 8×10 inch photo on 20×25 is a photo, not a bleed. */
@@ -76,8 +86,7 @@ export function hasBleed(f: PhotoSize, paper: PaperCm): boolean {
   }
   const over = overSheet(f, paper);
   if (!over || !f.mm) return false;
-  const inches: boolean = [f.mm.widthMm, f.mm.heightMm].every((mm) => Math.abs(mm - Math.round(mm / INCH_MM) * INCH_MM) <= EXACT_OFF_MM);
-  return !inches && over.every((mm) => mm >= BLEED_MIN_MM && mm <= BLEED_MAX_MM) && Math.abs(over[0] - over[1]) <= BLEED_UNEVEN_MM;
+  return !wholeInches(f.mm) && over.every((mm) => mm >= BLEED_MIN_MM && mm <= BLEED_MAX_MM) && Math.abs(over[0] - over[1]) <= BLEED_UNEVEN_MM;
 }
 
 export type PhotoPlan =
