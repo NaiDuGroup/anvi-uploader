@@ -1,6 +1,13 @@
 import { CROP_WARN_PCT } from "@/lib/storefront/printFit";
 import { cutPct, startChoice, type CropChoice, type CropMode, type PaperCm, type PhotoPx } from "./geometry";
-import { defaultCropMode } from "./paper";
+import { defaultCropMode, paperOfType } from "./paper";
+
+/**
+ * A picture up to these proportions (long : short) has no clear long side: turned to a longer sheet and cut in the
+ * middle it loses heads and feet. On a 10×15 sheet 1.2 is exactly where the cut reaches `CROP_WARN_PCT`; the next
+ * common proportions, 5:4, lose 17 % and stay as they were.
+ */
+export const SQUARE_PHOTO_MAX_RATIO = 1.2;
 
 /** What the customer chose for one picture on one paper; another paper starts a new one. */
 export interface PhotoDecision {
@@ -9,11 +16,22 @@ export interface PhotoDecision {
   /** Opened large or changed by hand. */
   seen: boolean;
   confirmed: boolean;
+  /** Printed whole because it is about square, not because the customer said so: worth a look. */
+  square?: boolean;
 }
 
-export function decisionFor(prev: PhotoDecision | null | undefined, paperType: string): PhotoDecision {
+/** About square, and filling this sheet would cut a lot of it (never on square paper). */
+export function squareOnLongPaper(px: PhotoPx, paper: PaperCm): boolean {
+  const ratio: number = Math.max(px.width, px.height) / Math.min(px.width, px.height);
+  return ratio <= SQUARE_PHOTO_MAX_RATIO + 1e-9 && cutPct(px, paper, startChoice("fill")) >= CROP_WARN_PCT;
+}
+
+export function decisionFor(prev: PhotoDecision | null | undefined, paperType: string, px?: PhotoPx | null): PhotoDecision {
   if (prev?.paperType === paperType) return prev;
-  return { paperType, choice: startChoice(defaultCropMode(paperType)), seen: false, confirmed: false };
+  const mode = defaultCropMode(paperType);
+  const paper = paperOfType(paperType);
+  const square: boolean = mode === "fill" && !!px && !!paper && squareOnLongPaper(px, paper);
+  return { paperType, choice: startChoice(square ? "whole" : mode), seen: false, confirmed: false, ...(square ? { square } : {}) };
 }
 
 /** A new choice has to be confirmed again; the same one stays as it was. */
@@ -24,12 +42,18 @@ export function withChoice(d: PhotoDecision, choice: CropChoice): PhotoDecision 
 
 /** «For all»: only the way it is printed; a frame already moved stays where it is. */
 export function withMode(d: PhotoDecision, mode: CropMode): PhotoDecision {
-  return d.choice.mode === mode ? d : { ...d, choice: { ...d.choice, mode }, confirmed: false };
+  if (d.choice.mode === mode) return d.square ? { ...d, square: false } : d;
+  return { ...d, choice: { ...d.choice, mode }, confirmed: false, square: false };
 }
 
-/** A big cut the customer has not looked at yet. */
+/** A big cut, or a square picture with wide margins, that the customer has not looked at yet. */
 export function needsLook(px: PhotoPx, paper: PaperCm, d: PhotoDecision): boolean {
-  return !d.seen && !d.confirmed && cutPct(px, paper, d.choice) >= CROP_WARN_PCT;
+  return !d.seen && !d.confirmed && (d.square === true || cutPct(px, paper, d.choice) >= CROP_WARN_PCT);
+}
+
+/** Identity of the ready file of a picture that matches its paper (`makeExactPhoto`). */
+export function exactKey(paperType: string): string {
+  return `${paperType}|exact`;
 }
 
 /** Identity of the ready file: the same key = the same bytes. */

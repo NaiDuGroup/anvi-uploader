@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { choiceKey } from "@/lib/photoCrop/decision";
+import { choiceKey, exactKey } from "@/lib/photoCrop/decision";
 import { shopCropTexts } from "./cropTexts";
 import { shopT } from "./i18n";
-import { cropDpi, cropPaperType, cropProblem, cropState, entryDecision, needsOriginal, type CropEntry } from "./photoCropEntry";
+import { cropDpi, cropPaperType, cropProblem, cropState, entryDecision, needsOriginal, originalRef, uploadsOwn, type CropEntry } from "./photoCropEntry";
 import { patchPhotoChoice } from "./printForm";
 import { printItemPaperType, SHOP_PHOTO_SIZES, type ShopPhotoItem } from "./printPrices";
 
@@ -21,8 +21,17 @@ describe("which file of a photo is ordered", () => {
     expect(cropState(entry({ photo: { size: "polaroid" } }))).toBe("plain");
   });
 
-  it("matching photos go as they are, others are asked about, made, then ready", () => {
-    expect(cropState(entry({ photo: { size: "10x15" } }))).toBe("plain");
+  it("matching photos are only made to size, others are asked about, made, then ready", () => {
+    const match = entry({ photo: { size: "10x15" } });
+    expect(cropState(match)).toBe("exact");
+    const made = { ...match, ready: { key: exactKey("other:10x15"), ref: { fileKey: "k", fileName: "a_10x15.jpg" }, px, thumb: "" } };
+    expect(cropState(made)).toBe("exact_ready");
+    expect([match, made, entry()].map(uploadsOwn)).toEqual([true, true, false]);
+    // Same proportions, another size: another file.
+    expect(cropState({ ...made, photo: { size: "20x30" } })).toBe("exact");
+    // No file of this size could be made: as picked, for this size only.
+    expect(cropState({ ...match, exactFailed: "other:10x15" })).toBe("plain");
+    expect(cropState({ ...match, exactFailed: "other:10x15", photo: { size: "20x30" } })).toBe("exact");
     expect(cropState(entry())).toBe("ask");
     expect(cropState(confirmed(entry()))).toBe("prepare");
     expect(cropState(ready(entry()))).toBe("ready");
@@ -86,8 +95,10 @@ describe("which file of a photo is ordered", () => {
     const sent: CropEntry = entry({ file: undefined, storedSize: "10x15", ref: { fileKey: "uploads/1-a.jpg", fileName: "a.jpg" } });
     expect(needsOriginal(sent)).toBe(true);
     expect(cropProblem([sent])).toBe("cropReading");
-    // Its own size, or one of the same proportions, needs nothing.
+    // Its own size needs nothing; one of the same proportions is another file of its own.
     expect(needsOriginal({ ...sent, photo: { size: "10x15" } })).toBe(false);
+    expect(needsOriginal({ ...sent, photo: { size: "20x30" } })).toBe(true);
+    expect(cropState({ ...sent, photo: { size: "20x30" }, missing: true })).toBe("plain");
     expect(needsOriginal({ ...sent, photo: { size: "polaroid" }, px: null })).toBe(false);
     // Back again: the usual choice; not there any more: picked again.
     expect(cropState({ ...sent, file })).toBe("ask");
@@ -95,6 +106,15 @@ describe("which file of a photo is ordered", () => {
     // A framed file is not the original, a repeated order's copy is not public.
     expect(cropState({ ...sent, ref: { ...sent.ref!, printReady: true } })).toBe("pick_again");
     expect(cropState({ ...sent, ref: { ...sent.ref!, fileKey: "shop-orders/1-a.jpg" } })).toBe("pick_again");
+  });
+
+  it("a cart line made to size without a question: another size starts from the picked picture, never from the made one", () => {
+    const original = { fileKey: "uploads/1-a.jpg", fileName: "a.jpg" };
+    const sent: CropEntry = entry({ file: undefined, photo: { size: "10x15" }, storedSize: "10x15", ref: { fileKey: "uploads/2-a_10x15.jpg", fileName: "a_10x15.jpg", printReady: true, original } });
+    expect(cropState(sent)).toBe("plain");
+    expect(originalRef(sent)).toEqual(original);
+    for (const size of ["18x24", "20x30", "polaroid"]) expect(needsOriginal({ ...sent, photo: { size } })).toBe(true);
+    expect(cropState({ ...sent, photo: { size: "20x30" }, missing: true })).toBe("pick_again");
   });
 
   it("the dpi follows the zoom", () => {

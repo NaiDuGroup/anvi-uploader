@@ -106,15 +106,113 @@ test.describe("print.anvi.md", () => {
     expectZone(file.zone, RIGHT_END);
   });
 
-  test("a matching picture has no such step and goes untouched", async ({ page }) => {
+  test("a matching picture has no such step; its file keeps the pixels and gets the paper's size", async ({ page }) => {
     const keys = watchUploads(page);
     const picture = await gradient("match.jpg", 1800, 1200);
     await toFiles(page, [picture], ["10", "15"]);
     await expect(page.getByTestId("upload-phone")).toBeVisible();
     await expect(page.locator("[data-crop-panel]")).toHaveCount(0);
     await order(page);
+    expect(keys).toHaveLength(1);
+    expect(keys[0]).toMatch(/match_10x15\.jpg$/);
+    // 1200 px over 10 cm = 305 dpi.
+    expect(await stored(page, keys[0]!)).toMatchObject({ width: 1800, height: 1200, density: 305 });
     const res = await page.request.get(`/api/public/file?key=${encodeURIComponent(keys[0]!)}`);
-    expect((await res.body()).equals(picture.buffer)).toBe(true);
+    const pixels = (b: Buffer) => sharp(b).raw().toBuffer();
+    expect((await pixels(await res.body())).equals(await pixels(picture.buffer))).toBe(true);
+  });
+
+  test("a photo and a document: a size from the list, colour by kind, the summary, the document untouched", async ({ page }) => {
+    const keys = watchUploads(page);
+    const sent = page.waitForRequest((r) => r.method() === "POST" && new URL(r.url()).pathname === "/api/orders");
+    const doc = { name: "contract.txt", mimeType: "text/plain", buffer: Buffer.from("contract") };
+    await page.goto("/");
+    await expect(page.getByTestId("upload-step1-next")).toBeVisible({ timeout: 20_000 });
+    await page.getByTestId("upload-file-input").setInputFiles([await gradient("match.jpg", 1800, 1200)]);
+    const color = page.getByRole("button", { name: "Цвет", exact: true });
+    const bw = page.getByRole("button", { name: "Ч/Б", exact: true });
+    await expect(color).toHaveAttribute("aria-pressed", "true");
+    await page.getByTestId("upload-file-input").setInputFiles([doc]);
+    await expect(page.getByText(/Фото напечатаем в цвете/)).toBeVisible();
+    for (const b of [color, bw]) await expect(b).toHaveAttribute("aria-pressed", "false");
+    // The settings come before the files.
+    const top = async (l: ReturnType<typeof page.getByTestId>) => (await l.boundingBox())!.y;
+    expect(await top(color)).toBeLessThan(await top(page.getByTestId("upload-file-list")));
+    await page.getByRole("combobox", { name: /^Размер/ }).click();
+    await page.getByRole("option", { name: "10×15 см" }).click();
+    await page.getByTestId("upload-step1-next").click();
+    await page.getByTestId("upload-phone").fill(`+3736${Date.now().toString().slice(-7)}`);
+    await page.getByTestId("upload-step2-next").click();
+    const summary = page.getByTestId("upload-summary");
+    await expect(summary).toContainText("2 файла");
+    await expect(summary.getByRole("listitem")).toHaveText([/1 файл · 10×15 см · цветная печать · по 1 копии\s*match\.jpg/, /1 файл · 10×15 см · чёрно-белая печать · по 1 копии\s*contract\.txt/]);
+    await page.getByTestId("upload-gdpr-checkbox").check();
+    await page.getByTestId("upload-submit").click();
+    await expect(page.getByTestId("upload-success")).toBeVisible({ timeout: 60_000 });
+    const body = (await sent).postDataJSON() as { files: { fileName: string; color: string; paperType: string }[] };
+    expect(body.files.map((f) => [f.fileName, f.color, f.paperType])).toEqual([
+      ["match_10x15.jpg", "color", "other:10x15"],
+      ["contract.txt", "bw", "other:10x15"],
+    ]);
+    const res = await page.request.get(`/api/public/file?key=${encodeURIComponent(keys[1]!)}`);
+    expect((await res.body()).toString()).toBe("contract");
+  });
+
+  test("a colour chosen by hand stays when a photo is added", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.getByTestId("upload-step1-next")).toBeVisible({ timeout: 20_000 });
+    await page.getByTestId("upload-file-input").setInputFiles([await gradient("a.jpg", 600, 400)]);
+    const bw = page.getByRole("button", { name: "Ч/Б", exact: true });
+    await bw.click();
+    await page.getByTestId("upload-file-input").setInputFiles([await gradient("b.jpg", 600, 400)]);
+    await expect(page.getByTestId("upload-file-list")).toContainText("b.jpg");
+    await expect(bw).toHaveAttribute("aria-pressed", "true");
+    await page.getByRole("button", { name: /Разные параметры/ }).click();
+    for (const i of [0, 1]) await expect(bw.nth(i)).toHaveAttribute("aria-pressed", "true");
+  });
+
+  test("a square photo starts whole and is asked about; only the marked ones can be shown, and none vanishes when opened", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const mild = (n: number) => gradient(`mild${n}.jpg`, 1600, 1200);
+    await page.goto("/");
+    await expect(page.getByTestId("upload-step1-next")).toBeVisible({ timeout: 20_000 });
+    await page.getByTestId("upload-file-input-mobile").setInputFiles([await gradient("square.jpg", 1200, 1200), ...(await Promise.all([1, 2, 3, 4, 5, 6].map(mild))), await wide()]);
+    await page.getByRole("combobox", { name: /^Размер/ }).click();
+    await page.getByRole("option", { name: "10×15 см" }).click();
+    await expect(page.locator('img[src^="data:image"]')).toHaveCount(8);
+    await page.getByTestId("upload-step1-next").click();
+
+    const tiles = page.locator("[data-crop-tile]");
+    await expect(tiles).toHaveCount(8);
+    await expect(tiles.first()).toContainText("Белые поля");
+    await expect(tiles.first()).toContainText("Проверьте");
+    await expect(page.locator("[data-crop-mixed]")).toHaveText("Сейчас: на весь лист – 7, целиком – 1.");
+    const only = page.getByRole("button", { name: /^Проверить \(/ });
+    await expect(only).toHaveText("Проверить (2)");
+    await only.click();
+    await expect(tiles).toHaveCount(2);
+
+    // The arrows go through these two only; both stay in the list after a look.
+    await tiles.first().click();
+    const editor = page.locator("[data-crop-editor]");
+    await expect(editor).toContainText("1 из 2");
+    await editor.getByRole("button", { name: "Следующее фото" }).click();
+    await expect(editor).toContainText("wide.jpg");
+    await expect(editor.getByRole("button", { name: "Следующее фото" })).toBeDisabled();
+    await page.locator("[data-crop-done]").click();
+    await expect(tiles).toHaveCount(2);
+    await expect(tiles.last()).toBeFocused();
+    await expect(page.locator("[data-crop-look]")).toHaveText("Проверять больше нечего.");
+    await page.getByRole("button", { name: "Все (8)" }).click();
+    await expect(tiles).toHaveCount(8);
+    await expect(only).toBeDisabled();
+
+    // Back from the large view the grid is at the last picture looked at.
+    await tiles.first().click();
+    for (let i = 0; i < 7; i++) await editor.getByRole("button", { name: "Следующее фото" }).click();
+    await page.locator("[data-crop-done]").click();
+    await expect(tiles.last()).toBeInViewport();
+    await expect(tiles.last()).toBeFocused();
   });
 });
 
@@ -157,10 +255,13 @@ test.describe("anvi.md /printare", () => {
     await toCart(page).click();
     await expect.poll(async () => (await cart(page)).length).toBe(1);
     await expect(page.locator("[data-crop-dialog]")).toHaveCount(0);
-    expect((await cart(page))[0]!.files[0]!.fileName).toBe("match.jpg");
+    expect((await cart(page))[0]!.files[0]!.fileName).toBe("match_10x15.jpg");
+    expect(await stored(page, (await cart(page))[0]!.files[0]!.fileKey)).toMatchObject({ width: 1800, height: 1200, density: 305 });
 
-    let fetched = 0;
-    page.on("request", (r) => (fetched += Number(r.url().includes("/api/public/file?key=uploads"))));
+    const fetched: string[] = [];
+    page.on("request", (r) => {
+      if (r.url().includes("/api/public/file?key=uploads")) fetched.push(new URL(r.url()).searchParams.get("key")!);
+    });
     const asked = async () => {
       await page.locator('a[href*="edit="]:visible').first().click();
       await setSize(page, 0, "18×24");
@@ -170,37 +271,62 @@ test.describe("anvi.md /printare", () => {
     // The same visit: the picture is still at hand.
     await page.locator('a[href*="/cos"]:visible').first().click();
     await asked();
-    expect(fetched).toBe(0);
+    expect(fetched).toHaveLength(0);
     // After a reload it comes back from the storage.
     await page.goto("/shop/cos?lang=ru");
     await asked();
-    expect(fetched).toBe(1);
+    expect(fetched).toHaveLength(1);
+    // The picked picture, not the file made for 10×15.
+    expect(fetched[0]).toMatch(/match\.jpg$/);
+
+    // A size of the same proportions: no question, a new file from the picked picture.
+    await setSize(page, 0, "20×30");
+    await expect(rows(page).first().getByRole("button", { name: "Выбрать зону" })).toHaveCount(0);
+    await page.locator("button.shop-btn-dark:visible", { hasText: /Сохранить|Обновить/ }).last().click();
+    await expect.poll(async () => (await cart(page))[0]!.files[0]!.fileName, { timeout: 20_000 }).toBe("match_20x30.jpg");
+    // 1800 px over 30 cm is 152.4 dpi: a whole dpi would be 0.8 mm off, so the picture is drawn anew.
+    expect(await stored(page, (await cart(page))[0]!.files[0]!.fileKey)).toMatchObject({ width: 1795, height: 1197, density: 152 });
+  });
+
+  test("a square photo is printed whole unless the customer fills the sheet, and that choice stays", async ({ page }) => {
+    await pick(page, [await gradient("square.jpg", 1200, 1200)]);
+    await toCart(page).click();
+    const tile = page.locator("[data-crop-tile]");
+    await expect(tile).toContainText("Белые поля");
+    await expect(tile).toContainText("Проверьте");
+    await tile.click();
+    await page.locator("[data-crop-editor]").getByRole("button", { name: "На весь лист" }).click();
+    await page.locator("[data-crop-done]").click();
+    await expect(tile).toContainText("Обрежется 33%");
+    await page.keyboard.press("Escape");
+    await toCart(page).click();
+    await expect(tile).toContainText("Обрежется 33%");
   });
 
   test("confirming while a matching photo is still uploading waits for it and adds the line once", async ({ page }) => {
     let letGo: () => void = () => undefined;
     const held = new Promise<void>((resolve) => (letGo = resolve));
-    await page.route("**/api/upload-url?key=*match*", async (route) => {
+    await page.route("**/api/upload-url?key=*match.jpg*", async (route) => {
       await held;
       await route.continue();
     });
     await pick(page, [await gradient("match.jpg", 1800, 1200), await wide()]);
     await toCart(page).click();
     await page.locator("[data-crop-confirm]").click();
-    await expect(page.locator("[data-crop-dialog] [role=status]")).toContainText("Загружаем фото: 1 из 2", { timeout: 20_000 });
+    await expect(page.locator("[data-crop-dialog] [role=status]:not([data-crop-look])")).toContainText("Загружаем фото: 2 из 3", { timeout: 20_000 });
     expect(await cart(page)).toHaveLength(0);
     letGo();
     await expect(page.locator("[data-crop-dialog]")).toHaveCount(0, { timeout: 20_000 });
     const lines = await cart(page);
     expect(lines).toHaveLength(1);
-    expect(lines[0]!.files.map((f) => f.fileName)).toEqual(["match.jpg", "wide_10x15.jpg"]);
+    expect(lines[0]!.files.map((f) => f.fileName)).toEqual(["match_10x15.jpg", "wide_10x15.jpg"]);
   });
 
   test("an upload that fails while confirming says so, and confirming again adds the line", async ({ page }) => {
     let lost = 0;
     let letGo: () => void = () => undefined;
     const held = new Promise<void>((resolve) => (letGo = resolve));
-    await page.route("**/api/upload-url?key=*match*", async (route) => {
+    await page.route("**/api/upload-url?key=*match.jpg*", async (route) => {
       if (lost++) return route.continue();
       await held;
       return route.abort("connectionreset");
@@ -255,14 +381,14 @@ test.describe("anvi.md /printare", () => {
   test("closing the window while it waits adds nothing", async ({ page }) => {
     let letGo: () => void = () => undefined;
     const held = new Promise<void>((resolve) => (letGo = resolve));
-    await page.route("**/api/upload-url?key=*match*", async (route) => {
+    await page.route("**/api/upload-url?key=*match.jpg*", async (route) => {
       await held;
       await route.continue();
     });
     await pick(page, [await gradient("match.jpg", 1800, 1200), await wide()]);
     await toCart(page).click();
     await page.locator("[data-crop-confirm]").click();
-    await expect(page.locator("[data-crop-dialog] [role=status]")).toContainText("1 из 2", { timeout: 20_000 });
+    await expect(page.locator("[data-crop-dialog] [role=status]:not([data-crop-look])")).toContainText("2 из 3", { timeout: 20_000 });
     await page.keyboard.press("Escape");
     letGo();
     await expect(rows(page).first()).not.toContainText("Загру", { timeout: 20_000 });

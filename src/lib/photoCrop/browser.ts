@@ -1,8 +1,8 @@
 "use client";
 
-import { placeOnSheet, printedRect, readySize, type CropChoice, type PhotoPx } from "./geometry";
+import { placeOnSheet, printedRect, readySize, startChoice, type CropChoice, type PaperCm, type PhotoPx } from "./geometry";
 import { withJpegDensity } from "./jfif";
-import { paperOfType, readyFileName } from "./paper";
+import { defaultCropMode, paperOfType, readyFileName } from "./paper";
 
 /**
  * Pictures in the browser: facts + small preview, the editor's preview and the
@@ -162,41 +162,65 @@ export interface ReadyPhoto {
   file: File;
   px: PhotoPx;
   dpi: number;
-  /** Small JPEG data URL of the ready picture. */
-  thumb: string;
+  /** Small JPEG data URL of the ready picture; none when it looks like the picked one. */
+  thumb?: string;
 }
 
 /** The file that is printed: exactly the paper's size, only what the customer chose. Throws when it cannot be made. */
 export function makeReadyPhoto(file: File, paperType: string, choice: CropChoice): Promise<ReadyPhoto> {
+  return inTurn(() => drawReady(file, paperType, choice));
+}
+
+/** The same for a picture that matches its paper: its own pixels when it is a plain JPEG, never more than it has. */
+export function makeExactPhoto(file: File, paperType: string): Promise<ReadyPhoto> {
   return inTurn(async () => {
     const paper = paperOfType(paperType);
-    if (!paper) throw new Error("no paper size");
-    return withImage(file, async (img) => {
-      const px: PhotoPx = { width: img.naturalWidth, height: img.naturalHeight };
-      const size = readySize(px, paper, choice);
-      const r = printedRect(px, paper, choice);
-      const to = placeOnSheet(px, size, choice.mode);
-      const s = sheet(size.width, size.height);
-      try {
-        await drawSurely(img, file, s.canvas, () =>
-          s.ctx.drawImage(img, r.x * px.width, r.y * px.height, r.width * px.width, r.height * px.height, to.x, to.y, to.width, to.height),
-        );
-        whiteUnder(s);
-        const small = smaller(s.canvas, size.width, size.height, THUMB_SIDE);
-        const thumb: string = small.canvas.toDataURL("image/jpeg", 0.7);
-        small.free();
-        const blob = await toJpeg(s.canvas, 0.95);
-        const bytes = withJpegDensity(new Uint8Array(await blob.arrayBuffer()), size.dpi);
-        if (!bytes) throw new Error("no jpeg");
-        return {
-          file: new File([bytes as BlobPart], readyFileName(file.name, paperType), { type: "image/jpeg" }),
-          px: { width: size.width, height: size.height },
-          dpi: size.dpi,
-          thumb,
-        };
-      } finally {
-        s.free();
-      }
-    });
+    const same = paper ? await samePixels(file, paper) : null;
+    if (same) return { file: readyFile(same.bytes, file.name, paperType), px: same.px, dpi: same.dpi };
+    return drawReady(file, paperType, startChoice(defaultCropMode(paperType)), 1);
+  });
+}
+
+/** Null: it is drawn anew instead. */
+async function samePixels(file: File, paper: PaperCm) {
+  try {
+    const head = new Uint8Array(await file.slice(0, 2).arrayBuffer());
+    if (head[0] !== 0xff || head[1] !== 0xd8) return null;
+    // On demand: the header readers bring the PDF library with them.
+    const { exactJpeg } = await import("./exact");
+    return exactJpeg(new Uint8Array(await file.arrayBuffer()), paper);
+  } catch {
+    return null;
+  }
+}
+
+function readyFile(bytes: Uint8Array, name: string, paperType: string): File {
+  return new File([bytes as BlobPart], readyFileName(name, paperType), { type: "image/jpeg" });
+}
+
+async function drawReady(file: File, paperType: string, choice: CropChoice, minDpi?: number): Promise<ReadyPhoto> {
+  const paper = paperOfType(paperType);
+  if (!paper) throw new Error("no paper size");
+  return withImage(file, async (img) => {
+    const px: PhotoPx = { width: img.naturalWidth, height: img.naturalHeight };
+    const size = readySize(px, paper, choice, minDpi);
+    const r = printedRect(px, paper, choice);
+    const to = placeOnSheet(px, size, choice.mode);
+    const s = sheet(size.width, size.height);
+    try {
+      await drawSurely(img, file, s.canvas, () =>
+        s.ctx.drawImage(img, r.x * px.width, r.y * px.height, r.width * px.width, r.height * px.height, to.x, to.y, to.width, to.height),
+      );
+      whiteUnder(s);
+      const small = smaller(s.canvas, size.width, size.height, THUMB_SIDE);
+      const thumb: string = small.canvas.toDataURL("image/jpeg", 0.7);
+      small.free();
+      const blob = await toJpeg(s.canvas, 0.95);
+      const bytes = withJpegDensity(new Uint8Array(await blob.arrayBuffer()), size.dpi);
+      if (!bytes) throw new Error("no jpeg");
+      return { file: readyFile(bytes, file.name, paperType), px: { width: size.width, height: size.height }, dpi: size.dpi, thumb };
+    } finally {
+      s.free();
+    }
   });
 }

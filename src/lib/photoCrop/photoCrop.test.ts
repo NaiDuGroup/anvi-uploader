@@ -4,7 +4,8 @@ import { rasterMeta } from "@/lib/files/fileMeta";
 import { parseJpegHead } from "@/lib/files/localFileMeta";
 import { photoCrop } from "@/lib/storefront/printFit";
 import { SHOP_PHOTO_SIZES } from "@/lib/storefront/printPrices";
-import { choiceKey, decisionFor, needsLook, withChoice, withMode } from "./decision";
+import { choiceKey, decisionFor, needsLook, squareOnLongPaper, SQUARE_PHOTO_MAX_RATIO, withChoice, withMode } from "./decision";
+import { EXACT_OFF_MM, exactJpeg, losslessDpi } from "./exact";
 import {
   CROP_MAX_ZOOM,
   clampChoice,
@@ -148,6 +149,43 @@ describe("decisions", () => {
   });
 });
 
+describe("square pictures", () => {
+  const p10x15 = paperOfType("other:10x15")!;
+  const square = { width: 2000, height: 2000 };
+
+  it("are printed whole on a longer sheet, and marked to be looked at", () => {
+    const d = decisionFor(null, "other:10x15", square);
+    expect(d).toMatchObject({ choice: { mode: "whole" }, square: true, confirmed: false });
+    expect(needsLook(square, p10x15, d)).toBe(true);
+    expect(needsLook(square, p10x15, { ...d, seen: true })).toBe(false);
+    expect(needsLook(square, p10x15, { ...d, confirmed: true })).toBe(false);
+  });
+
+  it("up to 1.2 : 1, where filling 10×15 starts to cut a fifth; 5:4 fills the sheet as before", () => {
+    const at = (ratio: number) => ({ width: 1200, height: Math.round(1200 * ratio) });
+    expect(cutPct(at(SQUARE_PHOTO_MAX_RATIO), p10x15, fill)).toBe(20);
+    expect(squareOnLongPaper(at(1.2), p10x15)).toBe(true);
+    expect(squareOnLongPaper({ width: 1440, height: 1200 }, p10x15)).toBe(true);
+    expect(squareOnLongPaper(at(1.25), p10x15)).toBe(false);
+    expect(decisionFor(null, "other:10x15", at(1.25)).choice.mode).toBe("fill");
+  });
+
+  it("not on square or nearly square paper; A4 is printed whole anyway, without a mark", () => {
+    for (const type of ["other:3x3", "other:20x20", "other:25x30"]) expect(decisionFor(null, type, square)).toMatchObject({ choice: { mode: "fill" } });
+    expect(decisionFor(null, "A4", square).square).toBeUndefined();
+  });
+
+  it("the customer's own decision is never replaced; the same way chosen by hand takes the mark off", () => {
+    const own = withMode(decisionFor(null, "other:10x15", square), "fill");
+    expect(decisionFor(own, "other:10x15", square)).toBe(own);
+    // Filling cuts a third: still marked, now for the cut.
+    expect(needsLook(square, p10x15, own)).toBe(true);
+    const whole = withMode(decisionFor(null, "other:10x15", square), "whole");
+    expect(needsLook(square, p10x15, whole)).toBe(false);
+    expect(needsLook(square, p10x15, withMode(own, "whole"))).toBe(false);
+  });
+});
+
 describe("the ready file's size", () => {
   it("300 dpi at most, the picture's own dpi below it", () => {
     expect(readySize({ width: 12000, height: 8000 }, p18x24, fill)).toEqual({ dpi: 300, width: 2835, height: 2126 });
@@ -220,6 +258,41 @@ describe("the density written in the JPEG", () => {
       expect(meta.exif).toBeUndefined();
       expect(await sharp(Buffer.from(out)).raw().toBuffer()).toEqual(await sharp(Buffer.from(src)).raw().toBuffer());
     }
+  });
+
+  const sizeCm = async (b: Uint8Array) => {
+    const m = await rasterMeta(Buffer.from(b));
+    return [m.widthMm! / 10, m.heightMm! / 10];
+  };
+
+  it("a matching JPEG keeps its pixels and measures the paper", async () => {
+    for (const [type, w, h] of [["other:10x15", 1800, 1200], ["other:10x15", 1000, 1500], ["other:3x3", 1000, 1000], ["other:20x30", 1500, 1000], ["A4", 1240, 1754]] as const) {
+      const src = await jpeg(w, h);
+      const paper = paperOfType(type)!;
+      const made = exactJpeg(src, paper)!;
+      const t = turnPaper({ width: w, height: h }, paper);
+      const [cw, ch] = await sizeCm(made.bytes);
+      expect(Math.abs(cw! - t.widthCm)).toBeLessThanOrEqual(EXACT_OFF_MM / 10 + 0.01);
+      expect(Math.abs(ch! - t.heightCm)).toBeLessThanOrEqual(EXACT_OFF_MM / 10 + 0.01);
+      expect(made.px).toEqual({ width: w, height: h });
+      expect((await sharp(Buffer.from(made.bytes)).raw().toBuffer()).equals(await sharp(Buffer.from(src)).raw().toBuffer())).toBe(true);
+    }
+  });
+
+  it("is drawn anew when turned by EXIF, not a JPEG, or too far off for a whole dpi", async () => {
+    const p10x15 = paperOfType("other:10x15")!;
+    const turned = await sharp({ create: { width: 1800, height: 1200, channels: 3, background: "#a33" } }).withMetadata({ orientation: 6 }).jpeg().toBuffer();
+    expect(exactJpeg(new Uint8Array(turned), p10x15)).toBeNull();
+    expect(exactJpeg(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0]), p10x15)).toBeNull();
+    // 1.5 % off the proportions: no question, but not the exact size either.
+    expect(photoNeedsChoice({ width: 1827, height: 1200 }, p10x15)).toBe(false);
+    expect(losslessDpi({ width: 1827, height: 1200 }, p10x15)).toBeNull();
+  });
+
+  it("a small matching picture gets a low dpi, not more pixels", () => {
+    const small = { width: 300, height: 200 };
+    const s = readySize(small, paperOfType("other:20x30")!, fill, 1);
+    expect(s).toEqual({ dpi: 25, width: 295, height: 197 });
   });
 
   it("is not for other files", () => {

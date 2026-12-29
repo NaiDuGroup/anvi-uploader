@@ -28,7 +28,7 @@ export function originalOf(orderedFileKey: string): PhotoOriginal | null {
   return byKey.get(orderedFileKey) ?? null;
 }
 
-/** An untouched upload back from the storage; null when it is no longer there. */
+/** A picked picture back from the storage; null when it is no longer there. */
 export async function fetchOriginal(ref: ShopFileRef): Promise<File | null> {
   try {
     const res = await fetch(`/api/public/file?key=${encodeURIComponent(ref.fileKey)}`, { signal: AbortSignal.timeout(90_000) });
