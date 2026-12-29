@@ -25,7 +25,7 @@ async function stockStatus(templates: GiftSetTemplate[]) {
           where: { isActive: true },
           orderBy: { sortOrder: "asc" },
           // A ready set is sold at its stock card prices: shown read-only in the settings.
-          select: { id: true, sellPrice: true, dealerPrice: true, priceTiers: true },
+          select: { id: true, sku: true, label: true, options: true, sellPrice: true, dealerPrice: true, priceTiers: true },
         },
       },
     }),
@@ -43,7 +43,13 @@ async function stockStatus(templates: GiftSetTemplate[]) {
               dealerPriceMdl: toNumber(first.dealerPrice),
             })
           : null;
-        return [i.sku, { name: i.nameRu, variants: i.variants.length, price }];
+        // Colours for the «Нет в наличии» checkboxes.
+        const colours = i.variants.map((v) => {
+          const o = (v.options ?? {}) as { color?: unknown; colorHex?: unknown };
+          const label = v.label?.trim() || (typeof o.color === "string" ? o.color.trim() : "") || v.sku;
+          return { sku: v.sku, label, hex: typeof o.colorHex === "string" && /^#[0-9a-f]{6}$/i.test(o.colorHex) ? o.colorHex : null };
+        });
+        return [i.sku, { name: i.nameRu, variants: i.variants.length, price, colours }];
       }),
     ),
   };

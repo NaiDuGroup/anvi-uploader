@@ -4182,6 +4182,12 @@ export interface TranslationDictionary {
     quantity: string;
     colour: string;
     variantOutOfStock: string;
+    /** A ready set's colour the owner marked as gone: cannot be ordered. */
+    soldOut: string;
+    /** Same, for the colour the edited order was saved in (stays selectable). */
+    soldOutSaved: string;
+    /** «Нет в наличии: чёрный, золотой». */
+    soldOutList: (colours: string) => string;
     stockLeft: (n: number) => string;
     noVariants: string;
     readyItemMissing: string;
@@ -4237,7 +4243,7 @@ export interface TranslationDictionary {
     boardProcurement: string;
     noBox: string;
     lineShare: (amount: string) => string;
-    pickProblem: { quantity: string; variant: string; ready_item_missing: string };
+    pickProblem: { quantity: string; variant: string; ready_item_missing: string; sold_out: string; sold_out_quantity: string };
     errors: Record<string, string>;
     settingsTitle: string;
     settingsHint: string;
@@ -4265,6 +4271,9 @@ export interface TranslationDictionary {
     readyItemNotFound: string;
     /** Ready set in «Шаблоны наборов»: the price is read from its stock card. */
     readyPriceFromStock: (sku: string) => string;
+    /** Ready set: checkboxes of its colours that cannot be ordered any more. */
+    settingsSoldOut: string;
+    settingsSoldOutHint: string;
     createReadyItem: string;
     readyItemCreated: string;
     zones: string;

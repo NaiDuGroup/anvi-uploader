@@ -100,12 +100,26 @@ describe("gift set cards", () => {
 
   it("a card click is the dialog's default choice ×1; a ready set takes the clicked colour", () => {
     expect(giftSetQuickChoice(A, catalogs)).toEqual(defaultGiftSetChoice(A, catalogs));
-    expect(giftSetQuickChoice(A, catalogs).quantity).toBe(1);
+    expect(giftSetQuickChoice(A, catalogs)?.quantity).toBe(1);
     // No colour clicked: the first colour in stock.
-    expect(giftSetQuickChoice(C, catalogs).readyVariantId).toBe("c2");
-    expect(giftSetQuickChoice(C, catalogs, "c1").readyVariantId).toBe("c1");
+    expect(giftSetQuickChoice(C, catalogs)?.readyVariantId).toBe("c2");
+    expect(giftSetQuickChoice(C, catalogs, "c1")?.readyVariantId).toBe("c1");
     // A colour of another item is ignored.
-    expect(giftSetQuickChoice(C, catalogs, "p1").readyVariantId).toBe("c2");
+    expect(giftSetQuickChoice(C, catalogs, "p1")?.readyVariantId).toBe("c2");
+  });
+
+  it("a sold-out colour is never added: another colour by default, nothing when it (or every colour) is clicked", () => {
+    const redGone = { ...C, soldOutSkus: ["gift-set-thermos-red"] };
+    // Red is in stock, black is at 0 — the owner's mark counts, not the stock.
+    expect(giftSetQuickChoice(redGone, catalogs)?.readyVariantId).toBe("c1");
+    expect(giftSetQuickChoice(redGone, catalogs, "c1")?.readyVariantId).toBe("c1");
+    expect(giftSetQuickChoice(redGone, catalogs, "c2")).toBe(null);
+    const allGone = { ...C, soldOutSkus: ["GIFT-SET-THERMOS-RED", "GIFT-SET-THERMOS-BLACK"] };
+    expect(giftSetQuickChoice(allGone, catalogs)).toBe(null);
+    expect(giftSetQuickChoice(allGone, catalogs, "c1")).toBe(null);
+    // The card shows a colour that can be ordered.
+    expect(giftSetCardPhoto({ ...C, soldOutSkus: ["GIFT-SET-THERMOS-BLACK"] }, { catalogs })).toEqual({ kind: "photo", url: "https://cdn/red.jpg" });
+    expect(giftSetCardPhoto(allGone, { catalogs })).toEqual({ kind: "photo", url: "https://cdn/black.jpg" });
   });
 
   it("parses the number of sets", () => {

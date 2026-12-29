@@ -8,8 +8,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { MenuSelect } from "@/components/ui/MenuSelect";
 import { useLanguageStore } from "@/stores/useLanguageStore";
+import { cn } from "@/lib/utils";
 import {
   GIFT_SET_ROLES,
+  isReadyColourSoldOut,
   readySetPricedTemplate,
   templatesWithoutDealerPrice,
   type ReadySetVariantPrice,
@@ -22,7 +24,15 @@ import {
 interface StockStatus {
   boxes: Record<string, { name: string; stock: number }>;
   /** `price`: stock card prices of the first colour (a ready set is sold at them). */
-  readyItems: Record<string, { name: string; variants: number; price?: ReadySetVariantPrice | null }>;
+  readyItems: Record<
+    string,
+    {
+      name: string;
+      variants: number;
+      price?: ReadySetVariantPrice | null;
+      colours?: { sku: string; label: string; hex: string | null }[];
+    }
+  >;
 }
 
 type Status = { kind: "idle" } | { kind: "saving" } | { kind: "saved" } | { kind: "error"; text: string };
@@ -419,6 +429,45 @@ export default function GiftSetTemplatesSettingsSection() {
                       </>
                     )}
                   </div>
+                  {ready?.colours?.length ? (
+                    <fieldset data-testid={`gift-set-sold-out-${d.id}`}>
+                      <legend className="text-xs font-medium text-gray-700">{g.settingsSoldOut}</legend>
+                      <p className="mb-1.5 text-[11px] text-gray-500">{g.settingsSoldOutHint}</p>
+                      <div className="flex flex-wrap gap-2">
+                        {ready.colours.map((colour) => {
+                          const out = isReadyColourSoldOut(d, colour.sku);
+                          return (
+                            <label
+                              key={colour.sku}
+                              className={cn(
+                                "flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs",
+                                out ? "border-red-300 bg-red-50 text-red-800" : "border-gray-200 bg-white text-gray-700 hover:border-gray-300",
+                              )}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={out}
+                                data-testid={`gift-set-sold-out-${colour.sku}`}
+                                onChange={(e) => {
+                                  const others = (d.soldOutSkus ?? []).filter((s) => s.toUpperCase() !== colour.sku.toUpperCase());
+                                  patch(i, { soldOutSkus: e.target.checked ? [...others, colour.sku] : others });
+                                }}
+                              />
+                              <span
+                                className="h-3.5 w-3.5 shrink-0 rounded-full border border-black/10"
+                                style={{ backgroundColor: colour.hex ?? "#e5e7eb" }}
+                                aria-hidden
+                              />
+                              <span>
+                                {colour.label}
+                                {out ? <span className="font-semibold"> · {g.soldOut}</span> : null}
+                              </span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </fieldset>
+                  ) : null}
                   <p className="text-xs font-medium text-gray-700">{g.zones}</p>
                   {d.zones.map((z, zi) => (
                     <div key={zi} className="grid grid-cols-2 gap-2 sm:grid-cols-[1fr_1.5fr_0.7fr_0.7fr_0.7fr_auto]">
