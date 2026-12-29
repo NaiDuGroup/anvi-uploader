@@ -211,9 +211,9 @@ export const PRINT_SEO: Record<PrintSeoPageId, PrintSeoPage> = {
     heading: L("Magneți foto personalizați în Chișinău", "Фотомагниты на заказ в Кишинёве", "Custom photo magnets in Chișinău"),
     text: [
       L(
-        "Un magnet foto este o fotografie adevărată, lipită pe folie magnetică și tăiată la dimensiune. Polaroid, 9×13 și 10×15 costă {magnet10x15} bucata, 13×18 — {magnet13x18}, A4 — {magnetA4}. Poți pune în aceeași comandă și poze obișnuite, pe hârtie.",
-        "Фотомагнит — это настоящая фотография, наклеенная на магнитный лист и обрезанная по размеру. Полароид, 9×13 и 10×15 стоят {magnet10x15} за штуку, 13×18 — {magnet13x18}, A4 — {magnetA4}. В тот же заказ можно добавить и обычные фото на бумаге.",
-        "A photo magnet is a real photo glued on a magnetic sheet and cut to size. Polaroid, 9×13 and 10×15 cost {magnet10x15} each, 13×18 — {magnet13x18}, A4 — {magnetA4}. You can add ordinary paper photos to the same order.",
+        "Un magnet foto este o fotografie adevărată, lipită pe folie magnetică și tăiată la dimensiune. Polaroid, 9×13 și 10×15 costă {magnet10x15} bucata, 13×18 — {magnet13x18}, A4 — {magnetA4}. Magneții sunt mați; dacă vrei, alegi finisajul lucios, la același preț. Poți pune în aceeași comandă și poze obișnuite, pe hârtie.",
+        "Фотомагнит — это настоящая фотография, наклеенная на магнитный лист и обрезанная по размеру. Полароид, 9×13 и 10×15 стоят {magnet10x15} за штуку, 13×18 — {magnet13x18}, A4 — {magnetA4}. Магниты матовые; при желании выберите глянцевые, цена та же. В тот же заказ можно добавить и обычные фото на бумаге.",
+        "A photo magnet is a real photo glued on a magnetic sheet and cut to size. Polaroid, 9×13 and 10×15 cost {magnet10x15} each, 13×18 — {magnet13x18}, A4 — {magnetA4}. Magnets are matte; choose glossy if you prefer, at the same price. You can add ordinary paper photos to the same order.",
       ),
     ],
     faq: [
