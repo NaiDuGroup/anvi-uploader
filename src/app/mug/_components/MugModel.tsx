@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, type Ref } from "react";
 import * as THREE from "three";
 import { applyMugCeramicMaterials } from "@/lib/mug/mug3dMaterials";
 import { buildMug, mugLabelGeometry, type MugPrintArea } from "@/lib/mug/mugGeometry";
@@ -30,7 +30,8 @@ export function MugModel({
   surface,
   shape,
   print,
-}: MugModelProps) {
+  labelRef,
+}: MugModelProps & { /** The print's mesh (the template thumbnails turn it a little). */ labelRef?: Ref<THREE.Mesh> }) {
   const s: MugShape = useMemo(() => parseMugShape({ ...MUG_SHAPE_DEFAULTS, ...(shape ?? {}) }), [shape]);
   const printW = print?.widthCm;
   const printH = print?.heightCm;
@@ -77,12 +78,13 @@ export function MugModel({
       }),
     [texture],
   );
+  useEffect(() => () => labelMat.dispose(), [labelMat]);
 
   return (
     <group position={[0, -mug.height / 2, 0]}>
       <primitive object={mug.group} />
       {/* No design yet (e.g. admin catalog preview): show the bare mug, not a blank white wrap. */}
-      {texture && <mesh geometry={labelGeom} material={labelMat} position={[0, l.centerY, 0]} />}
+      {texture && <mesh ref={labelRef} geometry={labelGeom} material={labelMat} position={[0, l.centerY, 0]} />}
     </group>
   );
 }

@@ -4,6 +4,7 @@ import type { StudioMugLook } from "./mugLook";
 import type { StudioLayer } from "./document";
 import { wrapOpening } from "./art";
 import { twinSideCenter } from "./twins";
+import { mugCeramicBaseCm } from "@/lib/mug/mugShape";
 
 /**
  * 2D product pictures of a design (template thumbnails, «Personalizează»
@@ -27,6 +28,8 @@ export interface MugMockupGeometry {
   /** Print band on the body (px, at the silhouette edge; the front dips by the ellipse). */
   labelTop: number;
   labelHeight: number;
+  /** Cork cup at the bottom of the body: its height (px); 0 = none. */
+  corkHeight: number;
   /** Radius of the body at the band's middle (px) and in mm. */
   rxMid: number;
   radiusMm: number;
@@ -57,9 +60,13 @@ export function mugMockupGeometry(look: Pick<StudioMugLook, "shape" | "print">, 
   const ryBottom: number = rxBottom * MUG_VIEW_TILT;
   const yTop: number = (h - bodyH) / 2 - (ryBottom - ryTop) / 2;
   const yBottom: number = yTop + bodyH;
-  const printHcm: number = Math.min(look.print?.heightCm ?? printHeightMm / 10, s.bodyHeightCm * LABEL_HEIGHT_SHARE);
+  // A cork cup at the bottom: print and handle keep to the ceramic above it.
+  const corkCm: number = mugCeramicBaseCm(s);
+  const ceramicH: number = bodyH - corkCm * k;
+  const wantHcm: number = look.print?.heightCm ?? printHeightMm / 10;
+  const printHcm: number = Math.min(wantHcm, (s.bodyHeightCm - corkCm) * LABEL_HEIGHT_SHARE);
   const labelHeight: number = printHcm * k;
-  const labelTop: number = yTop + (bodyH - labelHeight) / 2;
+  const labelTop: number = yTop + (ceramicH - labelHeight) / 2;
   const rxMid: number = (rxTop + rxBottom) / 2;
   return {
     k,
@@ -72,14 +79,16 @@ export function mugMockupGeometry(look: Pick<StudioMugLook, "shape" | "print">, 
     ryBottom,
     labelTop,
     labelHeight,
+    corkHeight: corkCm * k,
     rxMid,
-    radiusMm: ((s.topDiameterCm + s.bottomDiameterCm) / 4) * 10,
+    // A print higher than the ceramic is drawn smaller as a whole (as on the 3D mug), so more of the wrap shows.
+    radiusMm: ((s.topDiameterCm + s.bottomDiameterCm) / 4) * 10 * (corkCm > 0 ? wantHcm / printHcm : 1),
     handle: reachCm
       ? {
           reach: HANDLE_REACH_CM * k,
           thick: HANDLE_THICK_CM * k,
-          yA: yTop + bodyH * 0.17,
-          yB: yTop + bodyH * 0.8,
+          yA: yTop + ceramicH * 0.17,
+          yB: yTop + ceramicH * 0.8,
         }
       : null,
   };
@@ -123,8 +132,18 @@ function lum(hex: string): number {
 function bodyPath(ctx: CanvasRenderingContext2D, g: MugMockupGeometry): void {
   ctx.beginPath();
   ctx.moveTo(g.cx - g.rxTop, g.yTop);
-  ctx.lineTo(g.cx - g.rxBottom, g.yBottom);
-  ctx.ellipse(g.cx, g.yBottom, g.rxBottom, g.ryBottom, 0, Math.PI, 0, true);
+  if (g.corkHeight > 0) {
+    // The cork cup: a round shoulder down to a smaller flat bottom.
+    const y: number = g.yBottom - g.corkHeight * 0.7;
+    const rx: number = g.rxBottom * 0.72;
+    ctx.lineTo(g.cx - g.rxBottom, y);
+    ctx.bezierCurveTo(g.cx - g.rxBottom, y + g.corkHeight * 0.45, g.cx - g.rxBottom * 0.9, g.yBottom, g.cx - rx, g.yBottom + g.ryBottom * 0.5);
+    ctx.ellipse(g.cx, g.yBottom + g.ryBottom * 0.5, rx, g.ryBottom * 0.5, 0, Math.PI, 0, true);
+    ctx.bezierCurveTo(g.cx + g.rxBottom * 0.9, g.yBottom, g.cx + g.rxBottom, y + g.corkHeight * 0.45, g.cx + g.rxBottom, y);
+  } else {
+    ctx.lineTo(g.cx - g.rxBottom, g.yBottom);
+    ctx.ellipse(g.cx, g.yBottom, g.rxBottom, g.ryBottom, 0, Math.PI, 0, true);
+  }
   ctx.lineTo(g.cx + g.rxTop, g.yTop);
   ctx.ellipse(g.cx, g.yTop, g.rxTop, g.ryTop, 0, 0, Math.PI, false);
   ctx.closePath();
@@ -152,6 +171,41 @@ function shade(ctx: CanvasRenderingContext2D, g: MugMockupGeometry, finish: Stud
   gr.addColorStop(1, "rgba(0,0,0,0.34)");
   ctx.fillStyle = gr;
   ctx.fillRect(x0, g.yTop - g.ryTop, x1 - x0, g.yBottom - g.yTop + g.ryTop + g.ryBottom);
+}
+
+const fract = (x: number): number => x - Math.floor(x);
+
+/** The cork cup over the bottom of the (clipped) body: cork colour, granules, a dark groove under the ceramic. */
+function drawCork(ctx: CanvasRenderingContext2D, g: MugMockupGeometry): void {
+  if (g.corkHeight <= 0) return;
+  const y0: number = g.yBottom - g.corkHeight;
+  const edge = () => {
+    ctx.beginPath();
+    ctx.ellipse(g.cx, y0, g.rxBottom, g.ryBottom, 0, Math.PI, 0, true);
+  };
+  ctx.save();
+  edge();
+  ctx.lineTo(g.cx + g.rxBottom, g.yBottom + g.ryBottom);
+  ctx.lineTo(g.cx - g.rxBottom, g.yBottom + g.ryBottom);
+  ctx.closePath();
+  ctx.fillStyle = "#b98f60";
+  ctx.fill();
+  ctx.clip();
+  const r: number = Math.max(0.6, g.k * 0.09);
+  for (let i = 0; i < 420; i++) {
+    // Fixed scatter: the same cork every time it is drawn.
+    const u: number = fract(Math.sin(i * 12.9898) * 43758.5453);
+    const v: number = fract(Math.sin(i * 78.233 + 1) * 24634.6345);
+    ctx.fillStyle = i % 5 === 0 ? "rgba(84,54,30,0.55)" : i % 2 ? "rgba(141,102,64,0.6)" : "rgba(214,176,126,0.6)";
+    ctx.beginPath();
+    ctx.ellipse(g.cx - g.rxBottom + u * 2 * g.rxBottom, y0 + v * (g.corkHeight + g.ryBottom), r * (i % 5 === 0 ? 0.6 : 1.2), r * 0.8, i, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+  edge();
+  ctx.lineWidth = Math.max(1, g.k * 0.08);
+  ctx.strokeStyle = "rgba(60,40,24,0.45)";
+  ctx.stroke();
 }
 
 function drawHandle(ctx: CanvasRenderingContext2D, g: MugMockupGeometry, look: StudioMugLook): void {
@@ -270,6 +324,7 @@ export function drawMugMockup(
       ctx.drawImage(design, Math.min(dw - sw, sx), 0, sw, dh, x, g.labelTop + dy, 1.02, g.labelHeight);
     }
   }
+  drawCork(ctx, g);
   shade(ctx, g, look.finish, look.bodyHex);
   ctx.restore();
 

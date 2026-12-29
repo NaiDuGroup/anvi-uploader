@@ -5,10 +5,11 @@ import { createRoot, extend, type ReconcilerRoot, type RootState } from "@react-
 import { useGLTF } from "@react-three/drei";
 import * as THREE from "three";
 import { MugGlbModel } from "@/app/mug/_components/MugGlbModel";
+import { MugModel } from "@/app/mug/_components/MugModel";
 import { MugStage } from "@/app/mug/_components/MugStage";
 import { MUG_CAMERA_DIRECTION, MUG_CAMERA_FOV } from "@/app/mug/_components/MugStudioEnvironment";
-import { mugLabelPlacement } from "@/lib/mug/mugGeometry";
-import { MUG_GLB_URL, glbHandleReachCm } from "@/lib/mug/mugGlb";
+import { handleReachCm, mugLabelPlacement } from "@/lib/mug/mugGeometry";
+import { MUG_GLB_URL, glbHandleReachCm, mugUsesGlb } from "@/lib/mug/mugGlb";
 import type { MugShape } from "@/lib/mug/mugShape";
 import { MUG_CLOSE_HANDLE_PEEK_CM, mugFacingRotation, mugHandlePeekAngle, mugStillTurn } from "@/lib/studio/mugFocus";
 import { mugLookKey, type StudioMugLook } from "@/lib/studio/mugLook";
@@ -68,12 +69,14 @@ function Ready({ token, onReady }: { token: number; onReady: (token: number) => 
 }
 
 function Scene({ look, texture, turn, label, token, onReady, onError }: { look: StudioMugLook; texture: THREE.CanvasTexture; turn: RefObject<THREE.Group | null>; label: RefObject<THREE.Mesh | null>; token: number; onReady: (token: number) => void; onError: (e: unknown) => void }) {
+  // As in «Оформление»: a mug in a cork cup is lathed from its sizes.
+  const MugOf = mugUsesGlb(look.shape) ? MugGlbModel : MugModel;
   return (
     <Guard key="mug" onError={onError}>
       <MugStage shape={look.shape} fill={FILL} />
       <Suspense fallback={null}>
         <group ref={turn}>
-          <MugGlbModel
+          <MugOf
             texture={texture}
             bodyColorHex={look.bodyHex}
             handleColorHex={look.handleHex}
@@ -216,7 +219,7 @@ export async function createMugShooter(onLost: () => void): Promise<MugShooter> 
       texture.needsUpdate = true;
       const place = mugLabelPlacement(r.look.shape, r.look.print);
       const radiusCm: number = Math.max(r.look.shape.topDiameterCm, r.look.shape.bottomDiameterCm) / 2;
-      const peek: number = mugHandlePeekAngle(radiusCm, glbHandleReachCm(r.look.shape), MUG_CLOSE_HANDLE_PEEK_CM);
+      const peek: number = mugHandlePeekAngle(radiusCm, mugUsesGlb(r.look.shape) ? glbHandleReachCm(r.look.shape) : handleReachCm(r.look.shape), MUG_CLOSE_HANDLE_PEEK_CM);
       const still = mugStillTurn(mugThetaOfU(r.u, place.thetaStart, place.thetaLength), peek, place.thetaLength);
       if (turn.current) turn.current.rotation.y = mugFacingRotation(still.face);
       if (label.current) label.current.rotation.y = still.slide;

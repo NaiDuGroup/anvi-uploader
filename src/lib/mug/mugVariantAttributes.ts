@@ -85,5 +85,7 @@ export function mugAttributesJson(a: MugAttributes): Prisma.InputJsonObject {
     topDiameterCm: a.topDiameterCm,
     bottomDiameterCm: a.bottomDiameterCm,
     handleStyle: a.handleStyle,
+    ...(a.corkBaseHeightCm ? { corkBaseHeightCm: a.corkBaseHeightCm } : {}),
+    ...(a.hasLid ? { hasLid: true } : {}),
   };
 }

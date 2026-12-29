@@ -45,6 +45,9 @@ const mugProductSnapshotSchema = z.object({
   topDiameterCm: z.number().optional(),
   bottomDiameterCm: z.number().optional(),
   handleStyle: z.enum(MUG_HANDLE_STYLES).optional(),
+  // Cork cup + lid; only on mugs that have them.
+  corkBaseHeightCm: z.number().optional(),
+  hasLid: z.boolean().optional(),
   /** @deprecated Removed from catalog; kept for old order JSON */
   isFallback: z.boolean().optional(),
   /** Client chose «Other» — mug not from catalog */
@@ -152,6 +155,8 @@ export function mugVariantToSnapshot(v: MugVariantSnapshotSource): MugProductSna
     topDiameterCm: a.topDiameterCm,
     bottomDiameterCm: a.bottomDiameterCm,
     handleStyle: a.handleStyle,
+    ...(a.corkBaseHeightCm ? { corkBaseHeightCm: a.corkBaseHeightCm } : {}),
+    ...(a.hasLid ? { hasLid: true } : {}),
     sellPrice: numberOrNull(v.sellPrice),
     purchaseCost: effectiveUnitCost(numberOrNull(v.avgCost), numberOrNull(v.purchaseCost)),
   };
