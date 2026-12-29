@@ -36,6 +36,7 @@ export function GiftSetBlockHeader({
   onRemoveSet,
   notes,
   warning,
+  blocker,
   t,
 }: {
   photo: GiftSetCardPhoto;
@@ -59,6 +60,8 @@ export function GiftSetBlockHeader({
   notes?: readonly string[];
   /** «Закупка»: items / boxes short for this number of sets (staff). */
   warning?: string | null;
+  /** Why the set cannot be ordered (its colour is «Нет в наличии»); shown instead of the warning. */
+  blocker?: string | null;
   t: TranslationDictionary;
 }) {
   const g = t.giftSet;
@@ -201,7 +204,12 @@ export function GiftSetBlockHeader({
               </button>
             </div>
           ) : null}
-          {warning ? (
+          {blocker ? (
+            <p className="mt-2 flex items-start gap-1.5 rounded-md bg-red-50 px-2 py-1.5 text-xs font-medium text-red-700" role="alert" data-testid="gift-set-sold-out">
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+              {blocker}
+            </p>
+          ) : warning ? (
             <p className="mt-2 flex items-start gap-1.5 rounded-md bg-amber-50 px-2 py-1.5 text-xs text-amber-800" data-testid="gift-set-short">
               <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
               {warning}

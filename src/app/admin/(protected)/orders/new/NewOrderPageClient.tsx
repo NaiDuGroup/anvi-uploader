@@ -31,6 +31,7 @@ import {
   giftSetRowTotals,
   giftSetRowKeepsSet,
   giftSetPricedTemplate,
+  giftSetSoldOutProblem,
   dissolveGiftSetAssigns,
   type GiftSetCatalogs,
   type GiftSetChoice,
@@ -2042,6 +2043,8 @@ function formatLfAdminOrderSaveError(
   if (isDtfErrorCode(msg)) return dtfErrors[msg];
   if (isUvErrorCode(msg)) return uvErrors[msg];
   if (isSublimationErrorCode(msg)) return sublimationErrors[msg];
+  const giftSetErrors: Record<string, string> = useLanguageStore.getState().t.giftSet.errors;
+  if (Object.hasOwn(giftSetErrors, msg)) return giftSetErrors[msg]!;
   const packErrors: Record<string, string> = useLanguageStore.getState().t.postcardPack.errors;
   if (packErrors[msg]) return packErrors[msg];
   if (msg === "lf_pack_does_not_fit") return copy.lfPackDoesNotFit;
@@ -4842,7 +4845,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                 readyVariantId: ready ? (parseUvLineData(line.uvLineData)?.item?.variantId ?? undefined) : undefined,
               });
               // «Повторить заказ» is a new order: today's template price (the server has no stored price for it).
-              if (repeatFiles) base.giftSet = { ...base.giftSet, savedPrice: null };
+              // Nor a claim on a colour that is «Нет в наличии» now: another one has to be picked.
+              if (repeatFiles) base.giftSet = { ...base.giftSet, savedPrice: null, savedReady: null };
               base.copiesStr = String(lineSet.quantity);
               base.linePriceStr = "";
               base.lfCustomerType = lineSet.customerType;
@@ -6477,6 +6481,19 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     return undefined;
   }
 
+  /** A ready set whose colour is marked «Нет в наличии» (and was not saved so): why it cannot be ordered, or null. */
+  function giftSetSoldOutText(gs: GiftSetRowAssign): string | null {
+    const template = gs.role === "ready" ? giftSetTemplates.find((x) => x.id === gs.templateId) : undefined;
+    if (!template) return null;
+    const problem = giftSetSoldOutProblem(
+      template,
+      { readyVariantId: gs.readyVariantId ?? null, quantity: gs.quantity },
+      uvCatalog.items,
+      gs.savedReady,
+    );
+    return problem ? t.giftSet.pickProblem[problem] : null;
+  }
+
   /** Print size a set row's file is shown against: the UV places of a ready set (proportions check, like UV). */
   function giftSetDeclaredSize(a: SlotAssign): PrintSizeCm | null {
     const zone = a.giftSet?.role === "ready" ? readySetZone(a.giftSet) : null;
@@ -6670,6 +6687,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
           onRemoveSet={() => removeGiftSet(s.id)}
           notes={notes}
           warning={short ? g.shortWarning : null}
+          blocker={giftSetSoldOutText(gs)}
           t={t}
         />
       );
@@ -7277,6 +7295,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     const isNewSet = !assignBySlot[slotId]?.giftSet;
     // Edit: the price the saved set was sold at stays (unless the template / customer type changes).
     const savedPrice = assignBySlot[slotId]?.giftSet?.savedPrice ?? null;
+    const savedReady = assignBySlot[slotId]?.giftSet?.savedReady ?? null;
     setSlots((prev) => {
       const byId = new Map(prev.map((x) => [x.id, x]));
       const groupRows: AdminWizardSlot[] = planned.map(({ id }) => byId.get(id) ?? { id, sourceOrderLineId: null });
@@ -7303,6 +7322,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
           quantity: choice.quantity,
           manualUnitPriceMdl: choice.manualUnitPriceMdl,
           ...(savedPrice ? { savedPrice } : {}),
+          ...(savedReady ? { savedReady } : {}),
           ...(plan.zoneId ? { zoneId: plan.zoneId, readyVariantId: plan.variantId } : {}),
         };
         if (plan.productType === "uv_print") {
@@ -7392,6 +7412,11 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     const np = t.admin.newOrderPage;
     if (untypedSlotIds.has(s.id)) return t.pricePending.chooseType;
     const custom = assignBySlot[s.id];
+    // The whole set, not each of its files: said once, on its first row.
+    if (custom?.giftSet && giftSetGroupSlotIds(s.id, giftSetRows())[0] === s.id) {
+      const soldOut = giftSetSoldOutText(custom.giftSet);
+      if (soldOut) return soldOut;
+    }
     if (custom?.cardPack) {
       if (custom.productType !== "postcard") return t.postcardPack.wrongType;
       if (custom.cardPack.cards.length > POSTCARD_PACK_MAX_CARDS) return t.postcardPack.tooManyDesigns(POSTCARD_PACK_MAX_CARDS);
@@ -12133,6 +12158,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
           allowManualPrice={!dealerMode}
           initial={giftSetDialog.initial}
           savedPrice={assignBySlot[giftSetDialog.slotId]?.giftSet?.savedPrice ?? null}
+          savedReady={assignBySlot[giftSetDialog.slotId]?.giftSet?.savedReady ?? null}
+          hideStock={dealerMode}
           reserved={giftSetReservedFor(assignBySlot[giftSetDialog.slotId]?.giftSet?.groupId ?? null)}
           boxStock={bootstrap.giftSetBoxStock}
           boxNames={bootstrap.giftSetBoxNames}

@@ -6,6 +6,7 @@ import { dtfRu } from "./dtf/ru";
 import { uvRu } from "./uv/ru";
 import { layoutIssueRu } from "./layoutIssue/ru";
 import { orderMergeRu } from "./orderMerge/ru";
+import { debtWriteOffRu } from "./debtWriteOff/ru";
 import { orderPanelRu } from "./orderPanel/ru";
 import { dealerUrgencyRu } from "./dealerUrgency/ru";
 import { orderHistoryRu } from "./orderHistory/ru";
@@ -3499,6 +3500,7 @@ export const ru: TranslationDictionary = {
   },
   orderPanel: orderPanelRu,
   orderMerge: orderMergeRu,
+  debtWriteOff: debtWriteOffRu,
   dealerUrgency: dealerUrgencyRu,
   orderHistory: orderHistoryRu,
   sublimation: sublimationRu,
@@ -4057,6 +4059,9 @@ export const ru: TranslationDictionary = {
     quantity: "Сколько наборов",
     colour: "Цвет",
     variantOutOfStock: "нет на складе",
+    soldOut: "Нет в наличии",
+    soldOutSaved: "нет в наличии · уже в заказе",
+    soldOutList: (colours) => `Нет в наличии: ${colours}`,
     stockLeft: (n) => `на складе ${n}`,
     noVariants: "Нет подходящих товаров на складе",
     readyItemMissing: "Товар набора ещё не заведён на складе — создайте его в «Настройки → Шаблоны наборов».",
@@ -4103,6 +4108,8 @@ export const ru: TranslationDictionary = {
       quantity: "Укажите количество наборов",
       variant: "Для одного из предметов нет товара на складе",
       ready_item_missing: "Нет товара набора на складе",
+      sold_out: "Этого цвета нет в наличии — выберите другой цвет",
+      sold_out_quantity: "Этого цвета больше нет в наличии — количество наборов нельзя увеличить",
     },
     errors: {
       gift_set_template_unknown: "Шаблон набора не найден — проверьте «Шаблоны наборов»",
@@ -4112,6 +4119,8 @@ export const ru: TranslationDictionary = {
       gift_set_item_mismatch: "Цвет набора не из товара набора",
       gift_set_other_item: "В наборе только товары со склада",
       gift_set_box_mismatch: "У набора должна быть одна строка коробки / товара набора (как в шаблоне)",
+      gift_set_colour_sold_out: "Набора в этом цвете нет в наличии — выберите другой цвет",
+      gift_set_sold_out_quantity: "Набора в этом цвете больше нет в наличии — количество нельзя увеличить",
     },
     settingsTitle: "Шаблоны наборов",
     settingsHint:
@@ -4139,6 +4148,8 @@ export const ru: TranslationDictionary = {
     readyItemFound: (n) => `на складе: ${n} цв.`,
     readyItemNotFound: "товара ещё нет на складе",
     readyPriceFromStock: (sku) => `Цена берётся со склада (карточка ${sku})`,
+    settingsSoldOut: "Цвета: отметьте, каких нет в наличии",
+    settingsSoldOutHint: "Отмеченный цвет нельзя заказать ни сотрудникам, ни дилерам. Уже оформленные заказы можно редактировать. Остаток на складе не меняется.",
     createReadyItem: "Создать товар (6 цветов)",
     readyItemCreated: "Товар создан — остатки внесите приходом или в «Инвентаризации»",
     zones: "Места печати (по файлу на каждое)",

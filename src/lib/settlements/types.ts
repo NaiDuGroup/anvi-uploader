@@ -301,7 +301,11 @@ export type LedgerEntryKind =
   /** Their invoice paid on the spot by fiscal receipt (B/f). */
   | "receipt_out"
   /** Their invoice marked «Оплачено наличными» (till / owner's pocket). */
-  | "cash_out";
+  | "cash_out"
+  /** «Закрыть остаток» without money: the remainder of our invoice we decided not to collect. */
+  | "write_off"
+  /** «Закрыть остаток» through the cash desk (ПКО): the remainder of our invoice paid in cash. */
+  | "cash_pko";
 
 export interface LedgerEntry {
   kind: LedgerEntryKind;
@@ -328,6 +332,8 @@ export interface LedgerEntry {
   paperPending?: boolean;
   /** sale_invoice: not signed by the buyer in e-Factura (status 7) / looks like a duplicate. */
   signMark?: { unsigned: boolean; duplicate: boolean };
+  /** write_off / cash_pko: the sales invoice whose remainder was closed (for «Отменить»). */
+  writeOffInvoiceId?: string;
 }
 
 export interface OpeningBalanceDto {

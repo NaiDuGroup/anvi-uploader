@@ -31,9 +31,12 @@ import {
   type GiftSetTemplate,
   type OrderLineSetData,
   type StoredGiftSetPrice,
+  type StoredReadySet,
   giftSetPriceOnSave,
   readySetPricedTemplate,
   readySetVariantPrice,
+  isReadyColourSoldOut,
+  readySoldOutProblem,
 } from "./giftSet";
 
 /** What a wizard row keeps about its set. */
@@ -55,6 +58,12 @@ export interface GiftSetRowAssign {
    * (`giftSetPriceOnSave`); a new template / customer type takes today's price.
    */
   savedPrice?: StoredGiftSetPrice | null;
+  /**
+   * Edit: the colour and number of sets a ready set was saved with. That
+   * colour stays valid when it is marked «Нет в наличии» later (as on the
+   * server, `readySoldOutProblem`); a repeated order has none.
+   */
+  savedReady?: StoredReadySet | null;
 }
 
 /** What the set dialog returns. */
@@ -98,6 +107,30 @@ export function readyGiftSetVariants(template: GiftSetTemplate, uvItems: readonl
   return uvItems.filter((i) => i.sku.toUpperCase() === up || i.sku.toUpperCase().startsWith(`${up}-`));
 }
 
+/** Colours of a ready set that can be ordered (not marked «Нет в наличии»). */
+export function readyGiftSetVariantsOnSale(template: GiftSetTemplate, uvItems: readonly UvStockItemJson[]): UvStockItemJson[] {
+  return readyGiftSetVariants(template, uvItems).filter((i) => !isReadyColourSoldOut(template, i.sku));
+}
+
+/** Every colour of a ready set is marked «Нет в наличии»: the set cannot be ordered. */
+export function isReadyGiftSetSoldOut(template: GiftSetTemplate, uvItems: readonly UvStockItemJson[]): boolean {
+  return readyGiftSetVariants(template, uvItems).length > 0 && readyGiftSetVariantsOnSale(template, uvItems).length === 0;
+}
+
+/** Why a ready set cannot go in with this colour («Нет в наличии»), or null. */
+export function giftSetSoldOutProblem(
+  template: GiftSetTemplate,
+  choice: Pick<GiftSetChoice, "readyVariantId" | "quantity">,
+  uvItems: readonly UvStockItemJson[],
+  saved?: StoredReadySet | null,
+): "sold_out" | "sold_out_quantity" | null {
+  const id = choice.readyVariantId;
+  if (template.kind !== "ready" || !id) return null;
+  const sku = uvItems.find((i) => i.id === id)?.sku;
+  const problem = readySoldOutProblem(template, { variantId: id, sku }, choice.quantity, saved);
+  return problem === null ? null : problem === "gift_set_colour_sold_out" ? "sold_out" : "sold_out_quantity";
+}
+
 /**
  * The template with the prices the server charges: a ready set takes the
  * stock card prices of the picked colour (before a colour is picked: of the
@@ -127,7 +160,8 @@ export function giftSetRoleOptions(role: GiftSetRole, catalogs: GiftSetCatalogs)
  * Default choice: per component the first in-stock variant of the template's
  * SKU glob (else its first); when nothing matches the glob, the first in-stock
  * item of the component's type — the row starts filled, the manager changes
- * the item in the row.
+ * the item in the row. A ready set never starts on a sold-out colour (null
+ * when every colour is).
  */
 export function defaultGiftSetChoice(template: GiftSetTemplate, catalogs: GiftSetCatalogs): GiftSetChoice {
   const pick = (items: UvStockItemJson[]): string | undefined => (items.find((i) => i.stockQuantity > 0) ?? items[0])?.id;
@@ -140,7 +174,7 @@ export function defaultGiftSetChoice(template: GiftSetTemplate, catalogs: GiftSe
     templateId: template.id,
     quantity: 1,
     variants,
-    readyVariantId: template.kind === "ready" ? (pick(readyGiftSetVariants(template, catalogs.uv)) ?? null) : null,
+    readyVariantId: template.kind === "ready" ? (pick(readyGiftSetVariantsOnSale(template, catalogs.uv)) ?? null) : null,
     manualUnitPriceMdl: null,
   };
 }
@@ -149,9 +183,14 @@ export function defaultGiftSetChoice(template: GiftSetTemplate, catalogs: GiftSe
 export function giftSetChoiceProblem(
   template: GiftSetTemplate,
   choice: GiftSetChoice,
-): "quantity" | "variant" | "ready_item_missing" | null {
+  /** Ready set: the UV catalog (sold-out colours) and, on edit, the colour it was saved in. */
+  opts: { uvItems?: readonly UvStockItemJson[]; savedReady?: StoredReadySet | null } = {},
+): "quantity" | "variant" | "ready_item_missing" | "sold_out" | "sold_out_quantity" | null {
   if (!Number.isInteger(choice.quantity) || choice.quantity < 1) return "quantity";
-  if (template.kind === "ready") return choice.readyVariantId ? null : "ready_item_missing";
+  if (template.kind === "ready") {
+    if (choice.readyVariantId) return giftSetSoldOutProblem(template, choice, opts.uvItems ?? [], opts.savedReady);
+    return isReadyGiftSetSoldOut(template, opts.uvItems ?? []) ? "sold_out" : "ready_item_missing";
+  }
   return template.components.every((c) => choice.variants[c.role]) ? null : "variant";
 }
 
@@ -263,6 +302,7 @@ export function giftSetRowFromLine(
       unitPriceMdl: data.unitPriceMdl,
       priceSource: data.priceSource,
     },
+    ...(data.kind === "ready" && readyVariantId ? { savedReady: { variantId: readyVariantId, quantity: data.quantity } } : {}),
     ...(zoneId ? { zoneId } : {}),
     ...(readyVariantId ? { readyVariantId } : {}),
   };

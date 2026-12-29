@@ -16,6 +16,7 @@ import {
   readySetVariantPrice,
   type ReadySetVariantPrice,
   type StoredGiftSetPrice,
+  type StoredReadySet,
   READY_THERMOS_SET_ITEM_SKU,
   type GiftSetPlanLine,
   type GiftSetTemplate,
@@ -68,6 +69,8 @@ export async function applyGiftSetsToResolved(
     allowManualPrice: boolean;
     /** Edit: the order's stored set prices (`storedGiftSetPrices`) — a saved set keeps its price when the template changed. */
     storedPrices?: ReadonlyMap<string, StoredGiftSetPrice>;
+    /** Edit: the order's saved ready sets (`storedReadySets`) — a sold-out colour is refused unless the set was saved in it. */
+    storedReady?: ReadonlyMap<string, StoredReadySet>;
   },
 ): Promise<void> {
   if (!resolved.some((r) => r.input.set)) return;

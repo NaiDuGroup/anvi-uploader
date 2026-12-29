@@ -19,7 +19,10 @@ const ZERO = new Prisma.Decimal(0);
 type Db = typeof prisma | Prisma.TransactionClient;
 
 export interface CreditAttribution {
-  /** Incoming money credited to each buyer fiscal code, net of refunds. */
+  /**
+   * Incoming money credited to each buyer fiscal code, net of refunds, plus
+   * written-off invoice remainders («Списать остаток» — a credit, not money).
+   */
   paidByIdno: Map<string, Prisma.Decimal>;
   /** The refund share already deducted from `paidByIdno`, per buyer. */
   refundedByIdno: Map<string, Prisma.Decimal>;
@@ -172,11 +175,17 @@ export interface AllocationInput {
   fiscalInvoice: { buyerIdno: string | null } | null;
 }
 
+/** «Списать остаток» on one sales invoice: settles its buyer, never bank money. */
+export interface WriteOffInput {
+  buyerIdno: string | null;
+  amount: Prisma.Decimal;
+}
+
 /** Loads credit attribution across every incoming transaction. */
 export async function loadCreditAttribution(
   db: Db = prisma,
 ): Promise<CreditAttribution> {
-  const [credits, allocations, refunds] = await Promise.all([
+  const [credits, allocations, refunds, writeOffs] = await Promise.all([
     db.bankTransaction.findMany({
       where: { direction: "CREDIT" },
       select: {
@@ -197,8 +206,17 @@ export async function loadCreditAttribution(
       },
     }),
     loadRefunds(db),
+    db.fiscalInvoice.findMany({
+      where: { writtenOffAmount: { not: null } },
+      select: { buyerIdno: true, writtenOffAmount: true },
+    }),
   ]);
-  return attributeCredits(credits, allocations, refunds);
+  return attributeCredits(
+    credits,
+    allocations,
+    refunds,
+    writeOffs.map((w) => ({ buyerIdno: w.buyerIdno, amount: w.writtenOffAmount ?? ZERO })),
+  );
 }
 
 /** Pure part of {@link loadCreditAttribution}: who each credit belongs to. */
@@ -206,6 +224,7 @@ export function attributeCredits(
   credits: readonly CreditInput[],
   allocations: readonly AllocationInput[],
   refunds: readonly RefundEntry[],
+  writeOffs: readonly WriteOffInput[] = [],
 ): CreditAttribution {
   const paidByIdno = new Map<string, Prisma.Decimal>();
   const refundedByIdno = new Map<string, Prisma.Decimal>();
@@ -237,6 +256,13 @@ export function attributeCredits(
   for (const r of refunds) {
     add(refundedByIdno, r.ownerIdno, r.amount);
     add(paidByIdno, r.ownerIdno, r.amount.negated());
+  }
+
+  // A written-off remainder closes the buyer's invoice like a payment would,
+  // so every balance built on this attribution comes out at zero for it.
+  for (const w of writeOffs) {
+    if (!w.buyerIdno || w.amount.lessThanOrEqualTo(ZERO)) continue;
+    add(paidByIdno, w.buyerIdno, w.amount);
   }
 
   return { paidByIdno, refundedByIdno, historicalByIdno, refunds: [...refunds] };

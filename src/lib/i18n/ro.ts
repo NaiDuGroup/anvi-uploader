@@ -6,6 +6,7 @@ import { dtfRo } from "./dtf/ro";
 import { uvRo } from "./uv/ro";
 import { layoutIssueRo } from "./layoutIssue/ro";
 import { orderMergeRo } from "./orderMerge/ro";
+import { debtWriteOffRo } from "./debtWriteOff/ro";
 import { orderPanelRo } from "./orderPanel/ro";
 import { dealerUrgencyRo } from "./dealerUrgency/ro";
 import { orderHistoryRo } from "./orderHistory/ro";
@@ -3288,6 +3289,7 @@ export const ro: TranslationDictionary = {
   },
   orderPanel: orderPanelRo,
   orderMerge: orderMergeRo,
+  debtWriteOff: debtWriteOffRo,
   dealerUrgency: dealerUrgencyRo,
   orderHistory: orderHistoryRo,
   sublimation: sublimationRo,
@@ -3844,6 +3846,9 @@ export const ro: TranslationDictionary = {
     quantity: "Câte seturi",
     colour: "Culoare",
     variantOutOfStock: "nu e în stoc",
+    soldOut: "Indisponibil",
+    soldOutSaved: "indisponibil · deja în comandă",
+    soldOutList: (colours) => `Indisponibil: ${colours}`,
     stockLeft: (n) => `în stoc ${n}`,
     noVariants: "Nu sunt produse potrivite în stoc",
     readyItemMissing: "Produsul setului nu e creat în stoc — creați-l în «Setări → Șabloane seturi».",
@@ -3890,6 +3895,8 @@ export const ro: TranslationDictionary = {
       quantity: "Indicați numărul de seturi",
       variant: "Pentru unul dintre produse nu există marfă în stoc",
       ready_item_missing: "Produsul setului lipsește din stoc",
+      sold_out: "Culoarea nu mai este disponibilă — alegeți alta",
+      sold_out_quantity: "Culoarea nu mai este disponibilă — numărul de seturi nu poate fi mărit",
     },
     errors: {
       gift_set_template_unknown: "Șablonul setului nu a fost găsit",
@@ -3899,6 +3906,8 @@ export const ro: TranslationDictionary = {
       gift_set_item_mismatch: "Culoarea nu e din produsul setului",
       gift_set_other_item: "În set doar produse din stoc",
       gift_set_box_mismatch: "Setul trebuie să aibă un singur rând de cutie / articol al setului (ca în șablon)",
+      gift_set_colour_sold_out: "Setul în această culoare nu este disponibil — alegeți altă culoare",
+      gift_set_sold_out_quantity: "Setul în această culoare nu mai este disponibil — cantitatea nu poate fi mărită",
     },
     settingsTitle: "Șabloane seturi",
     settingsHint:
@@ -3926,6 +3935,8 @@ export const ro: TranslationDictionary = {
     readyItemFound: (n) => `în stoc: ${n} culori`,
     readyItemNotFound: "produsul nu e încă în stoc",
     readyPriceFromStock: (sku) => `Prețul se ia din stoc (fișa ${sku})`,
+    settingsSoldOut: "Culori: bifați ce nu este disponibil",
+    settingsSoldOutHint: "Culoarea bifată nu poate fi comandată nici de angajați, nici de dealeri. Comenzile existente pot fi editate. Stocul nu se schimbă.",
     createReadyItem: "Creează produsul (6 culori)",
     readyItemCreated: "Produs creat — introduceți stocul prin recepție sau «Inventariere»",
     zones: "Locuri de imprimare (câte un fișier)",

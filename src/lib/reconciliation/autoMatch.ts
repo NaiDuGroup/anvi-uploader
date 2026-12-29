@@ -178,18 +178,28 @@ interface TxForMatch {
   bookingDate?: Date | null;
 }
 
-/** Sums existing allocations per fiscal invoice id. */
+/**
+ * Sums what already covers each fiscal invoice: allocations, bank fees written
+ * off on them and a written-off remainder («Списать остаток»), so no payment is
+ * ever allocated to the part the studio decided not to collect.
+ */
 async function allocatedByFiscal(
   db: Db,
   ids: string[],
 ): Promise<Map<string, Prisma.Decimal>> {
   const map = new Map<string, Prisma.Decimal>();
   if (ids.length === 0) return map;
-  const grouped = await db.paymentAllocation.groupBy({
-    by: ["fiscalInvoiceId"],
-    where: { fiscalInvoiceId: { in: ids } },
-    _sum: { amount: true, feeWriteOff: true },
-  });
+  const [grouped, writtenOff] = await Promise.all([
+    db.paymentAllocation.groupBy({
+      by: ["fiscalInvoiceId"],
+      where: { fiscalInvoiceId: { in: ids } },
+      _sum: { amount: true, feeWriteOff: true },
+    }),
+    db.fiscalInvoice.findMany({
+      where: { id: { in: ids }, writtenOffAmount: { not: null } },
+      select: { id: true, writtenOffAmount: true },
+    }),
+  ]);
   for (const g of grouped) {
     // A written-off bank fee covers the invoice just like money does.
     if (g.fiscalInvoiceId) {
@@ -198,6 +208,9 @@ async function allocatedByFiscal(
         (g._sum.amount ?? ZERO).plus(g._sum.feeWriteOff ?? ZERO),
       );
     }
+  }
+  for (const w of writtenOff) {
+    map.set(w.id, (map.get(w.id) ?? ZERO).plus(w.writtenOffAmount ?? ZERO));
   }
   return map;
 }
@@ -442,9 +455,10 @@ export async function applyAllocation(
 ): Promise<void> {
   const fiscal = await db.fiscalInvoice.findUnique({
     where: { id: params.fiscalInvoiceId },
-    select: { id: true, totalAmount: true, paidAt: true, receiptSettledAt: true },
+    select: { id: true, totalAmount: true, paidAt: true, receiptSettledAt: true, writtenOffAmount: true },
   });
   if (!fiscal) return;
+  const writtenOff = fiscal.writtenOffAmount ?? ZERO;
 
   const tx = await db.bankTransaction.findUnique({
     where: { id: params.bankTransactionId },
@@ -512,7 +526,8 @@ export async function applyAllocation(
   ) {
     const short = fiscal.totalAmount
       .minus(sums._sum.amount ?? ZERO)
-      .minus(otherFees._sum.feeWriteOff ?? ZERO);
+      .minus(otherFees._sum.feeWriteOff ?? ZERO)
+      .minus(writtenOff);
     if (
       short.greaterThan(0) &&
       toCents(short) <= feeToleranceCents(toCents(fiscal.totalAmount))
@@ -530,12 +545,13 @@ export async function applyAllocation(
     data: { feeWriteOff: fee },
   });
 
-  // Recompute fiscal-invoice coverage (money + written-off bank fees).
+  // Recompute fiscal-invoice coverage (money + written-off bank fees; the
+  // written-off remainder is added by staysPaid / the covered check below).
   const paid = (sums._sum.amount ?? ZERO)
     .plus(otherFees._sum.feeWriteOff ?? ZERO)
     .plus(fee ?? ZERO);
   const covered =
-    fiscal.totalAmount != null && paid.greaterThanOrEqualTo(fiscal.totalAmount);
+    fiscal.totalAmount != null && paid.plus(writtenOff).greaterThanOrEqualTo(fiscal.totalAmount);
   if (covered && !fiscal.paidAt) {
     await db.fiscalInvoice.update({
       where: { id: fiscal.id },
@@ -788,6 +804,8 @@ async function loadReplan(
       totalAmount: tx.amount,
       // Settled at the POS: nothing to take back from the bank side.
       receiptSettledAt: null,
+      // A written-off remainder closed it on purpose: undo the write-off first.
+      writtenOffAmount: null,
       AND: [excludeNonDeliveryWhere()],
     },
     select: {

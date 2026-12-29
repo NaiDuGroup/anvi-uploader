@@ -6,7 +6,7 @@ import { Gift, Maximize2, Search, X } from "lucide-react";
 import { StockPhotoLightbox } from "@/components/orders/StockPhotoLightbox";
 import type { TranslationDictionary } from "@/lib/i18n/types";
 import type { UvStockItemJson } from "@/lib/uv/dto";
-import type { GiftSetCustomerType, GiftSetTemplate } from "@/lib/giftSet/giftSet";
+import { isReadyColourSoldOut, type GiftSetCustomerType, type GiftSetTemplate } from "@/lib/giftSet/giftSet";
 import {
   giftSetItemAlt,
   giftSetShortNames,
@@ -76,6 +76,16 @@ export function GiftSetPhoto({ photo, alt, className }: { photo: GiftSetCardPhot
     <span className={cn("flex items-center justify-center bg-fuchsia-50 text-fuchsia-500", className)} role="img" aria-label={alt}>
       <Gift className="h-1/3 max-h-12 w-1/3 max-w-12" aria-hidden />
     </span>
+  );
+}
+
+/** Red cross over a colour that cannot be ordered («Нет в наличии»); the parent is `relative`. */
+export function SoldOutCross() {
+  return (
+    <svg viewBox="0 0 24 24" className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden data-testid="sold-out-cross">
+      <path d="M4 4 20 20M20 4 4 20" stroke="#fff" strokeWidth="5" strokeLinecap="round" />
+      <path d="M4 4 20 20M20 4 4 20" stroke="#dc2626" strokeWidth="2.5" strokeLinecap="round" />
+    </svg>
   );
 }
 
@@ -160,13 +170,19 @@ function PickerDialog({
   const available = (i: UvStockItemJson): number => i.stockQuantity - (reserved.get(i.id) ?? 0);
 
   function pick(template: GiftSetTemplate, readyVariantId?: string | null): void {
-    onPick(template, giftSetQuickChoice(template, catalogs, readyVariantId));
+    const choice = giftSetQuickChoice(template, catalogs, readyVariantId);
+    // The colour (or every colour) is «Нет в наличии»: nothing to add.
+    if (!choice) return;
+    onPick(template, choice);
     onClose();
   }
 
   const card = (x: GiftSetTemplate) => {
     const colours = x.kind === "ready" ? readyGiftSetVariants(x, catalogs.uv) : [];
     const names = giftSetShortNames(colours);
+    const isSoldOut = (i: UvStockItemJson): boolean => isReadyColourSoldOut(x, i.sku);
+    const soldOut = colours.filter(isSoldOut);
+    const allSoldOut = colours.length > 0 && soldOut.length === colours.length;
     const pointed = hover[x.id] ?? null;
     const photo = giftSetCardPhoto(x, { templateImageUrl: templateImages[x.id] ?? null, catalogs, readyVariantId: pointed });
     // A ready set before a colour is picked is priced like the dialog: the first colour with a price.
@@ -174,7 +190,7 @@ function PickerDialog({
     const box = x.kind === "assembled" && x.boxSku && !hideStock
       ? giftSetUnitStock(boxStock?.[x.boxSku], reserved.get(`box:${x.boxSku}`) ?? 0, 1)
       : null;
-    const readyLeft = x.kind === "ready" && !hideStock ? colours.reduce((s, i) => s + Math.max(0, available(i)), 0) : null;
+    const readyLeft = x.kind === "ready" && !hideStock ? colours.reduce((s, i) => s + (isSoldOut(i) ? 0 : Math.max(0, available(i))), 0) : null;
     const pointedItem = pointed ? colours.find((i) => i.id === pointed) : undefined;
     const gallery = giftSetGalleryPhotos(x, { templateImageUrl: templateImages[x.id] ?? null, catalogs });
     return (
@@ -186,13 +202,21 @@ function PickerDialog({
         <button
           type="button"
           onClick={() => pick(x, pointed)}
-          className="flex flex-1 flex-col text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold/60"
+          disabled={allSoldOut}
+          className="flex flex-1 flex-col text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold/60 disabled:cursor-not-allowed"
           aria-label={`${c.add}: ${x.name}`}
           data-testid={`gift-set-card-add-${x.id}`}
         >
           <span className="relative block aspect-[4/3] w-full overflow-hidden bg-gray-50">
-            <GiftSetPhoto photo={photo} alt={c.photoAlt(x.name)} className="absolute inset-0 h-full w-full p-2" />
-            {box ? (
+            <GiftSetPhoto photo={photo} alt={c.photoAlt(x.name)} className={cn("absolute inset-0 h-full w-full p-2", allSoldOut && "opacity-40 grayscale")} />
+            {allSoldOut ? (
+              <span
+                className="absolute left-2 top-2 rounded-md bg-red-50 px-1.5 py-0.5 text-[11px] font-semibold text-red-700 shadow-sm"
+                data-testid={`gift-set-card-sold-out-${x.id}`}
+              >
+                {t.giftSet.soldOut}
+              </span>
+            ) : box ? (
               <span
                 className={cn(
                   "absolute left-2 top-2 rounded-md px-1.5 py-0.5 text-[11px] font-medium tabular-nums shadow-sm",
@@ -258,6 +282,23 @@ function PickerDialog({
           <span className="flex flex-wrap gap-1.5 px-3 pt-2" role="group" aria-label={t.giftSet.colour}>
             {colours.map((i) => {
               const left = available(i);
+              if (isSoldOut(i)) {
+                const name = `${names.get(i.id) ?? i.variantLabel ?? i.sku} · ${t.giftSet.soldOut}`;
+                return (
+                  <button
+                    key={i.id}
+                    type="button"
+                    disabled
+                    title={name}
+                    aria-label={`${x.name} · ${name}`}
+                    data-testid={`gift-set-card-colour-${i.sku}`}
+                    className="relative h-6 w-6 cursor-not-allowed rounded-full border-2 border-white ring-1 ring-gray-300"
+                  >
+                    <span className="absolute inset-0 rounded-full opacity-35" style={{ backgroundColor: giftSetSwatchHex(i) }} aria-hidden />
+                    <SoldOutCross />
+                  </button>
+                );
+              }
               const label = c.colourTitle(names.get(i.id) ?? i.variantLabel ?? i.sku, hideStock ? null : left);
               return (
                 <button
@@ -283,6 +324,12 @@ function PickerDialog({
             })}
           </span>
         ) : null}
+        {soldOut.length > 0 && !allSoldOut ? (
+          // Always on screen (no hover): which colours cannot be ordered.
+          <p className="px-3 pt-1.5 text-[12px] font-medium leading-snug text-red-700" data-testid={`gift-set-card-sold-out-${x.id}`}>
+            {t.giftSet.soldOutList(soldOut.map((i) => names.get(i.id) ?? i.variantLabel ?? i.sku).join(", "))}
+          </p>
+        ) : null}
         <span className="flex items-end justify-between gap-2 px-3 pb-3 pt-2">
           <span className="text-[15px] font-semibold tabular-nums text-gold-text" data-testid={`gift-set-card-price-${x.id}`}>
             {formatMdl(price, locale, cur)}
@@ -290,7 +337,8 @@ function PickerDialog({
           <button
             type="button"
             onClick={() => pick(x, pointed)}
-            className="rounded-lg bg-gold px-3 py-1 text-[13px] font-medium text-white shadow-sm hover:bg-gold/90"
+            disabled={allSoldOut}
+            className="rounded-lg bg-gold px-3 py-1 text-[13px] font-medium text-white shadow-sm hover:bg-gold/90 disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-gray-500"
             tabIndex={-1}
             aria-hidden
           >

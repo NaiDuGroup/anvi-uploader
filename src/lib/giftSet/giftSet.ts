@@ -62,6 +62,7 @@ export function isGiftSetBoxLineType(productType: string | null | undefined): bo
 
 export const GIFT_SET_MAX_QUANTITY = 9999;
 export const GIFT_SET_MAX_TEMPLATES = 30;
+const GIFT_SET_MAX_SOLD_OUT = 200;
 
 /** One stock product of an assembled set (one order line per component). */
 export interface GiftSetComponent {
@@ -125,6 +126,13 @@ export interface GiftSetTemplate {
    * item's photo, else a collage of the default items (`giftSetCards.ts`).
    */
   imageUrl?: string | null;
+  /**
+   * Ready: SKUs of the colour variants that are gone («Нет в наличии» in
+   * «Шаблоны наборов»). They cannot be ordered any more, whatever the stock
+   * figure says; a set saved with such a colour stays editable
+   * ({@link readySoldOutProblem}). Absent = every colour is on sale.
+   */
+  soldOutSkus?: string[];
 }
 
 /** SKU of the bought-in thermos set item (created from «Шаблоны наборов» or the script). */
@@ -203,6 +211,17 @@ function num(v: unknown): number | null {
   return typeof n === "number" && Number.isFinite(n) ? n : null;
 }
 const round2 = (n: number): number => Math.round(n * 100) / 100;
+
+/** SKUs from a stored / sent list: trimmed, each once (case-insensitive), in order. */
+function parseSoldOutSkus(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out = new Map<string, string>();
+  for (const v of raw) {
+    const sku = str(v, 80);
+    if (sku && !out.has(sku.toUpperCase())) out.set(sku.toUpperCase(), sku);
+  }
+  return [...out.values()].slice(0, GIFT_SET_MAX_SOLD_OUT);
+}
 
 export type GiftSetTemplateIssue =
   | "id_invalid"
@@ -313,6 +332,9 @@ export function validateGiftSetTemplates(
         t.zones.push({ id: zid, label, widthCm: w, heightCm: h, weight: zw != null && zw > 0 ? zw : defaultZoneWeight(zid) });
       }
       if (t.zones.length === 0) return fail("zones_required");
+      // Sold-out colours: optional; anything that is not a SKU is dropped, not an error.
+      const soldOut = parseSoldOutSkus(o.soldOutSkus);
+      if (soldOut.length > 0) t.soldOutSkus = soldOut;
     }
     out.push(t);
   });
@@ -355,6 +377,59 @@ export function skuMatches(pattern: string, sku: string): boolean {
   if (!p) return true;
   const re = new RegExp(`^${p.split("*").map((s) => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*")}$`, "i");
   return re.test(sku);
+}
+
+// ─── Sold-out colours ───────────────────────────────────────────────────────────
+
+/** True when the owner marked this colour variant of a ready set «Нет в наличии». */
+export function isReadyColourSoldOut(
+  template: Pick<GiftSetTemplate, "kind" | "soldOutSkus">,
+  variantSku: string | null | undefined,
+): boolean {
+  if (template.kind !== "ready" || !variantSku || !template.soldOutSkus?.length) return false;
+  const up = variantSku.toUpperCase();
+  return template.soldOutSkus.some((s) => s.toUpperCase() === up);
+}
+
+/** The ready set an order was saved with (edit): its colour and the number of sets. */
+export interface StoredReadySet {
+  /** `StockVariant.id` of the colour. */
+  variantId: string;
+  quantity: number;
+}
+
+/** Saved ready sets of an order's lines by set group (also the one-line sets of before 2026-11-08). */
+export function storedReadySets(
+  lines: readonly { setGroupId?: string | null; setData?: unknown; uvLineData?: unknown }[],
+): Map<string, StoredReadySet> {
+  const out = new Map<string, StoredReadySet>();
+  for (const l of lines) {
+    if (!l.setGroupId || out.has(l.setGroupId)) continue;
+    const d = parseOrderLineSetData(l.setData);
+    if (!d || d.kind !== "ready") continue;
+    const legacyItem = (l.uvLineData as { item?: { variantId?: unknown } | null } | null | undefined)?.item;
+    const variantId = d.readyVariantId ?? (typeof legacyItem?.variantId === "string" ? legacyItem.variantId : null);
+    if (variantId) out.set(l.setGroupId, { variantId, quantity: d.quantity });
+  }
+  return out;
+}
+
+export type ReadySoldOutProblem = "gift_set_colour_sold_out" | "gift_set_sold_out_quantity";
+
+/**
+ * Why a ready set cannot be saved in a sold-out colour, or null. A set already
+ * saved in this colour stays valid for the same number of sets or fewer (those
+ * units are put aside for it); more sets would need units that do not exist.
+ */
+export function readySoldOutProblem(
+  template: Pick<GiftSetTemplate, "kind" | "soldOutSkus">,
+  colour: { variantId: string; sku: string | null | undefined },
+  quantity: number,
+  stored: StoredReadySet | null | undefined,
+): ReadySoldOutProblem | null {
+  if (!isReadyColourSoldOut(template, colour.sku)) return null;
+  if (!stored || stored.variantId !== colour.variantId) return "gift_set_colour_sold_out";
+  return quantity > stored.quantity ? "gift_set_sold_out_quantity" : null;
 }
 
 // ─── Price ──────────────────────────────────────────────────────────────────────
@@ -514,7 +589,8 @@ export type GiftSetPlanErrorCode =
   | "gift_set_line_type_mismatch"
   | "gift_set_item_mismatch"
   | "gift_set_other_item"
-  | "gift_set_box_mismatch";
+  | "gift_set_box_mismatch"
+  | ReadySoldOutProblem;
 
 export type GiftSetPlan =
   | { ok: true; byLine: Map<number, { groupId: string; data: OrderLineSetData }> }
@@ -591,6 +667,8 @@ export function planGiftSets(
     allowManualPrice: boolean;
     /** Edit: prices the order's sets were saved with (by group id) — kept when the template price changed since. */
     storedPrices?: ReadonlyMap<string, StoredGiftSetPrice>;
+    /** Edit: the order's saved ready sets (by group id) — their colour stays valid when it is sold out now. */
+    storedReady?: ReadonlyMap<string, StoredReadySet>;
   },
 ): GiftSetPlan {
   const groups = new Map<string, number[]>();
@@ -670,6 +748,13 @@ export function planGiftSets(
       ) {
         return { ok: false, code: "gift_set_item_mismatch", groupId };
       }
+      const soldOut = readySoldOutProblem(
+        template,
+        { variantId, sku: stockLine.readyVariantSku },
+        quantity,
+        opts.storedReady?.get(groupId),
+      );
+      if (soldOut) return { ok: false, code: soldOut, groupId };
       const colour = stockLine.readyColourLabel ?? null;
       const zones = zoneIdx.map((i) => template.zones.find((z) => z.id === lines[i]!.set!.zoneId)!);
       const shares = splitSetUnitPrice(price.unitPriceMdl, zones.map((z) => z.weight));

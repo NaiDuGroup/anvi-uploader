@@ -20,7 +20,7 @@ import { findArtworkLargerThanOrdered } from "@/lib/files/serverArtworkCheck";
 import { assertArtworkOfEdit } from "@/lib/files/lineArtworkServer";
 import { resolveOrderLines } from "@/lib/orderCreate/orderLines";
 import { assertEditKnowsMergedLinesInTx } from "@/lib/orderMerge/orderMergeServer";
-import { storedGiftSetPrices } from "@/lib/giftSet/giftSet";
+import { storedGiftSetPrices, storedReadySets } from "@/lib/giftSet/giftSet";
 import { dealerFreeLines, dealerLineTotalsMdl, dealerOrderTotalMdl } from "@/lib/orderCreate/dealerLinePrices";
 import { serializeOrderPrice } from "@/lib/orderPriceDecimal";
 import type { AdminOrderLineInput, DealerOrderUpdateInput, UpdateAdminOrderInput } from "@/lib/validations";
@@ -290,6 +290,7 @@ export async function dealerEditOrder(params: {
     dealerCabinet: true,
     // A saved set keeps its price (and a staff set price) when the template price changed since.
     storedGiftSetPrices: storedGiftSetPrices(preOrder.orderLines),
+    storedReadySets: storedReadySets(preOrder.orderLines),
   });
   if (!input.dryRun) await assertArtworkOfEdit(preOrder, structure.lines, resolved);
   // The studio's prices on kept lines («ручная цена», a sold sheet run) survive
