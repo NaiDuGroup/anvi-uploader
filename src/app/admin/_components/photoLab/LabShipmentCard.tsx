@@ -44,7 +44,7 @@ export function LabShipmentCard({ shipment: s, orders, busy, act }: { shipment: 
   const url = `/api/admin/photo-lab/shipments/${s.id}`;
   const atLab = s.lines.filter((x) => x.status === "SENT" && x.lineId);
   const went = s.lines.filter((x) => x.status !== "BLOCKED" && x.status !== "RETURNED");
-  const groups = mergeLabGroups((s.status === "SENT" ? went : s.lines).map((x) => x.groups));
+  const groups = mergeLabGroups((s.status === "SENT" ? went : s.lines.filter((x) => x.status !== "BLOCKED")).map((x) => x.groups));
   const done = s.status === "SENT" && atLab.length === 0;
   const [open, setOpen] = useState(!done);
 

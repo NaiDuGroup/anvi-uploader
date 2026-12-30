@@ -3527,7 +3527,7 @@ const StatusDropdown = memo(function StatusDropdown({
         } ${TRIGGER_COLORS[variant] ?? TRIGGER_COLORS.outline}`}
       >
         <span className={`h-2 w-2 flex-shrink-0 rounded-full ${STATUS_DOT_COLORS[order.status] ?? "bg-gray-400"}`} />
-        <span className={`min-w-0 flex-1 truncate ${isSaving ? "opacity-80" : ""}`}>
+        <span className={`min-w-0 flex-1 ${waitsForLab(order) ? "leading-tight" : "truncate"} ${isSaving ? "opacity-80" : ""}`}>
           {waitsForLab(order) ? t.photoLab.waiting : (t.statuses[statusKey] ?? order.status)}
         </span>
         {isSaving ? (

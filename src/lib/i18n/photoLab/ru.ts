@@ -9,7 +9,7 @@ export const photoLabRu: PhotoLabDictionary = {
   waiting: "Ждём лабораторию",
   place: { workshop: "Цех", lab: "Лаборатория", studio: "Студия" },
   notHanded: "не передано",
-  queued: "в очереди на отправку",
+  queued: "ждёт отправки",
   sending: "отправляется",
   problem: "проблема с файлом",
   atLab: "в печати",

@@ -13,7 +13,6 @@ import {
   type LabPartLine,
   type LabPartState,
 } from "@/lib/photoLab/linePlace";
-import { cn } from "@/lib/utils";
 import { labDay, labPost } from "./labUi";
 
 type T = TranslationDictionary;
@@ -77,9 +76,9 @@ export function OrderPartsLine({ order, t }: { order: PartsOrder; t: T }) {
   return (
     <p data-testid="admin-order-parts" className="flex flex-wrap gap-x-1 text-[11px] font-medium leading-snug">
       {parts.map((p, i) => (
-        <span key={p.key} className={cn("whitespace-nowrap", p.tone)}>
-          {i > 0 ? <span className="mr-1 text-gray-300">·</span> : null}
+        <span key={p.key} className={p.tone}>
           {p.place}: {p.text}
+          {i < parts.length - 1 ? <span className="ml-1 text-gray-400">·</span> : null}
         </span>
       ))}
     </p>

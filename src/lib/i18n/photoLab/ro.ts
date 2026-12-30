@@ -13,7 +13,7 @@ export const photoLabRo: PhotoLabDictionary = {
   waiting: "Așteptăm laboratorul",
   place: { workshop: "Atelier", lab: "Laborator", studio: "Studio" },
   notHanded: "nepredat",
-  queued: "în așteptare pentru trimitere",
+  queued: "așteaptă trimiterea",
   sending: "se trimite",
   problem: "problemă cu fișierul",
   atLab: "la tipar",
