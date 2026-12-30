@@ -1081,6 +1081,8 @@ export interface TranslationDictionary {
     mugCatalogBottomDiameter: string;
     mugCatalogCorkHeight: string;
     mugCatalogCorkHint: string;
+    mugCatalogBaseRound: string;
+    mugCatalogBaseRoundHint: string;
     mugCatalogHasLid: string;
     mugCatalogHandle: string;
     mugCatalogHandleClassic: string;

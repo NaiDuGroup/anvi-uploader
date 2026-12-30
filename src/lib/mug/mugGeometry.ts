@@ -75,6 +75,11 @@ function innerRadiusAt(shape: MugShape, yCm: number): number {
   return radiusAt(shape, yCm) - wallAt(shape, yCm);
 }
 
+/** Radius of the outer lower edge (cm): the card's rounding, else the ordinary tight edge. */
+function baseEdgeCm(shape: MugShape): number {
+  return shape.baseRoundCm ?? BASE_EDGE_CM;
+}
+
 function lathe(pointsCm: THREE.Vector2[], name: string): THREE.Mesh {
   const pts = pointsCm.map((p) => new THREE.Vector2(p.x * MUG_UNIT_PER_CM, p.y * MUG_UNIT_PER_CM));
   const mesh = new THREE.Mesh(new THREE.LatheGeometry(pts, SEGMENTS));
@@ -97,20 +102,22 @@ function bodyMeshes(shape: MugShape): THREE.Mesh[] {
   const yLip = H - LIP_CM;
 
   const cork = mugCeramicBaseCm(shape);
+  const edge = baseEdgeCm(shape);
   const outside: THREE.Vector2[] = [];
-  let yWall = BASE_EDGE_CM;
+  let yWall = edge;
   if (cork > 0) {
     // Outside of a cork-base mug: the rounded lower edge sits in a thin groove on the cork → wall up to the lip.
     yWall = cork + CORK_GROOVE_CM + CORK_EDGE_CM;
     const r = radiusAt(shape, yWall);
     outside.push(new THREE.Vector2(r - 0.6, cork - 0.05), ...arc(r - CORK_EDGE_CM, yWall, CORK_EDGE_CM, -Math.PI / 2, 0, 12));
   } else {
+    const ring = FOOT_RING_CM + edge - BASE_EDGE_CM;
     // Outside: recessed underside → narrow foot ring → tight rounded edge → wall up to the lip.
-    outside.push(new THREE.Vector2(0, FOOT_RECESS_CM), new THREE.Vector2(rb - FOOT_RING_CM, FOOT_RECESS_CM));
+    outside.push(new THREE.Vector2(0, FOOT_RECESS_CM), new THREE.Vector2(rb - ring, FOOT_RECESS_CM));
     const ringR = FOOT_RECESS_CM;
-    outside.push(...arc(rb - FOOT_RING_CM + ringR, FOOT_RECESS_CM, ringR, Math.PI, Math.PI * 1.5, 6).slice(1));
-    outside.push(new THREE.Vector2(rb - BASE_EDGE_CM, 0));
-    outside.push(...arc(rb - BASE_EDGE_CM, BASE_EDGE_CM, BASE_EDGE_CM, -Math.PI / 2, 0, 10).slice(1));
+    outside.push(...arc(rb - ring + ringR, FOOT_RECESS_CM, ringR, Math.PI, Math.PI * 1.5, 6).slice(1));
+    outside.push(new THREE.Vector2(rb - edge, 0));
+    outside.push(...arc(rb - edge, edge, edge, -Math.PI / 2, 0, edge > BASE_EDGE_CM ? 24 : 10).slice(1));
   }
   const wallSteps = 24;
   for (let i = 1; i < wallSteps; i++) {
@@ -128,13 +135,15 @@ function bodyMeshes(shape: MugShape): THREE.Mesh[] {
 
   // Inside: straight (tapered) wall down from the lip → rounded floor → centre.
   const inside: THREE.Vector2[] = [rim[rim.length - 1]!.clone()];
-  const yFillet = FLOOR_CM + INNER_FILLET_CM;
+  // The floor rounds with a rounded lower edge, so the wall keeps its thickness there.
+  const fillet = Math.max(INNER_FILLET_CM, edge - 0.1);
+  const yFillet = FLOOR_CM + fillet;
   for (let i = 1; i <= wallSteps; i++) {
     const y = yLip - ((yLip - yFillet) * i) / wallSteps;
     inside.push(new THREE.Vector2(innerRadiusAt(shape, y), y));
   }
   const rFloor = innerRadiusAt(shape, yFillet);
-  inside.push(...arc(rFloor - INNER_FILLET_CM, yFillet, INNER_FILLET_CM, 0, -Math.PI / 2, 8).slice(1));
+  inside.push(...arc(rFloor - fillet, yFillet, fillet, 0, -Math.PI / 2, 8).slice(1));
   inside.push(new THREE.Vector2(0, FLOOR_CM));
 
   const insideMesh = lathe(inside, MUG_MESH_INSIDE);
@@ -542,9 +551,9 @@ function outerSurfaceRadiusAt(shape: MugShape, yCm: number): number {
       const dy = Math.min(CORK_EDGE_CM, yWall - yCm);
       return radiusAt(shape, yWall) - CORK_EDGE_CM + Math.sqrt(CORK_EDGE_CM * CORK_EDGE_CM - dy * dy);
     }
-  } else if (yCm < BASE_EDGE_CM) {
-    const dy = BASE_EDGE_CM - Math.max(0, yCm);
-    return radiusAt(shape, 0) - BASE_EDGE_CM + Math.sqrt(Math.max(0, BASE_EDGE_CM * BASE_EDGE_CM - dy * dy));
+  } else if (yCm < baseEdgeCm(shape)) {
+    const dy = baseEdgeCm(shape) - Math.max(0, yCm);
+    return radiusAt(shape, 0) - baseEdgeCm(shape) + Math.sqrt(Math.max(0, baseEdgeCm(shape) ** 2 - dy * dy));
   }
   if (yCm > yLip) {
     const dy = Math.min(LIP_CM, yCm - yLip);

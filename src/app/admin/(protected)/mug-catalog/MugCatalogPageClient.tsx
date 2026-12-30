@@ -117,6 +117,7 @@ type Row = {
   handleStyle?: MugHandleStyle;
   /** Cork cup under the ceramic (cm); null = none. */
   corkBaseHeightCm?: number | null;
+  baseRoundCm?: number | null;
   hasLid?: boolean;
   /** Own print methods; [] = sublimation (the category's). */
   printMethods: string[];
@@ -189,6 +190,8 @@ type AdminMugCatalogStrings = Pick<
   | "mugCatalogBottomDiameter"
   | "mugCatalogCorkHeight"
   | "mugCatalogCorkHint"
+  | "mugCatalogBaseRound"
+  | "mugCatalogBaseRoundHint"
   | "mugCatalogHasLid"
   | "mugCatalogHandle"
   | "mugCatalogHandleClassic"
@@ -1047,6 +1050,7 @@ function MugCatalogEditModal({
     initialRow?.handleStyle ?? MUG_SHAPE_DEFAULTS.handleStyle,
   );
   const [corkHeightStr, setCorkHeightStr] = useState(initialRow?.corkBaseHeightCm ? String(initialRow.corkBaseHeightCm) : "");
+  const [baseRoundStr, setBaseRoundStr] = useState(initialRow?.baseRoundCm ? String(initialRow.baseRoundCm) : "");
   const [hasLid, setHasLid] = useState<boolean>(initialRow?.hasLid === true);
   const shape: MugShape = useMemo(() => {
     const num = (v: string) => Number.parseFloat(v.trim().replace(",", "."));
@@ -1056,10 +1060,11 @@ function MugCatalogEditModal({
       bottomDiameterCm: num(bottomDiameterStr),
       handleStyle,
       corkBaseHeightCm: num(corkHeightStr),
+      baseRoundCm: num(baseRoundStr),
       hasLid,
     });
-  }, [bodyHeightStr, topDiameterStr, bottomDiameterStr, handleStyle, corkHeightStr, hasLid]);
-  /** Presets and autofill leave cork and lid as they are: neither knows about them. */
+  }, [bodyHeightStr, topDiameterStr, bottomDiameterStr, handleStyle, corkHeightStr, baseRoundStr, hasLid]);
+  /** Presets and autofill leave cork, base rounding and lid as they are: neither knows about them. */
   function applyShapePreset(p: MugShape) {
     setBodyHeightStr(String(p.bodyHeightCm));
     setTopDiameterStr(String(p.topDiameterCm));
@@ -1209,6 +1214,7 @@ function MugCatalogEditModal({
       ...surface,
       ...shape,
       corkBaseHeightCm: shape.corkBaseHeightCm ?? null,
+      baseRoundCm: shape.baseRoundCm ?? null,
       hasLid: shape.hasLid === true,
       printMethods,
       uvDtf: printChoice === "uv_dtf",
@@ -1662,6 +1668,22 @@ function MugCatalogEditModal({
                       placeholder="0"
                     />
                   </div>
+                  <div>
+                    <label htmlFor="mug-base-round" className="text-[11px] font-medium text-gray-600">{t.mugCatalogBaseRound}</label>
+                    <Input
+                      id="mug-base-round"
+                      type="number"
+                      step="0.1"
+                      min={0}
+                      max={MUG_SHAPE_LIMITS.maxCm}
+                      value={baseRoundStr}
+                      onChange={(e) => setBaseRoundStr(e.target.value)}
+                      className="mt-1 tabular-nums"
+                      disabled={busy || !has3dPreview}
+                      inputMode="decimal"
+                      placeholder="0"
+                    />
+                  </div>
                   <label className="flex items-center gap-2 self-end pb-2.5 text-xs font-medium text-gray-700">
                     <input
                       type="checkbox"
@@ -1674,6 +1696,7 @@ function MugCatalogEditModal({
                   </label>
                 </div>
                 <p className="mt-2 text-[11px] text-gray-500">{t.mugCatalogCorkHint}</p>
+                <p className="mt-1 text-[11px] text-gray-500">{t.mugCatalogBaseRoundHint}</p>
               </div>
 
               <div className="rounded-xl border border-gray-100 bg-gray-50/60 p-4">

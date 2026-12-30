@@ -15,6 +15,8 @@ export type MugShape = {
   handleStyle: MugHandleStyle;
   /** Height of the cork cup the ceramic stands in (cm), part of `bodyHeightCm`; absent = no cork. */
   corkBaseHeightCm?: number;
+  /** Radius of the rounded lower edge (cm), e.g. 1.6 on the 440 ml mugs; absent = the ordinary tight edge. */
+  baseRoundCm?: number;
   /** Comes with a drink-through lid; absent = none. */
   hasLid?: true;
 };
@@ -74,6 +76,17 @@ export function parseMugCorkHeight(v: unknown, bodyHeightCm: number): number | n
   return Math.round(Math.min(max, Math.max(MUG_CORK_LIMITS.minCm, n)) * 100) / 100;
 }
 
+/** Rounded lower edge: from just above the ordinary one to these shares of the height / of the bottom diameter. */
+export const MUG_BASE_ROUND_LIMITS = { minCm: 0.4, maxHeightShare: 0.2, maxDiameterShare: 0.25 } as const;
+
+/** Rounding of the lower edge for a mug of this size, or null for the ordinary edge (0, empty, not a number). */
+export function parseMugBaseRound(v: unknown, bodyHeightCm: number, bottomDiameterCm: number): number | null {
+  const n: number = typeof v === "string" && v.trim() !== "" ? Number(v) : (v as number);
+  if (typeof n !== "number" || !Number.isFinite(n) || n < MUG_BASE_ROUND_LIMITS.minCm) return null;
+  const max: number = Math.min(bodyHeightCm * MUG_BASE_ROUND_LIMITS.maxHeightShare, bottomDiameterCm * MUG_BASE_ROUND_LIMITS.maxDiameterShare);
+  return max < MUG_BASE_ROUND_LIMITS.minCm ? null : Math.round(Math.min(max, n) * 100) / 100;
+}
+
 /** Where the ceramic wall starts above the table (cm): the top of the cork, 0 without one. */
 export function mugCeramicBaseCm(shape: Pick<MugShape, "corkBaseHeightCm">): number {
   return shape.corkBaseHeightCm ?? 0;
@@ -86,13 +99,17 @@ export function parseMugShape(raw: unknown): MugShape {
   const d = MUG_SHAPE_DEFAULTS;
   const bodyHeightCm: number = cm(r.bodyHeightCm, d.bodyHeightCm);
   const cork: number | null = parseMugCorkHeight(r.corkBaseHeightCm, bodyHeightCm);
+  const bottomDiameterCm: number = cm(r.bottomDiameterCm, d.bottomDiameterCm);
+  // A mug in a cork cup has its own lower edge.
+  const round: number | null = cork != null ? null : parseMugBaseRound(r.baseRoundCm, bodyHeightCm, bottomDiameterCm);
   return {
     bodyHeightCm,
     topDiameterCm: cm(r.topDiameterCm, d.topDiameterCm),
-    bottomDiameterCm: cm(r.bottomDiameterCm, d.bottomDiameterCm),
+    bottomDiameterCm,
     handleStyle: isMugHandleStyle(r.handleStyle) ? r.handleStyle : d.handleStyle,
     // Only on mugs that have them: every other mug keeps the shape object it always had.
     ...(cork != null ? { corkBaseHeightCm: cork } : {}),
+    ...(round != null ? { baseRoundCm: round } : {}),
     ...(r.hasLid === true ? { hasLid: true as const } : {}),
   };
 }

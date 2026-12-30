@@ -968,6 +968,8 @@ export const ru: TranslationDictionary = {
     mugCatalogBottomDiameter: "Диаметр снизу, см",
     mugCatalogCorkHeight: "Высота пробкового дна, см",
     mugCatalogCorkHint: "Пусто — без пробки. Высота корпуса считается вместе с пробкой; печать встаёт на керамику над ней.",
+    mugCatalogBaseRound: "Скругление дна, см",
+    mugCatalogBaseRoundHint: "Радиус закругления у дна (у кружек 440 мл — 1,6). Пусто — обычное дно.",
     mugCatalogHasLid: "Есть крышка",
     mugCatalogHandle: "Ручка",
     mugCatalogHandleClassic: "Обычная",

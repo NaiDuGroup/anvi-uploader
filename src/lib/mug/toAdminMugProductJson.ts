@@ -42,6 +42,7 @@ export function toAdminMugProductJson(v: MugVariantWithItem) {
     bottomDiameterCm: f.bottomDiameterCm,
     handleStyle: f.handleStyle,
     corkBaseHeightCm: f.corkBaseHeightCm ?? null,
+    baseRoundCm: f.baseRoundCm ?? null,
     hasLid: f.hasLid === true,
     printMethods: parsePrintMethods(v.item.printMethods),
     isActive: f.isActive,

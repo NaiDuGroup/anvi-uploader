@@ -928,6 +928,8 @@ export const ro: TranslationDictionary = {
     mugCatalogBottomDiameter: "Diametru jos, cm",
     mugCatalogCorkHeight: "Înălțimea bazei din plută, cm",
     mugCatalogCorkHint: "Gol — fără plută. Înălțimea corpului include pluta; imprimarea stă pe ceramica de deasupra ei.",
+    mugCatalogBaseRound: "Rotunjirea bazei, cm",
+    mugCatalogBaseRoundHint: "Raza rotunjirii de la bază (cănile de 440 ml — 1,6). Gol — bază obișnuită.",
     mugCatalogHasLid: "Are capac",
     mugCatalogHandle: "Mâner",
     mugCatalogHandleClassic: "Standard",

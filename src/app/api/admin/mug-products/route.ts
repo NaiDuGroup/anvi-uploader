@@ -80,6 +80,8 @@ const createBody = z.object({
   handleStyle: z.enum(MUG_HANDLE_STYLES).optional(),
   /** Cork cup under the ceramic (cm); null / 0 = none. */
   corkBaseHeightCm: z.number().min(0).max(MUG_SHAPE_LIMITS.maxCm).nullable().optional(),
+  /** Rounded lower edge (cm); null / 0 = the ordinary one. */
+  baseRoundCm: z.number().min(0).max(MUG_SHAPE_LIMITS.maxCm).nullable().optional(),
   hasLid: z.boolean().optional(),
   printMethods: printMethodsSchema.optional(),
   isActive: z.boolean().optional(),
@@ -156,6 +158,7 @@ export async function POST(request: NextRequest) {
           bottomDiameterCm: body.bottomDiameterCm ?? d.bottomDiameterCm,
           handleStyle: body.handleStyle ?? d.handleStyle,
           corkBaseHeightCm: body.corkBaseHeightCm,
+          baseRoundCm: body.baseRoundCm,
           hasLid: body.hasLid,
           printMethods: body.printMethods ?? [],
           isActive: body.isActive ?? true,

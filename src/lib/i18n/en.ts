@@ -919,6 +919,8 @@ export const en: TranslationDictionary = {
     mugCatalogBottomDiameter: "Bottom diameter, cm",
     mugCatalogCorkHeight: "Cork base height, cm",
     mugCatalogCorkHint: "Empty — no cork. The body height includes the cork; the print sits on the ceramic above it.",
+    mugCatalogBaseRound: "Base rounding, cm",
+    mugCatalogBaseRoundHint: "Radius of the rounded lower edge (440 ml mugs: 1.6). Empty — the ordinary edge.",
     mugCatalogHasLid: "Has a lid",
     mugCatalogHandle: "Handle",
     mugCatalogHandleClassic: "Classic",

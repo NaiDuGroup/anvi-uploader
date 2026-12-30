@@ -26,6 +26,10 @@ import type { MugShape } from "./mugShape";
  * - Heart handles: the GLB body (pads smoothed away) with the traced heart
  *   handle from `mugGeometry.ts`; no handle: pads smoothed, handle hidden.
  *
+ * - A rounded lower edge (`baseRoundCm`): the GLB's own small edge is opened up
+ *   to that radius, and the wall, joint pads and handle move up onto what is
+ *   left of the straight wall.
+ *
  * On / off and which mugs: `mugGlbConfig.ts`.
  */
 export { MUG_3D_GLB_ENABLED, MUG_GLB_URL, mugHasCork, mugUsesGlb } from "./mugGlbConfig";
@@ -36,6 +40,15 @@ const GLB_TOP_Y = 0.153067;
 const GLB_RADIUS = 0.061167;
 /** Joint pads for the handle stick out past the wall only on the handle side, at these heights. */
 const GLB_PAD_EPS = 0.00015;
+
+/** The GLB's own lower edge: from the foot (this radius, bottom) up to the wall (this height). */
+const GLB_FOOT_RADIUS = 0.0585;
+const GLB_EDGE_Y = 0.00595;
+/** Inside: the floor's flat part, its height, and where the floor's rounding meets the wall. */
+const GLB_FLOOR_RADIUS = 0.0472;
+const GLB_FLOOR_Y = 0.0078;
+const GLB_FLOOR_EDGE_Y = 0.01815;
+const GLB_INNER_RADIUS = 0.0569;
 
 export type MugGlbSource = {
   body: THREE.BufferGeometry;
@@ -72,6 +85,8 @@ type Fit = {
   /** Handle reach / pad scale and handle width scale. */
   kh: number;
   kw: number;
+  /** Rounded lower edge (scene units); 0 = the GLB's own. */
+  round: number;
 };
 
 function fitOf(shape: MugShape): Fit {
@@ -81,11 +96,40 @@ function fitOf(shape: MugShape): Fit {
   // A handle that grows with the mug, but slower than a tall mug grows (no huge ear on a 450 ml).
   const raw = Math.sqrt(sy * sMid);
   const kh = raw > 1 ? 1 + (raw - 1) * 0.6 : raw;
-  return { shape, sy, sMid, kh, kw: Math.min(kh, sMid) };
+  return { shape, sy, sMid, kh, kw: Math.min(kh, sMid), round: (shape.baseRoundCm ?? 0) * MUG_UNIT_PER_CM };
 }
 
-/** Scene-unit height of a GLB height. */
-const yOf = (fit: Fit, y: number): number => (y - GLB_BOTTOM_Y) * fit.sy;
+/** Vertical scale of everything above the lower edge. */
+function wallScaleY(fit: Fit): number {
+  return fit.round > 0 ? (fit.shape.bodyHeightCm * MUG_UNIT_PER_CM - fit.round) / (GLB_TOP_Y - GLB_EDGE_Y) : fit.sy;
+}
+/** Scene-unit height of a GLB height (above the lower edge when that is rounded). */
+const yOf = (fit: Fit, y: number): number => (fit.round > 0 ? fit.round + (y - GLB_EDGE_Y) * wallScaleY(fit) : (y - GLB_BOTTOM_Y) * fit.sy);
+
+type RoundedPoint = { r: number; y: number; nr: number; ny: number } | null;
+
+/** Body below the wall of a mug with a rounded lower edge: the GLB's edge on the big arc, the underside drawn in. */
+function roundedFoot(fit: Fit, r: number, y: number): RoundedPoint {
+  if (y > GLB_EDGE_Y) return null;
+  const foot = wallAt(fit, fit.round) - fit.round;
+  if (r < GLB_FOOT_RADIUS) return { r: (r * foot) / GLB_FOOT_RADIUS, y: (y - GLB_BOTTOM_Y) * fit.sy, nr: 0, ny: 0 };
+  const a = Math.atan2((GLB_EDGE_Y - y) / (GLB_EDGE_Y - GLB_BOTTOM_Y), (r - GLB_FOOT_RADIUS) / (GLB_RADIUS - GLB_FOOT_RADIUS));
+  return { r: foot + fit.round * Math.cos(a), y: fit.round * (1 - Math.sin(a)), nr: Math.cos(a), ny: -Math.sin(a) };
+}
+
+/** Inside of such a mug: the floor rounds with the outside, so it never comes through it. */
+function roundedFloor(fit: Fit, r: number, y: number): RoundedPoint {
+  if (y > GLB_FLOOR_EDGE_Y) return null;
+  const top = yOf(fit, GLB_FLOOR_EDGE_Y);
+  const floor = (GLB_FLOOR_Y - GLB_BOTTOM_Y) * fit.sy;
+  const share = GLB_INNER_RADIUS / GLB_RADIUS;
+  const inner = wallAt(fit, top) * share;
+  const ra = Math.max(fit.round - wallAt(fit, top) * (1 - share), 0);
+  if (r <= GLB_FLOOR_RADIUS) return { r: (r * (inner - ra)) / GLB_FLOOR_RADIUS, y: floor, nr: 0, ny: 1 };
+  const a = Math.atan2(Math.max(0, GLB_FLOOR_EDGE_Y - y) / (GLB_FLOOR_EDGE_Y - GLB_FLOOR_Y), Math.min(1, (r - GLB_FLOOR_RADIUS) / (GLB_INNER_RADIUS - GLB_FLOOR_RADIUS)));
+  const rb = top - floor;
+  return { r: inner - ra + ra * Math.cos(a), y: top - rb * Math.sin(a), nr: -Math.cos(a) * rb, ny: Math.sin(a) * ra };
+}
 /** Wall radius (scene units) at a scene height. */
 const wallAt = (fit: Fit, y: number): number => radiusCmAt(fit.shape, y / MUG_UNIT_PER_CM) * MUG_UNIT_PER_CM;
 
@@ -94,16 +138,27 @@ const wallAt = (fit: Fit, y: number): number => radiusCmAt(fit.shape, y / MUG_UN
  * keep their own bulge (scaled like the handle) or, with no classic handle,
  * are pressed flat into the wall.
  */
-function fitRound(src: THREE.BufferGeometry, fit: Fit, pads: "keep" | "flat"): THREE.BufferGeometry {
+function fitRound(src: THREE.BufferGeometry, fit: Fit, pads: "keep" | "flat", lower?: (fit: Fit, r: number, y: number) => RoundedPoint): THREE.BufferGeometry {
   const g = src.clone();
   const pos = g.getAttribute("position") as THREE.BufferAttribute;
   const nrm = g.getAttribute("normal") as THREE.BufferAttribute | undefined;
   const n = new THREE.Vector3();
+  const slopeY = wallScaleY(fit);
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
     const z = pos.getZ(i);
-    const y = yOf(fit, pos.getY(i));
     const r = Math.hypot(x, z);
+    const low = fit.round > 0 && lower ? lower(fit, r, pos.getY(i)) : null;
+    if (low) {
+      const k = r > 1e-9 ? low.r / r : 0;
+      pos.setXYZ(i, x * k, low.y, z * k);
+      if (nrm && (low.nr !== 0 || low.ny !== 0)) {
+        n.set(r > 1e-9 ? (x / r) * low.nr : 0, low.ny, r > 1e-9 ? (z / r) * low.nr : 0).normalize();
+        nrm.setXYZ(i, n.x, n.y, n.z);
+      }
+      continue;
+    }
+    const y = yOf(fit, pos.getY(i));
     const wall = wallAt(fit, y);
     const s = wall / GLB_RADIUS;
     const pad = r > GLB_RADIUS + GLB_PAD_EPS;
@@ -112,7 +167,7 @@ function fitRound(src: THREE.BufferGeometry, fit: Fit, pads: "keep" | "flat"): T
     pos.setXYZ(i, x * k, y, z * k);
     if (nrm) {
       if (pad && pads === "flat") n.set(x, 0, z);
-      else n.set(nrm.getX(i) / s, nrm.getY(i) / fit.sy, nrm.getZ(i) / s);
+      else n.set(nrm.getX(i) / s, nrm.getY(i) / slopeY, nrm.getZ(i) / s);
       n.normalize();
       nrm.setXYZ(i, n.x, n.y, n.z);
     }
@@ -142,7 +197,7 @@ function fitHandle(src: THREE.BufferGeometry, fit: Fit): THREE.BufferGeometry {
     const z2 = -(Math.sqrt(Math.max(0, wall * wall - x2 * x2)) + out * fit.kh);
     pos.setXYZ(i, x2, y, z2);
     if (nrm) {
-      n.set(nrm.getX(i) / fit.kw, nrm.getY(i) / fit.sy, nrm.getZ(i) / fit.kh).normalize();
+      n.set(nrm.getX(i) / fit.kw, nrm.getY(i) / wallScaleY(fit), nrm.getZ(i) / fit.kh).normalize();
       nrm.setXYZ(i, n.x, n.y, n.z);
     }
   }
@@ -198,9 +253,9 @@ export function buildGlbMug(src: MugGlbSource, shape: MugShape, print?: MugPrint
   const fit = fitOf(shape);
   const classic = shape.handleStyle === "classic";
   const group = new THREE.Group();
-  group.add(named(fitRound(src.body, fit, classic ? "keep" : "flat"), MUG_MESH_BODY));
+  group.add(named(fitRound(src.body, fit, classic ? "keep" : "flat", roundedFoot), MUG_MESH_BODY));
   group.add(named(fitRound(src.fringe, fit, "flat"), MUG_MESH_FRINGE));
-  const inside = fitRound(src.inside, fit, "flat");
+  const inside = fitRound(src.inside, fit, "flat", roundedFloor);
   addInsideOcclusion(inside, fit);
   group.add(named(inside, MUG_MESH_INSIDE));
   if (classic) group.add(named(fitHandle(src.handle, fit), MUG_MESH_HANDLE));

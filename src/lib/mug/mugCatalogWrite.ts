@@ -8,7 +8,7 @@ import {
 import { parsePrintMethods, type PrintMethod } from "@/lib/stock/unified/printMethods";
 import { adjustToActual } from "@/lib/stock/unified/ledger";
 import { MUG_SURFACE_DEFAULTS, type MugFinish } from "./mugSurface";
-import { MUG_SHAPE_DEFAULTS, parseMugCorkHeight, type MugHandleStyle } from "./mugShape";
+import { MUG_SHAPE_DEFAULTS, parseMugBaseRound, parseMugCorkHeight, type MugHandleStyle } from "./mugShape";
 import {
   MUG_VARIANT_INCLUDE,
   MUG_VARIANT_WHERE,
@@ -76,6 +76,8 @@ export type MugCatalogFields = {
   handleStyle?: MugHandleStyle;
   /** Cork cup under the ceramic (cm); null / 0 = none. */
   corkBaseHeightCm?: number | null;
+  /** Rounded lower edge (cm); null / 0 = the ordinary one. */
+  baseRoundCm?: number | null;
   hasLid?: boolean;
   isActive: boolean;
   sortOrder: number;
@@ -170,8 +172,14 @@ function corkFields(corkBaseHeightCm: unknown, hasLid: unknown, bodyHeightCm: nu
   return { ...(cork != null ? { corkBaseHeightCm: cork } : {}), ...(hasLid === true ? { hasLid: true as const } : {}) };
 }
 
+/** Rounded lower edge as stored: the key exists only on mugs that have one (never with cork). */
+function roundField(baseRoundCm: unknown, a: MugAttributes): Pick<MugAttributes, "baseRoundCm"> {
+  const round: number | null = a.corkBaseHeightCm ? null : parseMugBaseRound(baseRoundCm, a.bodyHeightCm, a.bottomDiameterCm);
+  return round != null ? { baseRoundCm: round } : {};
+}
+
 function attributesOf(f: MugCatalogFields): MugAttributes {
-  return {
+  const attrs: MugAttributes = {
     bodyColorHex: f.bodyColorHex,
     handleColorHex: f.handleColorHex,
     innerColorHex: f.innerColorHex,
@@ -190,6 +198,7 @@ function attributesOf(f: MugCatalogFields): MugAttributes {
     handleStyle: f.handleStyle ?? MUG_SHAPE_DEFAULTS.handleStyle,
     ...corkFields(f.corkBaseHeightCm, f.hasLid, f.bodyHeightCm ?? MUG_SHAPE_DEFAULTS.bodyHeightCm),
   };
+  return { ...attrs, ...roundField(f.baseRoundCm, attrs) };
 }
 
 export async function loadMugVariantForAdmin(
@@ -288,13 +297,17 @@ export async function updateMugCatalogItem(
   delete attrs.corkBaseHeightCm;
   delete attrs.hasLid;
   Object.assign(attrs, cork);
+  const round = patch.baseRoundCm !== undefined ? patch.baseRoundCm : attrs.baseRoundCm;
+  delete attrs.baseRoundCm;
+  Object.assign(attrs, roundField(round, attrs));
   // Only a write of the size is checked: a stored 9.6 × 21 mug can still be switched off or repriced.
   if (patch.printWidthCm !== undefined || patch.printHeightCm !== undefined) assertPrintSizeNotTurned(attrs);
 
   const stored: Prisma.JsonObject = { ...(existing.item.attributes as Prisma.JsonObject) };
-  // Written only when set, so a cork or lid taken off must not come back from the stored card.
+  // Written only when set, so a cork, lid or rounding taken off must not come back from the stored card.
   delete stored.corkBaseHeightCm;
   delete stored.hasLid;
+  delete stored.baseRoundCm;
   const itemData: Prisma.StockItemUpdateInput = {
     // Keep unknown attribute keys other tools may have added.
     attributes: {

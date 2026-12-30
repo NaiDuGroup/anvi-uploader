@@ -54,6 +54,7 @@ export async function GET() {
         bottomDiameterCm: r.bottomDiameterCm,
         handleStyle: r.handleStyle,
         corkBaseHeightCm: r.corkBaseHeightCm,
+        baseRoundCm: r.baseRoundCm,
         hasLid: r.hasLid,
         /** Tier-correct price for the current viewer (retail or dealer). */
         displayPrice,
