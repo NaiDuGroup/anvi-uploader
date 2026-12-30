@@ -67,6 +67,11 @@ describe("history of a pack", () => {
     expect(told(line([two[1]!, two[0]!]), line(two))).toEqual(["изменён порядок макетов"]);
   });
 
+  it("cards of a common front are named by their backs", () => {
+    const three: PostcardPackCard[] = ["001-1", "001-2", "001-3"].map((b) => ({ front: "u/002-1", back: `u/${b}`, copies: 1, group: "" }));
+    expect(told(line(three), line(three.slice(0, 2)))).toContain("добавлен макет 001-3.jpg");
+  });
+
   it("other options of the line are told beside it", () => {
     const after = { ...line(patch(() => ({ back: null }))), params: { size: "6×9" } };
     expect(told(after, { ...line(cards), params: { size: "5.5×8" } })).toEqual(["изменены обороты у 16 макетов", "размер: было 5,5×8 см → стало 6×9 см"]);

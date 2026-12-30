@@ -495,6 +495,7 @@ import { PostcardPackEditor, type PostcardPackQuote } from "@/app/admin/_compone
 import {
   cardPackData,
   cardPackFromStored,
+  cardPackMostlyUnused,
   cardPackPieces,
   cardPackSides,
   cardPackUploads,
@@ -7637,6 +7638,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     if (custom?.cardPack) {
       if (custom.productType !== "postcard") return t.postcardPack.wrongType;
       if (custom.cardPack.cards.length > POSTCARD_PACK_MAX_CARDS) return t.postcardPack.tooManyDesigns(POSTCARD_PACK_MAX_CARDS);
+      const unused = cardPackMostlyUnused(custom.cardPack);
+      if (unused > 0) return t.postcardPack.blockUnused(unused, custom.cardPack.files.length);
       if (!bcAssignTrimSize(custom)) return t.postcardPack.blockSize;
       const gsm = custom.bcSheetPaperId ? bcPaperById.get(custom.bcSheetPaperId)?.gsm : null;
       if (postcardSpiralMdl(cardPackData(custom.cardPack), gsm, wizardPostcardSettings) == null) {

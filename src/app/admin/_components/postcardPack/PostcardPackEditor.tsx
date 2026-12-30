@@ -19,12 +19,14 @@ import {
   cardPackData,
   cardPackFrontToBack,
   cardPackGroups,
+  cardPackMostlyUnused,
   cardPackPieces,
   cardPackSides,
   confirmCardPack,
   removeCardPackBack,
   removeCardPackCard,
   removeCardPackFiles,
+  removeUnusedCardPackFiles,
   restoreCardPackBacks,
   setCardPackAssembly,
   setCardPackBack,
@@ -129,6 +131,7 @@ const CardRow = memo(function CardRow({
   card,
   index,
   file,
+  thumb,
   page,
   backOptions,
   problem,
@@ -143,6 +146,8 @@ const CardRow = memo(function CardRow({
   /** Number of the page in its calendar / block (its copies are set for all at once); null = loose cards. */
   page: number | null;
   file: CardPackFile;
+  /** The picture that tells the design: its front, or its back when the front is common. */
+  thumb: CardPackFile;
   backOptions: MenuSelectOption<string>[];
   /** Why the front or its back cannot be printed. */
   problem: string | null;
@@ -155,7 +160,7 @@ const CardRow = memo(function CardRow({
   const p = t.postcardPack;
   return (
     <li className={cn(ROW_GRID, "border-t border-gray-100 py-1.5", ((card.copiesGuessed && page == null) || card.backGuessed) && "bg-amber-50/60")}>
-      <PackThumbImage file={file} />
+      <PackThumbImage file={thumb} />
       <span className="min-w-0">
         <span className="block truncate text-sm text-gray-900" title={file.name}>
           {file.name}
@@ -258,6 +263,8 @@ export function PostcardPackEditor({
   const backs = useMemo(() => cardPackBackFiles(draft), [draft]);
   const groups = useMemo(() => cardPackGroups(draft), [draft]);
   const many = draft.cards.length > 1;
+  /** Numbered cards: one front on every card, the back is the design. */
+  const commonFront = many && draft.cards.every((c) => c.front === draft.cards[0]!.front);
   // The list changes only with the files that are backs, not with every typed number.
   const backsKey = backs.map((f) => f.key).join("\n");
   const backOptions = useMemo(
@@ -269,8 +276,8 @@ export function PostcardPackEditor({
     [backsKey, p],
   );
   const cardOptions = useMemo(
-    () => (many ? [...backOptions, { value: TO_BACK, label: p.fileIsBack }] : backOptions),
-    [backOptions, many, p],
+    () => (many && !commonFront ? [...backOptions, { value: TO_BACK, label: p.fileIsBack }] : backOptions),
+    [backOptions, many, commonFront, p],
   );
 
   const sizeText = trim ? size(trim) : "";
@@ -289,6 +296,7 @@ export function PostcardPackEditor({
   const perSheet = quote?.layout.cardsPerSheet ?? 0;
   const eachCopies = names?.sheetsOfEach && perSheet > 0 ? names.sheetsOfEach * perSheet : null;
   const offerSheetOfEach = eachCopies != null && uncheckedCopies > 0 && same(draft.cards.map((c) => c.copies)) !== eachCopies;
+  const unused = cardPackMostlyUnused(draft);
   const missing = draft.missingFiles ?? [];
   const { assembly } = draft;
   const turnsBacks = canTurnCardPackBacks(draft);
@@ -383,7 +391,7 @@ export function PostcardPackEditor({
   if (uncheckedBacks > 0) {
     notes.push(
       <Note key="backs" action={confirm}>
-        {draft.backsFrom === "order" ? p.backsFromOrder(uncheckedBacks) : p.backsFromNames(uncheckedBacks)}
+        {commonFront ? p.oneFront(backs.length) : draft.backsFrom === "order" ? p.backsFromOrder(uncheckedBacks) : p.backsFromNames(uncheckedBacks)}
       </Note>,
     );
   }
@@ -424,6 +432,22 @@ export function PostcardPackEditor({
           onRemove={someFit ? () => edit((d) => removeCardPackFiles(d, badKeys)) : null}
           t={t}
         />
+      ) : null}
+      {unused > 0 ? (
+        <div className="space-y-1.5 rounded-md border border-red-200 bg-red-50 px-2.5 py-2 text-xs text-red-900" role="alert" data-testid="card-pack-unused">
+          <p className="flex items-start gap-1.5 text-sm font-semibold">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" aria-hidden />
+            {p.unusedMost(unused, draft.files.length)}
+          </p>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <Button type="button" variant="outline" className="h-8 px-3 text-xs" onClick={() => edit(cardPackAllFronts)}>
+              {p.allFronts}
+            </Button>
+            <Button type="button" variant="outline" className="h-8 px-3 text-xs" data-testid="card-pack-remove-unused" onClick={() => edit(removeUnusedCardPackFiles)}>
+              {p.removeBad(unused)}
+            </Button>
+          </div>
+        </div>
       ) : null}
       {check.pending > 0 ? (
         <p className="text-xs text-gray-500" role="status">
@@ -628,6 +652,7 @@ export function PostcardPackEditor({
                           card={card}
                           index={index}
                           file={file}
+                          thumb={(commonFront && card.back ? fileByKey.get(card.back) : null) ?? file}
                           page={assembly ? at + 1 : null}
                           backOptions={cardOptions}
                           problem={problemOf(card.front) ?? (card.back ? problemOf(card.back) : null)}

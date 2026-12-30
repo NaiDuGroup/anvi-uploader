@@ -6,8 +6,8 @@ import { packNamesSeveralSizes, readPostcardPackNames, splitPackBySize, type Pac
 const RAR = "Новая папка.rar";
 const PATHS = ["Covers 1 — копия", "Covers 2 — копия"].flatMap((f) => [
   `Новая папка/${f}/240x120.jpg`,
-  `Новая папка/${f}/151x118/151x118 - inaly.jpg`,
   `Новая папка/${f}/151x118/151x118.jpg`,
+  `Новая папка/${f}/151x118/151x118 - inaly.jpg`,
 ]);
 const files = (paths: string[], archive: string | null = RAR) => paths.map((path) => ({ path, archive }));
 /** A picture of `w × h` mm at 300 dpi. */

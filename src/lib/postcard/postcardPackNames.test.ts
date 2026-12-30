@@ -110,6 +110,56 @@ describe("real archives", () => {
   });
 });
 
+describe("one front, many backs (#12560: numbered cards)", () => {
+  const numbered = (n: number) => ["fata .jpg", ...Array.from({ length: n }, (_, i) => (i === 0 ? "Back.jpg" : `Back (${i + 1}).jpg`))];
+
+  it("every back is a design with the common front, in the order of the numbers", () => {
+    // As a file system lists them.
+    const paths = numbered(200).sort();
+    const r = read("certificate_pe_ambele_parti_15x7,5_cm_hirtie_300_gr .rar", paths);
+    expect(r).toMatchObject({ gsm: 300, size: { widthCm: 15, heightCm: 7.5 }, twoSidedNamed: true, backMode: "named", canSplitByOrder: false });
+    expect(r.cards).toHaveLength(200);
+    expect(r.cards.every((c) => paths[c.front] === "fata .jpg" && c.copies === 1 && c.copiesGuessed)).toBe(true);
+    expect(r.cards.map((c) => paths[c.back!])).toEqual(numbered(200).slice(1));
+    expect(r.backs).toHaveLength(200);
+  });
+
+  it("set by set, also with sides as folders and a front without a side word", () => {
+    const sets = ["a/1.jpg", "a/back 1.jpg", "a/back 2.jpg", "b/fata.jpg", "b/verso.jpg", "b/verso (2).jpg"];
+    expect(show(read(null, sets), sets)).toEqual([
+      "a|1.jpg>back 1.jpg x1",
+      "a|1.jpg>back 2.jpg x1",
+      "b|fata.jpg>verso.jpg x1",
+      "b|fata.jpg>verso (2).jpg x1",
+    ]);
+    const sides = ["fata/x.jpg", "verso/1.jpg", "verso/2.jpg", "verso/10.jpg"];
+    expect(show(read(null, sides), sides)).toEqual(["x.jpg>1.jpg x1", "x.jpg>2.jpg x1", "x.jpg>10.jpg x1"]);
+  });
+
+  it("copies: said on the back or of each; a total is shared out, never multiplied", () => {
+    const copies = (archive: string | null, paths: string[]) => read(archive, paths).cards.map((c) => `${c.copies}${c.copiesGuessed ? "?" : ""}`);
+    expect(copies("9x5cm, fiecare cate 2 buc.zip", numbered(3))).toEqual(["2?", "2?", "2?"]);
+    expect(copies("9x5cm, 3 buc.zip", numbered(3))).toEqual(["1?", "1?", "1?"]);
+    expect(copies("9x5cm, 30 buc in final.zip", numbered(3))).toEqual(["10?", "10?", "10?"]);
+    expect(copies("9x5cm.zip", ["fata 200 buc.jpg", "back 1.jpg", "back 2 - 5 buc.jpg"])).toEqual(["1?", "5?"]);
+  });
+
+  it("«la toate» among the backs, one back or two fronts stay as they were", () => {
+    const all = ["1.jpg", "back la toate.jpg", "back 2.jpg"];
+    expect(show(read(null, all), all)).toEqual(["1.jpg>back la toate.jpg x1"]);
+    expect(show(read(null, ["fata.jpg", "back.jpg"]), ["fata.jpg", "back.jpg"])).toEqual(["fata.jpg>back.jpg x1"]);
+    const two = ["1.jpg", "2.jpg", "back 5.jpg", "back 6.jpg"];
+    expect(read(null, two).cards.map((c) => c.back)).toEqual([null, null]);
+  });
+});
+
+describe("order", () => {
+  it("«x.jpg» stands before «x (2).jpg», numbers by value", () => {
+    const paths = ["calendar (10).png", "calendar (2).png", "calendar.png", "calendar (1).png"];
+    expect(read(null, paths).cards.map((c) => paths[c.front])).toEqual(["calendar.png", "calendar (1).png", "calendar (2).png", "calendar (10).png"]);
+  });
+});
+
 describe("sizes", () => {
   it("reads Cyrillic х, mm and named formats; the folder size wins over the archive", () => {
     expect(read("100х150 мм.zip", ["a.jpg"]).size).toEqual({ presetId: "pc_10x15", widthCm: 10, heightCm: 15 });

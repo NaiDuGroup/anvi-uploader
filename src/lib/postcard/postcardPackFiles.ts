@@ -10,7 +10,7 @@
  */
 
 import { BUSINESS_CARD_BACK_PAPER_TYPE, BUSINESS_CARD_FRONT_PAPER_TYPE } from "@/lib/businessCard/businessCardConstants";
-import { stickerNaturalCompare } from "@/lib/stickerSheet/stickerSheetFiles";
+import { fileNameNaturalCompare } from "@/lib/stickerSheet/stickerSheetFiles";
 import { packCopies, postcardPackGroups, postcardPackPieces, type PostcardPackData } from "./postcardPack";
 
 /** Max copies of one design. */
@@ -112,7 +112,7 @@ export function sortPostcardPackFiles<F extends { fileUrl: string; fileName: str
     if (c.back != null) put("back", c.back, set + 1);
   }
   const at = (f: F): number => place.get(`${f.paperType === BUSINESS_CARD_BACK_PAPER_TYPE ? "back" : "front"}:${f.fileUrl}`) ?? 2 * groups.size;
-  return [...files].sort((a, b) => at(a) - at(b) || stickerNaturalCompare(a.fileName, b.fileName) || (a.fileUrl < b.fileUrl ? -1 : 1));
+  return [...files].sort((a, b) => at(a) - at(b) || fileNameNaturalCompare(a.fileName, b.fileName) || (a.fileUrl < b.fileUrl ? -1 : 1));
 }
 
 /** All files of an order, those of its pack lines in pack order; the places of the others do not change. */
