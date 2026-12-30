@@ -148,7 +148,7 @@ export const photoLabRu: PhotoLabDictionary = {
   },
   confirmReceiveTitle: "Фото получены?",
   confirmReceiveText: (n) => `Отметим полученными: ${n} фото.`,
-  confirmReady: (o) => `Станут «Готов в студии»: ${o}.`,
+  confirmReady: (o) => `Станут «Готово в студии»: ${o}.`,
   confirmNotify: (o) => `Клиенту уйдёт письмо «заказ готов»: ${o}.`,
   confirmStillWait: (o) => `Ещё не готовы, ждут другие позиции: ${o}.`,
   confirmReceive: "Получено",

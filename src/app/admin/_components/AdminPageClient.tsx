@@ -3082,7 +3082,7 @@ const WorkshopSidebar = memo(function WorkshopSidebar({
               TRIGGER_COLORS[STATUS_VARIANT_MAP[order.status as OrderStatus] ?? "outline"]
             }`}>
               <span className={`w-2 h-2 rounded-full flex-shrink-0 ${STATUS_DOT_COLORS[order.status] ?? "bg-gray-400"}`} />
-              {t.statuses[order.status as OrderStatus] ?? order.status}
+              {waitsForLab(order) ? t.photoLab.waiting : (t.statuses[order.status as OrderStatus] ?? order.status)}
             </span>
             <span
               className={cn(

@@ -231,9 +231,15 @@ describe.skipIf(!isLocalDb)("integration: photo magnets in staff, dealer and sit
       expect(rec(o.orderLines[1]!)).toMatchObject({ total: 110, printItems: [{ fileKey: up.fileUrl, fileName: "b-new.jpg" }], quote: { items: [{ size: "20x30", finish: "glossy" }] } });
       expectInStep(o);
     });
-    it("the board shows the magnets apart from paper", async () => {
-      const json = JSON.stringify(await fetchWorkshopBoardData({ id: staffId, role: "admin" } as never));
-      expect(json).toContain("Фотомагниты · 15×21 см · глянец");
+    it("the lab prints the magnets: not on the board; one made in the workshop stands apart from paper", async () => {
+      const board = async () => JSON.stringify(await fetchWorkshopBoardData({ id: staffId, role: "admin" } as never));
+      const id = o.orderLines[0]!.id;
+      const { workPlace, labStatus } = await prisma.orderLine.findUniqueOrThrow({ where: { id } });
+      expect({ workPlace, labStatus }).toEqual({ workPlace: "lab", labStatus: "QUEUED" });
+      expect(await board()).not.toContain(id);
+      await prisma.orderLine.update({ where: { id }, data: { workPlace: "workshop", labStatus: null } });
+      expect(await board()).toContain("Фотомагниты · 15×21 см · глянец");
+      await prisma.orderLine.update({ where: { id }, data: { workPlace, labStatus } });
     });
     it("copies changed in the order card", async () => {
       const f = o.orderLines[0]!.files[0]!;
