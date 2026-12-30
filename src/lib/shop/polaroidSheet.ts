@@ -67,7 +67,8 @@ export class PolaroidSheets {
 
   constructor(
     private readonly folder: string,
-    private readonly emit: (path: string, jpeg: Buffer) => void,
+    /** `copies`: how many times the sheet is printed (also in its name). */
+    private readonly emit: (path: string, jpeg: Buffer, copies: number) => void,
   ) {}
 
   async add(photo: Buffer, look: PolaroidLook, copies: number): Promise<void> {
@@ -89,6 +90,6 @@ export class PolaroidSheets {
   private async sheet(left: PolaroidCardImage, right: PolaroidCardImage | null, copies: number): Promise<void> {
     const jpeg = await renderPolaroidSheet(left, right);
     this.count += 1;
-    this.emit(`${this.folder}/${copies > 1 ? `${copies}buc_` : ""}polaroid_${String(this.count).padStart(2, "0")}.jpg`, jpeg);
+    this.emit(`${this.folder}/${copies > 1 ? `${copies}buc_` : ""}polaroid_${String(this.count).padStart(2, "0")}.jpg`, jpeg, copies);
   }
 }

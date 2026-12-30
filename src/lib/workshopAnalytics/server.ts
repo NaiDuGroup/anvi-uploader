@@ -126,7 +126,7 @@ async function computeWorkshopAnalytics(period: ShopReportPeriod, includeTest: b
         CASE WHEN l.product_type = 'uv_print' AND l.uv_line_data->>'technique' = 'transfer' THEN 'uv_dtf'
           WHEN ${uvDtfNotebookLineSql("l")} THEN 'uv_dtf' ELSE l.product_type END AS section,
         count(*) AS lines
-      FROM po JOIN order_lines l ON l.order_id = po.id
+      FROM po JOIN order_lines l ON l.order_id = po.id AND COALESCE(l.work_place, 'workshop') = 'workshop'
       GROUP BY 1, 2`),
     // Lead time: orders delivered (first time) in the period.
     prisma.$queryRaw<{ urgent: boolean | null; cnt: Num; med: Num; p90: Num; rcnt: Num; rmed: Num; rp90: Num }[]>(Prisma.sql`

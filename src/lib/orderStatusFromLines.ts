@@ -4,6 +4,7 @@ import {
   isLineProductionStatus,
   type LineProductionStatus,
 } from "@/lib/orderLineProductionStatus";
+import { isWorkshopLine } from "@/lib/photoLab/linePlace";
 
 /**
  * Per-line production status, step 2: while an order is in the workshop phase
@@ -12,6 +13,10 @@ import {
  * - all lines WAITING → SENT_TO_WORKSHOP;
  * - all lines DONE → WORKSHOP_READY;
  * - anything else (any PRINTING, or a DONE + WAITING mix) → WORKSHOP_PRINTING.
+ *
+ * Lines made elsewhere (photo lab, studio; `src/lib/photoLab/linePlace.ts`)
+ * do not move the workshop status, but the order is not WORKSHOP_READY until
+ * they are DONE too: it stays WORKSHOP_PRINTING («Ждём лабораторию»).
  *
  * NEEDS_LAYOUT counts as WAITING for now (step 3 gives it a meaning).
  * Outside the workshop phase nothing is derived: the order status is set by
@@ -66,22 +71,30 @@ export function orderStatusForLineStatus(status: string): WorkshopPhaseStatus {
 }
 
 /**
- * Workshop-phase order status from the lines. Null without lines (nothing to
- * derive from; the stored status stays).
+ * Workshop-phase order status from the lines. Null without workshop lines
+ * (nothing to derive from; a photo-only order is never in the workshop phase,
+ * see `settleOrderPlacesInTx`).
  */
 export function deriveWorkshopOrderStatus(
-  lines: readonly { productionStatus: string }[],
+  lines: readonly { productionStatus: string; workPlace?: string | null }[],
 ): WorkshopPhaseStatus | null {
-  if (lines.length === 0) return null;
+  let own = 0;
   let waiting = 0;
   let done = 0;
+  let elsewhereOpen = false;
   for (const l of lines) {
     const s = normalized(l.productionStatus);
+    if (!isWorkshopLine(l)) {
+      if (s !== "DONE") elsewhereOpen = true;
+      continue;
+    }
+    own += 1;
     if (s === "WAITING") waiting += 1;
     else if (s === "DONE") done += 1;
   }
-  if (waiting === lines.length) return "SENT_TO_WORKSHOP";
-  if (done === lines.length) return "WORKSHOP_READY";
+  if (own === 0) return null;
+  if (waiting === own) return "SENT_TO_WORKSHOP";
+  if (done === own) return elsewhereOpen ? "WORKSHOP_PRINTING" : "WORKSHOP_READY";
   return "WORKSHOP_PRINTING";
 }
 

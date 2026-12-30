@@ -9,6 +9,7 @@ import {
   isWorkshopPhaseStatus,
   type SettableLineStatus,
 } from "@/lib/orderStatusFromLines";
+import { isWorkshopLine } from "@/lib/photoLab/linePlace";
 import {
   isUnpricedOrder,
   lineStatusRequiresPrice,
@@ -35,6 +36,8 @@ export type LineStatusErrorCode =
   | "line_not_in_order"
   | "wrong_phase"
   | "no_lines"
+  /** Photos at the lab / a studio line: not the workshop's to mark (`src/lib/photoLab/`). */
+  | "line_not_workshop"
   /** The line waits for a new layout: lift the flag or replace the file first (`orderLineLayoutIssue.ts`). */
   | "line_needs_layout"
   /** A dealer / staff goods order without a price cannot print or be done (`orderPriceGuard.ts`). */
@@ -78,7 +81,7 @@ export interface LockedOrder {
   studioClient?: { isDealer: boolean } | null;
   source?: string;
   creator?: { role: string } | null;
-  orderLines: { id: string; sortOrder: number; productionStatus: string; productType?: string; setGroupId?: string | null }[];
+  orderLines: { id: string; sortOrder: number; productionStatus: string; productType?: string; setGroupId?: string | null; workPlace?: string | null }[];
 }
 
 function lockedIsUnpricedOrder(order: LockedOrder, price: LockedOrder["price"] = order.price): boolean {
@@ -102,7 +105,7 @@ export async function lockOrders(tx: Tx, orderIds: readonly string[]): Promise<M
       studioClient: { select: { isDealer: true } },
       orderLines: {
         orderBy: { sortOrder: "asc" },
-        select: { id: true, sortOrder: true, productionStatus: true, productType: true, setGroupId: true },
+        select: { id: true, sortOrder: true, productionStatus: true, productType: true, setGroupId: true, workPlace: true },
       },
     },
   });
@@ -136,7 +139,7 @@ export async function followGiftSetBoxLines<L extends { id: string; productType?
 export async function applyDerivedStatus(
   tx: Tx,
   order: { id: string; status: string },
-  lines: readonly { productionStatus: string }[],
+  lines: readonly { productionStatus: string; workPlace?: string | null }[],
   userId: string,
   logs: OrderLogEntry[],
 ): Promise<string> {
@@ -198,6 +201,7 @@ export async function setOrderLineStatuses(
       // A flagged line leaves NEEDS_LAYOUT only by «Снять отметку» or a new file,
       // so a batch racing the flag cannot print it.
       for (const l of order.orderLines) {
+        if (lineIds.has(l.id) && !isWorkshopLine(l)) throw new LineStatusError("line_not_workshop", 409, orderId);
         if (lineIds.has(l.id) && l.productionStatus === "NEEDS_LAYOUT") {
           throw new LineStatusError("line_needs_layout", 409, orderId);
         }
@@ -245,11 +249,12 @@ export async function setOrderLineStatuses(
             id: l.id,
             productType: l.productType,
             setGroupId: l.setGroupId,
+            workPlace: l.workPlace,
             productionStatus: lineIds.has(l.id) ? status : l.productionStatus,
           })),
           at,
         )
-      ).map((l) => ({ id: l.id, productionStatus: l.productionStatus }));
+      ).map((l) => ({ id: l.id, productionStatus: l.productionStatus, workPlace: l.workPlace }));
       const newOrderStatus = await applyDerivedStatus(tx, order, nextLines, userId, logs);
       results.push({
         orderId,
@@ -257,7 +262,7 @@ export async function setOrderLineStatuses(
         changedLineIds: changed.map((l) => l.id),
         oldOrderStatus: order.status,
         newOrderStatus,
-        lines: nextLines,
+        lines: nextLines.map((l) => ({ id: l.id, productionStatus: l.productionStatus })),
       });
     }
     if (logs.length > 0) await tx.orderLog.createMany({ data: logs });
@@ -291,6 +296,14 @@ export class LinesNeedLayoutError extends Error {
   constructor(readonly lineCodes: string[]) {
     super("lines_need_layout");
     this.name = "LinesNeedLayoutError";
+  }
+}
+
+/** A ready status refused because these lines (photos at the lab) are not back; the API answers 409 `lines_at_lab`. */
+export class LinesOutstandingError extends Error {
+  constructor(readonly lineCodes: string[]) {
+    super("lines_at_lab");
+    this.name = "LinesOutstandingError";
   }
 }
 
@@ -337,6 +350,7 @@ export async function prepareOrderStatusWriteInTx(
   const total = order.orderLines.length;
   const codeOf = (lineId: string) =>
     formatOrderLineItemRef(order.orderNumber, order.orderLines.findIndex((l) => l.id === lineId) + 1, total);
+  if (!plan.ok && "outstandingLineIds" in plan) throw new LinesOutstandingError(plan.outstandingLineIds.map(codeOf));
   if (!plan.ok) throw new LinesNeedLayoutError(plan.needsLayoutLineIds.map(codeOf));
   return { order, status: plan.status, keptLineCodes: plan.keptLineIds.map(codeOf) };
 }

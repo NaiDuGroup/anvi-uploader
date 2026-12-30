@@ -48,7 +48,7 @@ describe("fetchWorkshopSidebar", () => {
         statuses: [],
         dateFrom: "",
         dateTo: "",
-        extra: { types: ["mug", "uv_dtf"], urgent: true, paid: "unpaid", delivery: "pickup", sentBy: "mine" },
+        extra: { types: ["mug", "uv_dtf"], urgent: true, paid: "unpaid", delivery: "pickup", lab: "", sentBy: "mine" },
       }),
     ).toBe("types=mug%2Cuv_dtf&urgent=1&paid=unpaid&delivery=pickup&sentBy=mine");
   });

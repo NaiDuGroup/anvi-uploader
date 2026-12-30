@@ -34,6 +34,7 @@ import {
   Send,
   Info,
   Scissors,
+  Camera,
 } from "lucide-react";
 import { InternalCommentsIcon } from "@/components/discussions/channelIcons";
 import { Button } from "@/components/ui/button";
@@ -444,6 +445,12 @@ function BoardLineCard({
       )}
 
       {/* Notes */}
+      {line.labPhotos ? (
+        <p data-testid="board-lab-note" title={t.photoLab.boardNoteTitle} className="mt-1.5 flex items-center gap-1 text-[11px] font-medium text-sky-700">
+          <Camera className="h-3 w-3 shrink-0" aria-hidden />
+          {t.photoLab.boardNote(line.labPhotos)}
+        </p>
+      ) : null}
       {line.notes && (
         <p className="mt-1.5 rounded bg-gray-50 px-2 py-1 text-[11px] text-gray-500 line-clamp-2" title={line.notes}>
           {line.notes}

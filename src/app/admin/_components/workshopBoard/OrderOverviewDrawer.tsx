@@ -417,6 +417,11 @@ function OverviewLine({
             {typeTitle.label}
           </span>
         ) : null}
+        {line.place && line.place !== "workshop" ? (
+          <span className="inline-flex items-center rounded-full border border-sky-200 bg-sky-50 px-1.5 py-px text-[10px] font-semibold leading-none text-sky-800">
+            {t.photoLab.place[line.place]}
+          </span>
+        ) : null}
         <span
           className={cn(
             "inline-flex items-center gap-0.5 rounded-full border px-1.5 py-px text-[10px] font-semibold leading-none",

@@ -33,6 +33,8 @@ export interface OutgoingEmail {
   attachments?: readonly EmailAttachment[];
   /** Display name for «From» (e.g. the company name); the address comes from `EMAIL_FROM`. */
   fromName?: string | null;
+  /** The provider sends one e-mail per key (24 h), however often the request is repeated. */
+  idempotencyKey?: string;
 }
 
 export interface SendResult {
@@ -114,7 +116,11 @@ export async function sendEmail(mail: OutgoingEmail, deps: EmailDeps = {}): Prom
       try {
         const res = await doFetch(RESEND_URL, {
           method: "POST",
-          headers: { Authorization: `Bearer ${env.RESEND_API_KEY!.trim()}`, "Content-Type": "application/json" },
+          headers: {
+            Authorization: `Bearer ${env.RESEND_API_KEY!.trim()}`,
+            "Content-Type": "application/json",
+            ...(mail.idempotencyKey ? { "Idempotency-Key": mail.idempotencyKey } : {}),
+          },
           body: JSON.stringify({
             from: fromHeader(env.EMAIL_FROM!, mail.fromName),
             to: toList,

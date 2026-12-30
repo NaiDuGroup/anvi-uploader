@@ -1,4 +1,5 @@
 import { normalizePhoneDigits } from "@/lib/phoneNormalize";
+import { isWorkshopLine } from "@/lib/photoLab/linePlace";
 import { ORDER_STAFF_NOTES_MAX } from "@/lib/orderNotesLimit";
 
 /**
@@ -33,7 +34,7 @@ export interface MergeOrderFacts {
   /** Stock variants the order still waits for (`procurementMeta`, plain «stock_variant» entries). */
   waitingVariantIds: string[];
   /** In line order. `catalogVariantId`: the stock variant of a mug / notebook / pen line. */
-  lines: { id: string; productionStatus: string; catalogVariantId: string | null }[];
+  lines: { id: string; productionStatus: string; catalogVariantId: string | null; workPlace?: string | null }[];
 }
 
 export type MergeProblemCode =
@@ -98,7 +99,8 @@ export function mergeProblems(orders: readonly MergeOrderFacts[]): MergeProblem[
   }
   if (new Set(orders.map((o) => o.isDealerClient)).size > 1) out.push({ code: "price_type", orderNumbers: [] });
 
-  const live = orders.filter((o) => (MERGEABLE_ORDER_STATUSES as readonly string[]).includes(o.status));
+  // Only the workshop has stages before the start: an order of photos alone never goes there.
+  const live = orders.filter((o) => o.lines.some(isWorkshopLine) && (MERGEABLE_ORDER_STATUSES as readonly string[]).includes(o.status));
   const sent = live.filter((o) => o.status === "SENT_TO_WORKSHOP");
   if (sent.length > 0 && sent.length < live.length) add("stage", sent);
 

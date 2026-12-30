@@ -1,3 +1,4 @@
+import { settleOrderPlacesInTx } from "@/lib/photoLab/orderPlaces";
 import "server-only";
 import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
@@ -91,6 +92,7 @@ export function mergeFactsOf(o: MergeOrderRow): MergeOrderFacts {
       id: l.id,
       productionStatus: l.productionStatus,
       catalogVariantId: CATALOG_LINE_TYPES.has(l.productType) ? l.stockVariantId : null,
+      workPlace: l.workPlace,
     })),
   };
 }
@@ -104,6 +106,8 @@ export function mergeFingerprint(o: MergeOrderRow): string {
       l.productType,
       l.stockVariantId,
       l.productionStatus,
+      l.workPlace,
+      l.labStatus,
       l.files.map((f) => [f.id, f.fileUrl, f.copies]),
     ]),
   };
@@ -267,6 +271,9 @@ async function mergeOrdersInTx(
       procurementMeta: Prisma.JsonNull,
     },
   });
+
+  // The merged order keeps the photos of all orders on the way to the lab.
+  await settleOrderPlacesInTx(tx, keepId, { userId });
 
   await writeMergeLogs(tx, { seq, userId, price, status, movements });
   return { id: keep.id, orderNumber: keep.orderNumber, alreadyMerged: false };

@@ -104,6 +104,12 @@ const ORDER_LINE_LIST_SELECT = {
   customItemData: true,
   setData: true,
   productionStatus: true,
+  /** Where the line is made + how far its photos are (`photoLab/linePlace.ts`). */
+  workPlace: true,
+  labStatus: true,
+  labError: true,
+  labShipmentId: true,
+  labShipment: { select: { readyAt: true } },
   ...LAYOUT_ISSUE_LINE_SELECT,
 } as const satisfies Prisma.OrderLineSelect;
 

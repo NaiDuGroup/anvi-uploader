@@ -6,6 +6,7 @@
  */
 import type { TranslationDictionary } from "@/lib/i18n/types";
 import type { Locale } from "@/lib/i18n";
+import { isLinePlace } from "@/lib/photoLab/linePlace";
 import { MERGE_LOG_ACTIONS } from "@/lib/orderMerge/orderMergeLog";
 import { orderHash } from "@/lib/orderMerge/orderHash";
 import { layoutIssueReasonLabel } from "@/lib/layoutIssueClient";
@@ -195,6 +196,18 @@ export function describeHistoryEntry(entry: HistoryEntry, t: T): DescribedHistor
         ...plain("status", h.lineStatusChanged(lineCode(entry))),
         status: { from: entry.oldValue, to: entry.newValue, scope: "line" },
       };
+    case "line_place_changed": {
+      const place = (v: string | null) => (isLinePlace(v) ? t.photoLab.place[v] : t.photoLab.place.workshop);
+      return plain("edit", t.photoLab.historyPlace(lineCode(entry), place(entry.oldValue), place(entry.newValue)));
+    }
+    case "line_lab_status": {
+      const l = t.photoLab;
+      if (entry.newValue === "RECEIVED") return plain("shipping", l.historyReceived(lineCode(entry)));
+      if (entry.newValue === "QUEUED") return plain("shipping", l.historyQueued(lineCode(entry)));
+      return plain("shipping", entry.metadata?.byHand === true ? l.historySentByHand(lineCode(entry)) : l.historySent(lineCode(entry)));
+    }
+    case "line_studio_done":
+      return plain("status", t.photoLab.historyStudio(lineCode(entry), entry.newValue === "DONE"));
     case "line_layout_flagged": {
       const note = str(entry.metadata?.note);
       const reason = layoutIssueReasonLabel(t.layoutIssue, str(entry.metadata?.reason));

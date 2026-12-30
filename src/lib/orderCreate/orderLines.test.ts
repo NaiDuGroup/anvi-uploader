@@ -21,6 +21,8 @@ const helpers = vi.hoisted(() => ({
   resolvedLineStockVariantId: vi.fn(() => null),
 }));
 vi.mock("@/lib/adminOrderCreateHelpers", () => helpers);
+const places = vi.hoisted(() => ({ settleOrderPlacesInTx: vi.fn() }));
+vi.mock("@/lib/photoLab/orderPlaces", () => places);
 
 import { createOrderWithResolvedLines, resolveOrderLines } from "./orderLines";
 
@@ -54,6 +56,17 @@ describe("createOrderWithResolvedLines", () => {
     expect(tx.orderLog.create).toHaveBeenCalledWith({
       data: { orderId: "o1", userId: "client", action: "order_created" },
     });
+  });
+});
+
+describe("createOrderWithResolvedLines · places", () => {
+  it.each([
+    ["NEW", false],
+    ["SENT_TO_WORKSHOP", true],
+  ])("new order %s: every line gets its place, handed over = %s", async (status, handOver) => {
+    tx.order.create.mockResolvedValue({ id: "o1", orderNumber: 7, status });
+    await createOrderWithResolvedLines({ order: {} as never, resolved, actorId: null, skipStock: true });
+    expect(places.settleOrderPlacesInTx).toHaveBeenCalledWith(tx, "o1", { userId: "client", newLineIds: "all", created: true, handOver });
   });
 });
 

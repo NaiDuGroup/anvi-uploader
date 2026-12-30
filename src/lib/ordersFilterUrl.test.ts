@@ -44,6 +44,7 @@ describe("ordersFiltersFromUrl", () => {
       urgent: true,
       paid: "",
       delivery: "courier_moldova",
+      lab: "",
       sentBy: UID,
     });
   });
@@ -75,7 +76,7 @@ describe("ordersFiltersToQuery", () => {
       client: UID,
       hideDelivered: true,
       needsProcurementOnly: true,
-      extra: { types: ["paper_print" as const, "uv_print" as const], urgent: true, paid: "unpaid" as const, delivery: "pickup" as const, sentBy: "mine" },
+      extra: { types: ["paper_print" as const, "uv_print" as const], urgent: true, paid: "unpaid" as const, delivery: "pickup" as const, lab: "" as const, sentBy: "mine" },
     };
     const q = ordersFiltersToQuery(filters, "");
     expect(q).toContain("status=NEW,IN_PROGRESS");

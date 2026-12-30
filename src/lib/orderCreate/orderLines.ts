@@ -1,4 +1,6 @@
 import "server-only";
+import { isWorkshopPhaseStatus } from "@/lib/orderStatusFromLines";
+import { settleOrderPlacesInTx } from "@/lib/photoLab/orderPlaces";
 import type { Prisma } from "@prisma/client";
 import { HEAVY_TX_OPTIONS, prisma } from "@/lib/prisma";
 import { renameGeneratedLayoutsInTx } from "@/lib/files/generatedLayoutName";
@@ -235,6 +237,13 @@ export async function createOrderWithResolvedLines(params: {
         });
 
     await renameGeneratedLayoutsInTx(tx, o.id);
+    // Photos belong to the lab; an order created straight for the workshop queues them there.
+    await settleOrderPlacesInTx(tx, o.id, {
+      userId: actorId ?? "client",
+      newLineIds: "all",
+      created: true,
+      handOver: isWorkshopPhaseStatus(o.status),
+    });
 
     let out = await tx.order.findUniqueOrThrow({
       where: { id: o.id },

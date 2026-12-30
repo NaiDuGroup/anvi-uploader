@@ -1,3 +1,4 @@
+import { settleOrderPlacesInTx } from "@/lib/photoLab/orderPlaces";
 import { randomUUID } from "node:crypto";
 import { storedLinePriceStillApplies, type LineSpecSource } from "@/lib/orderLines/lineSpecKey";
 import { renameGeneratedLayoutsInTx } from "@/lib/files/generatedLayoutName";
@@ -847,7 +848,7 @@ export async function syncAdminOrderStructureInTx(
         // workshop phase it is new work (WAITING) and the order status is
         // re-derived below.
         ...(isWorkshopPhaseStatus(order.status)
-          ? { productionStatus: "WAITING" }
+          ? { productionStatus: "WAITING", workPlace: "workshop" }
           : newLineProductionFields(order.status)),
       },
     });
@@ -1091,6 +1092,12 @@ export async function syncAdminOrderStructureInTx(
   if (isWorkshopPhaseStatus(order.status)) {
     await rederiveOrderStatusInTx(tx, order.id, userId);
   }
+  // Photos added, removed or turned into documents: their place, the lab queue and the status.
+  await settleOrderPlacesInTx(tx, order.id, {
+    userId,
+    newLineIds: targetLineIds.filter((id): id is string => id != null && !oldLineIds.has(id)),
+    filesChanged: true,
+  });
 
   return { archivedFiles, changes };
 }

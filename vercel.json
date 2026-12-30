@@ -50,6 +50,14 @@
       "schedule": "0 16 * * 1-5"
     },
     {
+      "path": "/api/cron/photo-lab-reminder",
+      "schedule": "0 14 * * *"
+    },
+    {
+      "path": "/api/cron/photo-lab-reminder-winter",
+      "schedule": "0 15 * * *"
+    },
+    {
       "path": "/api/cron/jobs-watchdog",
       "schedule": "0 11 * * *"
     }

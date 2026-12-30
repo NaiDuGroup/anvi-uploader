@@ -10,6 +10,14 @@ export function canMergeOrders(role: string): boolean {
   return role === "admin" || role === "superadmin";
 }
 
+/**
+ * «Лаборатория»: send photos to the outside lab and receive them. Studio admin +
+ * super admin: the lab is between the studio and the lab; never the workshop login or customers.
+ */
+export function canUsePhotoLab(role: string): boolean {
+  return role === "admin" || role === "superadmin";
+}
+
 export function isSuperAdmin(role: string): boolean {
   return role === "superadmin";
 }

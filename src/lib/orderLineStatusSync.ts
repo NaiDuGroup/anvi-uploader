@@ -6,6 +6,7 @@ import {
 } from "@/lib/orderLineProductionStatus";
 import { CLEARED_LAYOUT_ISSUE_FIELDS } from "@/lib/layoutIssue";
 import { deriveWorkshopOrderStatus, isWorkshopPhaseStatus } from "@/lib/orderStatusFromLines";
+import { isLabOutstanding, isOutstandingElsewhere, isWorkshopLine, READY_ORDER_STATUSES, type LinePlace } from "@/lib/photoLab/linePlace";
 
 /**
  * Keeps `OrderLine.productionStatus` in sync with `Order.status` (step 1 of
@@ -22,11 +23,18 @@ import { deriveWorkshopOrderStatus, isWorkshopPhaseStatus } from "@/lib/orderSta
  * (NEEDS_LAYOUT) lines are never moved by an order-level write: in the workshop
  * phase they keep their status and flag ({@link planOrderStatusWrite}), and a
  * status outside the workshop phase is refused while any line is flagged.
+ *
+ * Lines at the photo lab are never moved by an order-level write (only the lab
+ * page moves them), and an order with photos still out is refused a ready
+ * status. Studio lines follow the studio statuses, not the workshop ones.
  */
 
-/** `productionStatus` of a line created on an order whose status is `orderStatus`. */
-export function newLineProductionFields(orderStatus: string): { productionStatus: LineProductionStatus } {
-  return { productionStatus: lineStatusForOrderStatus(orderStatus) };
+/**
+ * `productionStatus` of a line created on an order whose status is `orderStatus`.
+ * Its place starts as the workshop; `settleOrderPlacesInTx` then sends photos to the lab.
+ */
+export function newLineProductionFields(orderStatus: string): { productionStatus: LineProductionStatus; workPlace: LinePlace } {
+  return { productionStatus: lineStatusForOrderStatus(orderStatus), workPlace: "workshop" };
 }
 
 export interface OrderLinesStatusSyncWrite {
@@ -52,10 +60,15 @@ export function orderLinesStatusSyncWrite(
 ): OrderLinesStatusSyncWrite {
   if (typeof newOrderStatus !== "string" || orderStatusKeepsLineStatuses(newOrderStatus)) return {};
   const productionStatus = lineStatusForOrderStatus(newOrderStatus);
+  const notMoved: LinePlace[] = isWorkshopPhaseStatus(newOrderStatus) ? ["lab", "studio"] : ["lab"];
   return {
     orderLines: {
       updateMany: {
-        where: { productionStatus: { notIn: [productionStatus, "NEEDS_LAYOUT"] } },
+        where: {
+          productionStatus: { notIn: [productionStatus, "NEEDS_LAYOUT"] },
+          // Null (a line from before the photo lab) is a workshop line; SQL `NOT IN` alone would skip it.
+          OR: [{ workPlace: null }, { workPlace: { notIn: notMoved } }],
+        },
         data: { productionStatus, productionStatusAt: at, ...CLEARED_LAYOUT_ISSUE_FIELDS },
       },
     },
@@ -65,6 +78,8 @@ export function orderLinesStatusSyncWrite(
 export type OrderStatusWritePlan =
   /** Refused: these lines wait for a layout and the target is outside the workshop phase. */
   | { ok: false; needsLayoutLineIds: string[] }
+  /** Refused: these lines are still made elsewhere (photos not back), the order cannot be ready. */
+  | { ok: false; needsLayoutLineIds: []; outstandingLineIds: string[] }
   /**
    * Allowed: store `status` (in the workshop phase the one derived from the
    * lines after the write, which may differ from the requested one);
@@ -80,22 +95,36 @@ export type OrderStatusWritePlan =
  * - workshop phase: every line but NEEDS_LAYOUT ones follows the target; the
  *   stored status is derived from the resulting lines (NEEDS_LAYOUT counts as
  *   WAITING, so e.g. WORKSHOP_READY with a flagged line → WORKSHOP_PRINTING);
- * - any other status: refused while a line is NEEDS_LAYOUT.
+ * - any other status: refused while a line is NEEDS_LAYOUT;
+ * - a ready status (READY_IN_STUDIO, RETURNED_TO_STUDIO, DELIVERED): refused while
+ *   photos are not back from the lab. WORKSHOP_READY is derived, so it is stored as
+ *   WORKSHOP_PRINTING then;
+ * - a workshop status for an order with nothing to make there (photos only):
+ *   stored as IN_PROGRESS, it never enters the workshop.
  */
 export function planOrderStatusWrite(
   requestedStatus: string,
-  lines: readonly { id: string; productionStatus: string }[],
+  lines: readonly { id: string; productionStatus: string; workPlace?: string | null }[],
 ): OrderStatusWritePlan {
   if (orderStatusKeepsLineStatuses(requestedStatus)) return { ok: true, status: requestedStatus, keptLineIds: [] };
   const flagged = lines.filter((l) => l.productionStatus === "NEEDS_LAYOUT").map((l) => l.id);
+  if ((READY_ORDER_STATUSES as readonly string[]).includes(requestedStatus)) {
+    const nothingInWorkshop = !lines.some(isWorkshopLine);
+    const open = lines.filter(nothingInWorkshop && requestedStatus === "WORKSHOP_READY" ? isOutstandingElsewhere : isLabOutstanding);
+    if (open.length > 0 && (requestedStatus !== "WORKSHOP_READY" || nothingInWorkshop)) {
+      return { ok: false, needsLayoutLineIds: [], outstandingLineIds: open.map((l) => l.id) };
+    }
+  }
   if (!isWorkshopPhaseStatus(requestedStatus)) {
     return flagged.length > 0
       ? { ok: false, needsLayoutLineIds: flagged }
       : { ok: true, status: requestedStatus, keptLineIds: [] };
   }
+  if (lines.length > 0 && !lines.some(isWorkshopLine)) return { ok: true, status: "IN_PROGRESS", keptLineIds: flagged };
   const target = lineStatusForOrderStatus(requestedStatus);
   const next = lines.map((l) => ({
-    productionStatus: l.productionStatus === "NEEDS_LAYOUT" ? l.productionStatus : target,
+    productionStatus: l.productionStatus === "NEEDS_LAYOUT" || !isWorkshopLine(l) ? l.productionStatus : target,
+    workPlace: l.workPlace,
   }));
   return { ok: true, status: deriveWorkshopOrderStatus(next) ?? requestedStatus, keptLineIds: flagged };
 }

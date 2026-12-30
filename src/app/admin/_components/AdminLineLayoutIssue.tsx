@@ -1,5 +1,7 @@
 "use client";
 
+import { isWorkshopLine } from "@/lib/photoLab/linePlace";
+import { LinePlaceContext, placeMenuItems, type PlaceMenuLine } from "./photoLab/LinePlaceContext";
 import { createContext, useContext } from "react";
 import { Clock, FilePen } from "lucide-react";
 import { useLanguageStore } from "@/stores/useLanguageStore";
@@ -180,7 +182,7 @@ export function AdminLineLayoutIssue({
 interface LineHeaderProps {
   orderId: string;
   orderStatus: string;
-  line: LayoutIssueLineFields;
+  line: LayoutIssueLineFields & PlaceMenuLine;
   lineCode: string;
 }
 
@@ -226,11 +228,12 @@ export function AdminLineHeaderBadges({ line }: Pick<LineHeaderProps, "line">) {
 export function AdminLineMoreActions({ orderId, orderStatus, line, lineCode }: LineHeaderProps) {
   const { t } = useLanguageStore();
   const ctx = useContext(AdminLayoutIssueContext);
+  const placeCtx = useContext(LinePlaceContext);
   const li = t.layoutIssue;
   if (line.id === "legacy" || !ctx) return null;
   const ref: AdminLayoutIssueLineRef = { orderId, lineId: line.id, lineCode };
   const keys = lineMenuItemKeys({
-    canFlag: canFlagLayoutIssue(orderStatus, line.productionStatus ?? ""),
+    canFlag: isWorkshopLine(line) && canFlagLayoutIssue(orderStatus, line.productionStatus ?? ""),
     flagged: isLineNeedsLayout(line.productionStatus),
   });
   const items: LineMoreMenuItem[] = keys.map((k) =>
@@ -255,10 +258,10 @@ export function AdminLineMoreActions({ orderId, orderStatus, line, lineCode }: L
     <LineMoreMenu
       label={li.moreActions}
       testId={`admin-line-more-${line.id}`}
-      disabled={ctx.savingLineId === line.id}
+      disabled={ctx.savingLineId === line.id || placeCtx?.savingLineId === line.id}
       size="xs"
       className="-my-1 -mr-1"
-      items={items}
+      items={[...items, ...placeMenuItems({ orderId, orderStatus, line, ctx: placeCtx }, t)]}
     />
   );
 }

@@ -1,13 +1,14 @@
 import type { PrismaClient } from "@prisma/client";
 import { lineStatusForOrderStatus, orderStatusKeepsLineStatuses } from "@/lib/orderLineProductionStatus";
 import { deriveWorkshopOrderStatus, isWorkshopPhaseStatus } from "@/lib/orderStatusFromLines";
+import { isWorkshopLine } from "@/lib/photoLab/linePlace";
 
 /**
  * Invariant check of the per-line production status (steps 1 + 2):
  * - workshop phase (SENT_TO_WORKSHOP / WORKSHOP_PRINTING / WORKSHOP_READY):
  *   the order status is derived from its lines, so `order.status ===
  *   deriveWorkshopOrderStatus(lines)` (rule `order_from_lines`);
- * - any other status: every line has `productionStatus ===
+ * - any other status: every workshop line has `productionStatus ===
  *   lineStatusForOrderStatus(order.status)` (rule `lines_follow_order`);
  * - ISSUE orders are skipped — moving to ISSUE keeps the lines as they were.
  *
@@ -51,6 +52,7 @@ export interface LineStatusRow {
   lineId: string;
   sortOrder: number;
   productionStatus: string;
+  workPlace?: string | null;
 }
 
 /** Pure part: group rows (one per line) per order and check each order. */
@@ -91,7 +93,8 @@ export function findLineStatusMismatches(rows: readonly LineStatusRow[]): LineSt
       continue;
     }
     const expected = lineStatusForOrderStatus(head.orderStatus);
-    const bad = orderRows.filter((r) => r.productionStatus !== expected);
+    // Lab and studio lines have their own state.
+    const bad = orderRows.filter((r) => isWorkshopLine(r) && r.productionStatus !== expected);
     if (bad.length > 0) mismatches.push({ ...base, rule: "lines_follow_order", expected, lines: bad.map(toLine) });
   }
   mismatches.sort((a, b) => a.orderNumber - b.orderNumber);
@@ -111,6 +114,7 @@ export async function checkLineStatusSync(
         id: true,
         sortOrder: true,
         productionStatus: true,
+        workPlace: true,
         order: { select: { id: true, orderNumber: true, status: true, deletedAt: true } },
       },
     });
@@ -124,6 +128,7 @@ export async function checkLineStatusSync(
       lineId: l.id,
       sortOrder: l.sortOrder,
       productionStatus: l.productionStatus,
+      workPlace: l.workPlace,
     })),
   );
 }

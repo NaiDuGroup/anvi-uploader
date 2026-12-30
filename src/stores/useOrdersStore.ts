@@ -170,6 +170,12 @@ interface Order {
     stockItemPhotoKey?: string | null;
     /** `OrderLine.productionStatus` (WAITING / NEEDS_LAYOUT / PRINTING / DONE). */
     productionStatus?: string;
+    /** Where the line is made and how far its photos are (`photoLab/linePlace.ts`). */
+    workPlace?: string | null;
+    labStatus?: string | null;
+    labError?: unknown;
+    labShipmentId?: string | null;
+    labShipment?: { readyAt: string | null } | null;
     /** «Нужен макет» details (only while `productionStatus` is NEEDS_LAYOUT). */
     layoutIssueReason?: string | null;
     layoutIssueNote?: string | null;
@@ -911,7 +917,7 @@ export const useOrdersStore = create<OrdersState>((set, get) => {
         });
         const outcome = await readOrderStatusWriteResponse(res);
         // Refused because a line waits for a layout: the caller shows why.
-        if (outcome.kind === "linesNeedLayout") return outcome;
+        if (outcome.kind === "linesNeedLayout" || outcome.kind === "linesAtLab") return outcome;
         if (outcome.kind === "error") throw new Error("Failed to update order");
         await get().fetchOrders(true);
         return outcome;

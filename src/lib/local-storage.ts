@@ -9,6 +9,28 @@ export async function saveLocalFile(key: string, data: Buffer): Promise<void> {
   await fs.writeFile(filePath, data);
 }
 
+/** Dev stand-in for a multipart upload; a stream that fails leaves no file. */
+export async function saveLocalStream(key: string, body: AsyncIterable<Uint8Array>): Promise<number> {
+  const filePath = path.join(STORAGE_DIR, key);
+  await fs.mkdir(path.dirname(filePath), { recursive: true });
+  let size = 0;
+  try {
+    const file = await fs.open(filePath, "w");
+    try {
+      for await (const chunk of body) {
+        await file.write(chunk);
+        size += chunk.length;
+      }
+    } finally {
+      await file.close();
+    }
+    return size;
+  } catch (error) {
+    await fs.rm(filePath, { force: true });
+    throw error;
+  }
+}
+
 export async function readLocalFile(key: string): Promise<Buffer | null> {
   try {
     const filePath = path.join(STORAGE_DIR, key);

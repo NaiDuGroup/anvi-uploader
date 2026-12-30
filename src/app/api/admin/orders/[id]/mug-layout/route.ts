@@ -1,3 +1,4 @@
+import { settleOrderPlacesInTx } from "@/lib/photoLab/orderPlaces";
 import { artworkResponse, assertLineArtwork } from "@/lib/files/lineArtworkServer";
 import { ArtworkSizeError } from "@/lib/files/lineArtwork";
 import { NextRequest, NextResponse } from "next/server";
@@ -170,6 +171,7 @@ export async function PATCH(
           },
         });
       }
+      if (statusChange.orderData.status) await settleOrderPlacesInTx(tx, order.id, { userId: user.id });
     });
 
     return NextResponse.json({ success: true });

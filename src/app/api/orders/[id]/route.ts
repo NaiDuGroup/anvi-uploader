@@ -1,3 +1,6 @@
+import { isWorkshopPhaseStatus } from "@/lib/orderStatusFromLines";
+import type { Prisma } from "@prisma/client";
+import { settleOrderPlacesInTx } from "@/lib/photoLab/orderPlaces";
 import { assertLineArtwork, artworkResponse } from "@/lib/files/lineArtworkServer";
 import { ArtworkSizeError } from "@/lib/files/lineArtwork";
 import { parseBusinessCardLineData } from "@/lib/businessCard/parseBusinessCardLineData";
@@ -12,7 +15,7 @@ import { getSessionUser } from "@/lib/auth";
 import { isAdmin } from "@/lib/roles";
 import { buildUpdateLogEntries } from "@/lib/orderLog";
 import { orderLinesStatusSyncWrite } from "@/lib/orderLineStatusSync";
-import { LinesNeedLayoutError, prepareOrderStatusWriteInTx } from "@/lib/orderLineStatusUpdate";
+import { LinesNeedLayoutError, LinesOutstandingError, prepareOrderStatusWriteInTx } from "@/lib/orderLineStatusUpdate";
 import { findClientIdByOrderPhone } from "@/lib/findClientByOrderPhone";
 import { orderContactFromStudioCustomer } from "@/lib/studioClient";
 import { returnMugStockForOrder } from "@/lib/mug/mugOrderStock";
@@ -37,6 +40,15 @@ import { assertNotMergedAwayInTx, OrderMergedAwayError } from "@/lib/orderMerge/
 import { mergedAwayResponse } from "@/lib/orderMerge/orderMergeErrors";
 
 class NoProductLinesError extends Error {}
+
+/** What an update answers with. */
+const UPDATED_ORDER_INCLUDE = {
+  files: true,
+  orderLines: { orderBy: { sortOrder: "asc" }, include: { files: true } },
+  studioClient: {
+    select: { id: true, kind: true, phone: true, personName: true, companyName: true, companyIdno: true },
+  },
+} as const satisfies Prisma.OrderInclude;
 
 export async function PATCH(
   request: NextRequest,
@@ -375,6 +387,11 @@ export async function PATCH(
         );
         if (prepared) {
           data.status = prepared.status;
+          // Photos only: such an order never enters the workshop.
+          if (prepared.status === "IN_PROGRESS" && data.isWorkshop === true) {
+            data.isWorkshop = false;
+            delete data.sentToWorkshopBy;
+          }
           keptLineCodes = prepared.keptLineCodes;
           // The status log follows the stored (possibly derived) status, against the locked old one.
           const others = logEntries.filter((e) => e.action !== "status_changed");
@@ -494,29 +511,13 @@ export async function PATCH(
         }
       }
 
-      const order = await measure("orderUpdate", () =>
+      const written = await measure("orderUpdate", () =>
         tx.order.update({
           where: { id },
           // Lines follow the new status in the same write (ISSUE keeps them,
           // «Нужен макет» lines are never moved).
           data: { ...data, ...linesSync },
-          include: {
-            files: true,
-            orderLines: {
-              orderBy: { sortOrder: "asc" },
-              include: { files: true },
-            },
-            studioClient: {
-              select: {
-                id: true,
-                kind: true,
-                phone: true,
-                personName: true,
-                companyName: true,
-                companyIdno: true,
-              },
-            },
-          },
+          include: UPDATED_ORDER_INCLUDE,
         }),
       );
 
@@ -524,6 +525,17 @@ export async function PATCH(
         await measure("orderLogWrite", () =>
           tx.orderLog.createMany({ data: logEntries }),
         );
+      }
+      // Photos of the order: the lab queue follows the hand-over, changed files may change the place.
+      const filesChanged = !!(validated.addFiles?.length || validated.removeFileIds?.length || validated.updateFiles?.length);
+      let order = written;
+      if (validated.status !== undefined || filesChanged) {
+        await settleOrderPlacesInTx(tx, id, {
+          userId: user.id,
+          filesChanged,
+          handOver: validated.status !== undefined && isWorkshopPhaseStatus(validated.status),
+        });
+        order = await tx.order.findUniqueOrThrow({ where: { id }, include: UPDATED_ORDER_INCLUDE });
       }
       // «Ждёт цены» → priced: the dealer learns it in the order chat.
       if (validated.price !== undefined && oldOrder.price == null && order.price != null && order.clientId) {
@@ -566,6 +578,9 @@ export async function PATCH(
     if (error instanceof OrderMergedAwayError) return mergedAwayResponse();
     if (error instanceof LinesNeedLayoutError) {
       return NextResponse.json({ error: "lines_need_layout", lines: error.lineCodes }, { status: 409 });
+    }
+    if (error instanceof LinesOutstandingError) {
+      return NextResponse.json({ error: "lines_at_lab", lines: error.lineCodes }, { status: 409 });
     }
     if (error instanceof PriceRequiredError) {
       return NextResponse.json(priceRequiredBody(error.orderIds), { status: 409 });

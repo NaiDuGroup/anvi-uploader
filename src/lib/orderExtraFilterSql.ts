@@ -1,5 +1,5 @@
 import { Prisma } from "@prisma/client";
-import type { OrderExtraFilters } from "./orderExtraFilterParams";
+import type { OrderExtraFilters, OrderLabFilter } from "./orderExtraFilterParams";
 import { uvDtfNotebookLineSql } from "./notebook/uvDtfNotebookSql";
 
 /**
@@ -35,6 +35,29 @@ export function orderTypesFilterSql(types: readonly string[]): Prisma.Sql {
 }
 
 /**
+ * «Лаборатория» on `orders`: the same states as the list shows (`photoLab/linePlace.ts`).
+ * The first condition is written like the partial index `order_lines_lab_open_idx`, so
+ * only the few orders with open lab lines are read.
+ */
+export function orderLabFilterSql(lab: OrderLabFilter): Prisma.Sql {
+  const line =
+    lab === "not_handed"
+      ? Prisma.sql`AND ol.lab_status IS NULL`
+      : lab === "queued"
+        ? Prisma.sql`AND ol.lab_status = 'QUEUED'`
+        : lab === "at_lab"
+          ? Prisma.sql`AND ol.lab_status = 'SENT'`
+          : Prisma.empty;
+  const open = Prisma.sql`AND orders.id IN (SELECT ol.order_id FROM order_lines ol WHERE ol.work_place = 'lab' AND ol.production_status <> 'DONE' ${line})`;
+  if (lab !== "waiting") return open;
+  // `waitsForLab`: every other line done; an order of photos alone waits once all of them have left.
+  return Prisma.sql`${open} AND status NOT IN ('ISSUE', 'DELIVERED') AND NOT EXISTS (
+    SELECT 1 FROM order_lines ow WHERE ow.order_id = orders.id AND ow.production_status <> 'DONE' AND COALESCE(ow.work_place, 'workshop') <> 'lab')
+    AND (EXISTS (SELECT 1 FROM order_lines oo WHERE oo.order_id = orders.id AND COALESCE(oo.work_place, 'workshop') <> 'lab')
+      OR NOT EXISTS (SELECT 1 FROM order_lines oq WHERE oq.order_id = orders.id AND oq.lab_status IS DISTINCT FROM 'SENT' AND oq.production_status <> 'DONE'))`;
+}
+
+/**
  * `AND …` on `orders` (unaliased) for «Ещё фильтры». Empty when nothing is
  * picked, so the default list SQL stays exactly as before.
  *
@@ -58,6 +81,7 @@ export function orderExtraFilterSql(userId: string, f: OrderExtraFilters): Prism
   } else if (f.delivery) {
     parts.push(Prisma.sql`AND delivery_method = ${f.delivery}`);
   }
+  if (f.lab) parts.push(orderLabFilterSql(f.lab));
   if (f.sentBy) {
     parts.push(Prisma.sql`AND sent_to_workshop_by = ${f.sentBy === "mine" ? userId : f.sentBy}`);
   }

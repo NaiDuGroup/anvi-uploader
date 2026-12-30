@@ -25,6 +25,7 @@ import {
 } from "./orderOverviewAccess";
 import type { WorkshopOrderOverview, WorkshopOrderOverviewLine } from "./orderOverviewTypes";
 import type { WorkshopBoardFile, WorkshopBoardLine } from "./types";
+import { linePlaceOf } from "@/lib/photoLab/linePlace";
 import { unreadForMeByOrder } from "@/lib/comments/audienceDb";
 import { lineThreadInfoForOrders, loadThreadLines } from "@/lib/comments/threadsDb";
 
@@ -205,6 +206,7 @@ export async function fetchOrderOverview(
       setData: line.setData,
       giftSetFlags: setFlags.get(line.id) ?? null,
       productionStatus: line.productionStatus,
+      workPlace: line.workPlace,
       layoutIssueReason: line.layoutIssueReason,
       layoutIssueNote: line.layoutIssueNote,
       layoutIssueAt: line.layoutIssueAt?.toISOString() ?? null,
@@ -219,6 +221,7 @@ export async function fetchOrderOverview(
   };
 
   const sections = groupLines([raw], {
+    everyPlace: true,
     dtfFilm: {
       printableWidthCm: dtfSettings.printableWidthCm,
       gapCm: dtfSettings.gapCm,
@@ -235,6 +238,7 @@ export async function fetchOrderOverview(
           lineIndex: idx + 1,
           totalLines: o.orderLines.length,
           productType: line.productType,
+          place: linePlaceOf(line),
           lineStatus: line.productionStatus ?? lineStatusForOrderStatus(o.status),
           lineThread: lineThreads?.[line.id] ?? null,
           ...(inbox

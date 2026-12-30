@@ -1,4 +1,5 @@
 import type { HistoryEntry } from "@/lib/orderHistoryFormat";
+import type { LinePlace } from "@/lib/photoLab/linePlace";
 import type { WorkshopBoardFile, WorkshopBoardLine } from "./types";
 
 /**
@@ -50,6 +51,8 @@ export interface WorkshopOrderOverviewLine {
   productType: string;
   /** `OrderLine.productionStatus` (or the order status's line status for legacy rows). */
   lineStatus: string;
+  /** Not made in the workshop: photo lab / studio (absent = workshop). */
+  place?: LinePlace;
   /** Staff discussion of this line: «Ветка · 3» / «Решено» (null = none). */
   lineThread?: { count: number; resolved: boolean } | null;
   /** «Входящие» card only: the line's product name (stock card / snapshot / custom item). */

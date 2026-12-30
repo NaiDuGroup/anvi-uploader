@@ -18,6 +18,7 @@ import { PageSkeleton } from "./PageSkeleton";
 import { useCompanyProfile } from "@/lib/swr";
 import StudioInfoSettingsSection from "./StudioInfoSettingsSection";
 import NotificationsSettingsSection from "./NotificationsSettingsSection";
+import PhotoLabSettingsSection from "./photoLab/PhotoLabSettingsSection";
 import GiftSetTemplatesSettingsSection from "./GiftSetTemplatesSettingsSection";
 
 type Status = "idle" | "saving" | "saved" | "error";
@@ -276,6 +277,8 @@ function SettingsForm({
           />
 
           <NotificationsSettingsSection />
+
+          <PhotoLabSettingsSection />
 
           <GiftSetTemplatesSettingsSection />
 

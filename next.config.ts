@@ -47,7 +47,8 @@ const nextConfig: NextConfig = {
   allowedDevOrigins:["192.168.100.246", "192.168.0.42", "localhost"],
   /** Prisma delegates expose `*.fields` for schema introspection; webpack bundling can omit it and break readiness checks. */
   /** Native canvas used by pdf.js to rasterise PDF artwork for sheet-product layouts. */
-  serverExternalPackages: ["@prisma/client", "@napi-rs/canvas"],
+  /** HEIC photos for the photo lab: the decoder loads its wasm bundle at runtime. */
+  serverExternalPackages: ["@prisma/client", "@napi-rs/canvas", "heic-decode", "libheif-js"],
   /** Import documents: pdf.js is loaded at runtime (not bundled) to read supplier PDFs; ship its Node build with those routes. */
   outputFileTracingIncludes: {
     "/api/admin/imports/**": ["./node_modules/pdfjs-dist/legacy/build/**"],
@@ -56,6 +57,7 @@ const nextConfig: NextConfig = {
     /** PDF artwork of «Для остатков» on canvas is rendered before its edges are mirrored. */
     "/api/workshop-board/layout-pdf": ["./node_modules/pdfjs-dist/legacy/build/**"],
     "/api/admin/library/**": ["./node_modules/pdfjs-dist/legacy/build/**"],
+    "/api/admin/photo-lab/**": ["./node_modules/heic-decode/**", "./node_modules/libheif-js/libheif-wasm/**", "./node_modules/libheif-js/*.js*"],
     /** Costing report PDF reads its fonts from disk at runtime. */
     "/api/admin/imports/[id]/report": ["./public/fonts/**"],
     /** Storefront link-preview images (`opengraph-image`): Noto Sans + the logo, read from disk. */

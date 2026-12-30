@@ -10,6 +10,7 @@
  * - `urgent`   — `1` / `true` = only urgent orders (🔥);
  * - `paid`     — `paid` | `unpaid`;
  * - `delivery` — `pickup` | `courier_chisinau` | `courier_moldova`;
+ * - `lab`      — photo lab: {@link ORDER_LAB_FILTER_VALUES};
  * - `sentBy`   — `mine` | <staff user uuid>.
  * Unknown values are ignored (= no filter).
  */
@@ -34,12 +35,17 @@ export type OrderPaidFilter = (typeof ORDER_PAID_FILTER_VALUES)[number];
 export const ORDER_DELIVERY_FILTER_VALUES = ["pickup", "courier_chisinau", "courier_moldova"] as const;
 export type OrderDeliveryFilter = (typeof ORDER_DELIVERY_FILTER_VALUES)[number];
 
+/** «Лаборатория»: photos not handed over, queued, at the lab, everything else done. */
+export const ORDER_LAB_FILTER_VALUES = ["not_handed", "queued", "at_lab", "waiting"] as const;
+export type OrderLabFilter = (typeof ORDER_LAB_FILTER_VALUES)[number];
+
 export interface OrderExtraFilters {
   /** Sorted in {@link ORDER_TYPE_FILTER_VALUES} order, no duplicates; [] = all. */
   types: OrderTypeFilterValue[];
   urgent: boolean;
   paid: "" | OrderPaidFilter;
   delivery: "" | OrderDeliveryFilter;
+  lab: "" | OrderLabFilter;
   /** "" | "mine" | <staff user uuid, lower case>. */
   sentBy: string;
 }
@@ -49,6 +55,7 @@ export const EMPTY_ORDER_EXTRA_FILTERS: OrderExtraFilters = {
   urgent: false,
   paid: "",
   delivery: "",
+  lab: "",
   sentBy: "",
 };
 
@@ -58,6 +65,7 @@ export const ORDER_EXTRA_FILTER_KEYS = {
   urgent: "urgent",
   paid: "paid",
   delivery: "delivery",
+  lab: "lab",
   sentBy: "sentBy",
 } as const satisfies Record<keyof OrderExtraFilters, string>;
 
@@ -81,6 +89,11 @@ export function normalizePaidParam(raw: string | null | undefined): "" | OrderPa
 export function normalizeDeliveryParam(raw: string | null | undefined): "" | OrderDeliveryFilter {
   const v = raw?.trim() ?? "";
   return (ORDER_DELIVERY_FILTER_VALUES as readonly string[]).includes(v) ? (v as OrderDeliveryFilter) : "";
+}
+
+export function normalizeLabParam(raw: string | null | undefined): "" | OrderLabFilter {
+  const v = raw?.trim() ?? "";
+  return (ORDER_LAB_FILTER_VALUES as readonly string[]).includes(v) ? (v as OrderLabFilter) : "";
 }
 
 export function normalizeSentByParam(raw: string | null | undefined): string {
@@ -107,6 +120,7 @@ export function normalizeOrderExtraFilters(raw: unknown): OrderExtraFilters {
     urgent: r.urgent === true || normalizeUrgentParam(str(r.urgent)),
     paid: normalizePaidParam(str(r.paid)),
     delivery: normalizeDeliveryParam(str(r.delivery)),
+    lab: normalizeLabParam(str(r.lab)),
     sentBy: normalizeSentByParam(str(r.sentBy)),
   };
 }
@@ -118,6 +132,7 @@ export function orderExtraFiltersFromParams(params: { get(name: string): string 
     urgent: normalizeUrgentParam(params.get(ORDER_EXTRA_FILTER_KEYS.urgent)),
     paid: normalizePaidParam(params.get(ORDER_EXTRA_FILTER_KEYS.paid)),
     delivery: normalizeDeliveryParam(params.get(ORDER_EXTRA_FILTER_KEYS.delivery)),
+    lab: normalizeLabParam(params.get(ORDER_EXTRA_FILTER_KEYS.lab)),
     sentBy: normalizeSentByParam(params.get(ORDER_EXTRA_FILTER_KEYS.sentBy)),
   };
 }
@@ -128,17 +143,18 @@ export function setOrderExtraFilterParams(params: URLSearchParams, f: OrderExtra
   if (f.urgent) params.set(ORDER_EXTRA_FILTER_KEYS.urgent, "1");
   if (f.paid) params.set(ORDER_EXTRA_FILTER_KEYS.paid, f.paid);
   if (f.delivery) params.set(ORDER_EXTRA_FILTER_KEYS.delivery, f.delivery);
+  if (f.lab) params.set(ORDER_EXTRA_FILTER_KEYS.lab, f.lab);
   if (f.sentBy) params.set(ORDER_EXTRA_FILTER_KEYS.sentBy, f.sentBy);
 }
 
 /** Number of active «Ещё фильтры» (the badge on the button); several types count once. */
 export function countOrderExtraFilters(f: OrderExtraFilters): number {
   return (
-    (f.types.length > 0 ? 1 : 0) + (f.urgent ? 1 : 0) + (f.paid ? 1 : 0) + (f.delivery ? 1 : 0) + (f.sentBy ? 1 : 0)
+    (f.types.length > 0 ? 1 : 0) + (f.urgent ? 1 : 0) + (f.paid ? 1 : 0) + (f.delivery ? 1 : 0) + (f.lab ? 1 : 0) + (f.sentBy ? 1 : 0)
   );
 }
 
 /** Stable string of the filters (request keys, change checks). */
 export function orderExtraFiltersKey(f: OrderExtraFilters): string {
-  return [f.types.join(","), f.urgent ? 1 : 0, f.paid, f.delivery, f.sentBy].join("|");
+  return [f.types.join(","), f.urgent ? 1 : 0, f.paid, f.delivery, f.sentBy, f.lab].join("|");
 }

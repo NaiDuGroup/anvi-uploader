@@ -26,7 +26,7 @@ describe("orderExtraFilterParams", () => {
     const f = orderExtraFiltersFromParams(
       new URLSearchParams(`types=mixed,mug&urgent=yes&paid=paid&delivery=drone&sentBy=${OTHER}`),
     );
-    expect(f).toEqual({ types: ["mug"], urgent: false, paid: "paid", delivery: "", sentBy: OTHER.toLowerCase() });
+    expect(f).toEqual({ types: ["mug"], urgent: false, paid: "paid", delivery: "", lab: "", sentBy: OTHER.toLowerCase() });
     expect(orderExtraFiltersFromParams(new URLSearchParams("urgent=true&sentBy=mine")).urgent).toBe(true);
     expect(orderExtraFiltersFromParams(new URLSearchParams("sentBy=root")).sentBy).toBe("");
   });
@@ -39,13 +39,14 @@ describe("orderExtraFilterParams", () => {
       urgent: true,
       paid: "",
       delivery: "pickup",
+      lab: "",
       sentBy: "",
     });
   });
 
   it("count + key", () => {
     expect(countOrderExtraFilters(EMPTY_ORDER_EXTRA_FILTERS)).toBe(0);
-    const f = { types: ["mug" as const, "pen" as const], urgent: true, paid: "unpaid" as const, delivery: "" as const, sentBy: "mine" };
+    const f = { types: ["mug" as const, "pen" as const], urgent: true, paid: "unpaid" as const, delivery: "" as const, lab: "" as const, sentBy: "mine" };
     expect(countOrderExtraFilters(f)).toBe(4);
     expect(orderExtraFiltersKey(f)).not.toBe(orderExtraFiltersKey(EMPTY_ORDER_EXTRA_FILTERS));
   });
@@ -103,11 +104,12 @@ describe("orderExtraFilterSql", () => {
       urgent: true,
       paid: "unpaid",
       delivery: "courier_chisinau",
+      lab: "",
       sentBy: "mine",
     });
     expect(flat(sql.text)).toBe("AND is_prio = true AND is_paid = false AND delivery_method = $1 AND sent_to_workshop_by = $2");
     expect(sql.values).toEqual(["courier_chisinau", USER]);
-    const pickup = orderExtraFilterSql(USER, { ...EMPTY_ORDER_EXTRA_FILTERS, paid: "paid", delivery: "pickup", sentBy: OTHER.toLowerCase() });
+    const pickup = orderExtraFilterSql(USER, { ...EMPTY_ORDER_EXTRA_FILTERS, paid: "paid", delivery: "pickup", lab: "", sentBy: OTHER.toLowerCase() });
     expect(flat(pickup.text)).toBe(
       "AND is_paid = true AND (delivery_method IS NULL OR delivery_method NOT IN ('courier_chisinau', 'courier_moldova')) AND sent_to_workshop_by = $1",
     );

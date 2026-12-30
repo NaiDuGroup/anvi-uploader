@@ -3,6 +3,10 @@ import {
   PutObjectCommand,
   GetObjectCommand,
   CopyObjectCommand,
+  CreateMultipartUploadCommand,
+  UploadPartCommand,
+  CompleteMultipartUploadCommand,
+  AbortMultipartUploadCommand,
   DeleteObjectsCommand,
   ListObjectsV2Command,
   HeadObjectCommand,
@@ -249,6 +253,55 @@ export async function copyObject(
   } catch (error) {
     const name = (error as { name?: string })?.name;
     if (error instanceof NoSuchKey || name === "NoSuchKey" || name === "NotFound") return false;
+    throw error;
+  }
+}
+
+/** Every part but the last has the same size (R2 requires it); S3 takes 5 MB and more. */
+const UPLOAD_PART_BYTES = 16 * 1024 * 1024;
+
+/**
+ * Store a stream of unknown length (a ZIP written while it is made) without
+ * holding it in memory: a multipart upload, one part at a time. A stream that
+ * fails leaves no object. Returns the stored size.
+ */
+export async function putObjectStream(
+  key: string,
+  body: AsyncIterable<Uint8Array>,
+  contentType: string,
+  kind: BucketKind = "uploads",
+): Promise<number> {
+  const client = getS3Client();
+  const target = { Bucket: getObjectStorageBucket(kind), Key: key };
+  const { UploadId } = await client.send(new CreateMultipartUploadCommand({ ...target, ContentType: contentType }));
+  const parts: { ETag: string | undefined; PartNumber: number }[] = [];
+  let size = 0;
+  const send = async (part: Buffer): Promise<void> => {
+    const PartNumber = parts.length + 1;
+    const { ETag } = await client.send(new UploadPartCommand({ ...target, UploadId, PartNumber, Body: part }));
+    parts.push({ ETag, PartNumber });
+    size += part.length;
+  };
+  try {
+    let chunks: Uint8Array[] = [];
+    let held = 0;
+    for await (const chunk of body) {
+      chunks.push(chunk);
+      held += chunk.length;
+      if (held < UPLOAD_PART_BYTES) continue;
+      let all = Buffer.concat(chunks);
+      while (all.length >= UPLOAD_PART_BYTES) {
+        await send(all.subarray(0, UPLOAD_PART_BYTES));
+        all = all.subarray(UPLOAD_PART_BYTES);
+      }
+      chunks = [all];
+      held = all.length;
+    }
+    if (held > 0 || parts.length === 0) await send(Buffer.concat(chunks));
+    await client.send(new CompleteMultipartUploadCommand({ ...target, UploadId, MultipartUpload: { Parts: parts } }));
+    return size;
+  } catch (error) {
+    await client.send(new AbortMultipartUploadCommand({ ...target, UploadId })).catch(() => {});
     throw error;
   }
 }

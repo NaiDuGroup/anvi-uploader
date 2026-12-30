@@ -6,6 +6,7 @@ import { dtfRo } from "./dtf/ro";
 import { uvRo } from "./uv/ro";
 import { layoutIssueRo } from "./layoutIssue/ro";
 import { orderMergeRo } from "./orderMerge/ro";
+import { photoLabRo } from "./photoLab/ro";
 import { debtWriteOffRo } from "./debtWriteOff/ro";
 import { orderPanelRo } from "./orderPanel/ro";
 import { dealerUrgencyRo } from "./dealerUrgency/ro";
@@ -3297,6 +3298,7 @@ export const ro: TranslationDictionary = {
   },
   orderPanel: orderPanelRo,
   orderMerge: orderMergeRo,
+  photoLab: photoLabRo,
   debtWriteOff: debtWriteOffRo,
   dealerUrgency: dealerUrgencyRo,
   orderHistory: orderHistoryRo,

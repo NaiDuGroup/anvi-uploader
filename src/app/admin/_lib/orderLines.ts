@@ -37,6 +37,12 @@ export type AdminOrderLineGroup = {
   customItemData?: unknown;
   /** `OrderLine.productionStatus`; absent on the synthetic legacy line. */
   productionStatus?: string;
+  /** Where the line is made and how far its photos are (`photoLab/linePlace.ts`). */
+  workPlace?: string | null;
+  labStatus?: string | null;
+  labError?: unknown;
+  labShipmentId?: string | null;
+  labShipment?: { readyAt: string | null } | null;
   /** «Нужен макет» details (only while `productionStatus` is NEEDS_LAYOUT). */
   layoutIssueReason?: string | null;
   layoutIssueNote?: string | null;

@@ -997,6 +997,23 @@ model OrderLine {
   /// the board (`src/lib/sheetProduct/workshopSheetUpdate.ts`). Never the price; the paper written off follows it.
   /// Null = the default sheet (`src/lib/sheetProduct/workshopSheet.ts`).
   workshopSheet            String?                   @map("workshop_sheet")
+  /// Where the line is made: "workshop" | "lab" (outside photo lab) | "studio" (`src/lib/photoLab/linePlace.ts`).
+  /// Written on create from the product; null = a line from before 2026-12-30 (made in the workshop, as then).
+  workPlace                String?                   @map("work_place")
+  /// Staff chose the place: an edit of the line does not set it again.
+  workPlaceManual          Boolean                   @default(false) @map("work_place_manual")
+  /// Paper of a photo whose print record does not say it ("glossy" | "matte"), chosen by staff for the lab.
+  labFinish                String?                   @map("lab_finish")
+  /// Lab line: null (not handed over) | "QUEUED" (next shipment) | "SENT" (at the lab) | "RECEIVED" (in the studio).
+  /// `productionStatus` mirrors it: WAITING / PRINTING (also while a shipment is being sent) / DONE.
+  labStatus                String?                   @map("lab_status")
+  labStatusAt              DateTime?                 @map("lab_status_at")
+  /// The shipment that holds the line: being sent now, or the one it went with.
+  labShipmentId            String?                   @map("lab_shipment_id")
+  /// Why the line was left out of the last shipment (a file that cannot be read): code + file names.
+  labError                 Json?                     @map("lab_error")
+  labShipment              PhotoLabShipment?         @relation(fields: [labShipmentId], references: [id], onDelete: SetNull)
+  labShipmentItems         PhotoLabShipmentItem[]
   order                    Order                     @relation(fields: [orderId], references: [id], onDelete: Cascade)
   mugProduct               MugProduct?               @relation(fields: [mugProductId], references: [id], onDelete: SetNull)
   notebookProduct          NotebookProduct?          @relation(fields: [notebookProductId], references: [id], onDelete: SetNull)
@@ -1028,7 +1045,90 @@ model OrderLine {
   @@index([sheetPaperId])
   @@index([designId])
   @@index([setGroupId])
+  @@index([labShipmentId])
+  // Partial index (not expressible in Prisma), migration 20270103120000_photo_lab:
+  //   order_lines_lab_open_idx (order_id) WHERE work_place = 'lab' AND production_status <> 'DONE'
   @@map("order_lines")
+}
+
+/// One sending of photos to the outside photo lab (`src/lib/photoLab/`): an archive under a private link, by e-mail.
+model PhotoLabShipment {
+  id            String                 @id @default(uuid())
+  /// Set by the page for one press of «Отправить»: a repeated request finds the same shipment.
+  requestKey    String                 @unique @map("request_key")
+  /// BUILDING (archive / e-mail in progress) | SENT | FAILED (the lines are back in the queue).
+  status        String                 @default("BUILDING")
+  /// «Peciati 30.12», «Peciati 30.12 (2)»: the archive's top folder.
+  folderName    String                 @map("folder_name")
+  /// Chisinau day of the shipment, YYYY-MM-DD.
+  day           String
+  createdById   String?                @map("created_by_id")
+  createdAt     DateTime               @default(now()) @map("created_at")
+  /// Current attempt: when it began (an attempt older than the function limit is dead).
+  attemptAt     DateTime               @default(now()) @map("attempt_at")
+  attempts      Int                    @default(1)
+  sentAt        DateTime?              @map("sent_at")
+  /// When the lab should have the photos ready; edited by staff.
+  readyAt       DateTime?              @map("ready_at")
+  emailTo       String?                @map("email_to")
+  /// sent | logged (no mail provider: test environment) | failed
+  emailStatus   String?                @map("email_status")
+  emailError    String?                @map("email_error")
+  emailAt       DateTime?              @map("email_at")
+  /// Code of what stopped the shipment (`PhotoLabFailCode`).
+  failCode      String?                @map("fail_code")
+  archiveKey    String?                @map("archive_key")
+  archiveBytes  BigInt?                @map("archive_bytes")
+  /// Files in the archive (copies counted).
+  archiveFiles  Int?                   @map("archive_files")
+  /// Fingerprint of the lines in the archive: a retry reuses it only when nothing changed.
+  archiveHash   String?                @map("archive_hash")
+  /// Secret of the download link; works only while the shipment is SENT and before `linkExpiresAt`.
+  linkToken     String                 @unique @map("link_token")
+  linkExpiresAt DateTime?              @map("link_expires_at")
+  items         PhotoLabShipmentItem[]
+  lines         OrderLine[]
+
+  @@index([createdAt(sort: Desc)])
+  @@index([status])
+  @@map("photo_lab_shipments")
+}
+
+/// A line as it went to the lab. Kept when the line or the order is deleted.
+model PhotoLabShipmentItem {
+  id           String           @id @default(uuid())
+  shipmentId   String           @map("shipment_id")
+  orderLineId  String?          @map("order_line_id")
+  /// Order number at the time (the lab's folder name), also after a merge.
+  orderNumber  Int              @map("order_number")
+  /// PENDING | SENT | BLOCKED (a file could not be read) | RETURNED (sending failed) | RECEIVED | REQUEUED (sent again)
+  status       String           @default("PENDING")
+  /// Lab folders of the line: [{ folder, photos }].
+  groups       Json             @default("[]")
+  /// Hash of the files, copies, sizes and paper that went: tells a later change.
+  fingerprint  String
+  receivedAt   DateTime?        @map("received_at")
+  receivedById String?          @map("received_by_id")
+  shipment     PhotoLabShipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  orderLine    OrderLine?       @relation(fields: [orderLineId], references: [id], onDelete: SetNull)
+
+  @@unique([shipmentId, orderLineId])
+  @@index([orderLineId])
+  @@map("photo_lab_shipment_items")
+}
+
+/// Singleton (id = "default"): where the photos go. Empty until the owner fills it in.
+model PhotoLabSettings {
+  id          String   @id @default("default")
+  email       String?
+  subject     String?
+  message     String?
+  updatedAt   DateTime @updatedAt @map("updated_at")
+  updatedById String?  @map("updated_by_id")
+  /// Chisinau day of the last 17:00 reminder (one a day).
+  remindedDay String?  @map("reminded_day")
+
+  @@map("photo_lab_settings")
 }
 
 /// Design Studio: a freeform design document (Canva-style canvas) with

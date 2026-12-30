@@ -1,3 +1,4 @@
+import { settleOrderPlacesInTx } from "@/lib/photoLab/orderPlaces";
 import { NextRequest, NextResponse } from "next/server";
 import { parseMugShape } from "@/lib/mug/mugShape";
 import { parseNotebookLook } from "@/lib/notebook/notebookLook";
@@ -227,25 +228,28 @@ export async function POST(
 
     if (action === "approve") {
       const prevStatus = order.status;
-      await prisma.order.update({
-        where: { id: order.id },
-        data: {
-          status: "SENT_TO_WORKSHOP",
-          isWorkshop: true,
-          sentToWorkshopBy: order.createdBy ?? undefined,
-          ...orderLinesStatusSyncWrite("SENT_TO_WORKSHOP"),
-        },
-      });
+      await prisma.$transaction(async (tx) => {
+        await tx.order.update({
+          where: { id: order.id },
+          data: {
+            status: "SENT_TO_WORKSHOP",
+            isWorkshop: true,
+            sentToWorkshopBy: order.createdBy ?? undefined,
+            ...orderLinesStatusSyncWrite("SENT_TO_WORKSHOP"),
+          },
+        });
 
-      await prisma.orderLog.create({
-        data: {
-          orderId: order.id,
-          userId: "client",
-          action: "status_changed",
-          field: "status",
-          oldValue: prevStatus,
-          newValue: "SENT_TO_WORKSHOP",
-        },
+        await tx.orderLog.create({
+          data: {
+            orderId: order.id,
+            userId: "client",
+            action: "status_changed",
+            field: "status",
+            oldValue: prevStatus,
+            newValue: "SENT_TO_WORKSHOP",
+          },
+        });
+        await settleOrderPlacesInTx(tx, order.id, { userId: "client" });
       });
 
       return NextResponse.json({ success: true, action: "approved" });

@@ -366,6 +366,8 @@ export interface WorkshopBoardLine {
   lineIndex: number;
   /** Total lines in this order */
   totalLines: number;
+  /** Photos (copies) of the order still out at the photo lab: «ещё 20 фото в лаборатории». */
+  labPhotos?: number;
   phone: string;
   clientName: string | null;
   /** The ORDER's status (derived from its lines in the workshop phase). */

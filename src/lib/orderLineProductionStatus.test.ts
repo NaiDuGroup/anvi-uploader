@@ -1,3 +1,4 @@
+import { isWorkshopPhaseStatus } from "@/lib/orderStatusFromLines";
 import { describe, expect, it } from "vitest";
 import { ORDER_STATUSES } from "@/lib/validations";
 import {
@@ -85,7 +86,11 @@ describe("ISSUE keeps lines", () => {
         orderLines: {
           updateMany: {
             // «Нужен макет» lines are never moved by an order-level write.
-            where: { productionStatus: { notIn: [expected, "NEEDS_LAYOUT"] } },
+            // Photos at the lab neither, whoever writes; studio lines only when the order leaves the workshop phase.
+            where: {
+              productionStatus: { notIn: [expected, "NEEDS_LAYOUT"] },
+              OR: [{ workPlace: null }, { workPlace: { notIn: isWorkshopPhaseStatus(s) ? ["lab", "studio"] : ["lab"] } }],
+            },
             data: {
               productionStatus: expected,
               productionStatusAt: at,
@@ -101,10 +106,10 @@ describe("ISSUE keeps lines", () => {
   });
 
   it("new lines take the mapped status (ISSUE order → WAITING)", () => {
-    expect(newLineProductionFields("WORKSHOP_PRINTING")).toEqual({ productionStatus: "PRINTING" });
-    expect(newLineProductionFields("DELIVERED")).toEqual({ productionStatus: "DONE" });
-    expect(newLineProductionFields("ISSUE")).toEqual({ productionStatus: "WAITING" });
-    expect(newLineProductionFields("NEW")).toEqual({ productionStatus: "WAITING" });
+    expect(newLineProductionFields("WORKSHOP_PRINTING")).toEqual({ productionStatus: "PRINTING", workPlace: "workshop" });
+    expect(newLineProductionFields("DELIVERED")).toEqual({ productionStatus: "DONE", workPlace: "workshop" });
+    expect(newLineProductionFields("ISSUE")).toEqual({ productionStatus: "WAITING", workPlace: "workshop" });
+    expect(newLineProductionFields("NEW")).toEqual({ productionStatus: "WAITING", workPlace: "workshop" });
   });
 });
 

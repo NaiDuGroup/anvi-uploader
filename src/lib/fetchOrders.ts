@@ -135,6 +135,12 @@ const ORDER_LINE_LIST_SELECT = {
   setData: true,
   /** Per-line production status: badge next to the line code, «готово 1 из 3» in the list. */
   productionStatus: true,
+  /** Where the line is made + how far its photos are (`photoLab/linePlace.ts`). */
+  workPlace: true,
+  labStatus: true,
+  labError: true,
+  labShipmentId: true,
+  labShipment: { select: { readyAt: true } },
   /** «Нужен макет»: reason, workshop comment, since when (red line card). */
   ...LAYOUT_ISSUE_LINE_SELECT,
 } as const satisfies Prisma.OrderLineSelect;

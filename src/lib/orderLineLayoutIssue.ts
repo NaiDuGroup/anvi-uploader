@@ -1,3 +1,4 @@
+import { isWorkshopLine } from "@/lib/photoLab/linePlace";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { formatOrderLineItemRef } from "@/app/admin/_lib/orderLines";
 import type { OrderLogEntry } from "@/lib/orderLog";
@@ -156,7 +157,7 @@ export async function flagLineLayoutIssue(
     await params.hooks?.afterLock?.();
     if (!isWorkshopPhaseStatus(order.status)) throw new LayoutIssueError("wrong_phase");
     // A set's box line has no file / layout: it only follows its set.
-    if (!canFlagLayoutIssue(order.status, line.productionStatus) || isGiftSetBoxLineType(line.productType)) {
+    if (!canFlagLayoutIssue(order.status, line.productionStatus) || isGiftSetBoxLineType(line.productType) || !isWorkshopLine(line)) {
       throw new LayoutIssueError("line_not_flaggable");
     }
     await tx.orderLine.update({
@@ -261,7 +262,7 @@ export async function clearLineLayoutIssue(
       },
     ];
     const nextLines = order.orderLines.map((l) =>
-      l.id === line.id ? { productionStatus: "WAITING" } : { productionStatus: l.productionStatus },
+      l.id === line.id ? { productionStatus: "WAITING", workPlace: l.workPlace } : { productionStatus: l.productionStatus, workPlace: l.workPlace },
     );
     const newOrderStatus = await applyDerivedStatus(tx, order, nextLines, params.userId, logs);
     await tx.orderLog.createMany({ data: logs });
@@ -711,7 +712,7 @@ export async function staffReplaceLayoutFile(
 async function replaceFlaggedLineFileInTx(
   tx: Tx,
   params: {
-    order: { id: string; orderNumber: number; status: string; orderLines: { id: string; productionStatus: string }[] };
+    order: { id: string; orderNumber: number; status: string; orderLines: { id: string; productionStatus: string; workPlace?: string | null }[] };
     lineId: string;
     fileId: string | null;
     file: ReplacementFileInput;
@@ -784,7 +785,7 @@ async function replaceFlaggedLineFileInTx(
     },
   ];
   const nextLines = order.orderLines.map((l) =>
-    l.id === lineId ? { productionStatus: "WAITING" } : { productionStatus: l.productionStatus },
+    l.id === lineId ? { productionStatus: "WAITING", workPlace: l.workPlace } : { productionStatus: l.productionStatus, workPlace: l.workPlace },
   );
   // NEEDS_LAYOUT and WAITING derive the same order status, so this never
   // changes it today; kept so the rule lives in one place.

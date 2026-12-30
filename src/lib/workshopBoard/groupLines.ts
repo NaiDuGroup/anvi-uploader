@@ -70,6 +70,7 @@ import { SECTION_ORDER, SUBCATEGORY_ORDER } from "./types";
 import { giftSetBadgeLabel, giftSetPackNote, isLegacyReadySetLine, parseOrderLineSetData } from "@/lib/giftSet/giftSet";
 import { paperLineLabelRu } from "./paperLineLabel";
 import { lineStatusForOrderStatus } from "@/lib/orderLineProductionStatus";
+import { isLabOutstanding, isWorkshopLine } from "@/lib/photoLab/linePlace";
 import { boardLineStatus } from "@/lib/orderStatusFromLines";
 import { layoutAttentionRank } from "@/lib/layoutIssue";
 import type { LineParamKey } from "@/lib/orderEditDiff";
@@ -81,6 +82,8 @@ export interface RawOrderLine {
   id: string;
   sortOrder: number;
   productType: string;
+  /** `OrderLine.workPlace`; null = the workshop. */
+  workPlace?: string | null;
   mugProductSnapshot: unknown;
   notebookProductSnapshot: unknown;
   /** Unified «Ручки» variant of a pen line (display reads the frozen snapshot). */
@@ -899,6 +902,8 @@ function makeAggregate(lines: WorkshopBoardLine[]): WorkshopBoardAggregate {
  * each group by prio → status → createdAt.
  */
 export interface GroupLinesOptions {
+  /** «Весь заказ»: describe lines made elsewhere too. The board itself never shows them. */
+  everyPlace?: boolean;
   /** Current DTF film settings; defaults apply when omitted. */
   dtfFilm?: DtfFilmSpec;
 }
@@ -936,8 +941,11 @@ export function groupLines(
           ];
 
     const totalLines = rawLines.length;
+    const labPhotos = rawLines.filter(isLabOutstanding).reduce((n, l) => n + l.files.reduce((k, f) => k + Math.max(0, f.copies), 0), 0);
 
     rawLines.forEach((rawLine, idx) => {
+      // Photos of the lab and studio lines are not the workshop's work: no cards, no layouts, no counts.
+      if (!options.everyPlace && !isWorkshopLine(rawLine)) return;
       if (!isValidProductType(rawLine.productType)) return;
       const pt = rawLine.productType as ProductType;
 
@@ -965,6 +973,7 @@ export function groupLines(
         orderNumber: order.orderNumber,
         lineIndex: idx + 1,
         totalLines,
+        ...(labPhotos > 0 ? { labPhotos } : {}),
         phone: order.phone,
         clientName: order.clientName,
         status: order.status,

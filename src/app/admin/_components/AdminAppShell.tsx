@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { usePathname, useRouter } from "next/navigation";
 import {
   Calculator,
+  Camera,
   ClipboardList,
   FileText,
   Inbox,
@@ -29,7 +30,7 @@ import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import { watchPageInput } from "@/lib/unsavedInput";
 import { cn } from "@/lib/utils";
-import { canManageMugCatalog, isAccountant, isSuperAdmin } from "@/lib/roles";
+import { canManageMugCatalog, canUsePhotoLab, isAccountant, isSuperAdmin } from "@/lib/roles";
 import { ACCOUNTANT_HOME } from "@/lib/accountantAccess";
 import { roleLabel } from "@/lib/roleLabel";
 import { NavigationProgress } from "@/components/NavigationProgress";
@@ -37,6 +38,7 @@ import { useOrdersStore } from "@/stores/useOrdersStore";
 import { getInitials } from "@/lib/initials";
 import { useIdlePolling } from "@/hooks/useIdlePolling";
 import AdminFooter, { hasFixedBottomBar, isFullScreenPage } from "./AdminFooter";
+import { LAB_COUNT_CHANGED_EVENT } from "./photoLab/labUi";
 import { AdminMobileNav, type AdminMobileNavEntry } from "./AdminMobileNav";
 import { CORPORATE_COUNT_CHANGED_EVENT } from "../(protected)/shop/corporate-requests/corporateUi";
 import { friendlyErrorText } from "@/lib/http/apiErrorMessage";
@@ -56,6 +58,7 @@ export type AdminShellUser = {
 
 type NavLabelKey =
   | "navOrders"
+  | "navPhotoLab"
   | "navInbox"
   | "navWorkshopBoard"
   | "navWorkshopBatches"
@@ -87,6 +90,7 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/admin/inbox", labelKey: "navInbox", Icon: Inbox, roles: ["admin", "superadmin", "workshop"] },
   { href: "/admin/design-studio", labelKey: "navDesignStudio", Icon: Palette },
   { href: "/admin/workshop-board", labelKey: "navWorkshopBoard", Icon: LayoutGrid, roles: ["workshop", "superadmin"] },
+  { href: "/admin/photo-lab", labelKey: "navPhotoLab", Icon: Camera, roles: ["admin", "superadmin"] },
   { href: "/admin/invoices", labelKey: "navInvoices", Icon: FileText, roles: ["admin", "superadmin", "workshop"] },
   { href: "/admin/bookkeeping", labelKey: "navBookkeeping", Icon: Landmark, roles: ["superadmin", "accountant"] },
   { href: "/admin/clients", labelKey: "navClients", Icon: Users, roles: ["admin", "superadmin", "workshop"] },
@@ -144,6 +148,7 @@ export default function AdminAppShell({
   const navLabels: Record<NavItem["labelKey"], string> = {
     navOrders: t.admin.navOrders,
     navInbox: t.inbox.nav,
+    navPhotoLab: t.photoLab.nav,
     navWorkshopBoard: t.workshopBoard.navLink,
     navWorkshopBatches: t.admin.navWorkshopBatches,
     navInvoices: t.admin.navInvoices,
@@ -197,6 +202,29 @@ export default function AdminAppShell({
   }, [canSeeCorporate, pathname, loadCorporateNew]);
   useIdlePolling(loadCorporateNew, 60_000, { enabled: canSeeCorporate });
 
+  // «Лаборатория»: photos waiting for a shipment (badge + the strip at 17:00). Slow poll: it only changes with orders.
+  const canSeeLab = canUsePhotoLab(user.role);
+  const [labQueue, setLabQueue] = useState<{ orders: number; photos: number; cutoff: "now" | "passed" | null }>({ orders: 0, photos: 0, cutoff: null });
+  const loadLabQueue = useCallback(() => {
+    void fetch("/api/admin/photo-lab/badge", { cache: "no-store" })
+      .then((r) => (r.ok ? (r.json() as Promise<typeof labQueue>) : null))
+      .then((d) => {
+        if (d) setLabQueue(d);
+      })
+      .catch(() => {});
+  }, []);
+  useEffect(() => {
+    if (!canSeeLab) return;
+    loadLabQueue();
+    window.addEventListener(LAB_COUNT_CHANGED_EVENT, loadLabQueue);
+    window.addEventListener("focus", loadLabQueue);
+    return () => {
+      window.removeEventListener(LAB_COUNT_CHANGED_EVENT, loadLabQueue);
+      window.removeEventListener("focus", loadLabQueue);
+    };
+  }, [canSeeLab, pathname, loadLabQueue]);
+  useIdlePolling(loadLabQueue, 180_000, { enabled: canSeeLab });
+
   // «Входящие» red counter: orders with something unread FOR the user. The same light poll brings
   // the notice in the corner (`useInboxPulse`), so it runs on every admin page; also refreshed on
   // navigation, focus and whenever a thread is opened or answered (window event).
@@ -223,7 +251,7 @@ export default function AdminAppShell({
   useIdlePolling(loadInboxCounts, 20_000, { enabled: canSeeInbox });
 
   const navBadge = (href: string) =>
-    href === "/admin/shop" ? corporateNew : href === "/admin/inbox" ? inboxTotal : 0;
+    href === "/admin/shop" ? corporateNew : href === "/admin/inbox" ? inboxTotal : href === "/admin/photo-lab" ? labQueue.photos : 0;
   const navBadgeTone = (href: string): "amber" | "red" => (href === "/admin/inbox" ? "red" : "amber");
 
   const visibleNav = NAV_ITEMS.filter((item) => {
@@ -470,6 +498,18 @@ export default function AdminAppShell({
           </div>
         </div>
       </header>
+      {/* Not a toast: it must still be there when the admin comes back to the screen. */}
+      {canSeeLab && labQueue.cutoff === "now" && labQueue.photos > 0 && !pathname.startsWith("/admin/photo-lab") ? (
+        <div role="status" data-testid="photo-lab-reminder" className="border-b border-amber-300 bg-amber-50">
+          <div className="mx-auto flex max-w-[1600px] flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 text-sm text-amber-900 sm:px-5">
+            <Camera className="h-4 w-4 shrink-0" aria-hidden />
+            <span>{t.photoLab.bannerNow(labQueue.orders, labQueue.photos)}</span>
+            <Link href="/admin/photo-lab" className="font-semibold underline underline-offset-2">
+              {t.photoLab.open}
+            </Link>
+          </div>
+        </div>
+      ) : null}
       <div className={cn("min-w-0 flex-1 transition-opacity duration-150", isPending && "opacity-60 pointer-events-none")}>
         {children}
       </div>

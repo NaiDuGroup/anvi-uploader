@@ -5,6 +5,8 @@ import { printSideFromPaperType } from "@/lib/printSides";
 import { StatusWriteNotice, useStatusWriteNotice } from "./StatusWriteNotice";
 import { orderStatusWriteNotice } from "@/lib/orderStatusWriteClient";
 import React, {
+  createContext,
+  useContext,
   useEffect,
   useState,
   useRef,
@@ -128,6 +130,9 @@ import dynamic from "next/dynamic";
 import { PageSkeleton } from "./PageSkeleton";
 import { formatAmountMdl } from "@/lib/money";
 import { OrderLineStatusBadge, OrderLineSummary } from "./OrderLineStatusBadges";
+import { isWorkshopLine, waitsForLab, type LabPartLine } from "@/lib/photoLab/linePlace";
+import { LinePlaceBadge, OrderPartsLine, StartWorkButton } from "./photoLab/OrderParts";
+import { LinePlaceProvider } from "./photoLab/LinePlaceContext";
 import {
   AdminLayoutIssueContext,
   AdminLineHeaderBadges,
@@ -768,6 +773,12 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
   const refreshAfterLayoutIssue = useCallback(async () => {
     await Promise.all([fetchOrders(true).catch(() => {}), fetchWorkshopSidebar().catch(() => {})]);
   }, [fetchOrders, fetchWorkshopSidebar]);
+  // «Передать в работу», «Делаем: …»: the list and the ЦЕХ column read the orders again.
+  const showNoticeError = useCallback((text: string) => showStatusNotice({ tone: "error", text }), [showStatusNotice]);
+  const orderPartsActions = useMemo(
+    () => ({ refresh: () => void refreshAfterLayoutIssue(), showError: showNoticeError }),
+    [refreshAfterLayoutIssue, showNoticeError],
+  );
   const handleConfirmLayoutIssue = useCallback(
     async (reason: LayoutIssueReason, note: string | null) => {
       const ref = layoutIssueRef;
@@ -855,6 +866,8 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
     <DealerUrgencyWaiveContext.Provider value={urgencyWaiveContext}>
     <OrderMergeEnabledContext.Provider value={canMergeOrders(currentUser.role)}>
     <AdminLayoutIssueContext.Provider value={layoutIssueContext}>
+    <OrderPartsActions.Provider value={orderPartsActions}>
+    <LinePlaceProvider t={t} onChanged={refreshAfterLayoutIssue} onError={showNoticeError}>
       <main ref={tableTopRef} className="mx-auto max-w-[1600px] scroll-mt-[72px] px-4 py-6">
         <div className="mb-4 flex items-center justify-between gap-3 sm:mb-6 sm:items-start sm:gap-4">
           <h1 className="text-xl font-bold tracking-tight text-gray-900">{pageTitle}</h1>
@@ -1320,6 +1333,8 @@ export default function AdminPage({ currentUser }: AdminPageClientProps) {
           onClose={() => setLayoutReplaceTarget(null)}
         />
       )}
+    </LinePlaceProvider>
+    </OrderPartsActions.Provider>
     </AdminLayoutIssueContext.Provider>
     </OrderMergeEnabledContext.Provider>
     </DealerUrgencyWaiveContext.Provider>
@@ -1613,11 +1628,15 @@ const AdminOrderFilesCell = memo(function AdminOrderFilesCell({
                 className={cn(giftSetLineFrameClass(line.setData), layoutIssueFrameClass(line))}
                 badge={
                   <>
-                    <OrderLineStatusBadge
-                      orderStatus={order.status ?? ""}
-                      productionStatus={line.productionStatus}
-                      t={t}
-                    />
+                    {isWorkshopLine(line) ? (
+                      <OrderLineStatusBadge
+                        orderStatus={order.status ?? ""}
+                        productionStatus={line.productionStatus}
+                        t={t}
+                      />
+                    ) : (
+                      <LinePlaceBadge line={line} t={t} />
+                    )}
                     <span className="contents normal-case tracking-normal">
                       <AdminLineHeaderBadges line={line} />
                     </span>
@@ -2244,7 +2263,7 @@ function AdminOrderCard({
           statusTriggerTestScope="card"
           isSaving={savingKind === "status"}
         />
-        <OrderLineSummary order={order} t={t} />
+        <OrderPartsBlock order={order} t={t} />
         <OrderLayoutIssueLabel order={order} />
         {isWorkshop ? null : (
           <OrderPaidToggle
@@ -2741,7 +2760,7 @@ const OrderTable = memo(function OrderTable({
                         orderSaving?.orderId === order.id && orderSaving.kind === "status"
                       }
                     />
-                    <OrderLineSummary order={order} t={t} />
+                    <OrderPartsBlock order={order} t={t} />
                     <OrderLayoutIssueLabel order={order} />
                     <OrderCreatedSentLines
                       order={order}
@@ -3105,11 +3124,15 @@ const WorkshopSidebar = memo(function WorkshopSidebar({
               className={cn("mb-2 last:mb-0", giftSetLineFrameClass(line.setData), layoutIssueFrameClass(line))}
               badge={
                 <>
-                  <OrderLineStatusBadge
-                    orderStatus={order.status}
-                    productionStatus={line.productionStatus}
-                    t={t}
-                  />
+                  {isWorkshopLine(line) ? (
+                    <OrderLineStatusBadge
+                      orderStatus={order.status}
+                      productionStatus={line.productionStatus}
+                      t={t}
+                    />
+                  ) : (
+                    <LinePlaceBadge line={line} t={t} />
+                  )}
                   <span className="contents normal-case tracking-normal">
                     <AdminLineHeaderBadges line={line} />
                   </span>
@@ -3416,6 +3439,19 @@ const TRIGGER_COLORS: Record<string, string> = {
   outline: "border-gray-200 bg-white text-gray-700 hover:bg-gray-50",
 };
 
+/** Under the order status: what the workshop, the lab and the studio do, and «Передать в работу». */
+function OrderPartsBlock({ order, t }: { order: { id: string; status: string; orderLines?: readonly LabPartLine[] }; t: ReturnType<typeof useLanguageStore.getState>["t"] }) {
+  const actions = useContext(OrderPartsActions);
+  return (
+    <>
+      {(order.orderLines ?? []).every(isWorkshopLine) ? <OrderLineSummary order={order} t={t} /> : <OrderPartsLine order={order} t={t} />}
+      {actions ? <StartWorkButton order={order} t={t} onDone={actions.refresh} onError={actions.showError} /> : null}
+    </>
+  );
+}
+
+const OrderPartsActions = createContext<{ refresh: () => void; showError: (text: string) => void } | null>(null);
+
 const StatusDropdown = memo(function StatusDropdown({
   order,
   t,
@@ -3425,7 +3461,7 @@ const StatusDropdown = memo(function StatusDropdown({
   isSaving = false,
 }: {
   /** `price` + `priceGuarded` (`isDealerOrder` on old payloads): «Ждёт цены» — print and later statuses are disabled until priced. */
-  order: { id: string; status: string; price?: number | null; isDealerOrder?: boolean; priceGuarded?: boolean };
+  order: { id: string; status: string; price?: number | null; isDealerOrder?: boolean; priceGuarded?: boolean; orderLines?: readonly LabPartLine[] };
   t: ReturnType<typeof useLanguageStore.getState>["t"];
   isWorkshop: boolean;
   onStatusChange: (id: string, status: string) => Promise<void>;
@@ -3492,7 +3528,7 @@ const StatusDropdown = memo(function StatusDropdown({
       >
         <span className={`h-2 w-2 flex-shrink-0 rounded-full ${STATUS_DOT_COLORS[order.status] ?? "bg-gray-400"}`} />
         <span className={`min-w-0 flex-1 truncate ${isSaving ? "opacity-80" : ""}`}>
-          {t.statuses[statusKey] ?? order.status}
+          {waitsForLab(order) ? t.photoLab.waiting : (t.statuses[statusKey] ?? order.status)}
         </span>
         {isSaving ? (
           <Loader2 className="h-3.5 w-3.5 flex-shrink-0 animate-spin opacity-80" />

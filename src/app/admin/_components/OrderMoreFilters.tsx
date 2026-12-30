@@ -1,13 +1,15 @@
 "use client";
 
 import { memo, useMemo, useState } from "react";
-import { Banknote, Flame, Layers, SlidersHorizontal, Truck, Warehouse } from "lucide-react";
+import { Banknote, Camera, Flame, Layers, SlidersHorizontal, Truck, Warehouse } from "lucide-react";
 import { createdByForUser, idLabelOrFallback, lookedUpAuthorLabel } from "@/lib/filterMenuNav";
 import {
   ORDER_DELIVERY_FILTER_VALUES,
+  ORDER_LAB_FILTER_VALUES,
   countOrderExtraFilters,
   type OrderDeliveryFilter,
   type OrderExtraFilters,
+  type OrderLabFilter,
   type OrderTypeFilterValue,
 } from "@/lib/orderExtraFilterParams";
 import { isUuid } from "@/lib/orderOwnerFilterParams";
@@ -235,6 +237,48 @@ const DeliveryFilter = memo(function DeliveryFilter({
   );
 });
 
+export function labFilterLabel(v: OrderExtraFilters["lab"], t: T): string {
+  const l = t.photoLab;
+  return { "": l.filterAll, not_handed: l.filterNotHanded, queued: l.filterQueued, at_lab: l.filterAtLab, waiting: l.filterWaiting }[v];
+}
+
+const LabFilter = memo(function LabFilter({
+  value,
+  onChange,
+  t,
+}: {
+  value: OrderExtraFilters["lab"];
+  onChange: (next: OrderExtraFilters["lab"]) => void;
+  t: T;
+}) {
+  const rows = useMemo<MenuRow[]>(
+    () =>
+      (["", ...ORDER_LAB_FILTER_VALUES] as Array<"" | OrderLabFilter>).map((v) => ({
+        type: "option" as const,
+        key: v || "all",
+        value: v,
+        label: labFilterLabel(v, t),
+      })),
+    [t],
+  );
+  return (
+    <FilterMenu
+      testId="admin-filter-lab"
+      icon={<Camera className={ICON_CLASS} aria-hidden />}
+      triggerLabel={labFilterLabel(value, t)}
+      ariaLabel={t.photoLab.filter}
+      active={value !== ""}
+      value={value}
+      rows={rows}
+      query=""
+      onQueryChange={() => {}}
+      searchPlaceholder=""
+      searchable={false}
+      onPick={(v) => onChange(v as OrderExtraFilters["lab"])}
+    />
+  );
+});
+
 /** «Передал в цех»: Все · Мои · staff who sent orders to the workshop (without me). */
 const SentByFilter = memo(function SentByFilter({
   value,
@@ -354,6 +398,7 @@ export const MoreFiltersPanel = memo(function MoreFiltersPanel({
       <TypeFilter value={extra.types} onChange={(types) => setExtraFilter({ types })} t={t} />
       <PaidFilter value={extra.paid} onChange={(paid) => setExtraFilter({ paid })} t={t} />
       <DeliveryFilter value={extra.delivery} onChange={(delivery) => setExtraFilter({ delivery })} t={t} />
+      <LabFilter value={extra.lab} onChange={(lab) => setExtraFilter({ lab })} t={t} />
       <SentByFilter
         value={extra.sentBy}
         onChange={(sentBy) => setExtraFilter({ sentBy })}
@@ -405,6 +450,13 @@ function useExtraFilterChips(t: T, currentUserId: string): FilterChip[] {
         key: "delivery",
         label: `${t.admin.filterDelivery}: ${deliveryFilterLabel(extra.delivery, t)}`,
         onRemove: () => setExtraFilter({ delivery: "" }),
+      });
+    }
+    if (extra.lab) {
+      out.push({
+        key: "lab",
+        label: `${t.photoLab.filter}: ${labFilterLabel(extra.lab, t)}`,
+        onRemove: () => setExtraFilter({ lab: "" }),
       });
     }
     if (extra.sentBy) {
