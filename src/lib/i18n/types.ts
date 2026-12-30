@@ -4167,10 +4167,6 @@ export interface TranslationDictionary {
     undoTo: (status: string) => string;
     /** Tooltip of every per-line button: only this line changes. */
     lineActionHint: (lineCode: string) => string;
-    /** Label before the order-level status dropdown on a board card. */
-    orderLabel: string;
-    /** Tooltip of the order-level dropdown: it moves every line. */
-    orderDropdownHint: string;
     /** One-time tip at the top of the workshop board. */
     boardTipTitle: string;
     boardTipText: string;

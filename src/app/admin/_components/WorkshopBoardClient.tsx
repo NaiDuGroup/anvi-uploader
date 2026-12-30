@@ -43,7 +43,7 @@ import { useLanguageStore } from "@/stores/useLanguageStore";
 import { useWorkshopBoardStore } from "@/stores/useWorkshopBoardStore";
 import { useIdlePolling } from "@/hooks/useIdlePolling";
 import { cn } from "@/lib/utils";
-import { StatusDropdown } from "@/app/admin/_components/StatusDropdown";
+import { STATUS_VARIANT_MAP, TRIGGER_COLORS } from "@/app/admin/_lib/orderStatus";
 import type {
   WorkshopBoardSection,
   WorkshopBoardGroup,
@@ -101,7 +101,7 @@ import type { OrderStatus } from "@/lib/validations";
 import { DealerOrderBadge, NoPriceOrderBadge } from "./DealerOrderBadge";
 import { DealerEditedBadge } from "./DealerEditedBadge";
 import { DealerUrgencyBadge } from "./DealerUrgencyBadge";
-import { boardLineStatus, type SettableLineStatus } from "@/lib/orderStatusFromLines";
+import { boardLineStatus, canSetLineStatus, type SettableLineStatus } from "@/lib/orderStatusFromLines";
 import { isLineHeldForLayout, isLineNeedsLayout, type LayoutIssueReason } from "@/lib/layoutIssue";
 import { clearLineLayoutIssue, flagLineLayoutIssue } from "@/lib/layoutIssueClient";
 import { canDownloadSheetLayout } from "@/lib/workshopBoard/productionPick";
@@ -124,13 +124,11 @@ import {
   shownLineStatus,
   useLineStatus,
 } from "./workshopBoard/LineStatusControls";
-import type { IssueReasonKey } from "../_lib/constants";
 
 const OrderOverviewDrawer = dynamic(
   () => import("./workshopBoard/OrderOverviewDrawer").then((m) => m.OrderOverviewDrawer),
   { ssr: false },
 );
-const IssueReasonModal = dynamic(() => import("./IssueReasonModal"), { ssr: false });
 const LayoutIssueModal = dynamic(() => import("./LayoutIssueModal"), { ssr: false });
 const ClearLayoutIssueDialog = dynamic(() => import("./ClearLayoutIssueDialog"), { ssr: false });
 const StaffReplaceLayoutFileDialog = dynamic(() => import("./StaffReplaceLayoutFileDialog"), { ssr: false });
@@ -176,30 +174,18 @@ const FileLightbox = dynamic(
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
-interface CurrentUser {
-  id: string;
-  name: string;
-  role: string;
-}
-
-interface WorkshopBoardClientProps {
-  currentUser: CurrentUser;
-}
-
 type SavingState = { orderId: string; kind: "status" | "prio" } | null;
 
 // ─── Line card ────────────────────────────────────────────────────────────────
 
 function BoardLineCard({
   line,
-  isWorkshop,
   saving,
   onStatusChange,
   onTogglePrio,
   onComment,
 }: {
   line: WorkshopBoardLine;
-  isWorkshop: boolean;
   saving: SavingState;
   onStatusChange: (orderId: string, status: string) => Promise<void>;
   onTogglePrio: (orderId: string, currentPrio: boolean) => Promise<void>;
@@ -210,7 +196,6 @@ function BoardLineCard({
   const ref = formatOrderLineItemRef(line.orderNumber, line.lineIndex, line.totalLines);
   const isSaving = saving?.orderId === line.orderId;
   const isPrioSaving = isSaving && saving?.kind === "prio";
-  const isStatusSaving = isSaving && saving?.kind === "status";
   const { openOrder, highlight } = useBoardOrderPanel();
   // «Показать на доске»: the exact line opened in «Весь заказ» pulses; other lines of the order get a light ring.
   const highlighted = highlight?.orderLineId === line.orderLineId;
@@ -312,20 +297,19 @@ function BoardLineCard({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          {/* Whole-order status (moves every line): ISSUE, back to the studio, … */}
-          <span className="inline-flex items-center gap-1" title={t.lineStatus.orderDropdownHint}>
-            <span className="text-[11px] font-medium text-gray-400">
-              {t.lineStatus.orderLabel}:
+          {/* Finished orders («Показать завершённые») only: read-only. On the active
+              board the line status is the one to work with, the order follows. */}
+          {canSetLineStatus(line.status) ? null : (
+            <span
+              data-testid={`board-order-status-${line.orderId}`}
+              className={cn(
+                "inline-flex items-center rounded-lg border px-2 py-1 text-xs font-medium",
+                (TRIGGER_COLORS[STATUS_VARIANT_MAP[line.status as OrderStatus] ?? "outline"] ?? "").replace(/\s*hover:\S+/g, ""),
+              )}
+            >
+              {(t.statuses as Record<string, string>)[line.status] ?? line.status}
             </span>
-            <StatusDropdown
-              order={{ id: line.orderId, status: line.status, noPrice: line.noPrice === true }}
-              t={t}
-              isWorkshop={isWorkshop}
-              onStatusChange={onStatusChange}
-              statusTriggerTestScope="board"
-              isSaving={isStatusSaving}
-            />
-          </span>
+          )}
           <button
             type="button"
             title={line.isPrio ? "Снять приоритет" : "Поставить приоритет"}
@@ -599,7 +583,6 @@ function BusinessCardLayoutButton({
 function BoardGroupCard({
   group,
   sectionKey,
-  isWorkshop,
   saving,
   lfRollCandidates,
   onStatusChange,
@@ -610,7 +593,6 @@ function BoardGroupCard({
   group: WorkshopBoardGroup;
   /** Board section the card sits in (its product type). */
   sectionKey: BoardSectionKey;
-  isWorkshop: boolean;
   saving: SavingState;
   lfRollCandidates: LfRollCandidate[];
   onStatusChange: (orderId: string, status: string) => Promise<void>;
@@ -820,7 +802,6 @@ function BoardGroupCard({
             <BoardLineCard
               key={line.uid}
               line={line}
-              isWorkshop={isWorkshop}
               saving={saving}
               onStatusChange={onStatusChange}
               onTogglePrio={onTogglePrio}
@@ -837,7 +818,6 @@ function BoardGroupCard({
 // ─── Queue view: one section (whole or some of its items) ────────────────────
 
 interface BoardHandlers {
-  isWorkshop: boolean;
   saving: SavingState;
   lfRollCandidates: LfRollCandidate[];
   onStatusChange: (orderId: string, status: string) => Promise<void>;
@@ -1116,7 +1096,6 @@ function QueueSectionView({ view, handlers }: { view: QueueViewSection; handlers
       key={group.key}
       group={group}
       sectionKey={pt}
-      isWorkshop={handlers.isWorkshop}
       saving={handlers.saving}
       lfRollCandidates={handlers.lfRollCandidates}
       onStatusChange={handlers.onStatusChange}
@@ -1321,7 +1300,7 @@ function boardPhotoPapers({ productType, facts, files }: WorkshopBoardLine): Rec
   return photoPapersOf(files, (paperType) => replacePhotoPaper({ productType }, paperType));
 }
 
-export default function WorkshopBoardClient({ currentUser }: WorkshopBoardClientProps) {
+export default function WorkshopBoardClient() {
   const { t, locale } = useLanguageStore();
   const data = useWorkshopBoardStore((s) => s.data);
   const loading = useWorkshopBoardStore((s) => s.loading);
@@ -1331,7 +1310,6 @@ export default function WorkshopBoardClient({ currentUser }: WorkshopBoardClient
   const setDateFilter = useWorkshopBoardStore((s) => s.setDateFilter);
   const setIncludeDelivered = useWorkshopBoardStore((s) => s.setIncludeDelivered);
 
-  const isWorkshop = currentUser.role === "workshop";
 
   const [searchInput, setSearchInput] = useState(filters.search);
   const searchDebounceRef = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -1382,7 +1360,6 @@ export default function WorkshopBoardClient({ currentUser }: WorkshopBoardClient
   // «Весь заказ» panel (opened from a card's line code) and «Показать на доске».
   const [panelOrder, setPanelOrder] = useState<{ orderId: string; orderLineId: string } | null>(null);
   const [highlight, setHighlight] = useState<BoardOrderHighlight | null>(null);
-  const [issueOrderId, setIssueOrderId] = useState<string | null>(null);
   const [layoutGroup, setLayoutGroup] = useState<WorkshopBoardGroup | null>(null);
   const [lightboxFile, setLightboxFile] = useState<LightboxFile | null>(null);
   // Notebook section → "assemble & send to printer" modal. We stash the
@@ -1439,12 +1416,9 @@ export default function WorkshopBoardClient({ currentUser }: WorkshopBoardClient
 
   const { notice: statusNotice, show: showStatusNotice, hide: hideStatusNotice } = useStatusWriteNotice();
 
+  // Only for old orders without lines, when their layout is downloaded: no status menu on the board.
   const handleStatusChange = useCallback(
     async (orderId: string, newStatus: string) => {
-      if (newStatus === "ISSUE") {
-        setIssueOrderId(orderId);
-        return;
-      }
       setSaving({ orderId, kind: "status" });
       try {
         const res = await fetch(`/api/orders/${orderId}`, {
@@ -1554,26 +1528,6 @@ export default function WorkshopBoardClient({ currentUser }: WorkshopBoardClient
       replaceLayoutFile: setReplaceLayoutLine,
     }),
     [savingLineKey, handleLineStatusChange, openLayoutIssue, openClearLayout],
-  );
-
-  const handleConfirmIssue = useCallback(
-    async (reason: string, code: IssueReasonKey) => {
-      if (!issueOrderId) return;
-      setSaving({ orderId: issueOrderId, kind: "status" });
-      try {
-        const res = await fetch(`/api/orders/${issueOrderId}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ status: "ISSUE", issueReason: reason, issueReasonCode: code }),
-        });
-        if (!res.ok) throw new Error("Failed to set issue");
-        setIssueOrderId(null);
-        await fetchBoard(true);
-      } finally {
-        setSaving(null);
-      }
-    },
-    [issueOrderId, fetchBoard],
   );
 
   const handleTogglePrio = useCallback(
@@ -1709,7 +1663,6 @@ export default function WorkshopBoardClient({ currentUser }: WorkshopBoardClient
   }, [highlight]);
   const boardHandlers: BoardHandlers = useMemo(
     () => ({
-      isWorkshop,
       saving,
       lfRollCandidates,
       onStatusChange: handleStatusChange,
@@ -1722,7 +1675,7 @@ export default function WorkshopBoardClient({ currentUser }: WorkshopBoardClient
       onSendPuzzleSection: setSendPuzzleModalSection,
       onOpenUvDtfFilm: setUvDtfFilmSection,
     }),
-    [isWorkshop, saving, lfRollCandidates, handleStatusChange, handleTogglePrio, openComment],
+    [saving, lfRollCandidates, handleStatusChange, handleTogglePrio, openComment],
   );
   const orderPanelApi = useMemo(
     () => ({
@@ -1742,15 +1695,6 @@ export default function WorkshopBoardClient({ currentUser }: WorkshopBoardClient
           fileId={lightboxFile.id}
           fileName={lightboxFile.name}
           onClose={() => setLightboxFile(null)}
-        />
-      )}
-
-      {/* Issue reason modal */}
-      {issueOrderId && (
-        <IssueReasonModal
-          onConfirm={handleConfirmIssue}
-          onClose={() => setIssueOrderId(null)}
-          t={t}
         />
       )}
 

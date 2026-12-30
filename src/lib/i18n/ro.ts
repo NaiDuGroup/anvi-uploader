@@ -3826,12 +3826,9 @@ export const ro: TranslationDictionary = {
     markDone: "Tipărit",
     undoTo: (status) => `Înapoi la «${status}»`,
     lineActionHint: (lineCode) => `Schimbă doar poziția ${lineCode}. Statutul comenzii se calculează singur.`,
-    orderLabel: "Toată comanda",
-    orderDropdownHint:
-      "Statutul întregii comenzi: schimbă TOATE pozițiile deodată, în afară de cele care așteaptă fișier. Pentru o singură poziție folosiți butoanele ei «Începe tiparul» / «Tipărit».",
     boardTipTitle: "Nou: fiecare poziție are statutul ei.",
     boardTipText:
-      "«Începe tiparul» și «Tipărit» schimbă doar acea poziție — statutul comenzii se calculează singur. «Toată comanda» schimbă toate pozițiile deodată, în afară de cele care așteaptă fișier.",
+      "«Începe tiparul» și «Tipărit» schimbă doar acea poziție — statutul comenzii se calculează singur. Returul în studio și livrarea se marchează în lista de comenzi.",
     boardTipDismiss: "Am înțeles",
     saveFailed: "Nu s-a putut schimba statutul poziției",
     summary: (orderStatus, done, total) => `${orderStatus} · gata ${done} din ${total}`,

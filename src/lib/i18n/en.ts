@@ -3795,12 +3795,9 @@ export const en: TranslationDictionary = {
     markDone: "Printed",
     undoTo: (status) => `Back to “${status}”`,
     lineActionHint: (lineCode) => `Changes only line ${lineCode}. The order status follows on its own.`,
-    orderLabel: "Whole order",
-    orderDropdownHint:
-      "Status of the whole order: changes ALL lines at once, except those waiting for a file. To mark one line, use its “Start printing” / “Printed” buttons.",
     boardTipTitle: "New: every line has its own status.",
     boardTipText:
-      "“Start printing” and “Printed” change only that line — the order status follows on its own. “Whole order” changes every line at once, except those waiting for a file.",
+      "“Start printing” and “Printed” change only that line — the order status follows on its own. Returned to the studio and delivered are set in the orders list.",
     boardTipDismiss: "Got it",
     saveFailed: "Could not change the line status",
     summary: (orderStatus, done, total) => `${orderStatus} · done ${done} of ${total}`,
