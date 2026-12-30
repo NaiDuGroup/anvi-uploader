@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { orderZipPaths, photoLabFolder, safeZipFileName, type ZipFileRow } from "./photoLabZip";
+import { orderZipPaths, photoLabFolder, polaroidFiles, safeZipFileName, type ZipFileRow } from "./photoLabZip";
 
-type Item = { size: string; finish: "glossy" | "matte"; copies: number; magnet?: true };
+type Item = { size: string; finish: "glossy" | "matte"; copies: number; magnet?: true; card?: "portrait" | "landscape"; whole?: true };
 
 const PAPER: Record<string, string> = { polaroid: "other:7.5x10" };
 
@@ -41,6 +41,22 @@ describe("order ZIP: photos for the photo lab", () => {
         "Foto 21x30 lucios/IMG_3.jpg",
       ].reverse(),
     );
+  });
+
+  it("polaroids go on sheets of their kind and finish, as the customer chose; other photos do not", () => {
+    const { files, line } = photoLine([
+      { size: "polaroid", finish: "matte", copies: 2, magnet: true, card: "landscape", whole: true },
+      { size: "10x15", finish: "glossy", copies: 1 },
+      { size: "polaroid", finish: "glossy", copies: 1 },
+    ]);
+    expect(polaroidFiles([...files, plain("a.pdf")], [line])).toEqual([
+      { folder: "Magnet polaroid 10x15 mat", look: { card: "landscape", whole: true } },
+      null,
+      { folder: "Foto polaroid 10x15 lucios", look: {} },
+      null,
+    ]);
+    // The staff gave the file another size.
+    expect(polaroidFiles([{ ...files[0]!, paperType: "other:10x15" }], [line])).toEqual([null]);
   });
 
   it("no collisions inside a folder, across lines or by letter case", () => {

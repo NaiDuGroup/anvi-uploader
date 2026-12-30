@@ -7,7 +7,7 @@ import { SUBLIMATION_SIDES } from "@/lib/sublimation/sublimationConstants";
 import { NOTEBOOK_SIDES, notebookLineTwoSided } from "@/lib/notebook/notebookSides";
 import { parseSublimationLineData } from "@/lib/sublimation/parseSublimationLineData";
 import type { PhotoMagnet } from "@/lib/shop/photoLineRecord";
-import { shopPhotoSize } from "@/lib/storefront/printPrices";
+import { polaroidLook, shopPhotoSize } from "@/lib/storefront/printPrices";
 import { zoneFileTagFor } from "./zoneFiles";
 import { parseDtfLineData } from "@/lib/dtf/parseDtfLineData";
 import { parseUvLineData } from "@/lib/uv/parseUvLineData";
@@ -150,7 +150,7 @@ export function magnetPaperPrint(magnet: PhotoMagnet): SlotPaperPrint {
     customWidth: String(size.widthCm),
     customHeight: String(size.heightCm),
     pageCount: undefined,
-    magnet: { size: magnet.size, finish: magnet.finish },
+    magnet: { size: magnet.size, finish: magnet.finish, ...polaroidLook(magnet.size, magnet) },
   };
 }
 

@@ -4,9 +4,11 @@ import {
   isMagnetSize,
   isShopPrintQuote,
   photoPaperType,
+  polaroidLook,
   SHOP_PHOTO_SIZES,
   SHOP_PRINT_MAX_COPIES,
   shopPrintPrice,
+  type PolaroidLook,
   type ShopPhotoFinish,
   type ShopPhotoItem,
   type ShopPrintQuote,
@@ -27,7 +29,7 @@ import { printLineTitle, printOptionsText, type ShopPrintItemRecord } from "./pr
  */
 
 /** What a file is as a magnet; null = printed on paper. */
-export interface PhotoMagnet {
+export interface PhotoMagnet extends PolaroidLook {
   size: string;
   finish: ShopPhotoFinish;
 }
@@ -106,16 +108,21 @@ export function photoItemsOfFiles(shopLineData: unknown, files: readonly PhotoFi
   take((f) => {
     const same = free.filter((r) => photoPaperType(r.item.size) === currentPhotoPaperType(f.paperType));
     const kinds = new Set(same.map((r) => `${isMagnetItem(r.item)}|${r.item.finish}`));
-    return kinds.size === 1 ? free.indexOf(same[0]!) : -1;
+    if (kinds.size !== 1) return -1;
+    // Polaroids laid out differently: which is which is not known, so none is guessed.
+    if (new Set(same.map((r) => `${r.item.card}|${r.item.whole}`)).size > 1) {
+      for (const r of same) r.item = { ...r.item, card: undefined, whole: undefined };
+    }
+    return free.indexOf(same[0]!);
   });
   return out;
 }
 
 /** A stored magnet at the size its file has now; null when that size is not made as a magnet. */
-export function magnetAtPaperSize(magnet: Pick<PhotoMagnet, "finish"> | null | undefined, paperType: string | null | undefined): PhotoMagnet | null {
+export function magnetAtPaperSize(magnet: Omit<PhotoMagnet, "size"> | null | undefined, paperType: string | null | undefined): PhotoMagnet | null {
   if (!magnet) return null;
   const size = photoSizeOfPaperType(paperType);
-  return size && isMagnetSize(size) ? { size, finish: magnet.finish } : null;
+  return size && isMagnetSize(size) ? { size, finish: magnet.finish, ...polaroidLook(size, magnet) } : null;
 }
 
 const storedMagnet = (item: ShopPhotoItem | null | undefined): ShopPhotoItem | null => (item && isMagnetItem(item) ? item : null);
@@ -180,11 +187,11 @@ export function photoRecordAfterEdit(params: {
       const old = before?.[i] ?? null;
       const magnet = file.photoMagnet !== undefined ? file.photoMagnet : magnetAtPaperSize(storedMagnet(old), file.paperType);
       if (magnet) {
-        kept.push({ file, item: { size: magnet.size, finish: magnet.finish, copies: file.copies, magnet: true } });
+        kept.push({ file, item: { size: magnet.size, finish: magnet.finish, copies: file.copies, magnet: true, ...polaroidLook(magnet.size, magnet) } });
         return;
       }
       const size = photoSizeOfPaperType(file.paperType);
-      if (old && size) kept.push({ file, item: { size, finish: old.finish, copies: file.copies } });
+      if (old && size) kept.push({ file, item: { size, finish: old.finish, copies: file.copies, ...polaroidLook(size, old) } });
     });
   }
   const hasMagnets = kept.some((k) => isMagnetItem(k.item));
@@ -200,10 +207,10 @@ export function photoRecordAfterEdit(params: {
   const names = (totals: readonly number[]): ShopPrintItemRecord[] =>
     kept.map((k, i) => ({ fileName: k.file.fileName, fileKey: k.file.fileUrl, total: totals[i] ?? 0 }));
 
-  // The same goods of a site order: only the files' names and keys may differ, the price stays as sold.
+  // The same goods of a site order: only the files' names and keys and the polaroid look may differ, the price stays as sold.
   if (params.site && prev && prevItems.length === kept.length && kept.every((k, i) => sameItem(k.item, prevItems[i]))) {
     const old = Array.isArray(prev.printItems) ? (prev.printItems as Partial<ShopPrintItemRecord>[]) : [];
-    return { ...prev, printItems: names(kept.map((_, i) => (typeof old[i]?.total === "number" ? old[i]!.total! : price.itemTotals[i]!))) };
+    return { ...prev, quote, printItems: names(kept.map((_, i) => (typeof old[i]?.total === "number" ? old[i]!.total! : price.itemTotals[i]!))) };
   }
 
   const itemTotals = unit != null ? kept.map((k) => round2(unit * k.item.copies)) : price.itemTotals;

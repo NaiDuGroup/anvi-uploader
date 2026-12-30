@@ -104,6 +104,18 @@ export const SHOP_POLAROID: Readonly<Record<"portrait" | "landscape", PhotoCard>
   },
 };
 
+export type PolaroidCard = keyof typeof SHOP_POLAROID;
+
+/**
+ * How a photo sits on its polaroid card, chosen by the customer (Elvira, 2026-12-30).
+ * Both absent = the card follows the photo's orientation and the photo fills the window.
+ */
+export interface PolaroidLook {
+  card?: PolaroidCard;
+  /** The photo is not cut: it is fitted in the window, white where it does not reach. */
+  whole?: true;
+}
+
 export interface ShopPhotoSize {
   id: string;
   /** Paper size, cm (the stored `paperType` is `other:<w>x<h>`). */
@@ -159,7 +171,7 @@ export function defaultPhotoFinish(magnet: boolean): ShopPhotoFinish {
   return magnet ? SHOP_MAGNET_DEFAULT_FINISH : SHOP_PHOTO_DEFAULT_FINISH;
 }
 
-export interface ShopPhotoItem {
+export interface ShopPhotoItem extends PolaroidLook {
   size: string;
   finish: ShopPhotoFinish;
   copies: number;
@@ -183,6 +195,21 @@ export const SHOP_MAGNET_SIZES: readonly ShopPhotoSize[] = SHOP_PHOTO_SIZES.filt
 /** Whether a photo size is made as a magnet. */
 export function isMagnetSize(id: string): boolean {
   return PHOTO_BY_ID.get(id)?.magnetTiers != null;
+}
+
+/** The polaroid choice of an item, without empty fields; nothing for a size without cards. */
+export function polaroidLook(sizeId: string, look: { card?: PolaroidCard | null; whole?: boolean | null } | null | undefined): PolaroidLook {
+  if (!look || !PHOTO_BY_ID.get(sizeId)?.cards) return {};
+  return { ...(look.card ? { card: look.card } : {}), ...(look.whole ? { whole: true as const } : {}) };
+}
+
+function isPolaroidLook(v: Record<string, unknown>): boolean {
+  if (v.card === undefined && v.whole === undefined) return true;
+  return (
+    !!PHOTO_BY_ID.get(v.size as string)?.cards &&
+    (v.card === undefined || v.card === "portrait" || v.card === "landscape") &&
+    (v.whole === undefined || v.whole === true)
+  );
 }
 
 export function isMagnetItem(item: ShopDocItem | ShopPhotoItem): item is ShopPhotoItem & { magnet: true } {
@@ -234,6 +261,7 @@ export function isShopPhotoItem(v: unknown): v is ShopPhotoItem {
     PHOTO_BY_ID.has(v.size) &&
     (SHOP_PHOTO_FINISHES as readonly unknown[]).includes(v.finish) &&
     (v.magnet === undefined || (v.magnet === true && isMagnetSize(v.size))) &&
+    isPolaroidLook(v) &&
     intIn(v.copies, 1, SHOP_PRINT_MAX_COPIES)
   );
 }
@@ -369,21 +397,27 @@ export function photoPaperType(size: string): string {
 /**
  * The polaroid card a photo is printed on (null for other sizes). `px` as the photo
  * is seen (EXIF rotation applied); a square or unknown photo takes the portrait card.
+ * `chosen`: the card the customer picked instead.
  */
-export function photoCard(size: ShopPhotoSize, px: { width: number; height: number } | null | undefined): PhotoCard | null {
+export function photoCard(size: ShopPhotoSize, px: { width: number; height: number } | null | undefined, chosen?: PolaroidCard): PhotoCard | null {
   if (!size.cards) return null;
+  if (chosen) return size.cards[chosen];
   return px && px.width > px.height ? size.cards.landscape : size.cards.portrait;
 }
 
 /** Effective dpi of a photo printed at `sizeId` (image area, either orientation); null when unknown. */
-export function photoDpi(px: { width: number; height: number } | null | undefined, sizeId: string): number | null {
+export function photoDpi(px: { width: number; height: number } | null | undefined, sizeId: string, look: PolaroidLook = {}): number | null {
   const s = shopPhotoSize(sizeId);
   if (!px || !s || px.width <= 0 || px.height <= 0) return null;
-  return effectiveDpi(px, photoCard(s, px)?.window ?? s);
+  const card = photoCard(s, px, look.card);
+  if (!card) return effectiveDpi(px, s);
+  // A chosen card is not turned to the photo: width on width, height on height.
+  const sides: [number, number] = [(px.width * 2.54) / card.window.widthCm, (px.height * 2.54) / card.window.heightCm];
+  return Math.round(look.whole ? Math.max(...sides) : Math.min(...sides));
 }
 
 /** Below 150 dpi at the chosen size: the page warns (the order is still allowed). */
-export function photoLowRes(px: { width: number; height: number } | null | undefined, sizeId: string): boolean {
-  const dpi = photoDpi(px, sizeId);
+export function photoLowRes(px: { width: number; height: number } | null | undefined, sizeId: string, look: PolaroidLook = {}): boolean {
+  const dpi = photoDpi(px, sizeId, look);
   return dpi != null && dpi < SHOP_LOW_DPI;
 }

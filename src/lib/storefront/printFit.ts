@@ -1,4 +1,4 @@
-import { isMagnetSize, photoCard, photoLowRes, shopPhotoSize, SHOP_DOC_FORMATS, SHOP_PHOTO_SIZES, type ShopDocFormat } from "./printPrices";
+import { isMagnetSize, photoCard, photoLowRes, shopPhotoSize, SHOP_DOC_FORMATS, SHOP_PHOTO_SIZES, type PolaroidLook, type ShopDocFormat } from "./printPrices";
 
 /**
  * Does a file of the print page (`/printare`) fit the chosen size? Photos
@@ -27,14 +27,16 @@ export interface PhotoCrop {
 
 /**
  * The cut when the photo fills `sizeId` (the paper is turned to follow the
- * photo; the polaroid has a window of its own for each orientation); null when unknown.
+ * photo; the polaroid has a window of its own for each orientation); null when unknown
+ * or when nothing is cut because the customer wants the whole photo on the card.
  */
-export function photoCrop(px: Px | null | undefined, sizeId: string): PhotoCrop | null {
+export function photoCrop(px: Px | null | undefined, sizeId: string, look: PolaroidLook = {}): PhotoCrop | null {
   const s = shopPhotoSize(sizeId);
-  if (!valid(px) || !s) return null;
-  const area = photoCard(s, px)?.window ?? s;
-  const image: number = ratio(px.width, px.height);
-  const paper: number = ratio(area.widthCm, area.heightCm);
+  if (!valid(px) || !s || (s.cards && look.whole)) return null;
+  const area = photoCard(s, px, look.card)?.window ?? s;
+  // A card stands as chosen, a plain sheet turns with the photo.
+  const image: number = s.cards ? px.width / px.height : ratio(px.width, px.height);
+  const paper: number = s.cards ? area.widthCm / area.heightCm : ratio(area.widthCm, area.heightCm);
   const share: number = Math.min(image, paper) / Math.max(image, paper);
   // A longer picture loses its ends, a squarer one its long edges.
   const cutsWidth: boolean = s.cards

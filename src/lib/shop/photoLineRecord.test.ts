@@ -48,6 +48,20 @@ describe("photoRecordAfterEdit: studio and dealer lines", () => {
     expect(studio).toMatchObject({ kind: "print", title: "Magneți foto", quantity: 3, unitPrice: 35, total: 105 });
     expect(studio.printItems).toEqual([{ fileName: "a.jpg", fileKey: "uploads/a.jpg", total: 105 }]);
   });
+  it("polaroid: the card and the whole photo are stored, read back and dropped with the size", () => {
+    const look = { card: "landscape" as const, whole: true as const };
+    const f = file("p.jpg", "other:7.5x10", 2, { ...M("polaroid"), ...look });
+    const rec = run({ files: [f] })!;
+    expect(rec.quote.items).toEqual([{ size: "polaroid", finish: "matte", copies: 2, magnet: true, ...look }]);
+    expect(photoMagnetsOfFiles(rec, [f])).toEqual([{ size: "polaroid", finish: "matte", ...look }]);
+    expect(wizardFileSchema.parse({ fileName: "p.jpg", fileUrl: "uploads/p.jpg", copies: 2, color: "color", photoMagnet: { ...M("polaroid"), ...look } }).photoMagnet).toEqual({ ...M("polaroid"), ...look });
+    expect(run({ stored: rec, files: [file("p.jpg", "other:10x15", 2)] })!.quote.items).toEqual([{ size: "10x15", finish: "matte", copies: 2, magnet: true }]);
+    // A site order: the look changes, the price stays as sold.
+    const sold = { ...rec, total: 60, printItems: [{ fileName: "p.jpg", fileKey: "uploads/p.jpg", total: 60 }] };
+    const next = run({ stored: sold, site: true, files: [file("p.jpg", "other:7.5x10", 2, M("polaroid"))] })!;
+    expect(next.quote.items).toEqual([{ size: "polaroid", finish: "matte", copies: 2, magnet: true }]);
+    expect(next.total).toBe(60);
+  });
   it("paper lines never get or lose a record", () => {
     expect(run({ files: [file("a.pdf", "A4", 2)] })).toBeUndefined();
     expect(run({ files: [file("a.jpg", "other:10x15", 2, null)] })).toBeUndefined();

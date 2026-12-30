@@ -91,7 +91,14 @@ export function printItemText(mode: ShopPrintQuote["mode"], item: ShopDocItem | 
     ].join(" · ") + ` × ${d.copies}`;
   }
   const p = item as ShopPhotoItem;
-  return `${photoOptionLabel(p, t)} × ${p.copies}`;
+  const look: string = [
+    p.card ? t(p.card === "landscape" ? "printCardLandscape" : "printCardPortrait") : null,
+    p.whole ? t("printCardWhole") : null,
+  ]
+    .filter(Boolean)
+    .map((s) => ` · ${s}`)
+    .join("");
+  return `${photoOptionLabel(p, t)}${look} × ${p.copies}`;
 }
 
 /**

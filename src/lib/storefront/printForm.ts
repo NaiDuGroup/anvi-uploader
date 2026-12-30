@@ -1,5 +1,5 @@
 import type { ShopStringKey } from "./i18n";
-import { defaultPhotoFinish, isMagnetSize, shopPhotoSize, SHOP_MAGNET_SIZES, SHOP_PRINT_MAX_PAGES, type ShopPhotoFinish, type ShopPhotoItem } from "./printPrices";
+import { defaultPhotoFinish, isMagnetSize, polaroidLook, shopPhotoSize, SHOP_MAGNET_SIZES, SHOP_PRINT_MAX_PAGES, type PolaroidCard, type ShopPhotoFinish, type ShopPhotoItem } from "./printPrices";
 
 /**
  * The print page's form rules (`PrintView`), pure for tests.
@@ -44,7 +44,12 @@ export interface PhotoChoice {
   paperFinish?: ShopPhotoFinish;
 }
 
-export type PhotoChoicePatch = Partial<Omit<ShopPhotoItem, "magnet">> & { magnet?: boolean };
+export type PhotoChoicePatch = Partial<Omit<ShopPhotoItem, "magnet" | "card" | "whole">> & {
+  magnet?: boolean;
+  /** Polaroid card; null = as the photo is. */
+  card?: PolaroidCard | null;
+  whole?: boolean;
+};
 
 /** The closest size made as a magnet: the biggest one that is not larger, by area. */
 export function nearestMagnetSize(sizeId: string): string {
@@ -66,8 +71,8 @@ export function nearestMagnetSize(sizeId: string): string {
  * paper its own finish returns, unless another one was picked meanwhile.
  */
 export function patchPhotoChoice(prev: PhotoChoice, patch: PhotoChoicePatch): PhotoChoice {
-  const { magnet: wasMagnet, ...rest } = prev.photo;
-  const { magnet: nextMagnet, ...fields } = patch;
+  const { magnet: wasMagnet, card, whole, ...rest } = prev.photo;
+  const { magnet: nextMagnet, card: nextCard, whole: nextWhole, ...fields } = patch;
   const magnet: boolean = nextMagnet ?? wasMagnet === true;
   const wanted: string = fields.size ?? prev.resizedFrom ?? prev.photo.size;
   const size: string = magnet ? nearestMagnetSize(wanted) : wanted;
@@ -80,7 +85,7 @@ export function patchPhotoChoice(prev: PhotoChoice, patch: PhotoChoicePatch): Ph
     } else finish = prev.paperFinish ?? prev.photo.finish;
   }
   return {
-    photo: { ...rest, ...fields, size, finish, ...(magnet ? { magnet: true as const } : {}) },
+    photo: { ...rest, ...fields, size, finish, ...(magnet ? { magnet: true as const } : {}), ...polaroidLook(size, { card: nextCard === undefined ? card : nextCard, whole: nextWhole ?? whole }) },
     // Always there: spread over a list entry it clears the old note.
     resizedFrom: size !== wanted ? wanted : undefined,
     paperFinish,

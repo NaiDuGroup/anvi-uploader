@@ -1316,7 +1316,9 @@ const DEFAULT_MAGNET: PhotoMagnet = { size: SHOP_PHOTO_DEFAULT_SIZE, finish: SHO
 /** «10×15 · матовая». */
 function magnetText(m: PhotoMagnet, t: TranslationDictionary): string {
   const size = shopPhotoSize(m.size);
-  return `${size ? photoSizeText(size) : m.size} · ${t.photoMagnet[m.finish]}`;
+  return [size ? photoSizeText(size) : m.size, t.photoMagnet[m.finish], m.card ? t.photoMagnet[m.card] : null, m.whole ? t.photoMagnet.whole : null]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 /** The magnet a stored file is: told by the dealer view, else read from the line's print record. */

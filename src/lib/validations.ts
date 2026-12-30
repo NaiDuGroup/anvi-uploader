@@ -143,6 +143,9 @@ export const fileSchema = z.object({
 export const photoMagnetSchema = z.object({
   size: z.string().refine(isMagnetSize, "magnet_size_invalid"),
   finish: z.enum(SHOP_PHOTO_FINISHES),
+  /** Polaroid: the card and the photo kept whole; dropped for other sizes when stored. */
+  card: z.enum(["portrait", "landscape"]).optional(),
+  whole: z.literal(true).optional(),
 });
 
 function withMagnetPaper<F extends { photoMagnet?: { size: string } | null; paperType?: string; color?: "bw" | "color" }>(file: F): F {

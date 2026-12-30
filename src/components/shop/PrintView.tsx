@@ -41,6 +41,7 @@ import {
   SHOP_PRINT_MAX_FILES,
   SHOP_PRINT_SLUG,
   type PhotoCard,
+  type PolaroidCard,
   type ShopDocItem,
   type ShopPhotoItem,
   type ShopPrintMode,
@@ -404,7 +405,7 @@ function PrintEditor({ editLine, magnets }: { editLine: CartLine | null; magnets
       ...(mode === "doc" && e.pagesState === "auto" ? { pagesCounted: true } : {}),
       ...(mode === "doc" && e.pageMm ? { pageMm: e.pageMm } : {}),
       ...(mode === "doc" && e.pagesMixed ? { pagesMixed: true } : {}),
-      ...(mode === "photo" && photoLowRes(e.px, e.photo.size) ? { lowRes: true } : {}),
+      ...(mode === "photo" && photoLowRes(e.px, e.photo.size, e.photo) ? { lowRes: true } : {}),
     }));
     const docLabel: string = entries[0]!.kind === "word" ? "DOC" : entries[0]!.kind === "image" ? "IMG" : "PDF";
     const line: CartLine = {
@@ -824,6 +825,35 @@ function PhotoOptionFields({
           onChange={(copies) => onChange({ copies })}
         />
       </div>
+      {shopPhotoSize(photo.size)?.cards ? (
+        <>
+          <Field id={`${idPrefix}-card`} label={t("printCardOrient")}>
+            <ShopSelect<PolaroidCard | "auto">
+              id={`${idPrefix}-card`}
+              className={SELECT}
+              value={photo.card ?? "auto"}
+              onChange={(card) => onChange({ card: card === "auto" ? null : card })}
+              options={[
+                { value: "auto", label: t("printCardAuto") },
+                { value: "portrait", label: t("printCardPortrait") },
+                { value: "landscape", label: t("printCardLandscape") },
+              ]}
+            />
+          </Field>
+          <Field id={`${idPrefix}-fit`} label={t("printCardFit")}>
+            <ShopSelect<"fill" | "whole">
+              id={`${idPrefix}-fit`}
+              className={SELECT}
+              value={photo.whole ? "whole" : "fill"}
+              onChange={(fit) => onChange({ whole: fit === "whole" })}
+              options={[
+                { value: "fill", label: t("printCardFill") },
+                { value: "whole", label: t("printCardWhole") },
+              ]}
+            />
+          </Field>
+        </>
+      ) : null}
       {resizedFrom ? (
         <span id={`${idPrefix}-resized`} role="alert" className="col-span-2 text-sm font-semibold text-(--warn)">
           {t("printMagnetResized", { from: sizeText(resizedFrom), size: sizeText(photo.size) })}
@@ -858,16 +888,16 @@ function FileRow({
   const size = shopPhotoSize(e.photo.size);
   const state = mode === "photo" ? cropState(e) : "plain";
   const chosen: boolean = state === "ask" || state === "prepare" || state === "ready";
-  const dpi: number | null = mode !== "photo" || state === "pick_again" ? null : chosen ? cropDpi(e) : photoDpi(e.px, e.photo.size);
+  const dpi: number | null = mode !== "photo" || state === "pick_again" ? null : chosen ? cropDpi(e) : photoDpi(e.px, e.photo.size, e.photo);
   const low: boolean = dpi != null && dpi < SHOP_LOW_DPI;
   const own: boolean = state === "plain" || state === "exact" || state === "exact_ready";
   const sending: boolean = own && (e.status === "queued" || e.status === "uploading");
-  // A landscape photo goes on a landscape polaroid: «Polaroid 10×7,5».
-  const card: PhotoCard | null = mode === "photo" && size ? photoCard(size, e.px) : null;
+  // A landscape photo goes on a landscape polaroid, unless another card is chosen: «Polaroid 10×7,5».
+  const card: PhotoCard | null = mode === "photo" && size ? photoCard(size, e.px, e.photo.card) : null;
   const sizeLabel: string = size ? photoSizeText({ ...size, ...card?.card }) : e.photo.size;
   // Nothing to choose, only told: the polaroid's window, and a cart photo whose picture is not here.
   const told: boolean = !!size?.cards || (!e.file && !e.ref?.printReady && state !== "reading");
-  const crop: PhotoCrop | null = mode === "photo" && told ? photoCrop(e.px, e.photo.size) : null;
+  const crop: PhotoCrop | null = mode === "photo" && told ? photoCrop(e.px, e.photo.size, e.photo) : null;
   const framed: boolean = !!e.thumb && state !== "pick_again";
   const fit = mode === "doc" ? docFit(e.pageMm, !!e.pagesMixed, e.doc.format) : null;
   const fitFormat = fit?.kind === "other" ? fit.suggest : null;
@@ -979,7 +1009,7 @@ function FileRow({
           <PhotoCropRow entry={e} onChoose={onCrop} onSize={(size) => onPatch(patchPhotoChoice(e, { size }))} onPickAgain={onPickAgain} />
           {card && framed ? (
             <div className="flex items-center gap-3">
-              <PolaroidPreview src={e.thumb!} card={card} />
+              <PolaroidPreview src={e.preview ?? e.thumb!} card={card} whole={e.photo.whole === true} />
               <span className="text-sm text-(--muted)">
                 {t("printPolaroidLook", { size: sizeLabel })}
                 {crop && crop.pct >= CROP_NOTE_PCT ? ` ${t("printCrop", { size: sizeLabel, pct: crop.pct })}` : null}
@@ -1030,8 +1060,8 @@ function CropPreview({ src, keep }: { src: string; keep: PhotoCrop["keep"] }) {
   );
 }
 
-/** The polaroid as it is made: a white card, wider at the bottom, with the photo filling its window. */
-function PolaroidPreview({ src, card: { card, window: win, margin } }: { src: string; card: PhotoCard }) {
+/** The polaroid as it is made: a white card, wider at the bottom, with the photo filling its window or fitted whole in it. */
+function PolaroidPreview({ src, card: { card, window: win, margin }, whole }: { src: string; card: PhotoCard; whole: boolean }) {
   const pct = (part: number, whole: number): string => `${(part / whole) * 100}%`;
   return (
     <span
@@ -1044,7 +1074,7 @@ function PolaroidPreview({ src, card: { card, window: win, margin } }: { src: st
       <img
         src={src}
         alt=""
-        className="absolute object-cover"
+        className={`absolute ${whole ? "object-contain" : "object-cover"}`}
         style={{
           left: pct(margin.left, card.widthCm),
           top: pct(margin.top, card.heightCm),

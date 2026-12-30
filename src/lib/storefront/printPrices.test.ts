@@ -1,13 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { PDFDocument } from "pdf-lib";
 import { repeatPrintLine } from "@/lib/shop/account/accountRules";
-import { parseShopPrintLine, printLineImage, printLineTitle, printOptionsText, printStaffSummaryRu, printQtyText, shopPrintFiles, shopPrintFilesProblem } from "@/lib/shop/printLine";
+import { parseShopPrintLine, printItemText, printLineImage, printLineTitle, printOptionsText, printStaffSummaryRu, printQtyText, shopPrintFiles, shopPrintFilesProblem } from "@/lib/shop/printLine";
 import { canStepQuantity, lineQuantity, parseCart, serializeCart, withQuantity, type CartLine } from "./cart";
 import { lineMissingFile } from "./fileRules";
 import { SHOP_LANGS, SHOP_STRING_KEYS, shopT } from "./i18n";
 import { describeQuoteLine, EMPTY_LINE_LABELS } from "./lineLabels";
 import { nearestMagnetSize, patchPhotoChoice } from "./printForm";
-import { betterPhotoSize } from "./printFit";
+import { parsePublicQuoteLine } from "@/lib/publicQuote/publicQuoteSchema";
+import { betterPhotoSize, photoCrop } from "./printFit";
 import { countPdfPages, isBigPrintFile, printFileKind } from "./printFiles";
 import {
   docSheets,
@@ -248,6 +249,36 @@ describe("photo quality at the chosen size", () => {
     expect(photoCard(size, null)).toBe(SHOP_POLAROID.portrait);
     expect(photoCard(size, { width: 4, height: 3 })).toBe(SHOP_POLAROID.landscape);
     expect(photoCard(SHOP_PHOTO_SIZES.find((s) => s.id === "10x15")!, { width: 4, height: 3 })).toBeNull();
+  });
+});
+
+describe("polaroid: the customer's card and the photo kept whole", () => {
+  const base = { photo: { size: "polaroid", finish: "matte" as const, copies: 2, magnet: true as const } };
+
+  it("kept in the form while the size is a polaroid, gone with it", () => {
+    const set = patchPhotoChoice(patchPhotoChoice(base, { card: "landscape" }), { whole: true });
+    expect(set.photo).toEqual({ ...base.photo, card: "landscape", whole: true });
+    expect(patchPhotoChoice(set, { copies: 3 }).photo).toMatchObject({ card: "landscape", whole: true, copies: 3 });
+    expect(patchPhotoChoice(patchPhotoChoice(set, { card: null }), { whole: false }).photo).toEqual(base.photo);
+    expect(patchPhotoChoice(set, { size: "10x15" }).photo).toEqual({ ...base.photo, size: "10x15" });
+  });
+
+  it("valid on a polaroid only, in the cart and at the checkout, and free", () => {
+    const line = (size: string) => ({ kind: "print" as const, mode: "photo" as const, items: [{ size, finish: "matte" as const, copies: 2, card: "portrait" as const, whole: true as const }] });
+    expect(isShopPrintQuote(line("polaroid"))).toBe(true);
+    expect(isShopPrintQuote(line("10x15"))).toBe(false);
+    expect(parsePublicQuoteLine(line("polaroid")).ok).toBe(true);
+    expect(parsePublicQuoteLine(line("10x15")).ok).toBe(false);
+    expect(shopPrintPrice(line("polaroid"))!.total).toBe(16);
+    expect(printItemText("photo", line("polaroid").items[0]!, shopT("ru"))).toBe("Polaroid 7,5×10 · Матовая · Вертикально · Целиком, с белыми полями × 2");
+  });
+
+  it("quality and cut follow the choice", () => {
+    const px = { width: 1063, height: 650 };
+    expect(photoDpi(px, "polaroid", { card: "portrait" })).toBe(206);
+    expect(photoDpi(px, "polaroid", { card: "portrait", whole: true })).toBe(415);
+    expect(photoCrop(px, "polaroid", { card: "portrait" })!.pct).toBe(50);
+    expect(photoCrop(px, "polaroid", { card: "portrait", whole: true })).toBeNull();
   });
 });
 

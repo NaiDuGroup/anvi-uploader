@@ -1,5 +1,5 @@
-import { photoPaperType, SHOP_PHOTO_SIZES, type ShopPhotoItem } from "@/lib/storefront/printPrices";
-import { currentPhotoPaperType, photoItemsOfFiles } from "./photoLineRecord";
+import { photoPaperType, polaroidLook, SHOP_PHOTO_SIZES, type PolaroidLook, type ShopPhotoItem } from "@/lib/storefront/printPrices";
+import { currentPhotoPaperType, photoItemsOfFiles, photoSizeOfPaperType } from "./photoLineRecord";
 
 /**
  * File paths inside the order ZIP (`/api/download/order/<id>`).
@@ -49,6 +49,30 @@ function sizeWord(stored: string | null): string {
 export function photoLabFolder(item: Pick<ShopPhotoItem, "finish" | "magnet"> | null, paperType: string | null): string {
   const parts = item ? [item.magnet ? "Magnet" : "Foto", sizeWord(paperType), FINISH_WORD[item.finish]] : [UNKNOWN_FOLDER, sizeWord(paperType)];
   return parts.filter(Boolean).join(" ");
+}
+
+/** Where the photos of the polaroid sheets are kept: for a correction, not for the lab. */
+export const POLAROID_ORIGINALS_FOLDER = "Polaroid originale (nu se tiparesc)";
+
+export interface PolaroidFile {
+  /** «Magnet polaroid 10x15 mat»: the lab prints 10×15 sheets with two cards on each. */
+  folder: string;
+  look: PolaroidLook;
+}
+
+/** Of each file: how it goes on a polaroid sheet (`PolaroidSheets`), or null when it goes into the ZIP as it is. */
+export function polaroidFiles(files: readonly ZipFileRow[], lines: readonly ZipLineRow[]): (PolaroidFile | null)[] {
+  const out: (PolaroidFile | null)[] = files.map(() => null);
+  for (const line of lines) {
+    const own = files.flatMap((f, i) => (f.orderLineId === line.id ? [i] : []));
+    const items = photoItemsOfFiles(line.shopLineData, own.map((i) => files[i]!));
+    items?.forEach((item, k) => {
+      const i = own[k]!;
+      if (!item || photoSizeOfPaperType(files[i]!.paperType) !== "polaroid") return;
+      out[i] = { folder: `${item.magnet ? "Magnet" : "Foto"} polaroid 10x15 ${FINISH_WORD[item.finish]}`, look: polaroidLook("polaroid", item) };
+    });
+  }
+  return out;
 }
 
 /** A file name with no path in it that Windows, macOS and a ZIP all accept. */
