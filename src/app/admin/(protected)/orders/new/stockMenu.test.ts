@@ -57,6 +57,16 @@ describe("stock menu", () => {
     expect(tee).toMatchObject({ stockQuantity: 5, sku: "M · L", variantLabel: "black", priceTiers: [{ minQty: 1, priceMdl: 150 }] });
   });
 
+  it("a mug printed by sublimation carries its print size to the picker", () => {
+    const area = { widthCm: 21, heightCm: 9.6 };
+    const [mug, bottle] = buildStockMenuEntries({
+      uv: [],
+      sublimation: [{ ...SUBL_MUG, printArea: area }, { ...PEN, categoryCode: "bottles", printArea: area }],
+      dtf: [],
+    });
+    expect([mug!.printArea, bottle!.printArea]).toEqual([area, null]);
+  });
+
   it("lists categories with counts and the first photo", () => {
     expect(stockMenuCategories(entries).map((c) => [c.code, c.count, c.imageUrl])).toEqual([
       ["mugs", 2, "/akebia.png"],
