@@ -12,6 +12,9 @@ import {
 } from "@/lib/photoLab/shipments";
 import { runAfter } from "@/lib/runAfter";
 
+/** The archive is built after the answer, in the same run (`BUILD_BUDGET_MS`). */
+export const maxDuration = 300;
+
 const schema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("retry") }),
   z.object({ action: z.literal("resend_email") }),

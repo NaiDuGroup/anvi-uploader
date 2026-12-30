@@ -4,6 +4,9 @@ import { invalid, labErrorResponse, labUser } from "@/lib/photoLab/labApi";
 import { createShipment, expireStaleShipments, runShipment } from "@/lib/photoLab/shipments";
 import { runAfter } from "@/lib/runAfter";
 
+/** The archive is built after the answer, in the same run (`BUILD_BUDGET_MS`). */
+export const maxDuration = 300;
+
 const schema = z.object({
   /** Made when the admin opened the queue: a repeated press finds its shipment. */
   requestKey: z.string().uuid(),
