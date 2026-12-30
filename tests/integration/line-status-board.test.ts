@@ -331,6 +331,33 @@ describe.skipIf(!isLocalDb)("integration: per-line production status on the work
     expect(await setLines(o.id, [o.mug], "PRINTING")).toMatchObject({ status: 404, body: { error: "order_not_found" } });
   });
 
+  it("back from ISSUE: printed lines stay printed, the order status follows the lines", async () => {
+    const o = await threeLineOrder();
+    const issue = () => setOrderStatus(o.id, "ISSUE", { issueReason: "вопрос к клиенту" });
+    await setLines(o.id, [o.mug], "DONE");
+    await setLines(o.id, [o.banner], "PRINTING");
+    const before = await lines(o.id);
+    const at = (ls: typeof before) => ls.map((l) => l.productionStatusAt?.getTime() ?? null);
+
+    await issue();
+    await setOrderStatus(o.id, "SENT_TO_WORKSHOP");
+    await expectState(o.id, "WORKSHOP_PRINTING", ["DONE", "WAITING", "PRINTING"]);
+    expect(at(await lines(o.id))).toEqual(at(before));
+    expect((await orderRow(o.id)).issueReason).toBeNull();
+
+    // «Печатается»: the printed one stays, the rest prints.
+    await issue();
+    await setOrderStatus(o.id, "WORKSHOP_PRINTING");
+    await expectState(o.id, "WORKSHOP_PRINTING", ["DONE", "PRINTING", "PRINTING"]);
+
+    // The lines are workable again; everything printed + sent back = a reprint.
+    await setLines(o.id, [o.notebook, o.banner], "DONE");
+    await expectState(o.id, "WORKSHOP_READY", ["DONE", "DONE", "DONE"]);
+    await issue();
+    await setOrderStatus(o.id, "SENT_TO_WORKSHOP");
+    await expectState(o.id, "SENT_TO_WORKSHOP", ["WAITING", "WAITING", "WAITING"]);
+  });
+
   // ─── Derivation, side effects, logs ─────────────────────────────────────
 
   it("the brief's walk: banner printing leaves mug + notebook waiting; order status follows the lines", async () => {
