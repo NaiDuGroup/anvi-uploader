@@ -1654,7 +1654,8 @@ function slotDeclaredSize(
     case "large_format_print":
       return sizeFromStrings(a.lfPrintWidthCmStr, a.lfPrintHeightCmStr);
     case "paper_print":
-      return a.paperPrint
+      // A polaroid is laid out on its card by the system (`polaroidSheet.ts`): the photo may have any proportions.
+      return a.paperPrint && a.paperPrint.magnet?.size !== "polaroid"
         ? paperPrintSizeCm(a.paperPrint.paperType, a.paperPrint.customWidth, a.paperPrint.customHeight)
         : null;
     default:
