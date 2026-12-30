@@ -9304,8 +9304,16 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       let product = "—";
       if (a?.productType === "paper_print")
         product = a.paperPrint?.magnet ? `${t.photoMagnet.title} · ${magnetText(a.paperPrint.magnet, t)}` : t.mug.productPaperPrint;
-      else if (a?.productType === "mug") product = `${t.sublimation.productType} · ${t.mug.productMug}`;
-      else if (a?.productType === "notebook")
+      else if (a?.productType === "mug") {
+        // The mug itself (size, colour): the last look before the order must show a wrong pick.
+        const mugId = designerRowVariantId(a);
+        const mug = mugId ? sublimationCatalog.items.find((i) => i.id === mugId) : undefined;
+        product = `${t.sublimation.productType} · ${
+          mug
+            ? sublimationItemDisplayName({ name: mug.name, names: mug.itemNames, variantLabel: mug.variantLabel }, locale)
+            : t.mug.productMug
+        }`;
+      } else if (a?.productType === "notebook")
         product = [
           // Spiral notebooks (stock card «UV-DTF») are printed on film: «UV-DTF · Блокнот».
           notebookRowUvDtf(a, designerRowVariantId(a), uvCatalog.items)
