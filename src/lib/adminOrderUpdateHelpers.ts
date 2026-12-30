@@ -8,7 +8,7 @@ import {
 } from "@/lib/orderLines/manualLinePrice";
 import type { File as DbFile, Order, OrderLine } from "@prisma/client";
 import type { Prisma } from "@prisma/client";
-import { lineLfContourCut, storedLfContourCutInput } from "@/lib/largeFormat/lfContourCut";
+import { LF_CUT_LINES_STARTED_CODE, lineLfContourCut, storedLfContourCutInput } from "@/lib/largeFormat/lfContourCut";
 import { Prisma as PrismaNs } from "@prisma/client";
 import { newLineProductionFields } from "@/lib/orderLineStatusSync";
 import { isWorkshopPhaseStatus } from "@/lib/orderStatusFromLines";
@@ -710,6 +710,31 @@ export function stickerPackResolvedCopies(r: ResolvedAdminOrderLine | undefined,
 }
 
 /**
+ * Lines given «Резка по контуру» in one edit are saved as one line: it takes the
+ * files of the others, which are then removed (`lfCutMergeRows.ts`). The wizard
+ * never does that to a line whose work started; one started while the form was
+ * open would vanish from the board (or the waiting pieces would count as
+ * printed), so the save is refused. `order`: read under the order lock.
+ */
+export function assertCutLinesNotStarted(
+  order: Pick<OrderWithLinesAndFiles, "orderLines">,
+  lines: UpdateAdminOrderInput["lines"],
+): void {
+  const lineById = new Map(order.orderLines.map((l) => [l.id, l]));
+  const lineByFileId = new Map(order.orderLines.flatMap((l) => l.files.map((f) => [f.id, l] as const)));
+  for (const pl of lines) {
+    const target = pl.orderLineId ? lineById.get(pl.orderLineId) : undefined;
+    if (!target || pl.productType !== "large_format_print" || pl.contourCut == null) continue;
+    const sources = pl.files
+      .map((f) => ("fileId" in f ? lineByFileId.get(f.fileId) : undefined))
+      .filter((l) => l != null && l.id !== target.id);
+    if (sources.length > 0 && [target, ...sources].some((l) => l!.productionStatus !== "WAITING")) {
+      throw new AdminOrderUpdateError(LF_CUT_LINES_STARTED_CODE);
+    }
+  }
+}
+
+/**
  * Applies validated multi-line snapshot inside an existing transaction.
  */
 export async function syncAdminOrderStructureInTx(
@@ -733,6 +758,7 @@ export async function syncAdminOrderStructureInTx(
     skipChangeLog?: boolean;
   },
 ): Promise<{ archivedFiles: { id: string; fileName: string }[]; changes: OrderEditChange[] }> {
+  assertCutLinesNotStarted(order, validated.lines);
   const filesById = collectFilesById(order);
   const before: OrderHistorySnapshot = {
     lines: order.orderLines.map(orderLineHistorySnapshot),

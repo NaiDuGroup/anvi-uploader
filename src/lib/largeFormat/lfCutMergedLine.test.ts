@@ -20,7 +20,7 @@ vi.mock("@/lib/stock/unified/printers", async (importOriginal) => ({
 }));
 
 import { expandToOneFilePerLine } from "@/lib/adminOrderCreateHelpers";
-import { buildAdminOrderUpdateLineInputs, resolveLinesForAdminOrderUpdate } from "@/lib/adminOrderUpdateHelpers";
+import { assertCutLinesNotStarted, buildAdminOrderUpdateLineInputs, resolveLinesForAdminOrderUpdate } from "@/lib/adminOrderUpdateHelpers";
 import { dealerEditStructureLines } from "@/lib/orderCreate/dealerOrderModify";
 import { resolveOrderLines } from "@/lib/orderCreate/orderLines";
 import { parseProductionCostsJson } from "@/lib/accounting/types";
@@ -232,6 +232,70 @@ describe("price: the cut fee / minimum is charged once", () => {
     expect(kept).toHaveLength(1);
     expect(dataOf(kept[0]!).totalSellPrice).toBe(data.totalSellPrice);
     expect(dataOf(kept[0]!).contourCut?.feeMdl).toBe(79);
+  });
+});
+
+describe("edit: the files of several stored lines on one cut line (#12559)", () => {
+  /** An order of `count` plain 30×30 lines, one file each, on the workshop's list as `status`. */
+  const orderOf = (count: number, status: (n: number) => string = () => "WAITING") =>
+    ({
+      id: "o-1",
+      files: [],
+      orderLines: Array.from({ length: count }, (_, i) => ({
+        id: `l-${i + 1}`,
+        productType: "large_format_print",
+        productionStatus: status(i + 1),
+        largeFormatLineData: { quantity: 1 },
+        files: [
+          {
+            id: `f-${i + 1}`,
+            orderId: "o-1",
+            orderLineId: `l-${i + 1}`,
+            fileName: `${i + 1}.png`,
+            fileUrl: `x/${i + 1}.png`,
+            copies: 1,
+            color: "color",
+            paperType: "large_format",
+            pageCount: null,
+          },
+        ],
+      })),
+    }) as never;
+  /** The wizard's payload: `files` on line `id`. */
+  const cutLine = (id: string, files: number[]) => ({
+    orderLineId: id,
+    ...line({ printWidthCm: 30, printHeightCm: 30, quantity: files.length, files: files.map((n) => ({ fileId: `f-${n}`, copies: 1 })) }),
+  });
+  const save = async (count: number, lines: unknown[]) => {
+    const patch = { phone: "+37369123456", lines } as unknown as UpdateAdminOrderInput;
+    return resolveLinesForAdminOrderUpdate(orderOf(count), { ...patch, lines: expandToOneFilePerLine(patch.lines) });
+  };
+
+  it("one line keeps every file; 6 pieces cost 200, 7 cost 284 — as six lines of their own 900", async () => {
+    const six = await save(6, [cutLine("l-1", [1, 2, 3, 4, 5, 6])]);
+    expect(six).toHaveLength(1);
+    expect(six[0]!.input.files.map((f) => f.fileUrl)).toEqual(["x/1.png", "x/2.png", "x/3.png", "x/4.png", "x/5.png", "x/6.png"]);
+    expect(dataOf(six[0]!).totalSellPrice).toBe(200);
+    expect(dataOf((await save(7, [cutLine("l-1", [1, 2, 3, 4, 5, 6, 7])]))[0]!).totalSellPrice).toBe(284);
+
+    const apart = await save(6, [1, 2, 3, 4, 5, 6].map((n) => cutLine(`l-${n}`, [n])));
+    expect(apart.map((r) => dataOf(r).totalSellPrice)).toEqual([150, 150, 150, 150, 150, 150]);
+  });
+
+  it("refused when either line has started meanwhile; lines that keep their own files always pass", () => {
+    const merged = [cutLine("l-1", [1, 2])] as unknown as UpdateAdminOrderInput["lines"];
+    expect(() => assertCutLinesNotStarted(orderOf(2), merged)).not.toThrow();
+    for (const status of ["PRINTING", "DONE", "NEEDS_LAYOUT"]) {
+      for (const started of [1, 2]) {
+        const order = orderOf(2, (n) => (n === started ? status : "WAITING"));
+        expect(() => assertCutLinesNotStarted(order, merged), `${status} ${started}`).toThrow("lf_cut_lines_started");
+      }
+    }
+    const own = [cutLine("l-1", [1]), cutLine("l-2", [2])] as unknown as UpdateAdminOrderInput["lines"];
+    expect(() => assertCutLinesNotStarted(orderOf(2, () => "PRINTING"), own)).not.toThrow();
+    // Files put on a plain line, or on a new one, are not a merged cut line.
+    const plain = [{ ...merged[0]!, contourCut: null }, { ...merged[0]!, orderLineId: undefined }];
+    expect(() => assertCutLinesNotStarted(orderOf(2, () => "PRINTING"), plain)).not.toThrow();
   });
 });
 

@@ -2,10 +2,14 @@ import { describe, expect, it } from "vitest";
 import { isLfFileBatchLine, lfHydratedRowCopies, wizardRowFilesForLine } from "./adminOrderWizardHydrate";
 import {
   allocateLineTotalByQuantity,
+  lfCutGroupLineId,
   lfCutGroupQuantity,
   lfCutMergeGroups,
   lfCutMergeKey,
+  lfCutSourceLine,
   type LfCutMergeAssign,
+  type LfCutMergeRow,
+  type LfCutSourceLine,
 } from "./lfCutMergeRows";
 
 const cut = { enabled: true as const, shape: "rounded" as const, radiusMm: 3, outline: false };
@@ -178,5 +182,117 @@ describe("edit: stored lines are never merged with each other", () => {
     expect(lfCutMergeKey({ id: "b", bulk: false, assign: row({ lfContourCut: blob }) })).toBe(plain);
     const blob2 = { ...cut, frames: 1, feeMdl: 50, contourMeters: 13 } as unknown as LfCutMergeAssign["lfContourCut"];
     expect(lfCutMergeKey({ id: "c", bulk: false, assign: row({ lfContourCut: blob2 }) })).toBe(plain);
+  });
+});
+
+describe("edit: rows given «Резка по контуру» in this edit merge like new rows (#12559)", () => {
+  const plain: LfCutSourceLine = { cut: false, started: false };
+  const wasCut: LfCutSourceLine = { cut: true, started: false };
+  const r = (
+    id: string,
+    sourceOrderLineId: string | null,
+    sourceLine?: LfCutSourceLine,
+    over: Partial<LfCutMergeAssign> = {},
+  ): LfCutMergeRow => ({ id, bulk: false, sourceOrderLineId, sourceLine, assign: row({ copiesStr: "1", ...over }) });
+  /** The lines the rows are saved as: `stored line id (or "new"): rows`. */
+  const lines = (rows: LfCutMergeRow[]): string[] => {
+    const groups = lfCutMergeGroups(rows);
+    const byId = new Map(rows.map((x) => [x.id, x]));
+    const taken = new Set<string>();
+    return rows
+      .filter((x) => (groups.get(x.id)?.[0] ?? x.id) === x.id)
+      .map((x) => {
+        const ids = groups.get(x.id) ?? [x.id];
+        const lid = lfCutGroupLineId(ids.map((id) => byId.get(id)!), taken);
+        if (lid) taken.add(lid);
+        return `${lid ?? "new"}: ${ids.join(" ")}`;
+      });
+  };
+
+  it("six stored lines, the cut ticked on each → one line on the first stored line", () => {
+    const rows = ["1", "2", "3", "4", "5", "6"].map((n) => r(n, `L${n}`, plain));
+    expect(lines(rows)).toEqual(["L1: 1 2 3 4 5 6"]);
+    expect(lfCutGroupQuantity(["1", "2", "3", "4", "5", "6"], Object.fromEntries(rows.map((x) => [x.id, x.assign])))).toBe(6);
+  });
+
+  it("ticked one after another: rows still without the cut stay on their lines", () => {
+    const rows = [r("a", "L1", plain), r("b", "L2", plain, { lfContourCut: null }), r("c", "L3", plain)];
+    expect(lines(rows)).toEqual(["L1: a c", "L2: b"]);
+  });
+
+  it("another size or shape is a line of its own", () => {
+    const rows = [
+      r("a", "L1", plain),
+      r("b", "L2", plain, { lfPrintWidthCmStr: "20" }),
+      r("c", "L3", plain, { lfContourCut: { ...cut, radiusMm: 5 } }),
+      r("d", "L4", plain),
+    ];
+    expect(lines(rows)).toEqual(["L1: a d", "L2: b", "L3: c"]);
+  });
+
+  it("lines that were cut when the order was loaded never merge with each other", () => {
+    const rows = [r("a", "L1", wasCut), r("b", "L2", wasCut)];
+    expect(lines(rows)).toEqual(["L1: a", "L2: b"]);
+    // Also when the box was unticked and ticked again: the line had the cut before.
+    expect(lfCutMergeGroups(rows).size).toBe(0);
+  });
+
+  it("newly cut rows join the first already cut line, which keeps its id wherever it stands", () => {
+    const rows = [r("a", "L1", plain), r("b", "L2", wasCut), r("c", "L3", wasCut), r("d", "L4", plain)];
+    expect(lines(rows)).toEqual(["L2: a b d", "L3: c"]);
+  });
+
+  it("new rows and newly cut stored rows are one line, on the stored one", () => {
+    const rows = [r("n1", null), r("a", "L1", plain), r("b", "L2", plain), r("n2", null)];
+    expect(lines(rows)).toEqual(["L1: n1 a b n2"]);
+  });
+
+  it("a line whose work started stays separate, and no stored line joins it", () => {
+    const printing: LfCutSourceLine = { cut: false, started: true };
+    const printingCut: LfCutSourceLine = { cut: true, started: true };
+    expect(lines([r("a", "L1", printing), r("b", "L2", plain), r("c", "L3", plain)])).toEqual(["L1: a", "L2: b c"]);
+    expect(lines([r("a", "L1", printingCut), r("b", "L2", plain)])).toEqual(["L1: a", "L2: b"]);
+    expect(lines([r("a", "L1", printingCut), r("b", "L2", wasCut), r("c", "L3", plain)])).toEqual(["L1: a", "L2: b c"]);
+  });
+
+  it("a storefront line (no source facts) never leaves its line", () => {
+    expect(lines([r("a", "L1"), r("b", "L2"), r("c", "L3")])).toEqual(["L1: a", "L2: b", "L3: c"]);
+  });
+
+  it("a row with a manual price stays on its line", () => {
+    expect(lines([r("a", "L1", plain), r("b", "L2", plain, { linePriceStr: "90" }), r("c", "L3", plain)])).toEqual([
+      "L1: a c",
+      "L2: b",
+    ]);
+  });
+
+  it("a stored line id is kept once: rows that split off one line do not take it twice", () => {
+    expect(lfCutGroupLineId([{ sourceOrderLineId: "L1" }], new Set(["L1"]))).toBeNull();
+    expect(lfCutGroupLineId([{ sourceOrderLineId: "L1" }, { sourceOrderLineId: "L2" }], new Set(["L1"]))).toBe("L2");
+    expect(lfCutGroupLineId([{ sourceOrderLineId: null }], new Set())).toBeNull();
+  });
+
+  describe("lfCutSourceLine", () => {
+    const data = (over: object = {}) => ({
+      version: 1,
+      materialSnapshot: { id: "m1" },
+      printWidthCm: 30,
+      printHeightCm: 30,
+      quantity: 1,
+      customerType: "retail",
+      ...over,
+    });
+    it("reads the cut and the production status of the stored line", () => {
+      expect(lfCutSourceLine({ productionStatus: "WAITING", largeFormatLineData: data() })).toEqual(plain);
+      expect(lfCutSourceLine({ productionStatus: "WAITING", largeFormatLineData: data({ contourCut: { ...cut, frames: 1, feeMdl: 50 } }) })).toEqual(wasCut);
+      // Another product turned into a cut line in the edit.
+      expect(lfCutSourceLine({ productionStatus: "WAITING", largeFormatLineData: null })).toEqual(plain);
+    });
+    it("printing, printed, waiting for a layout, or not said at all = started", () => {
+      for (const productionStatus of ["PRINTING", "DONE", "NEEDS_LAYOUT", null, undefined]) {
+        expect(lfCutSourceLine({ productionStatus, largeFormatLineData: data() }).started, String(productionStatus)).toBe(true);
+      }
+      expect(lfCutSourceLine({ productionStatus: "WAITING", layoutIssueReason: "low_quality", largeFormatLineData: data() }).started).toBe(true);
+    });
   });
 });

@@ -908,6 +908,8 @@ export interface TranslationDictionary {
         tooBig: (maxWcm: number, maxHcm: number, frameWcm: number, frameLcm: number) => string;
         /** Piece side below the cut minimum (mm). */
         tooSmall: (minMm: number) => string;
+        /** Save refused: the workshop took a line meanwhile that this save would put together with others. */
+        linesStarted: string;
         /** The inset leaves no cut shape: largest inset for this size (mm). */
         insetTooLarge: (maxInsetMm: number) => string;
       };

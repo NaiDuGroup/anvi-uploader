@@ -1,10 +1,45 @@
+/** What the wizard remembers between two changes of the lines. */
+export interface EditPriceTrack {
+  /** The line sum as it was. */
+  subtotal: number;
+  allLinesPriced: boolean;
+  /**
+   * The line sum a price that follows the lines equals. A sum of 0 because the
+   * lines were removed is not a price: the last positive sum stays, so the price
+   * goes on following once there are lines again (#12559 stayed at 150 while its
+   * new line cost 284). A line that waits for its price («Без цены») does count
+   * as 0: the price typed for it is not the line sum.
+   */
+  base: number;
+}
+
+/** The next {@link EditPriceTrack}, and whether anything {@link editPriceFill} looks at changed. */
+export function trackEditPrice(
+  prev: EditPriceTrack | null,
+  now: { subtotal: number; allLinesPriced: boolean; unpricedWaits?: boolean },
+): { track: EditPriceTrack; changed: boolean } {
+  const waits: boolean = now.unpricedWaits === true && !now.allLinesPriced;
+  return {
+    track: {
+      subtotal: now.subtotal,
+      allLinesPriced: now.allLinesPriced,
+      base: now.subtotal > 0 || waits ? now.subtotal : (prev?.base ?? now.subtotal),
+    },
+    changed:
+      prev == null ||
+      Math.abs(now.subtotal - prev.subtotal) >= 0.005 ||
+      prev.allLinesPriced !== now.allLinesPriced,
+  };
+}
+
 /**
  * Edit mode of the order wizard: when the order price field takes the sum of
  * the lines. Pure (unit-tested).
  *
  * - An empty price («Ждёт цены»: a dealer order waiting for the studio, or any
  *   order saved without a price) is filled once every line has a price.
- * - A price equal to the previous line sum follows the lines when they change.
+ * - A price equal to the previous line sum follows the lines when they change,
+ *   also when every line was removed in between ({@link trackEditPrice}).
  * - A price the staff typed apart from the lines is never replaced.
  * - Dealer order (or a staff goods order of any client, `orderPriceGuard.ts`),
  *   an edit leaves a line without a price (a second side with no dealer
@@ -15,7 +50,7 @@
 export function editPriceFill(input: {
   /** Price field now (null = empty). */
   currentPrice: number | null;
-  /** Line sum before this change (null = first run after loading). */
+  /** Line sum the price was last compared with, `EditPriceTrack.base` before this change (null = first run after loading). */
   prevSubtotal: number | null;
   subtotal: number;
   /** No line is left without a price («Цену назначит студия»). */

@@ -769,6 +769,7 @@ export const en: TranslationDictionary = {
         tooBig: (maxWcm, maxHcm, frameWcm, frameLcm) =>
           `For contour cut a sticker is at most ${maxWcm}×${maxHcm} cm (frame ${frameWcm}×${frameLcm} cm, 2 cm margins). Make it smaller or turn off «Contour cut».`,
         tooSmall: (minMm) => `For contour cut every sticker side must be at least ${minMm} mm.`,
+        linesStarted: "While the form was open, the workshop started on an item you are combining with others. Open the order again and save once more.",
         insetTooLarge: (maxInsetMm) => `The inset is too large for this size — at most ${maxInsetMm} mm.`,
       },
       lfPackQuantityTooLarge: (max) => `Too many copies for layout calculation (max ${max}).`,

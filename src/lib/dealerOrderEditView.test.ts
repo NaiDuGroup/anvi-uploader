@@ -220,6 +220,11 @@ describe("toDealerEditLine: cost-free prefill", () => {
     expect(JSON.stringify(out)).not.toMatch(/feeMdl|contourMeters|frames/);
   });
 
+  it("says whether the line waits (the wizard puts newly cut lines together, never one that needs a layout)", () => {
+    expect(toDealerEditLine(source({ productionStatus: "NEEDS_LAYOUT" })).productionStatus).toBe("NEEDS_LAYOUT");
+    expect(toDealerEditLine(source({})).productionStatus).toBeNull();
+  });
+
   it("keeps the stock variant, files and the public product name", () => {
     const mug = lines[5]!;
     expect(mug.stockVariantId).toBe("v-mug");

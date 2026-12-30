@@ -55,6 +55,9 @@ export type LfContourCutPieceIssue =
   | "lf_contour_cut_inset_too_large"
   | "lf_contour_cut_does_not_fit";
 
+/** An edit puts cut lines together, but the workshop started one of them while the form was open. */
+export const LF_CUT_LINES_STARTED_CODE = "lf_cut_lines_started";
+
 /** Largest piece on a cut frame (mm): the frame minus the keep-out on every side — 330 × 960 for 370 × 1000. */
 export function lfContourCutMaxPieceMm(frameLengthMm: number = LF_CUT_FRAME_DEFAULT_LENGTH_MM): {
   widthMm: number;

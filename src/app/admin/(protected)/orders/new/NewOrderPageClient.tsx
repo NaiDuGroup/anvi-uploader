@@ -382,12 +382,21 @@ import {
   storedLfContourCutInput,
   type LfContourCutQuote,
   type LfContourCutSettings,
+  LF_CUT_LINES_STARTED_CODE,
 } from "@/lib/largeFormat/lfContourCut";
 import { lfContourCutLabel, lfContourCutPieceMessage, lfRollPickQuantity, lfSelectionAllowsContourCut } from "./lfContourCutWizard";
 import { LfBulkSlotNote, LfContourCutFields } from "./LfContourCutFields";
 import { allocatePooledPricingsByStandalone } from "@/lib/largeFormat/lfPooledAllocation";
 import { resolveDealerUrgencyOffer } from "@/lib/dealerUrgency";
-import { allocateLineTotalByQuantity, lfCutGroupQuantity, lfCutMergeGroups, lfCutRowCopies } from "./lfCutMergeRows";
+import {
+  allocateLineTotalByQuantity,
+  lfCutGroupLineId,
+  lfCutGroupQuantity,
+  lfCutMergeGroups,
+  lfCutRowCopies,
+  lfCutSourceLine,
+  type LfCutSourceLine,
+} from "./lfCutMergeRows";
 import {
   expandLfBulkSelection,
   LF_BULK_INPUT_ACCEPT,
@@ -574,7 +583,7 @@ import {
   prefillCustomItem,
 } from "@/lib/customItem";
 import { customItemPrefills } from "./customItemPrefill";
-import { editPriceFill } from "./editPriceFill";
+import { editPriceFill, trackEditPrice, type EditPriceTrack } from "./editPriceFill";
 import { paperRowHint } from "./paperRowHint";
 import {
   AdminBusinessCardRowFields,
@@ -773,6 +782,8 @@ export interface AdminWizardSlot {
   };
   /** Present when loaded from `order_lines`; groups rows on PATCH. */
   sourceOrderLineId: string | null;
+  /** Edit: that line as loaded (cut? started?), for «Резка по контуру» merging (`lfCutMergeRows.ts`). */
+  sourceLine?: LfCutSourceLine;
   /** New order only: artwork sent as a link (Google Drive, …) instead of a file. */
   linkUrl?: string;
   /**
@@ -1019,6 +1030,7 @@ function wizardLfCutMergeGroups(
       id: x.id,
       bulk: isBulkSlot(x),
       sourceOrderLineId: x.sourceOrderLineId,
+      sourceLine: x.sourceLine,
       assign: assignBySlot[x.id],
     })),
   );
@@ -2035,7 +2047,7 @@ type LfWizardErrCopy = {
   lfPackQuantityTooLarge: (max: number) => string;
   lfContourCut: Pick<
     TranslationDictionary["admin"]["newOrderPage"]["lfContourCut"],
-    "tooBig" | "tooSmall"
+    "tooBig" | "tooSmall" | "linesStarted"
   >;
 };
 
@@ -2059,6 +2071,7 @@ function formatLfAdminOrderSaveError(
     const max = lfContourCutMaxPieceMm();
     return copy.lfContourCut.tooBig(max.widthMm / 10, max.heightMm / 10, LF_CUT_FRAME_WIDTH_MM / 10, LF_CUT_FRAME_DEFAULT_LENGTH_MM / 10);
   }
+  if (msg === LF_CUT_LINES_STARTED_CODE) return copy.lfContourCut.linesStarted;
   if (msg === "lf_contour_cut_too_small") return copy.lfContourCut.tooSmall(LF_CONTOUR_CUT_MIN_SIDE_MM);
   if (msg === "lf_pack_quantity_too_large")
     return copy.lfPackQuantityTooLarge(LF_ROLL_PACK_MAX_QUANTITY);
@@ -3256,7 +3269,7 @@ async function buildAdminOrderUpdateLines(
       // A cut line is its merge group (or the row alone) — never the stored line's
       // other rows by position: a row whose settings changed becomes its own line.
       group = (cutGroups.get(s0.id) ?? [s0.id]).map((id) => slotById.get(id)!).filter((x) => !sent.has(x.id));
-      lid = group.map((g) => g.sourceOrderLineId).find((x): x is string => x != null && !lineIdsTaken.has(x)) ?? null;
+      lid = lfCutGroupLineId(group, lineIdsTaken);
     } else {
       // Ready sets, cut rows and a «Пакет файлов» of cards are lines of their own.
       group = storedLineRun(
@@ -4346,6 +4359,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
             businessCardLineData?: unknown;
             /** Staff only: the workshop's «Лист». */
             workshopSheet?: string | null;
+            productionStatus?: string | null;
+            layoutIssueReason?: string | null;
             dtfLineData?: unknown;
             uvLineData?: unknown;
             sublimationLineData?: unknown;
@@ -4423,6 +4438,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         // «Набор»: the ledger says what each saved set holds (short → nothing to add back).
         if (editOrderId) savedSetHeldRef.current = giftSetSavedHeldMap(order.giftSetStockHeld ?? []);
         for (const line of lines) {
+          // A storefront line is a cart line of the buyer: it never folds into another one.
+          const sourceLine: LfCutSourceLine | undefined = editOrderId && !shopInfo ? lfCutSourceLine(line) : undefined;
           // «Набор»: what this set already took from stock (stock line; older orders: the first line).
           const heldSet = line.setGroupId ? parseOrderLineSetData(line.setData) : null;
           const heldSku = heldSet ? (heldSet.boxSku ?? heldSet.setItemSku ?? null) : null;
@@ -4472,6 +4489,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                       }
                     : {}),
                   sourceOrderLineId: line.id,
+                  sourceLine,
                 });
               }
               const base = defaultAssign(
@@ -4621,6 +4639,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                   ...(f.fileUrl ? { fileUrl: f.fileUrl } : {}),
                 },
                 sourceOrderLineId: line.id,
+                sourceLine,
               });
             }
             const base = defaultAssign(
@@ -6036,29 +6055,29 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
   // «Ждёт цены»: an order without a price gets the line sum as soon as every
   // line has a price (after loading, or when the staff price the last line) —
   // only on those changes, never while the staff type in the price field.
-  const editSubtotalRef = useRef<number | null>(null);
-  const editAllPricedRef = useRef<boolean | null>(null);
+  const editPriceTrackRef = useRef<EditPriceTrack | null>(null);
   useEffect(() => {
     if (!editOrderId || dealerMode) return;
     if (editLoading) {
-      editSubtotalRef.current = null;
-      editAllPricedRef.current = null;
+      editPriceTrackRef.current = null;
       return;
     }
-    const prevSubtotal = editSubtotalRef.current;
-    const prevAllPriced = editAllPricedRef.current;
-    editSubtotalRef.current = orderLinesSubtotalMdl;
-    editAllPricedRef.current = !anySlotHasNoPrice;
-    const subtotalChanged = prevSubtotal == null || Math.abs(orderLinesSubtotalMdl - prevSubtotal) >= 0.005;
-    if (!subtotalChanged && prevAllPriced === !anySlotHasNoPrice) return;
+    const before = editPriceTrackRef.current;
+    const { track, changed } = trackEditPrice(before, {
+      subtotal: orderLinesSubtotalMdl,
+      allLinesPriced: !anySlotHasNoPrice,
+      unpricedWaits,
+    });
+    editPriceTrackRef.current = track;
+    if (!changed) return;
     setCustomer((prev) => {
       const current = parseAmountMdl(prev.priceStr);
       const action = editPriceFill({
         currentPrice: current,
-        prevSubtotal,
+        prevSubtotal: before?.base ?? null,
         subtotal: orderLinesSubtotalMdl,
         allLinesPriced: !anySlotHasNoPrice,
-        prevAllLinesPriced: prevAllPriced,
+        prevAllLinesPriced: before?.allLinesPriced ?? null,
         unpricedWaits,
         priceTyped: prev.priceStr !== prev.autoPriceStr,
       });

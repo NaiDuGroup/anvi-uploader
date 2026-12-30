@@ -211,6 +211,8 @@ export interface DealerEditLineSource {
   stockVariantId: string | null;
   largeFormatMaterialId: string | null;
   sheetPaperId: string | null;
+  /** WAITING / NEEDS_LAYOUT (a started line locks the order); optional: older callers do not select it. */
+  productionStatus?: string | null;
   mugLayoutData: unknown;
   notebookLayoutData: unknown;
   penLayoutData: unknown;
@@ -273,6 +275,8 @@ export function toDealerEditLine(line: DealerEditLineSource) {
     stockVariantId: line.stockVariantId,
     largeFormatMaterialId: line.largeFormatMaterialId,
     sheetPaperId: line.sheetPaperId,
+    // The wizard puts lines given «Резка по контуру» in this edit together, but not one that waits for a layout.
+    productionStatus: line.productionStatus ?? null,
     // The dealer's own designs: text, fonts, colours and photo URLs they uploaded.
     mugLayoutData: line.mugLayoutData ?? null,
     notebookLayoutData: line.notebookLayoutData ?? null,

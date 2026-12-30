@@ -816,6 +816,7 @@ export const ru: TranslationDictionary = {
         tooBig: (maxWcm, maxHcm, frameWcm, frameLcm) =>
           `Для резки по контуру наклейка не больше ${maxWcm}×${maxHcm} см (рамка ${frameWcm}×${frameLcm} см, поля 2 см). Уменьшите размер или снимите «Резка по контуру».`,
         tooSmall: (minMm) => `Для резки по контуру каждая сторона наклейки — не меньше ${minMm} мм.`,
+        linesStarted: "Пока форма была открыта, цех взял в работу позицию, которую вы объединяете с другими. Откройте заказ заново и сохраните ещё раз.",
         insetTooLarge: (maxInsetMm) =>
           `Отступ слишком большой для этого размера — не больше ${String(maxInsetMm).replace(".", ",")} мм.`,
       },

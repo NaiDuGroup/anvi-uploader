@@ -778,6 +778,7 @@ export const ro: TranslationDictionary = {
         tooBig: (maxWcm, maxHcm, frameWcm, frameLcm) =>
           `Pentru tăiere pe contur autocolantul este de cel mult ${maxWcm}×${maxHcm} cm (cadru ${frameWcm}×${frameLcm} cm, margini 2 cm). Micșorați dimensiunea sau dezactivați «Tăiere pe contur».`,
         tooSmall: (minMm) => `Pentru tăiere pe contur fiecare latură trebuie să fie de cel puțin ${minMm} mm.`,
+        linesStarted: "Cât formularul era deschis, atelierul a început o poziție pe care o unești cu altele. Deschide comanda din nou și salvează încă o dată.",
         insetTooLarge: (maxInsetMm) => `Retragerea este prea mare pentru această dimensiune — cel mult ${String(maxInsetMm).replace(".", ",")} mm.`,
       },
       lfPackQuantityTooLarge: (max) => `Prea multe copii pentru calculul aranjamentului (max ${max}).`,
