@@ -17,7 +17,7 @@ import {
 
 type Db = Prisma.TransactionClient | typeof prisma;
 
-/** History entries of an edit of the content (`orderEditVersion.ts`); status changes and workshop flags are not. */
+/** History entries of an edit of the content (`orderEditVersion.ts`); status changes, 🔥 and workshop flags are not. */
 const EDIT_LOG: Prisma.OrderLogWhereInput = {
   OR: [
     {
@@ -37,8 +37,10 @@ const EDIT_LOG: Prisma.OrderLogWhereInput = {
     },
     {
       action: "field_updated",
-      field: { in: ["price", "phone", "clientName", "clientId", "notes", "isPrio", "order_structure"] },
+      field: { in: ["price", "clientId", "notes", "order_structure"] },
     },
+    // With a linked client these only follow its card, whoever clicked.
+    { action: "field_updated", field: { in: ["phone", "clientName"] }, order: { clientId: null } },
   ],
 };
 

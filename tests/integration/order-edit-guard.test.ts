@@ -304,13 +304,41 @@ describe.skipIf(!isLocalDb)("integration: the order changed while its form was o
     expect(await priceOf(id)).toBe(700);
   });
 
-  it("«Выдан» takes 🔥 off by itself: no edit", async () => {
+  it("🔥 switched on the board is no edit, and the save leaves it as the workshop set it", async () => {
     const id = await staffOrder();
-    await change(id, boris, { isPrio: true });
     const o = await open(id);
+    await change(id, boris, { isPrio: true });
+    expect((await save(o, anna, { notes: "urgent stays" })).status).toBe(200);
+    expect(await row(id)).toMatchObject({ isPrio: true, notes: "urgent stays" });
+    // «Выдан» by mistake and back takes it off by itself.
+    const again = await open(id);
     await change(id, boris, { status: "DELIVERED" });
-    expect(await row(id)).toMatchObject({ status: "DELIVERED", isPrio: false });
-    expect((await save(o, anna, { notes: "after" })).status).toBe(200);
+    await change(id, boris, { status: "SENT_TO_WORKSHOP" });
+    expect((await save(again, anna, { notes: "after" })).status).toBe(200);
+    expect(await row(id)).toMatchObject({ isPrio: false, notes: "after" });
+  });
+
+  it("the client's card changed: a status click copies it to the order, that is no edit of whoever clicked", async () => {
+    const client = await prisma.studioCustomer.create({ data: { kind: "LEGAL", phone: newPhone(), companyName: `IT Guard old ${STAMP}` } });
+    try {
+      const id = await staffOrder({ phone: client.phone, clientId: client.id });
+      const o = await open(id);
+      const phone = newPhone();
+      await prisma.studioCustomer.update({ where: { id: client.id }, data: { companyName: `IT Guard new ${STAMP}`, phone } });
+      await change(id, boris, { status: "WORKSHOP_PRINTING" });
+      expect(await row(id)).toMatchObject({ phone, clientName: `IT Guard new ${STAMP}` });
+      expect((await save(o, anna, { notes: "mine" })).status).toBe(200);
+      expect(await row(id)).toMatchObject({ phone, clientName: `IT Guard new ${STAMP}`, notes: "mine" });
+      // Asked for a real edit, the form names its author, not the one who clicked a status later.
+      const next = await open(id);
+      await change(id, anna, { price: 950 });
+      await prisma.studioCustomer.update({ where: { id: client.id }, data: { companyName: `IT Guard newer ${STAMP}` } });
+      await change(id, boris, { status: "WORKSHOP_READY" });
+      expect((await save(next, boris)).body).toMatchObject({ code: ORDER_CHANGED_CODE, changedBy: { who: "staff", name: "Anna" } });
+    } finally {
+      await prisma.order.deleteMany({ where: { clientId: client.id } });
+      await prisma.studioCustomer.delete({ where: { id: client.id } });
+    }
   });
 
   describe("edits made elsewhere", () => {
@@ -327,8 +355,8 @@ describe.skipIf(!isLocalDb)("integration: the order changed while its form was o
     }
     const BY_BORIS = { code: ORDER_CHANGED_CODE, changedBy: { who: "staff", name: "Boris" } };
 
-    it("price, notes and 🔥 in the orders list", async () => {
-      for (const data of [{ price: 950 }, { notes: "call first" }, { isPrio: true }]) {
+    it("price and notes in the orders list", async () => {
+      for (const data of [{ price: 950 }, { notes: "call first" }]) {
         expect(await refusalAfter((o) => change(o.id, boris, data)), JSON.stringify(data)).toMatchObject(BY_BORIS);
       }
     });
@@ -492,6 +520,14 @@ describe.skipIf(!isLocalDb)("integration: the order changed while its form was o
     expect((await save(staff, anna)).body).toMatchObject({ changedBy: { who: "dealer", name: `IT Guard SRL ${STAMP}` } });
   });
 
+  it("🔥 put on by the workshop does not stop the dealer's save, and stays", async () => {
+    const id = await dealerOrder();
+    const o = await dealerOpen(id);
+    await change(id, boris, { isPrio: true });
+    expect((await dealerPut(o, { notes: "mine", urgent: false })).status).toBe(200);
+    expect(await row(id)).toMatchObject({ isPrio: true, notes: "mine", urgencyByDealerAt: null });
+  });
+
   it("the dealer's urgency switched, and its fee waived, are edits for the staff", async () => {
     const id = await dealerOrder();
     const o = await open(id);
@@ -565,8 +601,16 @@ describe.skipIf(!isLocalDb)("integration: the order changed while its form was o
       const custom = await priced(PRICE, [{ productType: "custom_item", customItem: { name: "Подушка" }, quantity: 2, files: [] }]);
       const lines = [{ orderLineId: custom.orderLines[0]!.id, productType: "custom_item", customItem: { name: "Подушка" }, quantity: 2, files: [] }];
       expect((await quoteAndSave(custom, { lines, notes: "x" })).totalMdl).toBe(PRICE);
+      // The artwork that comes later leaves the price; the size in the comment does not.
+      const withArt = await dealerOpen(custom.id);
+      expect((await quoteAndSave(withArt, { lines: [{ ...lines[0], files: [newFile("pillow", 1)] }] })).totalMdl).toBe(PRICE);
+      const sized = await dealerOpen(custom.id);
+      const files = [{ fileId: sized.orderLines[0]!.files[0]!.id, copies: 1 }];
+      const comment = { name: "Подушка", comment: "150×200 см" };
+      expect((await quoteAndSave(sized, { lines: [{ ...lines[0], customItem: comment, files }] })).totalMdl).toBeNull();
+      await change(custom.id, boris, { price: PRICE });
       const again = await dealerOpen(custom.id);
-      expect((await quoteAndSave(again, { lines: [{ ...lines[0], quantity: 3 }] })).totalMdl).toBeNull();
+      expect((await quoteAndSave(again, { lines: [{ ...lines[0], customItem: comment, files, quantity: 3 }] })).totalMdl).toBeNull();
     });
 
     it("large format: the notes keep it, the size does not", async () => {

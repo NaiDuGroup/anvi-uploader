@@ -1,4 +1,5 @@
 import { parseCustomItemLineData } from "@/lib/customItem";
+import { lfContourCutGeometry, storedLfContourCutInput } from "@/lib/largeFormat/lfContourCut";
 import { normalizeLfFinishing, type LfFinishingInput } from "@/lib/largeFormat/lfFinishing";
 
 /**
@@ -59,6 +60,7 @@ export function lineSpecKey(src: LineSpecSource): { spec: string; qty: number | 
       const d = rec(src.largeFormatLineData);
       // `canvasEdge` is left out: white or mirrored canvas sides cost the same.
       const material = s(d?.materialFamilyKey) ?? s(rec(d?.materialSnapshot)?.id);
+      const cut = storedLfContourCutInput(rec(d?.contourCut) as Parameters<typeof storedLfContourCutInput>[0]);
       const spec = {
         material,
         w: n(d?.printWidthCm),
@@ -67,7 +69,8 @@ export function lineSpecKey(src: LineSpecSource): { spec: string; qty: number | 
         wrap: n(d?.galleryWrapCm),
         finishing: normalizeLfFinishing(rec(d?.finishing)?.input as LfFinishingInput | undefined),
         kit: s(rec(d?.kit)?.id),
-        cut: pick(rec(d?.contourCut), ["shape", "cornerRadiusMm", "insetMm"]),
+        // The black outline is left out: it costs nothing.
+        cut: cut ? lfContourCutGeometry(cut) : null,
       };
       return { spec: `lf:${JSON.stringify(spec)}`, qty: n(d?.quantity) };
     }

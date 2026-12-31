@@ -10,7 +10,8 @@ import type { Prisma } from "@prisma/client";
  * What counts, by who writes the column:
  *
  * COUNTS (somebody's edit)
- * - order: phone, client, notes, price; urgency (`isPrio`, who asked, the fee).
+ * - order: client, notes, price; the dealer's urgency (who asked, the fee); phone
+ *   and name only while no client is linked.
  * - line: its type, place and set (`setGroupId`, `setData`), the item of a mug /
  *   notebook / pen, their layouts, manual price, name and pieces of «Другое
  *   изделие», the buyer's view of a storefront line, and the line JSON (sizes,
@@ -18,6 +19,10 @@ import type { Prisma } from "@prisma/client";
  * - file: id (a replaced file is a new row), key, copies, colour, format, sticker size.
  *
  * DOES NOT COUNT
+ * - phone and name of a linked client: every write of the order, a status click
+ *   included, copies them from the client's card, and so does the save.
+ * - 🔥 (`isPrio`): the workshop switches it on the board, no save of the form
+ *   undoes it, and «Выдан» takes it off by itself.
  * - statuses of the order and its lines, «Нужен макет», approval, workshop flags,
  *   payment, delivery / tracking, procurement, dates, messages, history.
  * - `workshopCut` / `workshopLayout` / `workshopSheet`: chosen on the board, the
@@ -40,13 +45,11 @@ import type { Prisma } from "@prisma/client";
 const VERSION_PREFIX = "v1";
 
 export const ORDER_EDIT_VERSION_SELECT = {
-  status: true,
   phone: true,
   clientId: true,
   clientName: true,
   notes: true,
   price: true,
-  isPrio: true,
   urgencyByDealerAt: true,
   urgencyFee: true,
   orderLines: {
@@ -125,16 +128,14 @@ const text = (v: string | null): string | null => v?.trim() || null;
 /** Types whose item is only in the columns, not in a line JSON. */
 const ITEM_IN_COLUMNS = new Set(["mug", "notebook", "pen"]);
 
-function contentHash(o: OrderEditVersionRow, isPrio: boolean): string {
+function contentHash(o: OrderEditVersionRow): string {
   const lines = [...o.orderLines].sort((a, b) => a.sortOrder - b.sortOrder || (a.id < b.id ? -1 : 1));
   const seen = {
     order: [
-      o.phone,
       o.clientId,
-      text(o.clientName),
+      o.clientId ? null : [o.phone, text(o.clientName)],
       text(o.notes),
       money(o.price),
-      isPrio,
       o.urgencyByDealerAt != null,
       money(o.urgencyFee),
     ],
@@ -171,7 +172,7 @@ function contentHash(o: OrderEditVersionRow, isPrio: boolean): string {
  * history knows who made the change (some writes leave no entry).
  */
 export function orderEditVersion(order: OrderEditVersionRow, lastEditLogId: string | null): string {
-  return [VERSION_PREFIX, contentHash(order, order.isPrio), lastEditLogId ?? ""].join(".");
+  return [VERSION_PREFIX, contentHash(order), lastEditLogId ?? ""].join(".");
 }
 
 export interface SentEditVersion {
@@ -188,7 +189,5 @@ export function parseOrderEditVersion(sent: string | null | undefined): SentEdit
 
 /** The order still holds what the form was opened with. */
 export function orderEditVersionMatches(order: OrderEditVersionRow, sent: SentEditVersion): boolean {
-  if (contentHash(order, order.isPrio) === sent.hash) return true;
-  // «Выдан» takes 🔥 off by itself: nobody switched the urgency.
-  return order.status === "DELIVERED" && !order.isPrio && contentHash(order, true) === sent.hash;
+  return contentHash(order) === sent.hash;
 }

@@ -150,6 +150,8 @@ export function dealerEditBusinessCardLineData(raw: unknown): Json | null {
   const paper = obj(d.paperSnapshot);
   const postcard = obj(d.postcard);
   const sticker = obj(d.stickerSheet);
+  // Without it the wizard shows a laminated flyer as «без ламинации» and the save takes it off. No rates.
+  const lamination = obj(d.flyerLamination)?.finish ?? obj(d.shopPrint)?.lamination;
   return {
     ...pick(d, [
       "quantity",
@@ -167,6 +169,7 @@ export function dealerEditBusinessCardLineData(raw: unknown): Json | null {
     // Without these the wizard saves the line with no postcard / sticker block and the server refuses it.
     ...(postcard ? { postcard: { ...pick(postcard, POSTCARD_OPTION_KEYS), ...dealerEditPostcardPack(postcard.pack) } } : {}),
     ...(sticker ? { stickerSheet: pick(sticker, STICKER_OPTION_KEYS) } : {}),
+    ...(lamination ? { flyerLamination: { finish: lamination } } : {}),
     paperSnapshot: paper ? pick(paper, ["id"]) : {},
     layout: {},
   };

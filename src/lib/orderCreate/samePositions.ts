@@ -1,6 +1,7 @@
 import { sheetLineRunUnchanged } from "@/lib/businessCard/keepStoredSheetLinePricing";
 import { parseBusinessCardLineData } from "@/lib/businessCard/parseBusinessCardLineData";
 import type { BusinessCardLineData } from "@/lib/businessCard/types";
+import { CUSTOM_ITEM_PRODUCT_TYPE, parseCustomItemLineData } from "@/lib/customItem";
 import { parseOrderLineSetData } from "@/lib/giftSet/giftSet";
 import { parseLargeFormatLineData } from "@/lib/largeFormat/parseLargeFormatLineData";
 import { notebookLineTwoSided, notebookSideFromPaperType } from "@/lib/notebook/notebookSides";
@@ -55,6 +56,10 @@ function positionKeys(line: PositionLine): string[] {
         ? whole(list(copies))
         : copies.map((n) => JSON.stringify([spec, n, set]));
     }
+    case CUSTOM_ITEM_PRODUCT_TYPE:
+      // The studio priced it by its name and comment (the size is written there);
+      // the artwork often comes only later.
+      return whole(parseCustomItemLineData(line.customItemData)?.comment ?? "");
     default:
       // The pieces are on the line; copies of its files only repeat them.
       return whole(String(line.files.length));

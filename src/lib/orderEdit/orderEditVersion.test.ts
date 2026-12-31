@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 import { applyLfSheetPoolToLineData } from "@/lib/largeFormat/lfSheetPool";
 import type { LargeFormatLineData } from "@/lib/largeFormat/types";
 import {
+  ORDER_EDIT_VERSION_SELECT,
   orderEditVersion,
   orderEditVersionMatches,
   parseOrderEditVersion,
@@ -49,13 +50,11 @@ const line = (id: string, over: Partial<Line> = {}): Line => ({
 });
 
 const order = (over: Partial<OrderEditVersionRow> = {}): OrderEditVersionRow => ({
-  status: "SENT_TO_WORKSHOP",
   phone: "+37369000001",
   clientId: null,
   clientName: "Ana",
   notes: null,
   price: new Prisma.Decimal("150.00"),
-  isPrio: false,
   urgencyByDealerAt: null,
   urgencyFee: null,
   orderLines: [line("a"), line("b", { sortOrder: 1, files: [file("f2")] })],
@@ -101,8 +100,7 @@ describe("orderEditVersion: what is somebody's edit", () => {
     ["notes", order({ notes: "call first" })],
     ["price", order({ price: new Prisma.Decimal("150.50") })],
     ["price removed", order({ price: null })],
-    ["staff urgency on", order({ isPrio: true })],
-    ["dealer urgency on", order({ isPrio: true, urgencyByDealerAt: new Date(), urgencyFee: new Prisma.Decimal(50) })],
+    ["dealer urgency on", order({ urgencyByDealerAt: new Date(), urgencyFee: new Prisma.Decimal(50) })],
     ["line added", order({ orderLines: [...order().orderLines, line("c", { sortOrder: 2 })] })],
     ["line removed", order({ orderLines: [line("a")] })],
     ["lines swapped", order({ orderLines: [line("a", { sortOrder: 1 }), line("b", { sortOrder: 0, files: [file("f2")] })] })],
@@ -148,14 +146,16 @@ describe("orderEditVersion: what is not", () => {
     expect(same(lfOrder(SHEET_LINE), lfOrder(SHEET_LINE, { stockVariantId: "roll-1" }))).toBe(true);
   });
 
-  it("status, and «Выдан» that takes 🔥 off by itself", () => {
-    expect(same(order(), order({ status: "WORKSHOP_PRINTING" }))).toBe(true);
-    const urgent = order({ isPrio: true });
-    expect(same(urgent, order({ status: "DELIVERED", isPrio: false }))).toBe(true);
-    // The same 🔥 taken off by hand on an open order is an edit; so is one put on a delivered order.
-    expect(same(urgent, order({ isPrio: false }))).toBe(false);
-    expect(same(order(), order({ status: "DELIVERED", isPrio: true }))).toBe(false);
-    expect(same(urgent, order({ status: "DELIVERED", isPrio: false, notes: "x" }))).toBe(false);
+  it("status and 🔥 are not even read", () => {
+    expect(Object.keys(ORDER_EDIT_VERSION_SELECT)).not.toEqual(expect.arrayContaining(["status"]));
+    expect(Object.keys(ORDER_EDIT_VERSION_SELECT)).not.toEqual(expect.arrayContaining(["isPrio"]));
+  });
+
+  it("phone and name of a linked client: any write copies them from its card", () => {
+    const linked = order({ clientId: "c1" });
+    expect(same(linked, order({ clientId: "c1", phone: "+37369000002", clientName: "Ana SRL" }))).toBe(true);
+    expect(same(linked, order({ clientId: "c2" }))).toBe(false);
+    expect(same(linked, order({ clientId: null }))).toBe(false);
   });
 
   it("key order of the JSON, empty values, row order, spaces around the notes, 150 and 150.00", () => {

@@ -23,9 +23,9 @@ const lf = (files: F[], over: Record<string, unknown> = {}): PositionLine => ({
     ...over,
   },
 });
-const custom = (name: string, quantity: number, files: F[] = []): PositionLine => ({
+const custom = (name: string, quantity: number, files: F[] = [], comment?: string): PositionLine => ({
   productType: "custom_item",
-  customItemData: { name, quantity },
+  customItemData: { name, quantity, ...(comment ? { comment } : {}) },
   files,
 });
 const card = (over: Record<string, unknown> = {}, files: F[] = [f(), f()]): PositionLine => ({
@@ -68,6 +68,17 @@ describe("samePositions: the price stays", () => {
     expect(samePositions([lf([f(4)])], [lf([f(1)], { quantity: 3 })])).toBe(false);
   });
 
+  it("«Другое изделие»: its artwork comes later, is replaced or removed", () => {
+    expect(samePositions([custom("Подушка", 1, [f()])], [custom("Подушка", 1)])).toBe(true);
+    expect(samePositions([custom("Подушка", 1)], [custom("Подушка", 1, [f(), f()])])).toBe(true);
+    expect(samePositions([custom("Подушка", 1, [f()], "50×50 ")], [custom("Подушка", 1, [], "50×50")])).toBe(true);
+  });
+
+  it("the black outline of a contour cut costs nothing", () => {
+    const cut = (outline: boolean) => lf([f()], { contourCut: { enabled: true, shape: "rounded", radiusMm: 3, outline } });
+    expect(samePositions([cut(true)], [cut(false)])).toBe(true);
+  });
+
   it("catalog prices, costs and the tier of the stored line do not matter", () => {
     expect(samePositions([lf([f(1)])], [lf([f(1)], { totalSellPrice: 5, materialCost: 9, customerType: "retail" })])).toBe(true);
     expect(samePositions([card()], [card({ customerType: "retail", totalSellPriceMdl: 7, pricePerSheetMdl: 1 })])).toBe(true);
@@ -86,7 +97,18 @@ describe("samePositions: priced anew", () => {
     ["material", [lf([f()], { materialFamilyKey: "BANNER" })], [lf([f()])]],
     ["name of «Другое изделие»", [custom("Плед", 1)], [custom("Подушка", 1)]],
     ["pieces of «Другое изделие»", [custom("Подушка", 2)], [custom("Подушка", 1)]],
-    ["a file added to it", [custom("Подушка", 1, [f(), f()])], [custom("Подушка", 1, [f()])]],
+    ["its comment, where the size is", [custom("Подушка", 1, [], "150×200 см")], [custom("Подушка", 1, [], "50×50")]],
+    [
+      "corner radius of a contour cut",
+      [lf([f()], { contourCut: { enabled: true, shape: "rounded", radiusMm: 1, outline: false } })],
+      [lf([f()], { contourCut: { enabled: true, shape: "rounded", radiusMm: 25, outline: false } })],
+    ],
+    ["contour cut taken off", [lf([f()])], [lf([f()], { contourCut: { enabled: true, shape: "rect", outline: false } })]],
+    [
+      "lamination of a flyer",
+      [{ ...card(), productType: "flyer" }],
+      [{ ...card({ flyerLamination: { finish: "gloss", perSheetMdl: 15, laminationMdl: 75 } }), productType: "flyer" }],
+    ],
     ["run of the cards", [card({ quantity: 200 })], [card()]],
     ["paper of the cards", [card({ paperSnapshot: { id: "p2", name: "300", sheetWidthCm: 32, sheetHeightCm: 45, costPerSheet: 1, retailPricePerSheet: 1, dealerPricePerSheet: 1 } })], [card()]],
     ["one of two equal card lines changed", [card(), card({ quantity: 200 })], [card(), card()]],
