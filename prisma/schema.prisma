@@ -1071,6 +1071,8 @@ model PhotoLabShipment {
   /// When the lab should have the photos ready; edited by staff.
   readyAt       DateTime?              @map("ready_at")
   emailTo       String?                @map("email_to")
+  /// Who got a blind copy of the last e-mail.
+  emailCopies   String[]               @default([]) @map("email_copies")
   /// sent | logged (no mail provider: test environment) | failed
   emailStatus   String?                @map("email_status")
   emailError    String?                @map("email_error")
@@ -1121,6 +1123,8 @@ model PhotoLabShipmentItem {
 model PhotoLabSettings {
   id          String   @id @default("default")
   email       String?
+  /// Blind copies (BCC): the lab does not see them.
+  emailCopies String[] @default([]) @map("email_copies")
   subject     String?
   message     String?
   updatedAt   DateTime @updatedAt @map("updated_at")

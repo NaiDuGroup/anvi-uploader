@@ -129,9 +129,9 @@ async function logLines(
   await tx.orderLog.createMany({ data: rows });
 }
 
-export async function labSettings(db: Tx | typeof prisma = prisma): Promise<{ email: string; subject: string; message: string }> {
+export async function labSettings(db: Tx | typeof prisma = prisma): Promise<{ email: string; emailCopies: string[]; subject: string; message: string }> {
   const s = await db.photoLabSettings.findUnique({ where: { id: "default" } });
-  return { email: s?.email?.trim() ?? "", subject: s?.subject?.trim() ?? "", message: s?.message?.trim() ?? "" };
+  return { email: s?.email?.trim() ?? "", emailCopies: s?.emailCopies ?? [], subject: s?.subject?.trim() ?? "", message: s?.message?.trim() ?? "" };
 }
 
 export interface CreateShipmentResult {
@@ -276,6 +276,7 @@ export async function runShipment(shipmentId: string, deps: ShipmentDeps = {}): 
         archiveHash: archive.hash,
         linkExpiresAt: new Date(sending.getTime() + LINK_DAYS * DAY_MS),
         emailTo: settings.email,
+        emailCopies: settings.emailCopies,
         emailStatus: "sending",
         emailError: null,
         emailAt: sending,
@@ -290,8 +291,10 @@ export async function runShipment(shipmentId: string, deps: ShipmentDeps = {}): 
       expiresAt: new Date(sending.getTime() + LINK_DAYS * DAY_MS),
       bytes: archive.bytes,
     });
-    // Same archive, same key: a repeated attempt does not write to the lab twice.
-    const sent = await deliver(mail, `photo-lab-${shipmentId}-${archive.hash.slice(0, 16)}`, deps.send);
+    // The same e-mail repeated is sent once. Another address, copy or text is another key:
+    // the provider refuses a known key with a different body.
+    const key = createHash("sha256").update(JSON.stringify([archive.hash, mail])).digest("hex").slice(0, 32);
+    const sent = await deliver(mail, `photo-lab-${shipmentId}-${key}`, deps.send);
     if (sent.status === "failed") return await fail("email_failed", sent);
     mailed = true;
     await finishShipment(shipmentId, attempt, lines, sent, clock());
@@ -404,7 +407,7 @@ export async function retryShipment(shipmentId: string, userId: string, now: Dat
   }, HEAVY_TX_OPTIONS);
 }
 
-/** Send the lab the same link once more (the e-mail got lost). */
+/** Send the lab (and the copies) the same link once more. Its key is new every time: a wanted repeat is never swallowed. */
 export async function resendShipmentEmail(shipmentId: string, deps: ShipmentDeps = {}): Promise<void> {
   const now = (deps.now ?? (() => new Date()))();
   const shipment = await prisma.photoLabShipment.findUnique({ where: { id: shipmentId }, include: { items: true } });
@@ -433,7 +436,7 @@ export async function resendShipmentEmail(shipmentId: string, deps: ShipmentDeps
   const sent = await deliver(mail, `photo-lab-${shipmentId}-again-${now.getTime()}`, deps.send);
   await prisma.photoLabShipment.update({
     where: { id: shipmentId },
-    data: { emailTo: settings.email, emailStatus: sent.status, emailError: sent.error?.slice(0, 300) ?? null },
+    data: { emailTo: settings.email, emailCopies: settings.emailCopies, emailStatus: sent.status, emailError: sent.error?.slice(0, 300) ?? null },
   });
   if (sent.status === "failed") throw new LabError("email_failed", 502, sent.error);
 }

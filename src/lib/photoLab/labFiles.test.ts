@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { chisinauMinutes, expectedReadyAt, labCutoffState, shipmentFolderName } from "./labDates";
-import { labDownloadUrl, labEmail } from "./labEmail";
+import { isEmailAddress, labDownloadUrl, labEmail, parseEmailCopies } from "./labEmail";
 import { labFingerprintSource, LabFileNamer, labGroups, planLabLine } from "./labFiles";
 
 const file = (id: string, paperType: string | null, copies = 1, fileUrl = `uploads/${id}.jpg`) => ({ id, fileUrl, fileName: `Ion Popescu 069123456 ${id}.jpg`, copies, paperType });
@@ -81,7 +81,7 @@ describe("the lab's day", () => {
 describe("e-mail", () => {
   it("has the folders, the count and the link; escapes the studio's text", () => {
     const m = labEmail({
-      settings: { email: "lab@example.test", subject: "ANVI", message: "Bună <ziua>" },
+      settings: { email: "lab@example.test", emailCopies: ["a@example.test"], subject: "ANVI", message: "Bună <ziua>" },
       folderName: "Peciati 30.12",
       groups: [{ folder: "10x15 gleanet", photos: 24 }, { folder: "10x15 mat", photos: 3 }],
       token: "tok",
@@ -90,11 +90,31 @@ describe("e-mail", () => {
       env: { ADMIN_PUBLIC_BASE_URL: "https://staff.example.test/" },
     });
     expect(m.subject).toBe("ANVI – Peciati 30.12");
+    expect([m.to, m.bcc]).toEqual(["lab@example.test", ["a@example.test"]]);
+    expect(m.text + m.html).not.toContain("a@example.test");
     expect(m.text).toContain("10x15 gleanet: 24");
     expect(m.text).toContain("Total: 27");
     expect(m.text).toContain("https://staff.example.test/api/photo-lab/tok");
     expect(m.text).toContain("13.01");
     expect(m.html).toContain("Bună &lt;ziua&gt;");
     expect(labDownloadUrl("t", {})).toMatch(/^https:\/\/.+\/api\/photo-lab\/t$/);
+  });
+
+  it("copies: comma separated, checked, without repeats and the lab itself, five at most", () => {
+    const parse = (t: string) => parseEmailCopies(t, "Lab@example.test");
+    expect(parse(" ")).toEqual({ ok: true, list: [] });
+    expect(parse("a@example.test, B@example.test,a@EXAMPLE.test, lab@example.test,")).toEqual({ ok: true, list: ["a@example.test", "B@example.test"] });
+    expect(parse("a@example.test, wrong")).toEqual({ ok: false, error: "bad_copy", value: "wrong" });
+    const n = (k: number) => Array.from({ length: k }, (_, i) => `c${i}@example.test`).join(",");
+    expect(parse(n(5))).toMatchObject({ ok: true });
+    expect(parse(`${n(5)}, c0@example.test, lab@example.test`)).toMatchObject({ ok: true });
+    expect(parse(n(6))).toEqual({ ok: false, error: "too_many_copies" });
+  });
+
+  it("refuses addresses the mail provider would refuse", () => {
+    for (const v of ["a.b+c@mail.example.test", "x_1@ex-ample.test"]) expect(isEmailAddress(v), v).toBe(true);
+    for (const v of ["a@b", "a..b@example.test", ".a@example.test", "a@-example.test", "a@example..test", "a b@example.test", "a@b@example.test", "Имя@example.test", "a@example.t", "Ana <a@example.test>"]) {
+      expect(isEmailAddress(v), v).toBe(false);
+    }
   });
 });

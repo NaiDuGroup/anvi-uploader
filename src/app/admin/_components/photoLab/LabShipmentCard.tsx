@@ -129,6 +129,11 @@ export function LabShipmentCard({ shipment: s, orders, busy, act }: { shipment: 
           <span className={s.emailStatus === "failed" ? "font-medium text-red-700" : ""}>
             {s.emailStatus === "failed" ? l.emailFailed : s.emailStatus === "logged" ? l.emailLogged(s.emailTo ?? "") : l.emailSent(s.emailTo ?? "")}
           </span>
+          {s.emailCopies.length > 0 && s.emailStatus !== "failed" ? (
+            <span data-testid="photo-lab-copies-sent" className="min-w-0 break-words">
+              {l.emailCopies(s.emailCopies.join(", "))}
+            </span>
+          ) : null}
           {s.archiveFiles != null && s.archiveBytes != null ? <span>{l.filesInArchive(s.archiveFiles, sizeText(s.archiveBytes))}</span> : null}
           <span>{s.downloadPath && s.linkExpiresAt ? l.linkUntil(labDay(s.linkExpiresAt)) : l.linkExpired}</span>
         </div>

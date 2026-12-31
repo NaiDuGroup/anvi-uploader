@@ -21,6 +21,8 @@ export interface EmailAttachment {
 export interface OutgoingEmail {
   /** One address, or several for one e-mail to all of them. */
   to: string | readonly string[];
+  /** Blind copies of the same e-mail; the other recipients do not see them. */
+  bcc?: readonly string[];
   subject: string;
   html: string;
   text: string;
@@ -124,6 +126,7 @@ export async function sendEmail(mail: OutgoingEmail, deps: EmailDeps = {}): Prom
           body: JSON.stringify({
             from: fromHeader(env.EMAIL_FROM!, mail.fromName),
             to: toList,
+            ...(mail.bcc?.length ? { bcc: [...mail.bcc] } : {}),
             subject: mail.subject,
             html: mail.html,
             text: mail.text,

@@ -97,6 +97,8 @@ export interface PhotoLabDictionary {
   emailSent: (to: string) => string;
   /** No provider on this server: the e-mail was only written to the log. */
   emailLogged: (to: string) => string;
+  /** Who got a blind copy. */
+  emailCopies: (list: string) => string;
   emailFailed: string;
   linkUntil: (day: string) => string;
   linkExpired: string;
@@ -124,6 +126,10 @@ export interface PhotoLabDictionary {
   settingsTitle: string;
   settingsHint: string;
   settingsEmail: string;
+  settingsCopies: string;
+  settingsCopiesHint: (max: number) => string;
+  settingsBadCopy: (value: string) => string;
+  settingsTooManyCopies: (max: number) => string;
   settingsSubject: string;
   settingsSubjectHint: string;
   settingsMessage: string;

@@ -47,6 +47,8 @@ export interface LabShipment {
   sentAt: string | null;
   readyAt: string | null;
   emailTo: string | null;
+  /** Who got a blind copy. */
+  emailCopies: string[];
   emailStatus: string | null;
   emailError: string | null;
   emailAt: string | null;
@@ -187,6 +189,7 @@ export async function fetchLabPage(now: Date = new Date()): Promise<LabPageData>
       sentAt: s.sentAt?.toISOString() ?? null,
       readyAt: s.readyAt?.toISOString() ?? null,
       emailTo: s.emailTo,
+      emailCopies: s.emailCopies,
       emailStatus: s.emailStatus,
       emailError: s.emailError,
       emailAt: s.emailAt?.toISOString() ?? null,

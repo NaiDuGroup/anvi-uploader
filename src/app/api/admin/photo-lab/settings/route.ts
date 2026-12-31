@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getSessionUser } from "@/lib/auth";
 import { invalid, labErrorResponse } from "@/lib/photoLab/labApi";
-import { isEmailAddress } from "@/lib/photoLab/labEmail";
+import { isEmailAddress, parseEmailCopies } from "@/lib/photoLab/labEmail";
 import { labSettings } from "@/lib/photoLab/shipments";
 import { prisma } from "@/lib/prisma";
 import { isSuperAdmin } from "@/lib/roles";
@@ -10,6 +10,8 @@ import { isSuperAdmin } from "@/lib/roles";
 const schema = z.object({
   /** Empty = not set: nothing can be sent. */
   email: z.string().trim().max(200).refine((v) => v === "" || isEmailAddress(v)),
+  /** Comma separated, as typed; empty = no copies. */
+  emailCopies: z.string().max(2000),
   subject: z.string().trim().max(150),
   message: z.string().trim().max(2000),
 });
@@ -32,9 +34,12 @@ export async function PUT(request: NextRequest) {
   if ("response" in auth) return auth.response;
   const parsed = schema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return invalid();
+  const copies = parseEmailCopies(parsed.data.emailCopies, parsed.data.email);
+  if (!copies.ok) return NextResponse.json(copies, { status: 400 });
   try {
     const data = {
       email: parsed.data.email || null,
+      emailCopies: copies.list,
       subject: parsed.data.subject || null,
       message: parsed.data.message || null,
       updatedById: auth.user.id,

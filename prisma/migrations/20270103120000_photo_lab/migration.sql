@@ -26,6 +26,7 @@ CREATE TABLE "photo_lab_shipments" (
     "sent_at" TIMESTAMP(3),
     "ready_at" TIMESTAMP(3),
     "email_to" TEXT,
+    "email_copies" TEXT[] DEFAULT ARRAY[]::TEXT[],
     "email_status" TEXT,
     "email_error" TEXT,
     "email_at" TIMESTAMP(3),
@@ -59,6 +60,7 @@ CREATE TABLE "photo_lab_shipment_items" (
 CREATE TABLE "photo_lab_settings" (
     "id" TEXT NOT NULL DEFAULT 'default',
     "email" TEXT,
+    "email_copies" TEXT[] DEFAULT ARRAY[]::TEXT[],
     "subject" TEXT,
     "message" TEXT,
     "updated_at" TIMESTAMP(3) NOT NULL,

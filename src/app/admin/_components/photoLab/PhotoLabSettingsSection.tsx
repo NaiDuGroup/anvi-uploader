@@ -3,13 +3,19 @@
 import { useEffect, useState, type KeyboardEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { MAX_EMAIL_COPIES } from "@/lib/photoLab/labEmail";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 
 interface LabSettings {
   email: string;
+  /** As typed: comma separated. */
+  emailCopies: string;
   subject: string;
   message: string;
 }
+
+type SavedSettings = Omit<LabSettings, "emailCopies"> & { emailCopies: string[] };
+const editable = (s: SavedSettings): LabSettings => ({ ...s, emailCopies: s.emailCopies.join(", ") });
 
 /**
  * Settings «Фотолаборатория»: where the archive link goes and the e-mail's
@@ -25,9 +31,9 @@ export default function PhotoLabSettingsSection() {
   useEffect(() => {
     let alive = true;
     fetch("/api/admin/photo-lab/settings", { cache: "no-store" })
-      .then((r) => (r.ok ? (r.json() as Promise<LabSettings>) : null))
+      .then((r) => (r.ok ? (r.json() as Promise<SavedSettings>) : null))
       .then((d) => {
-        if (alive && d) setValue(d);
+        if (alive && d) setValue(editable(d));
       })
       .catch(() => {});
     return () => {
@@ -47,8 +53,21 @@ export default function PhotoLabSettingsSection() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(value),
     }).catch(() => null);
-    if (res?.ok) setValue((await res.json()) as LabSettings);
-    setResult(res?.ok ? { ok: true, text: l.settingsSaved } : { ok: false, text: res?.status === 400 ? l.settingsBadEmail : l.error(null) });
+    if (res?.ok) {
+      setValue(editable((await res.json()) as SavedSettings));
+      setResult({ ok: true, text: l.settingsSaved });
+    } else {
+      const body = res?.status === 400 ? ((await res.json().catch(() => null)) as { error?: string; value?: string } | null) : null;
+      const text =
+        body?.error === "bad_copy"
+          ? l.settingsBadCopy(body.value ?? "")
+          : body?.error === "too_many_copies"
+            ? l.settingsTooManyCopies(MAX_EMAIL_COPIES)
+            : res?.status === 400
+              ? l.settingsBadEmail
+              : l.error(null);
+      setResult({ ok: false, text });
+    }
     setSaving(false);
   };
   // Enter must save this section, not submit the company profile around it.
@@ -71,6 +90,19 @@ export default function PhotoLabSettingsSection() {
           <span className="font-medium text-gray-700">{l.settingsSubject}</span>
           <Input value={value.subject} maxLength={150} onChange={(e) => set({ subject: e.target.value })} onKeyDown={onEnter} />
           <span className="text-xs text-gray-500">{l.settingsSubjectHint}</span>
+        </label>
+        <label className="flex flex-col gap-1 sm:col-span-2">
+          <span className="font-medium text-gray-700">{l.settingsCopies}</span>
+          <Input
+            autoComplete="off"
+            inputMode="email"
+            data-testid="photo-lab-copies"
+            value={value.emailCopies}
+            maxLength={2000}
+            onChange={(e) => set({ emailCopies: e.target.value })}
+            onKeyDown={onEnter}
+          />
+          <span className="text-xs text-gray-500">{l.settingsCopiesHint(MAX_EMAIL_COPIES)}</span>
         </label>
         <label className="flex flex-col gap-1 sm:col-span-2">
           <span className="font-medium text-gray-700">{l.settingsMessage}</span>

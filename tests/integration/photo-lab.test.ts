@@ -93,12 +93,12 @@ describe.skipIf(!isLocalDb)("integration: photo lab", () => {
   const users: Record<"admin" | "workshop" | "superadmin" | "accountant" | "customer", { id: string; cookie: string }> = {} as never;
   const orderIds: string[] = [];
   const saved: Record<string, string | undefined> = {};
-  let settingsBefore: { email: string | null; subject: string | null; message: string | null; remindedDay: string | null } | null = null;
+  let settingsBefore: { email: string | null; emailCopies: string[]; subject: string | null; message: string | null; remindedDay: string | null } | null = null;
   let jpeg: Buffer;
 
-  const sent: { to: string; text: string; idempotencyKey?: string }[] = [];
+  const sent: { to: string; bcc?: readonly string[]; text: string; idempotencyKey?: string }[] = [];
   const mailer = (result: Partial<SendResult> = {}): ShipmentDeps["send"] =>
-    (async (m: { to: string; text: string; idempotencyKey?: string }) => {
+    (async (m: { to: string; bcc?: readonly string[]; text: string; idempotencyKey?: string }) => {
       sent.push(m);
       return { provider: "resend", status: "sent", ...result };
     }) as never;
@@ -198,8 +198,8 @@ describe.skipIf(!isLocalDb)("integration: photo lab", () => {
       users[role] = { id: u.id, cookie: await createSession(u.id) };
     }
     const s = await prisma.photoLabSettings.findUnique({ where: { id: "default" } });
-    settingsBefore = s && { email: s.email, subject: s.subject, message: s.message, remindedDay: s.remindedDay };
-    const lab = { email: "lab@example.test", subject: "ANVI", message: "Bună ziua" };
+    settingsBefore = s && { email: s.email, emailCopies: s.emailCopies, subject: s.subject, message: s.message, remindedDay: s.remindedDay };
+    const lab = { email: "lab@example.test", emailCopies: [] as string[], subject: "ANVI", message: "Bună ziua" };
     await prisma.photoLabSettings.upsert({ where: { id: "default" }, create: { id: "default", ...lab }, update: { ...lab, remindedDay: null } });
   });
   beforeEach(() => {
@@ -384,6 +384,44 @@ describe.skipIf(!isLocalDb)("integration: photo lab", () => {
     expect(sent[0]!.idempotencyKey).toBe(sent[1]!.idempotencyKey);
   });
 
+  it("copies: checked on save, sent blind, kept with the shipment; a wanted repeat goes to them too", async () => {
+    as("superadmin");
+    const save = async (emailCopies: string) =>
+      (await putSettings(req("/x", "PUT", { email: "lab@example.test", emailCopies, subject: "ANVI", message: "Bună ziua" }))) as Response;
+    try {
+      const ok = await save("one@example.test, LAB@example.test, One@example.test");
+      expect([ok.status, ((await ok.json()) as { emailCopies: string[] }).emailCopies]).toEqual([200, ["one@example.test"]]);
+      const bad = await save("two@example.test, two@");
+      expect([bad.status, await bad.json()]).toEqual([400, { ok: false, error: "bad_copy", value: "two@" }]);
+      expect((await save([..."abcdef"].map((c) => `${c}@example.test`).join(", "))).status).toBe(400);
+      expect((await prisma.photoLabSettings.findUniqueOrThrow({ where: { id: "default" } })).emailCopies).toEqual(["one@example.test"]);
+
+      const o = await order(["photo"]);
+      await start(o.id);
+      const s = await ship([o.orderLines[0]!.id], { send: mailer({ status: "failed", error: "boom" }) });
+      // Another copy list before «Повторить»: another e-mail for the provider, so another key.
+      expect((await save("one@example.test, two@example.test")).status).toBe(200);
+      await retryShipment(s.id, users.admin.id);
+      await runShipment(s.id, { send: mailer() });
+      expect(sent.map((m) => [m.to, m.bcc])).toEqual([
+        ["lab@example.test", ["one@example.test"]],
+        ["lab@example.test", ["one@example.test", "two@example.test"]],
+      ]);
+      expect(sent[1]!.idempotencyKey).not.toBe(sent[0]!.idempotencyKey);
+      expect(sent[1]!.text).not.toContain("two@example.test");
+      const card = async () => (await fetchLabPage()).shipments.find((x) => x.id === s.id)?.emailCopies;
+      expect(await card()).toEqual(["one@example.test", "two@example.test"]);
+
+      expect((await save("two@example.test")).status).toBe(200);
+      for (const at of [120_000, 240_000]) await resendShipmentEmail(s.id, { send: mailer(), now: () => new Date(Date.now() + at) });
+      expect(sent.slice(2).map((m) => m.bcc)).toEqual([["two@example.test"], ["two@example.test"]]);
+      expect(new Set(sent.map((m) => m.idempotencyKey)).size).toBe(4);
+      expect(await card()).toEqual(["two@example.test"]);
+    } finally {
+      await prisma.photoLabSettings.update({ where: { id: "default" }, data: { emailCopies: [] } });
+    }
+  });
+
   it("a build whose function died is given up and its photos wait again", async () => {
     const o = await order(["photo"]);
     await start(o.id);
@@ -549,7 +587,7 @@ describe.skipIf(!isLocalDb)("integration: photo lab", () => {
       shipment: () => shipmentAction(req("/x", "POST", { action: "receive" }), ctx({ id: "none" })),
       lines: () => labLines(req("/x", "POST", { action: "receive", lineIds: [line] })),
       settings: () => getSettings(),
-      saveSettings: () => putSettings(req("/x", "PUT", { email: "x@example.test", subject: "", message: "" })),
+      saveSettings: () => putSettings(req("/x", "PUT", { email: "x@example.test", emailCopies: "", subject: "", message: "" })),
       start: () => startWork(req("/x", "POST"), ctx({ id: "none" })),
     };
     const codes = async (role: keyof typeof users | null): Promise<Record<string, number>> => {

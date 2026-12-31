@@ -31,6 +31,16 @@ describe("sendEmail", () => {
     expect(d.out.info.mock.calls[0]![0]).not.toContain("SECRET");
   });
 
+  it("blind copies go to the provider as bcc; without them there is no field", async () => {
+    const f = vi.fn(async () => new Response(JSON.stringify({ id: "re_1" }), { status: 200 }));
+    const d = deps({ RESEND_API_KEY: "re_key", EMAIL_FROM: "x@example.test" }, f as unknown as typeof fetch);
+    await sendEmail({ ...MAIL, bcc: ["c@example.test"] }, d.deps);
+    await sendEmail({ ...MAIL, bcc: [] }, d.deps);
+    const bodies = f.mock.calls.map((c) => JSON.parse((c as unknown as [string, RequestInit])[1].body as string) as Record<string, unknown>);
+    expect(bodies[0]).toMatchObject({ to: ["a@b.md"], bcc: ["c@example.test"] });
+    expect(bodies[1]).not.toHaveProperty("bcc");
+  });
+
   it("with a key: posts to the Resend API", async () => {
     const f = vi.fn(async () => new Response(JSON.stringify({ id: "re_1" }), { status: 200 }));
     const d = deps({ RESEND_API_KEY: "re_key", EMAIL_FROM: "ANVI <comenzi@anvi.md>" }, f as unknown as typeof fetch);
