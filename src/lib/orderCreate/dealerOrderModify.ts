@@ -201,13 +201,14 @@ export interface DealerEditResult {
  */
 /**
  * The dealer payload as update lines: every line priced «dealer» (set before the
- * stored lines are merged in, so a NEW large-format line is complete), and
- * «Резка по контуру» kept server-side — the dealer payload carries no cut:
- * - a stored cut line stays one line with all its files;
- * - a NEW large-format line made of files of a stored cut line (the dealer
- *   resized one artwork of a merged cut line, so it split off) keeps that
- *   line's cut (the input only: shape, radius, inset, outline). A line built
- *   from other files never gets a cut — the dealer cannot add one.
+ * stored lines are merged in, so a NEW large-format line is complete).
+ * «Резка по контуру» is saved as the form sent it: a cut, or null for none —
+ * then every file is a line of its own with its copies. Only a payload without
+ * the field (a page opened before dealers had the cut) keeps the stored cut: that
+ * of its line, or of the line its files came from (the input only: shape,
+ * radius, inset, outline). A cut line stays one line, its pieces are the copies
+ * of its files; so does a studio «Пакет файлов» (one print per file) that comes
+ * back as one.
  * A «Пакет файлов» of cards (made by the staff) is not the dealer's to change
  * and his wizard shows only one front and back of it: the line is saved as
  * stored, with every file, whatever the payload says of it. Files of a pack
@@ -224,11 +225,20 @@ export function dealerEditStructureLines(
     if (cutInput) cutByLineId.set(l.id, cutInput);
   }
   const cutByFileId = new Map<string, LfContourCutInput>();
+  const lfCopies = new Map<string, number>();
   for (const l of preOrder.orderLines) {
     const cutInput = cutByLineId.get(l.id);
-    if (!cutInput) continue;
-    for (const f of l.files) cutByFileId.set(f.id, cutInput);
+    for (const f of l.files) {
+      if (cutInput) cutByFileId.set(f.id, cutInput);
+      lfCopies.set(f.id, f.copies);
+    }
   }
+  /** Stored «Пакет файлов» lines without the cut: several files, one print each. */
+  const lfPackLineIds = new Set(
+    preOrder.orderLines
+      .filter((l) => l.productType === "large_format_print" && l.files.length > 1 && !cutByLineId.has(l.id) && l.files.every((f) => f.copies === 1))
+      .map((l) => l.id),
+  );
   const packLines = new Map(
     preOrder.orderLines
       .filter((l) => parseBusinessCardLineData(l.businessCardLineData)?.postcard?.pack != null)
@@ -254,15 +264,33 @@ export function dealerEditStructureLines(
       const own = l.files.filter((f) => packOf(f) == null);
       return [...back.map(storedPack), ...(own.length > 0 ? [{ ...line, files: own }] : [])];
     }
-    if (l.productType !== "large_format_print" || l.orderLineId != null) return [line];
-    const fromCut = l.files
-      .map((f) => ("fileId" in f ? cutByFileId.get(f.fileId) : undefined))
-      .find((x): x is LfContourCutInput => x != null);
-    return [fromCut ? { ...line, contourCut: fromCut } : line];
+    if (l.productType !== "large_format_print") return [line];
+    const files = l.files.map((f) =>
+      "fileId" in f && f.copies == null && lfCopies.has(f.fileId) ? { ...f, copies: lfCopies.get(f.fileId) } : f,
+    );
+    const storedCut: LfContourCutInput | undefined =
+      l.orderLineId != null
+        ? cutByLineId.get(l.orderLineId)
+        : l.files.map((f) => ("fileId" in f ? cutByFileId.get(f.fileId) : undefined)).find((x) => x != null);
+    const contourCut = l.contourCut !== undefined ? l.contourCut : storedCut;
+    const pieces: number = files.reduce((sum, f) => sum + (f.copies ?? 1), 0);
+    return [
+      {
+        ...line,
+        files,
+        ...(contourCut !== undefined ? { contourCut } : {}),
+        ...(contourCut != null && files.length > 1 ? { quantity: pieces } : {}),
+      },
+    ];
   });
   return expandToOneFilePerLine(
     withTier,
-    (l) => l.productType === "large_format_print" && l.orderLineId != null && cutByLineId.has(l.orderLineId),
+    (l) =>
+      l.productType === "large_format_print" &&
+      l.orderLineId != null &&
+      lfPackLineIds.has(l.orderLineId) &&
+      l.quantity === l.files.length &&
+      l.files.every((f) => f.copies === 1),
   );
 }
 

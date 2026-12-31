@@ -860,6 +860,10 @@ export interface TranslationDictionary {
       /** Derived printable width across roll (cm), after trim / optional override. */
       lfEffectivePrintableWidthCm: (cm: number) => string;
       lfPackPreviewTitle: string;
+      /** After the title: how many rows share the roll layout. */
+      lfPackPreviewRows: (rows: number) => string;
+      /** Save refused: a file of the form is no longer in the order. */
+      orderFilesChanged: string;
       /** Row of a shared roll layout: its price is a share; what it would cost alone. */
       lfPooledShareNote: (groupSize: number, aloneMdl: number, currency: string) => string;
       lfPackDoesNotFit: string;
@@ -872,6 +876,10 @@ export interface TranslationDictionary {
         lfOnly: string;
         quantityTitle: string;
         eachFileNote: string;
+        /** Pack of a stored cut line whose files have other copies than 1: the pieces of all of them. */
+        ownCopiesNote: (pieces: number) => string;
+        /** Such a pack without the cut: it could only be printed once per file. */
+        ownCopiesNeedCut: string;
         missing: (count: number) => string;
         progress: (done: number, total: number) => string;
         rowLabel: (count: number) => string;
@@ -898,18 +906,23 @@ export interface TranslationDictionary {
         /** Row / confirm label: «Резка по контуру: скруглённый R3 мм · чёрная обводка». */
         summary: (shape: string, outline: boolean) => string;
         priceLine: (frames: number, contourMeters: number, feeMdl: number) => string;
-        /** Rows with the same cut settings are one line: its files, pieces, line total and this row's share. */
         /** First row of a merged cut line: the line once («Одна позиция: 3 файла, 125 шт · 212 MDL за позицию»). */
-        mergedHead: (rows: number, quantity: number, lineTotalMdl: number | null) => string;
-        /** Every row of a merged cut line: its share («этот файл: 60 шт, 127,2 MDL из позиции»). */
-        mergedShare: (copies: number, rowShareMdl: number | null) => string;
+        mergedHead: (files: number, quantity: number, lineTotalMdl: number | null) => string;
+        /** Every row of a merged cut line: its share («Этот файл: 60 шт · 127,2 MDL из суммы позиции»; `pack` = a «Пакет файлов» row). */
+        mergedShare: (copies: number, rowShareMdl: number | null, pack: boolean) => string;
         roundedShort: (radiusMm: number) => string;
         /** Piece bigger than a cut frame: max usable piece (cm) and the frame (cm). */
         tooBig: (maxWcm: number, maxHcm: number, frameWcm: number, frameLcm: number) => string;
         /** Piece side below the cut minimum (mm). */
         tooSmall: (minMm: number) => string;
-        /** Save refused: the workshop took a line meanwhile that this save would put together with others. */
-        linesStarted: string;
+        /**
+         * Save refused: the workshop started a line meanwhile that this save would
+         * put together with others. The form has put the rows together anew;
+         * `files`: the files of that line.
+         */
+        linesStarted: (files: string) => string;
+        /** The same, but the form could not read the order again. */
+        linesStartedRetry: string;
         /** The inset leaves no cut shape: largest inset for this size (mm). */
         insetTooLarge: (maxInsetMm: number) => string;
       };

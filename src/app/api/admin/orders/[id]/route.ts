@@ -37,6 +37,7 @@ import {
   serializeOrderPrice,
   serializeOrderWithPrice,
 } from "@/lib/orderPriceDecimal";
+import { parseLargeFormatLineData } from "@/lib/largeFormat/parseLargeFormatLineData";
 
 const STUDIO_CLIENT_SELECT = {
   id: true,
@@ -265,11 +266,15 @@ export async function PATCH(
     }
 
     // A storefront line stays one line with all its files (the buyer's photo set
-    // is one cart line); studio lines split one file per line as usual.
-    const shopLineIds = new Set(oldOrder.orderLines.filter((l) => isShop && l.shopLineData != null).map((l) => l.id));
+    // is one cart line); studio lines split one file per line as usual. So does a
+    // cut line whose cut was taken off: only the cut kept its files together.
+    const shopLines = new Map(oldOrder.orderLines.filter((l) => isShop && l.shopLineData != null).map((l) => [l.id, l] as const));
     const structure: UpdateAdminOrderInput = {
       ...validated,
-      lines: expandToOneFilePerLine(validated.lines, (l) => l.orderLineId != null && shopLineIds.has(l.orderLineId)),
+      lines: expandToOneFilePerLine(validated.lines, (l) => {
+        const stored = l.orderLineId != null ? shopLines.get(l.orderLineId) : undefined;
+        return stored != null && !(l.contourCut === null && parseLargeFormatLineData(stored.largeFormatLineData)?.contourCut != null);
+      }),
     };
     // «Пакет файлов» of cards is a studio line: the buyer's page on anvi.md knows one front and one back.
     if (isShop && structure.lines.some((l) => l.productType === "postcard" && l.postcard?.pack)) {

@@ -727,6 +727,8 @@ export const en: TranslationDictionary = {
       lfEffectivePrintableWidthCm: (cm) =>
         `Printable width (across roll): ${Number.isInteger(cm) ? cm : cm.toFixed(1)} cm`,
       lfPackPreviewTitle: "Roll layout (schematic)",
+      lfPackPreviewRows: (rows) => `(${rows} items)`,
+      orderFilesChanged: "The order was changed while the form was open. Open it again.",
       lfPooledShareNote: (n, alone, cur) => `Part of a shared roll layout (${n} items) · alone it would be ${alone} ${cur}`,
       lfPackDoesNotFit: "This print size does not fit the material’s printable width (try rotating dimensions or another roll).",
       lfBulk: {
@@ -737,6 +739,8 @@ export const en: TranslationDictionary = {
         lfOnly: "«File batch» is for wide-format printing and sticker sheets only",
         quantityTitle: "File batch: quantity = number of files",
         eachFileNote: "Each file — 1 pc., one size for the whole line.",
+        ownCopiesNote: (pieces) => `${pieces} pcs in total: the files have different quantities. One size for the whole line.`,
+        ownCopiesNeedCut: "The files of this batch have different quantities, so it cannot be saved without the contour cut. Turn the cut on again, or remove the row and add the files one by one.",
         missing: (count) => `Missing from storage: ${count} — upload the batch again.`,
         progress: (done, total) => `Uploaded ${done} / ${total}`,
         rowLabel: (count) => `Batch: ${count} ${count === 1 ? "file" : "files"}`,
@@ -761,15 +765,18 @@ export const en: TranslationDictionary = {
         summary: (shape, outline) => `Contour cut: ${shape}${outline ? " · black outline" : ""}`,
         priceLine: (frames, contourMeters, feeMdl) =>
           `Cut: ${frames} ${frames === 1 ? "frame" : "frames"} × 0.37 m · ${contourMeters.toFixed(1)} m of cut · ${feeMdl} MDL`,
-        mergedHead: (rows, quantity, lineTotalMdl) =>
-          `One line: ${rows} files, ${quantity} pcs (same cut, one cut fee)${lineTotalMdl != null ? ` · ${lineTotalMdl} MDL for the line` : ""}`,
-        mergedShare: (copies, rowShareMdl) =>
-          `This file: ${copies} pcs${rowShareMdl != null ? ` · ${rowShareMdl} MDL of the line total` : ""}`,
+        mergedHead: (files, quantity, lineTotalMdl) =>
+          `One line: ${files} files, ${quantity} pcs (same cut, one cut fee)${lineTotalMdl != null ? ` · ${lineTotalMdl} MDL for the line` : ""}`,
+        mergedShare: (copies, rowShareMdl, pack) =>
+          `${pack ? "This batch" : "This file"}: ${copies} pcs${rowShareMdl != null ? ` · ${rowShareMdl} MDL of the line total` : ""}`,
         roundedShort: (radiusMm) => `rounded R${radiusMm} mm`,
         tooBig: (maxWcm, maxHcm, frameWcm, frameLcm) =>
           `For contour cut a sticker is at most ${maxWcm}×${maxHcm} cm (frame ${frameWcm}×${frameLcm} cm, 2 cm margins). Make it smaller or turn off «Contour cut».`,
         tooSmall: (minMm) => `For contour cut every sticker side must be at least ${minMm} mm.`,
-        linesStarted: "While the form was open, the workshop started on an item you are combining with others. Open the order again and save once more.",
+        linesStarted: (files) =>
+          `While the form was open, the workshop took up the item «${files}». It stays on its own, other stickers will not be added to it. Your changes are still here: check the rows and the price and save again.`,
+        linesStartedRetry:
+          "While the form was open, the workshop took up one of the items you are combining. Your changes are still here: press «Save» again and the form will refresh the order.",
         insetTooLarge: (maxInsetMm) => `The inset is too large for this size — at most ${maxInsetMm} mm.`,
       },
       lfPackQuantityTooLarge: (max) => `Too many copies for layout calculation (max ${max}).`,

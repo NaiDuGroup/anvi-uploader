@@ -122,8 +122,8 @@ import { MenuSelect } from "@/components/ui/MenuSelect";
 import {
   magnetPaperPrint,
   paperPrintFromStoredFile,
-  isLfFileBatchLine,
   lfHydratedRowCopies,
+  lfPackLineIds,
   wizardLineZoneIds,
   wizardRowFilesForLine,
 } from "./adminOrderWizardHydrate";
@@ -384,6 +384,7 @@ import {
   type LfContourCutSettings,
   LF_CUT_LINES_STARTED_CODE,
 } from "@/lib/largeFormat/lfContourCut";
+import { ORDER_FILES_CHANGED_CODE } from "@/lib/orderEditCodes";
 import { lfContourCutLabel, lfContourCutPieceMessage, lfRollPickQuantity, lfSelectionAllowsContourCut } from "./lfContourCutWizard";
 import { LfBulkSlotNote, LfContourCutFields } from "./LfContourCutFields";
 import { allocatePooledPricingsByStandalone } from "@/lib/largeFormat/lfPooledAllocation";
@@ -520,6 +521,7 @@ import {
   readCardPack,
   rowArchiveName,
   rowPdfName,
+  sameLineFields,
   storedLineRun,
   type CardPackRead,
   type CardPackReadError,
@@ -583,7 +585,7 @@ import {
   prefillCustomItem,
 } from "@/lib/customItem";
 import { customItemPrefills } from "./customItemPrefill";
-import { editPriceFill, trackEditPrice, type EditPriceTrack } from "./editPriceFill";
+import { editPriceStep, type EditPriceState } from "./editPriceFill";
 import { paperRowHint } from "./paperRowHint";
 import {
   AdminBusinessCardRowFields,
@@ -809,9 +811,15 @@ export interface AdminWizardSlot {
   bulkMissingCount?: number;
   /**
    * Sticker «Пакет файлов»: copies of each file (parallel to the bulk list;
-   * absent / short = 1). Large format ignores them (one print per file).
+   * absent / short = 1). Large format ignores them (one print per file, see
+   * `lfPackCopies`).
    */
   bulkCopies?: number[];
+  /**
+   * Large-format pack of a stored «Резка по контуру» line that has other copies
+   * than 1 (parallel to the bulk list): the line keeps every piece.
+   */
+  lfPackCopies?: number[];
   /** True = the copies were not read from the file / folder name (default 1, to check). */
   bulkCopiesGuessed?: boolean[];
   /**
@@ -852,6 +860,21 @@ function slotBulkCopies(s: AdminWizardSlot): number[] {
     const c = s.bulkCopies?.[i] ?? s.bulkExisting?.[i]?.copies ?? 1;
     return Number.isInteger(c) && c >= 1 ? c : 1;
   });
+}
+
+/** Pieces of every file of a large-format «Пакет файлов» row: one each, a stored cut line's own copies. */
+function slotLfPackCopies(s: AdminWizardSlot): number[] {
+  return Array.from({ length: slotBulkCount(s) }, (_, i) => s.lfPackCopies?.[i] ?? 1);
+}
+
+/** Pieces of a large-format «Пакет файлов» row. */
+function slotLfPackPieces(s: AdminWizardSlot): number {
+  return slotLfPackCopies(s).reduce((sum, c) => sum + c, 0);
+}
+
+/** Pieces of a large-format row: its copies, a «Пакет файлов» row those of its files (0 = not filled in). */
+function lfRowPieces(s: AdminWizardSlot, a: Pick<SlotAssign, "copiesStr"> | undefined): number {
+  return isBulkSlot(s) ? slotLfPackPieces(s) : (parseAdminCopiesInput(a?.copiesStr ?? "") ?? 0);
 }
 
 /** Whole sheets of every file of a sticker «Пакет файлов» row counted «листов» (each at least 1). */
@@ -1020,6 +1043,11 @@ function stickerRowSizesKey(a: SlotAssign): string {
   });
 }
 
+/** Files a row puts on its line: a «Пакет файлов» all of them, any other row one. */
+function slotFileCount(s: AdminWizardSlot): number {
+  return Math.max(1, slotBulkCount(s));
+}
+
 /** «Резка по контуру»: rows sent as one line (row id → its line's row ids, first = the line's row). */
 function wizardLfCutMergeGroups(
   slots: readonly AdminWizardSlot[],
@@ -1028,7 +1056,7 @@ function wizardLfCutMergeGroups(
   return lfCutMergeGroups(
     slots.map((x) => ({
       id: x.id,
-      bulk: isBulkSlot(x),
+      files: slotFileCount(x),
       sourceOrderLineId: x.sourceOrderLineId,
       sourceLine: x.sourceLine,
       assign: assignBySlot[x.id],
@@ -1098,14 +1126,15 @@ function lfBulkCopy() {
 
 /**
  * Large-format line fields of «Резка по контуру» and «Пакет файлов»: the cut
- * (null clears a stored one) and, for a bulk row, `lfFileBatch` so the server
- * keeps every file on this one line.
+ * (null clears a stored one) and, for a bulk row without the cut, `lfFileBatch`
+ * so the server keeps every file on this one line. A cut line keeps its files
+ * anyway, each with its own copies.
  */
 function lfContourCutLineFields(
   a: SlotAssign,
   bulkCount: number,
 ): { contourCut: LfContourCutInput | null; lfFileBatch?: true } {
-  return { contourCut: a.lfContourCut ?? null, ...(bulkCount > 0 ? { lfFileBatch: true as const } : {}) };
+  return { contourCut: a.lfContourCut ?? null, ...(bulkCount > 0 && !a.lfContourCut ? { lfFileBatch: true as const } : {}) };
 }
 
 /** Text the «подсказка типа» reads for a row: the order comment and the row's file name / link. */
@@ -2037,17 +2066,19 @@ async function putDealerOrderEdit(
   if (!res.ok) {
     const artwork = artworkProblemOf(body);
     if (artwork) throw new ArtworkSizeError(artwork);
-    throw new Error(body.code ?? body.error ?? "Failed to update order");
+    // «invalid_lines» only says that `error` is about the lines.
+    throw new Error((body.code === "invalid_lines" ? body.error : body.code) ?? body.error ?? "Failed to update order");
   }
   return body;
 }
 
 type LfWizardErrCopy = {
+  orderFilesChanged: string;
   lfPackDoesNotFit: string;
   lfPackQuantityTooLarge: (max: number) => string;
   lfContourCut: Pick<
     TranslationDictionary["admin"]["newOrderPage"]["lfContourCut"],
-    "tooBig" | "tooSmall" | "linesStarted"
+    "tooBig" | "tooSmall" | "linesStartedRetry"
   >;
 };
 
@@ -2071,7 +2102,8 @@ function formatLfAdminOrderSaveError(
     const max = lfContourCutMaxPieceMm();
     return copy.lfContourCut.tooBig(max.widthMm / 10, max.heightMm / 10, LF_CUT_FRAME_WIDTH_MM / 10, LF_CUT_FRAME_DEFAULT_LENGTH_MM / 10);
   }
-  if (msg === LF_CUT_LINES_STARTED_CODE) return copy.lfContourCut.linesStarted;
+  if (msg === LF_CUT_LINES_STARTED_CODE) return copy.lfContourCut.linesStartedRetry;
+  if (msg === ORDER_FILES_CHANGED_CODE) return copy.orderFilesChanged;
   if (msg === "lf_contour_cut_too_small") return copy.lfContourCut.tooSmall(LF_CONTOUR_CUT_MIN_SIDE_MM);
   if (msg === "lf_pack_quantity_too_large")
     return copy.lfPackQuantityTooLarge(LF_ROLL_PACK_MAX_QUANTITY);
@@ -3239,6 +3271,8 @@ async function buildAdminOrderUpdateLines(
   shopPricing?: { rowTotal: (slotId: string) => number | null },
   /** Uploads the new file of a paper print row (made to the size of its paper). */
   uploadPaper: PaperRowUpload = uploadArtwork,
+  /** Rows changed by hand: the rows of a stored line nobody touched stay together as they were stored. */
+  touchedSlotIds: ReadonlySet<string> = new Set(),
 ): Promise<AdminOrderUpdateLineInput[]> {
   const out: AdminOrderUpdateLineInput[] = [];
   // «Резка по контуру»: rows with the same cut line settings are one line (`lfCutMergeRows.ts`).
@@ -3250,7 +3284,119 @@ async function buildAdminOrderUpdateLines(
   const lineIdsTaken = new Set<string>();
   const isCutSlot = (x: AdminWizardSlot): boolean => {
     const xa = assignBySlot[x.id];
-    return xa?.productType === "large_format_print" && Boolean(xa.lfContourCut) && !isBulkSlot(x);
+    return xa?.productType === "large_format_print" && Boolean(xa.lfContourCut);
+  };
+  /**
+   * A line as one row describes it, without its files. `lfQuantity`: pieces of a
+   * large-format line when they are not the row's copies (cut line, pack).
+   */
+  const lineFields = (
+    slot: AdminWizardSlot,
+    lfQuantity?: number,
+    /** «Пакет файлов» of cards: the designs of the line, by stored file URL. */
+    cardPack?: NonNullable<AdminOrderLineInput["postcard"]>["pack"],
+  ): Omit<AdminOrderUpdateLineInput, "orderLineId" | "shopTotalMdl" | "files"> => {
+    const rawAssign = assignBySlot[slot.id];
+    if (!rawAssign) throw new Error("Missing row config");
+    // A pooled sticker row is priced / sent with its pieces = Σ copies of its files.
+    const baseAssign: SlotAssign = pooledStickerAssign(slot, rawAssign);
+    const bcGeometry =
+      isSheetProductType(baseAssign.productType)
+        ? bcSlotGeometry(baseAssign, bcPaperById)
+        : null;
+    if (isSheetProductType(baseAssign.productType) && !bcGeometry) {
+      throw new Error("Invalid business card line");
+    }
+
+    const bulkCount: number = slotBulkCount(slot);
+    return {
+      productType: baseAssign.productType,
+      ...designerUpdateLineFields(baseAssign),
+      ...(baseAssign.productType === "large_format_print"
+        ? { ...lfContourCutLineFields(baseAssign, bulkCount), canvasEdge: baseAssign.lfCanvasEdge ?? "mirror" }
+        : {}),
+      // Family selection → family key (billed on the min-sufficient roll, as on create);
+      // sending its current billing roll instead would re-price the line on a concrete roll.
+      ...(baseAssign.productType === "large_format_print" ? lfSelectionMaterialFields(baseAssign.lfSelectionValue, baseAssign.lfMaterialId) : {}),
+      printWidthCm:
+        baseAssign.productType === "large_format_print"
+          ? parseFloat(baseAssign.lfPrintWidthCmStr.replace(",", "."))
+          : undefined,
+      printHeightCm:
+        baseAssign.productType === "large_format_print"
+          ? parseFloat(baseAssign.lfPrintHeightCmStr.replace(",", "."))
+          : undefined,
+      quantity:
+        baseAssign.productType === "large_format_print"
+          ? (lfQuantity ?? parseAdminCopiesInput(baseAssign.copiesStr) ?? undefined)
+          : isSheetProductType(baseAssign.productType)
+            ? // Send the run the row has been pricing: rounded up to whole
+              // sheets, or the server rejects it as a partial sheet.
+              (bcGeometry?.quantity ?? undefined)
+            : baseAssign.productType === CUSTOM_ITEM_PRODUCT_TYPE
+              ? (parseAdminCopiesInput(baseAssign.copiesStr) ?? undefined)
+              : undefined,
+      customItem: baseAssign.productType === CUSTOM_ITEM_PRODUCT_TYPE ? customItemLineInput(baseAssign) : undefined,
+      customerType:
+        baseAssign.productType === "large_format_print" ||
+        baseAssign.productType === "dtf_apparel" ||
+        baseAssign.productType === "uv_print" ||
+        baseAssign.productType === "sublimation_print" ||
+        isSheetProductType(baseAssign.productType)
+          ? baseAssign.lfCustomerType
+          : undefined,
+      dtf: baseAssign.productType === "dtf_apparel" ? requireDtfInput(baseAssign) : undefined,
+      uv: baseAssign.productType === "uv_print" ? requireUvInput(baseAssign) : undefined,
+      sublimation:
+        baseAssign.productType === "sublimation_print" ? requireSublimationInput(baseAssign) : undefined,
+      lfSizePresetId:
+        baseAssign.productType === "large_format_print"
+          ? lfSlotPresetId(baseAssign)
+          : undefined,
+      // Banner finishing / roll-up set: always sent, `null` clears what the line had.
+      ...(baseAssign.productType === "large_format_print" ? lfExtrasUpdateFields(baseAssign.lfExtras) : {}),
+      sheetPaperId:
+        isSheetProductType(baseAssign.productType)
+          ? (baseAssign.bcSheetPaperId ?? undefined)
+          : undefined,
+      cardSides:
+        isSheetProductType(baseAssign.productType)
+          ? baseAssign.bcSides
+          : undefined,
+      cardPresetId:
+        isSheetProductType(baseAssign.productType)
+          ? baseAssign.bcPresetId
+          : undefined,
+      cardTrimWidthCm:
+        isSheetProductType(baseAssign.productType)
+          ? bcGeometry?.trim.trimWidthCm
+          : undefined,
+      cardTrimHeightCm:
+        isSheetProductType(baseAssign.productType)
+          ? bcGeometry?.trim.trimHeightCm
+          : undefined,
+      sticker:
+        baseAssign.productType === "sticker_sheet" && baseAssign.sticker && bcGeometry
+          ? stickerLineInput(baseAssign.sticker, bcGeometry.trim)
+          : undefined,
+      postcard:
+        baseAssign.productType === "postcard" && baseAssign.postcard
+          ? postcardLineInput(baseAssign.postcard, cardPack)
+          : undefined,
+      flyerLamination: baseAssign.productType === "flyer" ? flyerLaminationInput(baseAssign) : undefined,
+      // Staff «ручная цена» (null clears it); stripped for dealers. A set line is priced by its set.
+      ...(baseAssign.giftSet
+        ? { set: giftSetLineInput(baseAssign.giftSet), customerType: baseAssign.lfCustomerType }
+        : manualPriceLineFields(baseAssign.productType, baseAssign.linePriceStr)),
+      designId: baseAssign.designId ?? undefined,
+    };
+  };
+  /** Rows of one stored line that may be saved as one: untouched, or still the same line settings. */
+  const sameStoredLine = (first: AdminWizardSlot, x: AdminWizardSlot): boolean => {
+    if (!touchedSlotIds.has(first.id) && !touchedSlotIds.has(x.id)) return true;
+    // Storefront photo set: every file has the buyer's own price, the line their sum (`shopTotalMdl`).
+    const ownPrices = shopPricing && assignBySlot[x.id]?.productType === "paper_print";
+    return sameLineFields(lineFields(first), lineFields(x), ownPrices ? ["manualUnitPriceMdl"] : []);
   };
   let i = 0;
   while (i < slots.length) {
@@ -3271,17 +3417,19 @@ async function buildAdminOrderUpdateLines(
       group = (cutGroups.get(s0.id) ?? [s0.id]).map((id) => slotById.get(id)!).filter((x) => !sent.has(x.id));
       lid = lfCutGroupLineId(group, lineIdsTaken);
     } else {
-      // Ready sets, cut rows and a «Пакет файлов» of cards are lines of their own.
+      // Ready sets, cut rows and a «Пакет файлов» of cards are lines of their own; so is every
+      // studio large-format row (one artwork, one line — also after the cut of its line is taken off).
       group = storedLineRun(
         slots,
         i - 1,
         (x) =>
           sent.has(x.id) ||
           isCutSlot(x) ||
+          (assignBySlot[x.id]?.productType === "large_format_print" && (!x.sourceLine?.shop || x.sourceLine.cut)) ||
           assignBySlot[x.id]?.giftSet?.role === "ready" ||
           Boolean(assignBySlot[x.id]?.cardPack),
+        sameStoredLine,
       );
-      i += group.length - 1;
     }
     for (const g of group) sent.add(g.id);
 
@@ -3313,7 +3461,6 @@ async function buildAdminOrderUpdateLines(
     }
 
     const files: AdminOrderUpdateLineInput["files"] = [];
-    /** «Пакет файлов» of cards: the designs of the line, by stored file URL. */
     let cardPack: NonNullable<AdminOrderLineInput["postcard"]>["pack"];
     for (const slot of group) {
       const a = assignBySlot[slot.id];
@@ -3369,8 +3516,9 @@ async function buildAdminOrderUpdateLines(
       }
 
       if (isBulkSlot(slot)) {
-        // «Пакет файлов»: all artworks on this one line, one print each.
+        // «Пакет файлов»: all artworks on this one line, one print each (a stored cut line: its own copies).
         if (a.productType !== "large_format_print") throw new Error(lfBulkCopy().lfOnly);
+        const packCopies = slotLfPackCopies(slot);
         if (slot.bulkFiles) onFileStatus?.(slot.id, "uploading");
         const bulk = await bulkSlotLineFiles(
           slot,
@@ -3378,13 +3526,14 @@ async function buildAdminOrderUpdateLines(
           onBulkProgress ? (done, total) => onBulkProgress(slot.id, done, total) : undefined,
         );
         if (slot.bulkFiles) onFileStatus?.(slot.id, "done");
-        for (const f of bulk) {
+        bulk.forEach((f, k) => {
+          const copies = packCopies[k] ?? 1;
           files.push(
             "fileId" in f
-              ? { fileId: f.fileId, copies: 1, color: "color", paperType: "large_format" }
-              : { fileName: f.fileName, fileUrl: f.fileUrl, copies: 1, color: "color", paperType: "large_format" },
+              ? { fileId: f.fileId, copies, color: "color", paperType: "large_format" }
+              : { fileName: f.fileName, fileUrl: f.fileUrl, copies, color: "color", paperType: "large_format" },
           );
-        }
+        });
         continue;
       }
 
@@ -3616,99 +3765,18 @@ async function buildAdminOrderUpdateLines(
         : undefined;
     if (orderLineId) lineIdsTaken.add(orderLineId);
 
-    const bcGeometry =
-      isSheetProductType(baseAssign.productType)
-        ? bcSlotGeometry(baseAssign, bcPaperById)
-        : null;
-    if (isSheetProductType(baseAssign.productType) && !bcGeometry) {
-      throw new Error("Invalid business card line");
-    }
-
-    const bulkCount: number = slotBulkCount(group[0]!);
+    const lead = group[0]!;
+    const lfQuantity: number | undefined =
+      baseAssign.productType !== "large_format_print"
+        ? undefined
+        : isCutRow
+          ? group.reduce((sum, g) => sum + lfRowPieces(g, assignBySlot[g.id]), 0)
+          : isBulkSlot(lead)
+            ? slotBulkCount(lead)
+            : undefined;
     out.push({
       orderLineId,
-      productType: baseAssign.productType,
-      ...designerUpdateLineFields(baseAssign),
-      ...(baseAssign.productType === "large_format_print"
-        ? { ...lfContourCutLineFields(baseAssign, bulkCount), canvasEdge: baseAssign.lfCanvasEdge ?? "mirror" }
-        : {}),
-      // Family selection → family key (billed on the min-sufficient roll, as on create);
-      // sending its current billing roll instead would re-price the line on a concrete roll.
-      ...(baseAssign.productType === "large_format_print" ? lfSelectionMaterialFields(baseAssign.lfSelectionValue, baseAssign.lfMaterialId) : {}),
-      printWidthCm:
-        baseAssign.productType === "large_format_print"
-          ? parseFloat(baseAssign.lfPrintWidthCmStr.replace(",", "."))
-          : undefined,
-      printHeightCm:
-        baseAssign.productType === "large_format_print"
-          ? parseFloat(baseAssign.lfPrintHeightCmStr.replace(",", "."))
-          : undefined,
-      quantity:
-        baseAssign.productType === "large_format_print"
-          ? bulkCount > 0
-            ? bulkCount
-            : isCutRow && group.length > 1
-              ? lfCutGroupQuantity(group.map((g) => g.id), assignBySlot)
-              : (parseAdminCopiesInput(baseAssign.copiesStr) ?? undefined)
-          : isSheetProductType(baseAssign.productType)
-            ? // Send the run the row has been pricing: rounded up to whole
-              // sheets, or the server rejects it as a partial sheet.
-              (bcGeometry?.quantity ?? undefined)
-            : baseAssign.productType === CUSTOM_ITEM_PRODUCT_TYPE
-              ? (parseAdminCopiesInput(baseAssign.copiesStr) ?? undefined)
-              : undefined,
-      customItem: baseAssign.productType === CUSTOM_ITEM_PRODUCT_TYPE ? customItemLineInput(baseAssign) : undefined,
-      customerType:
-        baseAssign.productType === "large_format_print" ||
-        baseAssign.productType === "dtf_apparel" ||
-        baseAssign.productType === "uv_print" ||
-        baseAssign.productType === "sublimation_print" ||
-        isSheetProductType(baseAssign.productType)
-          ? baseAssign.lfCustomerType
-          : undefined,
-      dtf: baseAssign.productType === "dtf_apparel" ? requireDtfInput(baseAssign) : undefined,
-      uv: baseAssign.productType === "uv_print" ? requireUvInput(baseAssign) : undefined,
-      sublimation:
-        baseAssign.productType === "sublimation_print" ? requireSublimationInput(baseAssign) : undefined,
-      lfSizePresetId:
-        baseAssign.productType === "large_format_print"
-          ? lfSlotPresetId(baseAssign)
-          : undefined,
-      // Banner finishing / roll-up set: always sent, `null` clears what the line had.
-      ...(baseAssign.productType === "large_format_print" ? lfExtrasUpdateFields(baseAssign.lfExtras) : {}),
-      sheetPaperId:
-        isSheetProductType(baseAssign.productType)
-          ? (baseAssign.bcSheetPaperId ?? undefined)
-          : undefined,
-      cardSides:
-        isSheetProductType(baseAssign.productType)
-          ? baseAssign.bcSides
-          : undefined,
-      cardPresetId:
-        isSheetProductType(baseAssign.productType)
-          ? baseAssign.bcPresetId
-          : undefined,
-      cardTrimWidthCm:
-        isSheetProductType(baseAssign.productType)
-          ? bcGeometry?.trim.trimWidthCm
-          : undefined,
-      cardTrimHeightCm:
-        isSheetProductType(baseAssign.productType)
-          ? bcGeometry?.trim.trimHeightCm
-          : undefined,
-      sticker:
-        baseAssign.productType === "sticker_sheet" && baseAssign.sticker && bcGeometry
-          ? stickerLineInput(baseAssign.sticker, bcGeometry.trim)
-          : undefined,
-      postcard:
-        baseAssign.productType === "postcard" && baseAssign.postcard
-          ? postcardLineInput(baseAssign.postcard, cardPack)
-          : undefined,
-      flyerLamination: baseAssign.productType === "flyer" ? flyerLaminationInput(baseAssign) : undefined,
-      // Staff «ручная цена» (null clears it); stripped for dealers. A set line is priced by its set.
-      ...(baseAssign.giftSet
-        ? { set: giftSetLineInput(baseAssign.giftSet), customerType: baseAssign.lfCustomerType }
-        : manualPriceLineFields(baseAssign.productType, baseAssign.linePriceStr)),
+      ...lineFields(lead, lfQuantity, cardPack),
       // A row without a price sends null: the server refuses rather than show the buyer 0 lei.
       ...(shopPricing
         ? {
@@ -3717,7 +3785,6 @@ async function buildAdminOrderUpdateLines(
               : Math.round(group.reduce((sum, g) => sum + (shopPricing.rowTotal(g.id) ?? 0), 0) * 100) / 100,
           }
         : {}),
-      designId: baseAssign.designId ?? undefined,
       files,
     });
   }
@@ -4163,6 +4230,14 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     setFailedRows(null);
     setError("");
   }
+  /** A refused save that goes back to the rows: its message is under them, so it is scrolled into view. */
+  const errorTextRef = useRef<HTMLParagraphElement>(null);
+  const showErrorRef = useRef(false);
+  useEffect(() => {
+    if (!showErrorRef.current || !error || step !== "files") return;
+    showErrorRef.current = false;
+    errorTextRef.current?.scrollIntoView({ block: "center" });
+  }, [error, step]);
   const [designsHydrating, setDesignsHydrating] = useState(false);
   // Per-file upload progress shown on the confirm step while submitting a NEW
   // order. `uploadPhase` drives whether we render the file checklist
@@ -4186,18 +4261,23 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
   /** Sticker «Пакет файлов» table data per slot object (stable while the slot is unchanged). */
   const pooledRowCache = useRef(new WeakMap<AdminWizardSlot, StickerPooledRowFiles>());
   // Sticker rows with a «Пакет файлов» are pooled: pieces = Σ copies, counted in pieces;
-  // a sticker row without one is not. Kept in the row state so every total / summary agrees.
+  // a sticker row without one is not. So are the pieces of a large-format pack.
+  // Kept in the row state so every total / summary agrees.
   useEffect(() => {
     setAssignBySlot((prev) => {
       let next = prev;
       for (const s of slots) {
         const a = prev[s.id];
-        if (!a || a.productType !== "sticker_sheet" || !a.sticker) continue;
-        const synced = isBulkSlot(s)
-          ? pooledStickerAssign(s, a)
-          : a.sticker.pooled
-            ? { ...a, sticker: { ...a.sticker, pooled: undefined, packDesigns: undefined } }
-            : a;
+        if (!a) continue;
+        let synced: SlotAssign = a;
+        if (a.productType === "large_format_print") {
+          // «Пакет файлов» of wide format: its pieces are those of its files.
+          const pieces = isBulkSlot(s) ? String(slotLfPackPieces(s)) : a.copiesStr;
+          if (a.copiesStr !== pieces) synced = { ...a, copiesStr: pieces };
+        } else if (a.productType === "sticker_sheet" && a.sticker) {
+          if (isBulkSlot(s)) synced = pooledStickerAssign(s, a);
+          else if (a.sticker.pooled) synced = { ...a, sticker: { ...a.sticker, pooled: undefined, packDesigns: undefined } };
+        }
         if (synced === a) continue;
         if (next === prev) next = { ...prev };
         next[s.id] = synced;
@@ -4437,9 +4517,46 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         );
         // «Набор»: the ledger says what each saved set holds (short → nothing to add back).
         if (editOrderId) savedSetHeldRef.current = giftSetSavedHeldMap(order.giftSetStockHeld ?? []);
+        /** Large-format lines that open as one «Пакет файлов» row; the other lines have a row per file. */
+        const lfPackLines: Set<string> = lfPackLineIds(
+          lines.map((line) => {
+            const lfd = line.productType === "large_format_print" ? parseLargeFormatLineData(line.largeFormatLineData) : null;
+            const ownPrice: number | null = dealerMode
+              ? repeatFiles
+                ? null
+                : (line.studioPrice?.lineTotalMdl ?? null)
+              : storedManualLineTotalMdl(line.largeFormatLineData);
+            return {
+              id: line.id,
+              productType: line.productType,
+              quantity: lfd?.quantity,
+              files: line.files,
+              cut: lfd != null && storedLfContourCutInput(lfd.contourCut) != null,
+              // Rows of a line with its own price, a retail size preset or finishing are lines of their
+              // own (`lfCutMergeKey`); the buyer's price of a storefront line stands on its one row.
+              keepWhole:
+                lfd != null &&
+                (ownPrice != null ||
+                  (lfd.sizePresetSnapshot?.presetId != null && lfd.customerType !== "dealer") ||
+                  Boolean(lfFinishingRowFromStored(lfd).lfExtras) ||
+                  (shopInfo != null && line.files.every((f) => f.copies === 1))),
+              rows: isGiftSetBoxLineType(line.productType)
+                ? 0
+                : line.productType === CUSTOM_ITEM_PRODUCT_TYPE
+                  ? repeatFiles
+                    ? 1
+                    : Math.max(1, line.files.length)
+                  : wizardRowFilesForLine(line.productType, line.files, {
+                      zoneIds: wizardLineZoneIds(line),
+                      stickerPooled: parseBusinessCardLineData(line.businessCardLineData)?.stickerSheet?.pooled === true,
+                    }).rowFiles.length,
+            };
+          }),
+          MAX_WIZARD_SLOTS,
+        );
         for (const line of lines) {
           // A storefront line is a cart line of the buyer: it never folds into another one.
-          const sourceLine: LfCutSourceLine | undefined = editOrderId && !shopInfo ? lfCutSourceLine(line) : undefined;
+          const sourceLine: LfCutSourceLine | undefined = editOrderId ? lfCutSourceLine(line, { shop: shopInfo != null }) : undefined;
           // «Набор»: what this set already took from stock (stock line; older orders: the first line).
           const heldSet = line.setGroupId ? parseOrderLineSetData(line.setData) : null;
           const heldSku = heldSet ? (heldSet.boxSku ?? heldSet.setItemSku ?? null) : null;
@@ -4537,11 +4654,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
             // Large format «Пакет файлов»: every file on one row.
             {
               zoneIds: wizardLineZoneIds(line),
-              lfFileBatch: isLfFileBatchLine(
-                line.productType,
-                parseLargeFormatLineData(line.largeFormatLineData)?.quantity,
-                line.files,
-              ),
+              lfFileBatch: lfPackLines.has(line.id),
               stickerPooled:
                 line.productType === "sticker_sheet" &&
                 parseBusinessCardLineData(line.businessCardLineData)?.stickerSheet?.pooled === true,
@@ -4561,6 +4674,9 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
             return zoneFiles;
           };
           storedLineTypesRef.current.set(line.id, line.productType);
+          /** «Пакет файлов» of a cut line: files printed more than once keep their copies. */
+          const lfPackCopies = (files: readonly { copies: number }[]): { lfPackCopies?: number[] } =>
+            line.productType === "large_format_print" && files.some((x) => x.copies !== 1) ? { lfPackCopies: files.map((x) => x.copies) } : {};
           // Sticker «Пакет файлов» of mixed sizes: its row size (the files' own sizes are against it).
           const storedStickerSheet =
             line.productType === "sticker_sheet" ? parseBusinessCardLineData(line.businessCardLineData)?.stickerSheet : null;
@@ -4599,6 +4715,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                   reuse: kept[0],
                   bulkReuse: kept.length > 0 ? kept : undefined,
                   bulkCopies: kept.length > 0 ? keptFiles.map((bf) => bf.copies) : undefined,
+                  ...lfPackCopies(keptFiles),
                   ...(storedStickerRowSize ? { bulkSizes: pooledSizesFromStored(keptFiles, storedStickerRowSize) } : {}),
                   ...(storedStickerData && kept.length > 0 ? { bulkSheets: storedStickerPackSheets(storedStickerData, keptFiles) ?? undefined } : {}),
                   bulkMissingCount: lfBatchFiles.length - kept.length || undefined,
@@ -4623,6 +4740,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                   ? {
                       bulkExisting: lfBatchFiles.map((bf) => ({ id: bf.id, fileName: bf.fileName, copies: bf.copies })),
                       bulkCopies: lfBatchFiles.map((bf) => bf.copies),
+                      ...lfPackCopies(lfBatchFiles),
                       // Sticker pack of mixed sizes: each design's own size (the row size → null).
                       ...(storedStickerRowSize ? { bulkSizes: pooledSizesFromStored(lfBatchFiles, storedStickerRowSize) } : {}),
                       // «Листов»: each design's whole sheets.
@@ -4763,9 +4881,9 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                 base.lfContourCut = storedLfContourCutInput(lfd.contourCut);
                 base.lfCanvasEdge = lfd.canvasEdge ?? null;
               }
-              // «Пакет файлов»: one print per file still on the row (a repeat may have lost some).
+              // «Пакет файлов»: the pieces of the files still on the row (a repeat may have lost some).
               const bulkRow = nextSlots[nextSlots.length - 1];
-              if (lfBatchFiles && bulkRow && isBulkSlot(bulkRow)) base.copiesStr = String(slotBulkCount(bulkRow));
+              if (lfBatchFiles && bulkRow && isBulkSlot(bulkRow)) base.copiesStr = String(slotLfPackPieces(bulkRow));
             }
             if (isSheetProductType(pt)) {
               const bcd = parseBusinessCardLineData(line.businessCardLineData);
@@ -5050,6 +5168,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
 
   const syncAssignForSlots = useCallback(() => {
     setAssignBySlot((prev) => {
+      // Nothing to add or drop: the same object, so the message of a failed save stays (`failedRows`).
+      if (slots.every((s) => prev[s.id]) && Object.keys(prev).length === slots.length) return prev;
       const next = { ...prev };
       for (const s of slots) {
         if (!next[s.id]) {
@@ -5788,13 +5908,14 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
    */
   const lfCutGroupData = useMemo((): Map<
     string,
-    { rowCount: number; quantity: number; lineTotalMdl: number; slotTotalPriceMdl: number; leader: boolean; rowCopies: number }
+    { fileCount: number; quantity: number; lineTotalMdl: number; slotTotalPriceMdl: number; leader: boolean; rowCopies: number; pack: boolean }
   > => {
     const result = new Map<
       string,
-      { rowCount: number; quantity: number; lineTotalMdl: number; slotTotalPriceMdl: number; leader: boolean; rowCopies: number }
+      { fileCount: number; quantity: number; lineTotalMdl: number; slotTotalPriceMdl: number; leader: boolean; rowCopies: number; pack: boolean }
     >();
     const groups = wizardLfCutMergeGroups(slots, assignBySlot);
+    const slotById = new Map(slots.map((x) => [x.id, x]));
     const done = new Set<string>();
     for (const ids of groups.values()) {
       if (done.has(ids[0]!)) continue;
@@ -5812,15 +5933,18 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
           lfMinimumLineTotalMdlEffective,
         );
       const copies = ids.map((id) => lfCutRowCopies(assignBySlot[id]?.copiesStr ?? "") ?? 0);
+      const files = ids.map((id) => slotFileCount(slotById.get(id)!));
+      const fileCount = files.reduce((sum, n) => sum + n, 0);
       const shares = allocateLineTotalByQuantity(lineTotalMdl, copies);
       ids.forEach((id, k) =>
         result.set(id, {
-          rowCount: ids.length,
+          fileCount,
           quantity,
           lineTotalMdl,
           slotTotalPriceMdl: shares[k]!,
           leader: k === 0,
           rowCopies: copies[k]!,
+          pack: files[k]! > 1,
         }),
       );
     }
@@ -6049,43 +6173,59 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     });
   }, [orderLinesSubtotalMdl, editOrderId, unpricedWaits, anySlotHasNoPrice]);
 
-  // Edit mode: while the order price equals the sum of the lines, it follows
-  // them when a line changes (a manual line price, another run…). A price the
-  // staff set apart from the lines is left alone, as above.
+  // Edit mode: an order price that is the sum of the lines follows them through
+  // any changes (rows deleted, added, priced one by one); a price the staff set
+  // apart from the lines is left alone, as above (`editPriceFill.ts`).
   // «Ждёт цены»: an order without a price gets the line sum as soon as every
   // line has a price (after loading, or when the staff price the last line) —
   // only on those changes, never while the staff type in the price field.
-  const editPriceTrackRef = useRef<EditPriceTrack | null>(null);
+  // Until the staff change a line the price is not touched at all: every control
+  // that moves the sum must mark its row (`markSlotTouched` / `markSlotTyped`),
+  // set `linesEditedRef`, or change the rows or the price tier.
+  const editPriceStateRef = useRef<{ price: EditPriceState; rows: string; tier: string; touched: boolean } | null>(null);
+  /** A «Набор» changed by hand: its controls do not mark the rows in `touchedSlotIds`. */
+  const linesEditedRef = useRef(false);
   useEffect(() => {
     if (!editOrderId || dealerMode) return;
     if (editLoading) {
-      editPriceTrackRef.current = null;
+      editPriceStateRef.current = null;
+      linesEditedRef.current = false;
       return;
     }
-    const before = editPriceTrackRef.current;
-    const { track, changed } = trackEditPrice(before, {
+    const before = editPriceStateRef.current;
+    const rows: string = before?.rows ?? slots.map((x) => x.id).join();
+    const tier: string = before?.tier ?? customer.customerType;
+    const touched: boolean =
+      before?.touched === true ||
+      slots.some((x) => touchedSlotIds.has(x.id)) ||
+      linesEditedRef.current ||
+      tier !== customer.customerType ||
+      rows !== slots.map((x) => x.id).join();
+    const { state, action } = editPriceStep(before?.price ?? null, {
+      price: parseAmountMdl(customer.priceStr),
       subtotal: orderLinesSubtotalMdl,
       allLinesPriced: !anySlotHasNoPrice,
       unpricedWaits,
+      priceTyped: customer.priceStr !== customer.autoPriceStr,
+      untouched: !touched,
     });
-    editPriceTrackRef.current = track;
-    if (!changed) return;
-    setCustomer((prev) => {
-      const current = parseAmountMdl(prev.priceStr);
-      const action = editPriceFill({
-        currentPrice: current,
-        prevSubtotal: before?.base ?? null,
-        subtotal: orderLinesSubtotalMdl,
-        allLinesPriced: !anySlotHasNoPrice,
-        prevAllLinesPriced: before?.allLinesPriced ?? null,
-        unpricedWaits,
-        priceTyped: prev.priceStr !== prev.autoPriceStr,
-      });
-      if (action === "keep") return prev;
-      const next: string = action === "clear" ? "" : round2(orderLinesSubtotalMdl).toFixed(2);
-      return { ...prev, priceStr: next, autoPriceStr: next };
-    });
-  }, [orderLinesSubtotalMdl, anySlotHasNoPrice, editOrderId, editLoading, dealerMode, unpricedWaits]);
+    editPriceStateRef.current = { price: state, rows, tier, touched };
+    if (action === "keep") return;
+    const next: string = action === "clear" ? "" : round2(orderLinesSubtotalMdl).toFixed(2);
+    setCustomer((prev) => ({ ...prev, priceStr: next, autoPriceStr: next }));
+  }, [
+    orderLinesSubtotalMdl,
+    anySlotHasNoPrice,
+    editOrderId,
+    editLoading,
+    dealerMode,
+    unpricedWaits,
+    slots,
+    touchedSlotIds,
+    customer.priceStr,
+    customer.autoPriceStr,
+    customer.customerType,
+  ]);
 
   const layoutFocusDoneRef = useRef(false);
   useEffect(() => {
@@ -6116,6 +6256,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
 
   /** DTF row `id` takes the layout of row `otherId` (null: its own layout). */
   function setDtfSameLayout(id: string, otherId: string | null): void {
+    markSlotTouched(id);
     setAssignBySlot((prev) => {
       const row = prev[id];
       if (!row?.dtf) return prev;
@@ -6290,6 +6431,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     id: string,
     pick: Parameters<typeof pickPrintMethodItem>[2],
   ): void {
+    markSlotTouched(id);
     setAssignBySlot((prev) => {
       const cur = prev[id];
       const method = cur ? printMethodForDesignerProduct(cur.productType) : null;
@@ -6912,6 +7054,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
   function setGiftSetQuantity(slotId: string, quantity: number): void {
     const groupId = assignBySlot[slotId]?.giftSet?.groupId;
     if (!groupId) return;
+    linesEditedRef.current = true;
     setAssignBySlot((prev) => withGiftSetQuantity(prev, groupId, quantity));
   }
 
@@ -6919,6 +7062,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
   function setGiftSetManualPrice(slotId: string, price: number | null): void {
     const groupId = assignBySlot[slotId]?.giftSet?.groupId;
     if (!groupId || dealerMode) return;
+    linesEditedRef.current = true;
     setAssignBySlot((prev) => withGiftSetManualPrice(prev, groupId, price));
   }
 
@@ -7015,6 +7159,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
   function dissolveGiftSet(slotId: string, remove: boolean): void {
     const groupId = assignBySlot[slotId]?.giftSet?.groupId;
     if (!groupId) return;
+    linesEditedRef.current = true;
     setAssignBySlot((prev) => dissolveGiftSetAssigns(prev, groupId));
     if (remove) removeSlotIds([slotId]);
   }
@@ -7518,6 +7663,9 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       if (a.lfContourCut) {
         const cutMsg = lfContourCutPieceMessage(w, h, a.lfContourCut, np.lfContourCut, lfPrintEconomicsPayload?.lfContourCut);
         if (cutMsg) return cutMsg;
+      } else if (s.lfPackCopies) {
+        // Without the cut a pack prints each file once: the other pieces would be lost.
+        return np.lfBulk.ownCopiesNeedCut;
       }
       const mat = resolveFamilyPreviewMaterial({
         selectionValue:
@@ -7970,6 +8118,10 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                 giftSetTemplates,
                 storedLineTypesRef.current,
                 setBoxLineIdsRef.current,
+                undefined,
+                undefined,
+                undefined,
+                touchedSlotIds,
               ),
               "",
               true,
@@ -8044,6 +8196,21 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     // «Резка по контуру»: rows with the same cut settings are one line, sent with its first row.
     const cutGroups = wizardLfCutMergeGroups(slots, assignBySlot);
     const slotById = new Map(slots.map((x) => [x.id, x]));
+    /** Files of a large-format «Пакет файлов» row: every artwork once, those of a repeated cut line their own copies. */
+    const lfPackLineFiles = async (
+      s: AdminWizardSlot,
+    ): Promise<{ fileName: string; fileUrl: string; copies: number; color: "color"; paperType: string }[]> => {
+      const copies = slotLfPackCopies(s);
+      const files = await bulkSlotLineFiles(
+        s,
+        uploadArtwork,
+        onBulkProgress ? (done, total) => onBulkProgress(s.id, done, total) : undefined,
+      );
+      return files.map((f, k) => {
+        if ("fileId" in f) throw new Error("Missing file");
+        return { fileName: f.fileName, fileUrl: f.fileUrl, copies: copies[k] ?? 1, color: "color", paperType: "large_format" };
+      });
+    };
     /** Files of a merged cut line: each row's artwork with its own copies. */
     const cutGroupLineFiles = async (
       ids: readonly string[],
@@ -8051,6 +8218,12 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       const out: { fileName: string; fileUrl: string; copies: number; color: "color"; paperType: string }[] = [];
       for (const id of ids) {
         const m = slotById.get(id);
+        if (m && isBulkSlot(m)) {
+          onSlot?.(m.id, "uploading");
+          out.push(...(await lfPackLineFiles(m)));
+          onSlot?.(m.id, "done");
+          continue;
+        }
         const copies = lfCutRowCopies(assignBySlot[id]?.copiesStr ?? "");
         if (!m || copies == null) throw new Error("Invalid copies");
         if (!m.file && !m.linkUrl && !m.reuse) throw new Error("Missing file");
@@ -8194,12 +8367,11 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         lines.push(line);
       } else if (a.productType === "large_format_print") {
         const bulkCount: number = slotBulkCount(slot);
-        const qty =
-          bulkCount > 0
-            ? bulkCount
-            : cutGroup
-              ? lfCutGroupQuantity(cutGroup, assignBySlot)
-              : parseAdminCopiesInput(a.copiesStr);
+        const qty = cutGroup
+          ? cutGroup.reduce((sum, id) => sum + lfRowPieces(slotById.get(id)!, assignBySlot[id]), 0)
+          : bulkCount > 0
+            ? slotLfPackPieces(slot)
+            : parseAdminCopiesInput(a.copiesStr);
         if (qty === null) throw new Error("Invalid copies");
         const w = parseFloat(a.lfPrintWidthCmStr.replace(",", "."));
         const h = parseFloat(a.lfPrintHeightCmStr.replace(",", "."));
@@ -8207,22 +8379,12 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
           throw new Error("Invalid dimensions");
         }
         if (!a.lfMaterialId && !a.lfSelectionValue) throw new Error("Material required");
-        // «Пакет файлов»: every artwork once (copies 1); a normal row: its one file × quantity.
-        const lfFiles: { fileName: string; fileUrl: string; copies: number; color: "color"; paperType: string }[] =
-          bulkCount > 0
-            ? (
-                await bulkSlotLineFiles(
-                  slot,
-                  uploadArtwork,
-                  onBulkProgress ? (done, total) => onBulkProgress(slot.id, done, total) : undefined,
-                )
-              ).map((f) => {
-                if ("fileId" in f) throw new Error("Missing file");
-                return { fileName: f.fileName, fileUrl: f.fileUrl, copies: 1, color: "color", paperType: "large_format" };
-              })
-            : cutGroup
-              ? await cutGroupLineFiles(cutGroup)
-              : [{ ...(await upload(localFile)), copies: qty, color: "color", paperType: "large_format" }];
+        // A normal row: its one file × quantity.
+        const lfFiles: { fileName: string; fileUrl: string; copies: number; color: "color"; paperType: string }[] = cutGroup
+          ? await cutGroupLineFiles(cutGroup)
+          : bulkCount > 0
+            ? await lfPackLineFiles(slot)
+            : [{ ...(await upload(localFile)), copies: qty, color: "color", paperType: "large_format" }];
 
         // Parse selection: either material:id or family:key.
         const sel = parseSelectionValue(a.lfSelectionValue ?? `material:${a.lfMaterialId}`);
@@ -8246,7 +8408,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
           ...(hasLfLineExtras(a.lfExtras) ? lfExtrasUpdateFields(a.lfExtras) : {}),
           ...(a.lfContourCut ? { contourCut: a.lfContourCut } : {}),
           ...(a.lfCanvasEdge === "white" ? { canvasEdge: "white" } : {}),
-          ...(bulkCount > 0 ? { lfFileBatch: true } : {}),
+          ...(bulkCount > 0 && !a.lfContourCut ? { lfFileBatch: true } : {}),
           files: lfFiles,
         });
       } else if (isSheetProductType(a.productType)) {
@@ -8441,6 +8603,32 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     });
   }
 
+  /**
+   * A save refused because the workshop started a line while the form was open
+   * (`LF_CUT_LINES_STARTED_CODE`): the rows as they are, with what their stored
+   * lines are now, so they are put together anew (`lfCutMergeRows.ts`) and the
+   * price follows. `files`: the files of the lines started meanwhile. Null: the
+   * order could not be read, or nothing in it explains the refusal.
+   */
+  async function refreshStartedLines(orderId: string): Promise<{ slots: AdminWizardSlot[]; files: string } | null> {
+    const res = await fetch(dealerMode ? `/api/cabinet/orders/${orderId}/edit` : `/api/admin/orders/${orderId}`);
+    if (!res.ok) return null;
+    const order = (await res.json()) as { source?: string; orderLines: (Parameters<typeof lfCutSourceLine>[0] & { id: string })[] };
+    const now = new Map(order.orderLines.map((l) => [l.id, lfCutSourceLine(l, { shop: order.source === "shop" })]));
+    const lineNow = (s: AdminWizardSlot): LfCutSourceLine | undefined =>
+      s.sourceLine && s.sourceOrderLineId ? now.get(s.sourceOrderLineId) : undefined;
+    const started = slots.filter((s) => lineNow(s)?.started && !s.sourceLine!.started);
+    if (started.length === 0) return null;
+    const names = started.map((s) => slotArtworkName(s) ?? "").filter(Boolean);
+    return {
+      slots: slots.map((s) => {
+        const line = lineNow(s);
+        return line ? { ...s, sourceLine: line } : s;
+      }),
+      files: `${names.slice(0, 3).join(", ")}${names.length > 3 ? "…" : ""}`,
+    };
+  }
+
   async function handleSubmit(): Promise<void> {
     // Ref guard: the `submitting` state update is async, so a fast
     // double-click on the submit button can fire two `handleSubmit`
@@ -8499,6 +8687,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
           onBulkProgress,
           shopEdit ? { rowTotal: shopRowTotalOrNull } : undefined,
           uploadPaperRow,
+          touchedSlotIds,
         );
         setUploadPhase("creating");
         const trimmedPrice = customer.priceStr.trim();
@@ -8602,6 +8791,18 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       router.refresh();
       navigated = true;
     } catch (err) {
+      if (editOrderId && err instanceof Error && err.message === LF_CUT_LINES_STARTED_CODE) {
+        const refreshed = await refreshStartedLines(editOrderId).catch(() => null);
+        if (refreshed) {
+          setSlots(refreshed.slots);
+          setFailedRows({ slots: refreshed.slots, assign: assignBySlot });
+          setError(t.admin.newOrderPage.lfContourCut.linesStarted(refreshed.files));
+          // The rows and the price are there to check (and a dealer gets a new quote on the way back).
+          showErrorRef.current = true;
+          setStep("files");
+          return;
+        }
+      }
       setFailedRows({ slots, assign: assignBySlot });
       if (err instanceof PhotoPrepareError) setUnpreparedPhoto(err.rowId);
       setError(
@@ -8886,6 +9087,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
           };
     setAssignBySlot((prev) => ({ ...prev, [sid]: assign }));
     if (kind === "sticker") markSlotTyped(sid);
+    else markSlotTouched(sid);
     const bulkRow: AdminWizardSlot = {
       id: sid,
       file: res.files[0],
@@ -9236,7 +9438,11 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         out.push(r);
         continue;
       }
-      const label = t.admin.newOrderPage.lfContourCut.mergedHead(ids.length, lfCutGroupQuantity(ids, assignBySlot), null);
+      const label = t.admin.newOrderPage.lfContourCut.mergedHead(
+        slots.reduce((sum, x) => sum + (ids.includes(x.id) ? slotFileCount(x) : 0), 0),
+        lfCutGroupQuantity(ids, assignBySlot),
+        null,
+      );
       ids.forEach((id, k) => {
         const m = byId.get(id);
         done.add(id);
@@ -9337,7 +9543,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         if (lfSheet && !a.lfExtras?.kit && isLfBannerMaterial(lfAdminPreviewMaterial(a, lfMaterialItems)?.name)) {
           product = `${product} · ${lfFinishingRowText(a, { widthCm: lfSheet.w, heightCm: lfSheet.h }, t.bannerFinishing)}`;
         }
-        if (isBulkSlot(s)) cop = String(slotBulkCount(s));
+        if (isBulkSlot(s)) cop = String(slotLfPackPieces(s));
       } else if (a?.productType === "business_card")
         product = t.admin.productTypeBusinessCard;
       else if (a?.productType === "flyer") product = t.admin.productTypeFlyer;
@@ -10140,6 +10346,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                     missingCount={s.bulkMissingCount ?? 0}
                                     notLargeFormat={a.productType !== "large_format_print" && a.productType !== "sticker_sheet"}
                                     pooledSticker={a.productType === "sticker_sheet"}
+                                    ownCopiesPieces={s.lfPackCopies ? slotLfPackPieces(s) : null}
                                   />
                                 ) : null}
                                 {archiveName || pdfPages != null ? (
@@ -11023,7 +11230,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                                   {cutGroupSlot.leader ? (
                                                     <p className="mt-1 text-[11px] font-semibold text-gray-900" data-testid="lf-contour-cut-merged-head">
                                                       {t.admin.newOrderPage.lfContourCut.mergedHead(
-                                                        cutGroupSlot.rowCount,
+                                                        cutGroupSlot.fileCount,
                                                         cutGroupSlot.quantity,
                                                         cutGroupSlot.lineTotalMdl > 0 ? cutGroupSlot.lineTotalMdl : null,
                                                       )}
@@ -11033,6 +11240,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                                     {t.admin.newOrderPage.lfContourCut.mergedShare(
                                                       cutGroupSlot.rowCopies,
                                                       cutGroupSlot.lineTotalMdl > 0 ? cutGroupSlot.slotTotalPriceMdl : null,
+                                                      cutGroupSlot.pack,
                                                     )}
                                                   </p>
                                                 </div>
@@ -11363,7 +11571,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                             <LfRollPackPreview
                                               title={
                                                 familyGroupSlot
-                                                  ? `${t.admin.newOrderPage.lfPackPreviewTitle} (${familyGroupSlot.groupSize} поз.)`
+                                                  ? `${t.admin.newOrderPage.lfPackPreviewTitle} ${t.admin.newOrderPage.lfPackPreviewRows(familyGroupSlot.groupSize)}`
                                                   : isSheetMat
                                                     ? t.admin.lfSheet.packPreviewTitle
                                                     : t.admin.newOrderPage.lfPackPreviewTitle
@@ -11784,7 +11992,9 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                     : isPooledStickerSlot(s, a)
                                     ? t.admin.stickerSheet.pooledTotal(slotBulkCount(s), slotStickerPackPieces(s, a))
                                     : isBulkSlot(s)
-                                    ? t.admin.newOrderPage.lfBulk.quantityTitle
+                                    ? s.lfPackCopies
+                                      ? t.admin.newOrderPage.lfBulk.ownCopiesNote(slotLfPackPieces(s))
+                                      : t.admin.newOrderPage.lfBulk.quantityTitle
                                     : a.productType === CUSTOM_ITEM_PRODUCT_TYPE
                                       ? t.pricePending.quantityLabel
                                       : undefined
@@ -11803,7 +12013,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                   isPooledStickerSlot(s, a)
                                     ? String(slotStickerPackPieces(s, a))
                                     : isBulkSlot(s)
-                                      ? String(slotBulkCount(s))
+                                      ? String(slotLfPackPieces(s))
                                       : a.copiesStr
                                 }
                                 onChange={(e) => {
@@ -11991,7 +12201,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
           </p>
         )}
         {error && (
-          <p className="mt-4 text-sm text-red-500 text-center">{error}</p>
+          <p ref={errorTextRef} className="mt-4 text-sm text-red-500 text-center">{error}</p>
         )}
         {error && unpreparedPhoto && !submitting ? (
           <div className="mt-2 text-center">

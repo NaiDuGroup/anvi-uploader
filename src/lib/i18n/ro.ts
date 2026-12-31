@@ -735,6 +735,8 @@ export const ro: TranslationDictionary = {
       lfEffectivePrintableWidthCm: (cm) =>
         `Lățime imprimabilă (pe lățimea ruloului): ${Number.isInteger(cm) ? cm : cm.toFixed(1)} cm`,
       lfPackPreviewTitle: "Aranjament pe rolă (schematic)",
+      lfPackPreviewRows: (rows) => `(${rows} poz.)`,
+      orderFilesChanged: "Comanda a fost modificată cât formularul era deschis. Deschide-o din nou.",
       lfPooledShareNote: (n, alone, cur) => `Parte din aranjamentul comun pe rolă (${n} poz.) · separat ar fi ${alone} ${cur}`,
       lfPackDoesNotFit:
         "Dimensiunea nu încape în lățimea imprimabilă a materialului (încercați altă orientare sau alt rulou).",
@@ -746,6 +748,8 @@ export const ro: TranslationDictionary = {
         lfOnly: "«Pachet de fișiere» — doar pentru print format mare și autocolante pe coală",
         quantityTitle: "Pachet de fișiere: cantitatea = numărul de fișiere",
         eachFileNote: "Fiecare fișier — 1 buc., o singură dimensiune pe toată poziția.",
+        ownCopiesNote: (pieces) => `În total ${pieces} buc: fișierele au cantități diferite. O singură dimensiune pe toată poziția.`,
+        ownCopiesNeedCut: "Fișierele acestui pachet au cantități diferite, fără tăiere pe contur nu se poate salva. Activează din nou tăierea sau șterge rândul și adaugă fișierele pe rând.",
         missing: (count) => `Lipsesc din stocare: ${count} — încărcați pachetul din nou.`,
         progress: (done, total) => `Încărcate ${done} / ${total}`,
         rowLabel: (count) => `Pachet: ${count} ${count === 1 ? "fișier" : count % 100 >= 1 && count % 100 <= 19 ? "fișiere" : "de fișiere"}`,
@@ -770,15 +774,18 @@ export const ro: TranslationDictionary = {
         summary: (shape, outline) => `Tăiere pe contur: ${shape}${outline ? " · contur negru" : ""}`,
         priceLine: (frames, contourMeters, feeMdl) =>
           `Tăiere: ${frames} ${frames === 1 ? "cadru" : "cadre"} × 0,37 m · ${contourMeters.toFixed(1).replace(".", ",")} m de tăiere · ${feeMdl} MDL`,
-        mergedHead: (rows, quantity, lineTotalMdl) =>
-          `O singură poziție: ${rows} fișiere, ${quantity} buc (aceeași tăiere, taxa de tăiere o dată)${lineTotalMdl != null ? ` · ${lineTotalMdl} MDL pe poziție` : ""}`,
-        mergedShare: (copies, rowShareMdl) =>
-          `Acest fișier: ${copies} buc${rowShareMdl != null ? ` · ${rowShareMdl} MDL din suma poziției` : ""}`,
+        mergedHead: (files, quantity, lineTotalMdl) =>
+          `O singură poziție: ${files} fișiere, ${quantity} buc (aceeași tăiere, taxa de tăiere o dată)${lineTotalMdl != null ? ` · ${lineTotalMdl} MDL pe poziție` : ""}`,
+        mergedShare: (copies, rowShareMdl, pack) =>
+          `${pack ? "Acest pachet" : "Acest fișier"}: ${copies} buc${rowShareMdl != null ? ` · ${rowShareMdl} MDL din suma poziției` : ""}`,
         roundedShort: (radiusMm) => `rotunjit R${radiusMm} mm`,
         tooBig: (maxWcm, maxHcm, frameWcm, frameLcm) =>
           `Pentru tăiere pe contur autocolantul este de cel mult ${maxWcm}×${maxHcm} cm (cadru ${frameWcm}×${frameLcm} cm, margini 2 cm). Micșorați dimensiunea sau dezactivați «Tăiere pe contur».`,
         tooSmall: (minMm) => `Pentru tăiere pe contur fiecare latură trebuie să fie de cel puțin ${minMm} mm.`,
-        linesStarted: "Cât formularul era deschis, atelierul a început o poziție pe care o unești cu altele. Deschide comanda din nou și salvează încă o dată.",
+        linesStarted: (files) =>
+          `Cât formularul era deschis, atelierul s-a ocupat de poziția «${files}». Ea rămâne separată, alte autocolante nu se adaugă la ea. Modificările tale sunt păstrate: verifică rândurile și prețul și salvează încă o dată.`,
+        linesStartedRetry:
+          "Cât formularul era deschis, atelierul s-a ocupat de una dintre pozițiile pe care le unești. Modificările tale sunt păstrate: apasă «Salvează» încă o dată, formularul va actualiza comanda.",
         insetTooLarge: (maxInsetMm) => `Retragerea este prea mare pentru această dimensiune — cel mult ${String(maxInsetMm).replace(".", ",")} mm.`,
       },
       lfPackQuantityTooLarge: (max) => `Prea multe copii pentru calculul aranjamentului (max ${max}).`,

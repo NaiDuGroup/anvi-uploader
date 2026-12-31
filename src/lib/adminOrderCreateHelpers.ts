@@ -184,7 +184,7 @@ function fileCopies(file: object): number | undefined {
  */
 export function expandToOneFilePerLine<T extends OneFileLine<F>, F>(
   lines: readonly T[],
-  /** Extra lines to keep whole (dealer edit: a stored cut line, whose cut the dealer payload does not carry). */
+  /** Extra lines to keep whole (dealer edit: a studio «Пакет файлов»; storefront edit: a line of the buyer). */
   keepWhole?: (line: T) => boolean,
 ): T[] {
   const out: T[] = [];

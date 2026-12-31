@@ -767,6 +767,8 @@ export const ru: TranslationDictionary = {
       lfEffectivePrintableWidthCm: (cm) =>
         `Полезная ширина (поперёк рулона): ${Number.isInteger(cm) ? cm : cm.toFixed(1)} см`,
       lfPackPreviewTitle: "Раскладка на рулоне (схема)",
+      lfPackPreviewRows: (rows) => `(${rows} поз.)`,
+      orderFilesChanged: "Заказ изменили, пока форма была открыта. Откройте его заново.",
       lfPooledShareNote: (n, alone, cur) => `Часть общей раскладки рулона (${n} поз.) · отдельно было бы ${alone} ${cur}`,
       lfPackDoesNotFit:
         "Размер не помещается в полезную ширину материала (попробуйте другую ориентацию или рулон).",
@@ -778,6 +780,8 @@ export const ru: TranslationDictionary = {
         lfOnly: "«Пакет файлов» — только для широкоформатной печати и наклеек на листе",
         quantityTitle: "Пакет файлов: количество = число файлов",
         eachFileNote: "Каждый файл — 1 шт., один размер на всю позицию.",
+        ownCopiesNote: (pieces) => `Всего ${pieces} шт: у файлов разное количество. Один размер на всю позицию.`,
+        ownCopiesNeedCut: "У файлов этого пакета разное количество, без резки по контуру он не сохранится. Верните резку или уберите строку и добавьте файлы по одному.",
         missing: (count) => `Нет в хранилище: ${count} — загрузите пакет заново.`,
         progress: (done, total) => `Загружено ${done} / ${total}`,
         rowLabel: (count) => {
@@ -808,15 +812,18 @@ export const ru: TranslationDictionary = {
         summary: (shape, outline) => `Резка по контуру: ${shape}${outline ? " · чёрная обводка" : ""}`,
         priceLine: (frames, contourMeters, feeMdl) =>
           `Резка: ${frames} ${frames % 10 === 1 && frames % 100 !== 11 ? "рамка" : frames % 10 >= 2 && frames % 10 <= 4 && (frames % 100 < 12 || frames % 100 > 14) ? "рамки" : "рамок"} × 0,37 м · ${contourMeters.toFixed(1).replace(".", ",")} м реза · ${feeMdl} MDL`,
-        mergedHead: (rows, quantity, lineTotalMdl) =>
-          `Одна позиция: ${rows} ${rows % 10 === 1 && rows % 100 !== 11 ? "файл" : rows % 10 >= 2 && rows % 10 <= 4 && (rows % 100 < 12 || rows % 100 > 14) ? "файла" : "файлов"}, ${quantity} шт (одинаковая резка, одна плата за резку)${lineTotalMdl != null ? ` · ${lineTotalMdl} MDL за позицию` : ""}`,
-        mergedShare: (copies, rowShareMdl) =>
-          `Этот файл: ${copies} шт${rowShareMdl != null ? ` · ${rowShareMdl} MDL из суммы позиции` : ""}`,
+        mergedHead: (files, quantity, lineTotalMdl) =>
+          `Одна позиция: ${files} ${files % 10 === 1 && files % 100 !== 11 ? "файл" : files % 10 >= 2 && files % 10 <= 4 && (files % 100 < 12 || files % 100 > 14) ? "файла" : "файлов"}, ${quantity} шт (одинаковая резка, одна плата за резку)${lineTotalMdl != null ? ` · ${lineTotalMdl} MDL за позицию` : ""}`,
+        mergedShare: (copies, rowShareMdl, pack) =>
+          `${pack ? "Этот пакет" : "Этот файл"}: ${copies} шт${rowShareMdl != null ? ` · ${rowShareMdl} MDL из суммы позиции` : ""}`,
         roundedShort: (radiusMm) => `скруглённый R${radiusMm} мм`,
         tooBig: (maxWcm, maxHcm, frameWcm, frameLcm) =>
           `Для резки по контуру наклейка не больше ${maxWcm}×${maxHcm} см (рамка ${frameWcm}×${frameLcm} см, поля 2 см). Уменьшите размер или снимите «Резка по контуру».`,
         tooSmall: (minMm) => `Для резки по контуру каждая сторона наклейки — не меньше ${minMm} мм.`,
-        linesStarted: "Пока форма была открыта, цех взял в работу позицию, которую вы объединяете с другими. Откройте заказ заново и сохраните ещё раз.",
+        linesStarted: (files) =>
+          `Пока форма была открыта, цех занялся позицией «${files}». Она останется отдельной, другие наклейки к ней не добавятся. Ваши изменения на месте: проверьте строки и цену и сохраните ещё раз.`,
+        linesStartedRetry:
+          "Пока форма была открыта, цех занялся одной из позиций, которые вы объединяете. Ваши изменения на месте: нажмите «Сохранить» ещё раз, форма обновит заказ.",
         insetTooLarge: (maxInsetMm) =>
           `Отступ слишком большой для этого размера — не больше ${String(maxInsetMm).replace(".", ",")} мм.`,
       },
