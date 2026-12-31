@@ -809,6 +809,7 @@ export function StudioApp({
     adding,
     setAdding,
     commit: setDoc,
+    commitMove: canvasChange,
     addTextPair: (pair) => {
       const probe = newTextPair(surface, pair, { title: t("sampleTitle"), body: t("sampleSubtitle") }, (l) => l);
       // Measured in their own fonts, so these are loaded first; the document may have changed meanwhile.

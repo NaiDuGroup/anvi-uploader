@@ -91,6 +91,8 @@ export interface StudioPanelCtx {
   setAdding: (v: boolean) => void;
   /** Commit an edit (`tag` coalesces a gesture / typing into one undo step). */
   commit: (doc: StudioDoc, tag?: string) => void;
+  /** The same for things moved to another place: a text put onto the cover takes the ink that reads there. */
+  commitMove: (doc: StudioDoc, tag?: string) => void;
   /** Add a layer on top and select it (`autoInk`: a new text takes white / navy for what is under it). */
   addLayer: (layer: StudioLayer, opts?: { autoInk?: boolean }) => void;
   /** Add a ready pair of texts (one undo step); the heading gets selected. */
@@ -765,7 +767,7 @@ const lettersWidth = (l: StudioTextLayer): number => measureText(l).w - 2 * TEXT
 
 /** Lines up what is picked: one thing on the product, several with each other or on the product. */
 function AlignTools({ ctx }: { ctx: StudioPanelCtx }) {
-  const { t, doc, spec, surface, selectedIds: ids, commit } = ctx;
+  const { t, doc, spec, surface, selectedIds: ids, commitMove } = ctx;
   const units = unitsOf(surface, ids);
   const [to, setTo] = useState<"each" | "area">("each");
   const onArea = units.length < 2 || to === "area";
@@ -790,18 +792,18 @@ function AlignTools({ ctx }: { ctx: StudioPanelCtx }) {
       )}
       <div className="grid grid-cols-6 gap-1">
         {ALIGN.map(([how, key, icon]) => (
-          <button key={how} type="button" aria-label={t(key)} title={t(key)} disabled={held} onClick={() => commit(alignLayers(doc, surface.id, ids, how, onArea ? area : null, lettersWidth))} className={btn}>
+          <button key={how} type="button" aria-label={t(key)} title={t(key)} disabled={held} onClick={() => commitMove(alignLayers(doc, surface.id, ids, how, onArea ? area : null, lettersWidth))} className={btn}>
             <Icon d={STUDIO_ICONS[icon]} size={18} />
           </button>
         ))}
       </div>
       {units.length < 3 ? null : (
         <div className="grid grid-cols-2 gap-2">
-          <StudioButton disabled={held} onClick={() => commit(distributeLayers(doc, surface.id, ids, "x", lettersWidth))} title={t("spaceX")} ariaLabel={t("spaceX")}>
+          <StudioButton disabled={held} onClick={() => commitMove(distributeLayers(doc, surface.id, ids, "x", lettersWidth))} title={t("spaceX")} ariaLabel={t("spaceX")}>
             <Icon d={STUDIO_ICONS.spaceX} size={18} />
             {t("spaceXShort")}
           </StudioButton>
-          <StudioButton disabled={held} onClick={() => commit(distributeLayers(doc, surface.id, ids, "y", lettersWidth))} title={t("spaceY")} ariaLabel={t("spaceY")}>
+          <StudioButton disabled={held} onClick={() => commitMove(distributeLayers(doc, surface.id, ids, "y", lettersWidth))} title={t("spaceY")} ariaLabel={t("spaceY")}>
             <Icon d={STUDIO_ICONS.spaceY} size={18} />
             {t("spaceYShort")}
           </StudioButton>
