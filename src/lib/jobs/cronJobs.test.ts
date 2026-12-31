@@ -115,6 +115,7 @@ describe("e-Factura sales job time budget", () => {
     expect(salesSummary(base)).toBe(
       "найдено в e-Factura: 1 (принятые 1, поиск 0, архив 0), новых из архива: 0, детали: 0, оплат сопоставлено: 0",
     );
+    expect(salesSummary({ ...base, failedLists: ["accepted"] })).toMatch(/; не ответили списки: принятые$/);
   });
 
   it("a run with an empty accepted list still shows what search + archive refreshed", async () => {
