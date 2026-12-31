@@ -11,6 +11,9 @@ import {
   giftSetUnitPrice,
   isLegacyReadySetLine,
   parseGiftSetTemplates,
+  isReadyColourSoldOut,
+  readySoldOutProblem,
+  storedReadySets,
   parseOrderLineSetData,
   planGiftSets,
   readySetPricedTemplate,
@@ -93,10 +96,53 @@ describe("validateGiftSetTemplates", () => {
     expect(parseGiftSetTemplates(null).map((t) => t.id)).toEqual(["pen_notebook_mug", "pen_notebook", "pen_notebook_thermos"]);
     expect(parseGiftSetTemplates([templates[1], { id: "" }]).map((t) => t.id)).toEqual(["pen_notebook"]);
   });
+  it("sold-out colours survive a save, only on a ready set; missing or broken = none", () => {
+    const save = (t: unknown) => {
+      const r = validateGiftSetTemplates([t]);
+      return r.ok ? r.templates[0]! : null;
+    };
+    const marked = save({ ...templates[2], soldOutSkus: [" GIFT-SET-THERMOS-BLACK ", "gift-set-thermos-black", "", 5, "GIFT-SET-THERMOS-GOLD"] })!;
+    expect(marked.soldOutSkus).toEqual(["GIFT-SET-THERMOS-BLACK", "GIFT-SET-THERMOS-GOLD"]);
+    expect(parseGiftSetTemplates(JSON.parse(JSON.stringify([marked])))).toEqual([marked]);
+    expect(isReadyColourSoldOut(marked, "gift-set-thermos-gold")).toBe(true);
+    expect(isReadyColourSoldOut(marked, "GIFT-SET-THERMOS-BLUE")).toBe(false);
+    for (const soldOutSkus of [undefined, null, [], "GIFT-SET-THERMOS-BLACK"]) {
+      expect(save({ ...templates[2], soldOutSkus })).not.toHaveProperty("soldOutSkus");
+    }
+    expect(save({ ...templates[0], soldOutSkus: ["X"] })).not.toHaveProperty("soldOutSkus");
+  });
   it("warns about templates without a dealer price", () => {
     // The ready set (C) is priced by its stock card: never warned here.
     expect(templatesWithoutDealerPrice(templates).map((t) => t.id)).toEqual(["pen_notebook_mug", "pen_notebook"]);
     expect(templatesWithoutDealerPrice([{ ...templates[0]!, dealerPriceMdl: 300 }])).toHaveLength(0);
+  });
+});
+
+describe("sold-out colour of a saved set", () => {
+  const t = { kind: "ready" as const, soldOutSkus: ["S-BLACK", "S-GOLD"] };
+  const black = { variantId: "b", sku: "S-BLACK" };
+  it("refused when new or switched; the saved colour stays for the same number of sets or fewer", () => {
+    expect(readySoldOutProblem(t, black, 1, null)).toBe("gift_set_colour_sold_out");
+    expect(readySoldOutProblem(t, black, 1, { variantId: "gold", quantity: 5 })).toBe("gift_set_colour_sold_out");
+    expect(readySoldOutProblem(t, black, 5, { variantId: "b", quantity: 5 })).toBe(null);
+    expect(readySoldOutProblem(t, black, 2, { variantId: "b", quantity: 5 })).toBe(null);
+    expect(readySoldOutProblem(t, black, 6, { variantId: "b", quantity: 5 })).toBe("gift_set_sold_out_quantity");
+    expect(readySoldOutProblem(t, { variantId: "x", sku: "S-BLUE" }, 9, null)).toBe(null);
+    expect(readySoldOutProblem({ kind: "ready" }, black, 9, null)).toBe(null);
+  });
+  it("reads the saved colour from the set data, or the UV item of a one-line set", () => {
+    const d = { version: 1, templateId: "t", name: "n", kind: "ready", role: "ready", quantity: 4 };
+    const map = storedReadySets([
+      { setGroupId: "g1", setData: { ...d, zoneId: "pen", readyVariantId: "b" } },
+      { setGroupId: "g1", setData: { ...d, role: "box", readyVariantId: "b" } },
+      { setGroupId: "g2", setData: d, uvLineData: { item: { variantId: "gold" } } },
+      { setGroupId: "g3", setData: { ...d, kind: "assembled", role: "pen" } },
+      { setGroupId: null, setData: null },
+    ]);
+    expect([...map]).toEqual([
+      ["g1", { variantId: "b", quantity: 4 }],
+      ["g2", { variantId: "gold", quantity: 4 }],
+    ]);
   });
 });
 

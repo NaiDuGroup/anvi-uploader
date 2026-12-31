@@ -9,6 +9,8 @@
  * - White underbase: the same white in every spot colour of
  *   `DTF_WHITE_SPOT_NAMES` at 100 % under every pixel at least half opaque, shrunk by `whiteChokeMm`. Colour
  *   is drawn on top with overprint so it does not knock the white out.
+ * - Transparent files are cleaned first (`cleanAlpha`): invisible haze is gone and
+ *   the colour ends exactly where the white does (order #12387).
  * - Photos without transparency and vector PDFs are nested as rectangles with
  *   white under the whole rectangle.
  */
@@ -45,6 +47,13 @@ import {
   type NestShape,
 } from "./dtfFilmNest";
 import { dtfPrintSize, type SizeCm } from "./dtfPrintSize";
+import {
+  cleanAlphaInPlace,
+  DEFAULT_PRINT_CLEAN_STRENGTH,
+  hardenAlphaInPlace,
+  type PrintCleanReport,
+  type PrintCleanStrength,
+} from "@/lib/printClean/cleanAlpha";
 
 /**
  * White spot channels of the print file, as in the workshop's own Photoshop
@@ -93,6 +102,10 @@ interface ArtShape {
   /** Printed size of the cropped artwork (unrotated). */
   widthCm: number;
   heightCm: number;
+  /** Cleanup of a transparent file; null = printed as is (opaque, faint, or the operator's «не чистить»). */
+  clean: PrintCleanStrength | null;
+  /** The file has a smoothed edge: with few dots it is enlarged before the cleanup, else it would print in steps. */
+  smoothEdge: boolean;
 }
 
 export interface DtfFilmPlacement {
@@ -116,6 +129,8 @@ export interface DtfFilmJob {
   shapes: Map<string, ArtShape>;
   files: Map<string, DtfFilmFile>;
   whiteChokeMm: number;
+  /** What the transparent files hide, by file id. */
+  cleanReports: Map<string, PrintCleanReport>;
 }
 
 function isPdf(file: DtfFilmFile): boolean {
@@ -136,14 +151,23 @@ async function readUprightRgba(buffer: Buffer): Promise<{ data: Buffer; width: n
 /** Longest side of the reduced alpha picture the inked area is measured on. */
 const INK_BOX_MAX_PX = 3000;
 
+interface UprightRgba {
+  data: Buffer;
+  width: number;
+  height: number;
+}
+
+function sharpRgba({ data, width, height }: UprightRgba): sharp.Sharp {
+  return sharp(data, { raw: { width, height, channels: 4 }, ...SHARP_OPTS });
+}
+
 /** Inked area of an upright transparent raster (source pixels); null = nothing to print. */
-async function findInkBox(buffer: Buffer, srcW: number, srcH: number): Promise<CropPx | null> {
+async function findInkBox(source: UprightRgba): Promise<CropPx | null> {
+  const { width: srcW, height: srcH } = source;
   const scale = Math.min(1, INK_BOX_MAX_PX / Math.max(srcW, srcH));
   const w = Math.max(1, Math.round(srcW * scale));
   const h = Math.max(1, Math.round(srcH * scale));
-  const { data, info } = await sharp(buffer, SHARP_OPTS)
-    .rotate()
-    .ensureAlpha()
+  const { data, info } = await sharpRgba(source)
     .resize(w, h, { fit: "fill", kernel: "linear" })
     .raw()
     .toBuffer({ resolveWithObject: true });
@@ -177,6 +201,8 @@ async function analyzeRaster(
   fileId: string,
   buffer: Buffer,
   zone: SizeCm,
+  strength: PrintCleanStrength,
+  onReport: (report: PrintCleanReport) => void,
 ): Promise<ArtShape | "empty"> {
   const meta = await sharp(buffer, SHARP_OPTS).metadata();
   // Upright pixel size (EXIF orientations 5–8 swap the axes).
@@ -189,18 +215,23 @@ async function analyzeRaster(
   if (meta.hasAlpha !== true) {
     const size = dtfPrintSize({ zone, canvas, ink: canvas, unitsPerCm });
     const shape = solidShape(toCells(size.widthCm), toCells(size.heightCm));
-    return { key, fileId, kind: "raster", shape, crop: null, ...size };
+    return { key, fileId, kind: "raster", shape, crop: null, clean: null, smoothEdge: false, ...size };
   }
 
-  const crop = await findInkBox(buffer, srcW, srcH);
+  // Cleaned before anything is measured: haze must not grow the outline or the ink box.
+  const source = await readUprightRgba(buffer);
+  const { report } = cleanAlphaInPlace(source.data, srcW, srcH, {
+    strength,
+    dpi: (Math.max(srcW, srcH) / Math.max(zone.widthCm, zone.heightCm)) * 2.54,
+  });
+  onReport(report);
+  const crop = await findInkBox(source);
   if (!crop) return "empty";
   const size = dtfPrintSize({ zone, canvas, ink: crop, unitsPerCm });
   const w = toCells(size.widthCm);
   const h = toCells(size.heightCm);
-  const { data, info } = await sharp(buffer, SHARP_OPTS)
-    .rotate()
+  const { data, info } = await sharpRgba(source)
     .extract(crop)
-    .ensureAlpha()
     .resize(w, h, { fit: "fill", kernel: "linear" })
     .raw()
     .toBuffer({ resolveWithObject: true });
@@ -208,7 +239,16 @@ async function analyzeRaster(
   const cells = new Uint8Array(w * h);
   for (let i = 0; i < cells.length; i++) cells[i] = data[i * ch + ch - 1] >= INK_ALPHA_MIN ? 1 : 0;
 
-  return { key, fileId, kind: "raster", shape: { widthCells: w, heightCells: h, cells }, crop, ...size };
+  return {
+    key,
+    fileId,
+    kind: "raster",
+    shape: { widthCells: w, heightCells: h, cells },
+    crop,
+    clean: strength === "off" || report.faint ? null : strength,
+    smoothEdge: report.semiTransparent,
+    ...size,
+  };
 }
 
 /** Visible part of a page: its CropBox (Acrobat shows nothing outside it), never beyond the sheet. */
@@ -229,7 +269,7 @@ async function analyzePdf(key: string, fileId: string, buffer: Buffer, zone: Siz
   const page = { width: box.right - box.left, height: box.top - box.bottom };
   const size = dtfPrintSize({ zone, canvas: page, ink: page, unitsPerCm: cmToPt(1) });
   const shape = solidShape(toCells(size.widthCm), toCells(size.heightCm));
-  return { key, fileId, kind: "pdf", shape, crop: null, ...size };
+  return { key, fileId, kind: "pdf", shape, crop: null, clean: null, smoothEdge: false, ...size };
 }
 
 /** Load the artworks, find their outlines and nest every transfer on the film. */
@@ -238,12 +278,15 @@ export async function planDtfFilm(params: {
   filmWidthCm: number;
   layoutGapMm: number;
   whiteChokeMm: number;
+  /** Cleanup strength the operator chose for a file; the others get the default. */
+  cleanStrength?: Readonly<Record<string, PrintCleanStrength>>;
   loadFile: (fileId: string) => Promise<DtfFilmFile | null>;
 }): Promise<DtfFilmJob> {
   const files = new Map<string, DtfFilmFile>();
   const shapes = new Map<string, ArtShape>();
   const unplaced: DtfFilmJob["unplaced"] = [];
   const items: NestItem[] = [];
+  const cleanReports = new Map<string, PrintCleanReport>();
   const badKeys = new Map<string, DtfFilmUnplacedReason>();
 
   for (const t of params.transfers) {
@@ -261,7 +304,14 @@ export async function planDtfFilm(params: {
         try {
           const art = isPdf(file)
             ? await analyzePdf(key, t.fileId, file.buffer, zone)
-            : await analyzeRaster(key, t.fileId, file.buffer, zone);
+            : await analyzeRaster(
+                key,
+                t.fileId,
+                file.buffer,
+                zone,
+                params.cleanStrength?.[t.fileId] ?? DEFAULT_PRINT_CLEAN_STRENGTH,
+                (report) => cleanReports.set(t.fileId, report),
+              );
           if (art === "empty") badKeys.set(key, "empty");
           else shapes.set(key, art);
         } catch {
@@ -318,6 +368,7 @@ export async function planDtfFilm(params: {
     shapes,
     files,
     whiteChokeMm: params.whiteChokeMm,
+    cleanReports,
   };
 }
 
@@ -337,6 +388,9 @@ export function splitDtfFilmJob(job: DtfFilmJob, gapMm: number): DtfFilmJob[] {
   }));
 }
 
+/** The file was already looked at while planning: clean it without asking again. */
+const TO_CLEAN: PrintCleanReport = { semiTransparent: true, haze: true, ghosts: true, soft: true, faint: false };
+
 interface RenderedArt {
   /** RGBA, upright on the film. */
   rgba: Buffer;
@@ -345,28 +399,43 @@ interface RenderedArt {
   hasAlpha: boolean;
 }
 
-/** Cut the artwork to its inked area, turn it, and cap it at `maxPxPerCm`. */
-async function renderArt(art: ArtShape, file: DtfFilmFile, rotation: NestRotation, maxPxPerCm: number): Promise<RenderedArt> {
+/**
+ * Cut the artwork to its inked area, turn it, and cap it at `maxPxPerCm`.
+ * `forPrint`: the cleanup runs on the dots that are printed, after the resize,
+ * so nothing half-transparent comes back, thin lines survive a reduction and a
+ * small file gets a smooth edge instead of steps.
+ */
+async function renderArt(
+  art: ArtShape,
+  file: DtfFilmFile,
+  rotation: NestRotation,
+  maxPxPerCm: number,
+  forPrint: boolean,
+): Promise<RenderedArt> {
   const upright = await readUprightRgba(file.buffer);
-  let img = sharp(upright.data, { raw: { width: upright.width, height: upright.height, channels: 4 }, ...SHARP_OPTS });
+  if (art.clean && !forPrint) {
+    const dpi = ((art.crop?.width ?? upright.width) / art.widthCm) * 2.54;
+    cleanAlphaInPlace(upright.data, upright.width, upright.height, { strength: art.clean, dpi, report: TO_CLEAN });
+  }
+  let img = sharpRgba(upright);
   if (art.crop) img = img.extract(art.crop);
   const cropped = await img.raw().toBuffer({ resolveWithObject: true });
 
   const turned = rotation === 90 || rotation === 270;
   const outWcm = turned ? art.heightCm : art.widthCm;
   const outHcm = turned ? art.widthCm : art.heightCm;
-  let pipeline = sharp(cropped.data, {
-    raw: { width: cropped.info.width, height: cropped.info.height, channels: 4 },
-    ...SHARP_OPTS,
-  });
+  let pipeline = sharpRgba({ data: cropped.data, width: cropped.info.width, height: cropped.info.height });
   if (rotation !== 0) pipeline = pipeline.rotate(rotation);
   const { data, info } = await pipeline
     .resize(Math.max(1, Math.round(outWcm * maxPxPerCm)), Math.max(1, Math.round(outHcm * maxPxPerCm)), {
       fit: "fill",
-      withoutEnlargement: true,
+      withoutEnlargement: !(forPrint && art.clean && art.smoothEdge),
     })
     .raw()
     .toBuffer({ resolveWithObject: true });
+  if (art.clean && forPrint) {
+    cleanAlphaInPlace(data, info.width, info.height, { strength: art.clean, dpi: maxPxPerCm * 2.54, report: TO_CLEAN });
+  }
   return { rgba: data, width: info.width, height: info.height, hasAlpha: upright.hasAlpha };
 }
 
@@ -516,7 +585,7 @@ export async function buildDtfFilmPdf(job: DtfFilmJob, spotNames: readonly strin
     const cacheKey = `${art.key}#${p.rotation}`;
     let cached = rasterCache.get(cacheKey);
     if (!cached) {
-      const r = await renderArt(art, file, p.rotation, maxPxPerCm);
+      const r = await renderArt(art, file, p.rotation, maxPxPerCm, true);
       const pxPerCm = r.width / p.widthCm;
       const chokePx = Math.round((job.whiteChokeMm / 10) * pxPerCm);
       const mask = whiteMask(r, chokePx);
@@ -589,7 +658,7 @@ export async function buildDtfFilmPreview(job: DtfFilmJob): Promise<Buffer> {
           .png()
           .toBuffer();
       } else {
-        const r = await renderArt(art, job.files.get(art.fileId)!, p.rotation, pxPerCm);
+        const r = await renderArt(art, job.files.get(art.fileId)!, p.rotation, pxPerCm, false);
         input = await sharp(r.rgba, { raw: { width: r.width, height: r.height, channels: 4 } })
           .resize(w, h, { fit: "fill" })
           .png()
@@ -635,11 +704,14 @@ export async function buildFilmPng(job: DtfFilmJob, dpi: number = MAX_DPI): Prom
     const cacheKey = `${art.key}#${p.rotation}#${w}x${h}`;
     let input = cache.get(cacheKey);
     if (!input) {
-      const r = await renderArt(art, job.files.get(art.fileId)!, p.rotation, pxPerCm);
-      input = await sharp(r.rgba, { raw: { width: r.width, height: r.height, channels: 4 }, ...SHARP_OPTS })
+      const r = await renderArt(art, job.files.get(art.fileId)!, p.rotation, pxPerCm, true);
+      const fitted = await sharpRgba({ data: r.rgba, width: r.width, height: r.height })
         .resize(w, h, { fit: "fill" })
-        .png()
+        .raw()
         .toBuffer();
+      // The UV printer lays white under every half-transparent dot: none may come back here.
+      if (art.clean) hardenAlphaInPlace(fitted, WHITE_ALPHA_MIN);
+      input = await sharpRgba({ data: fitted, width: w, height: h }).png().toBuffer();
       cache.set(cacheKey, input);
     }
     layers.push({ input, left, top });

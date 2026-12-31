@@ -1,3 +1,5 @@
+import { hasPhotoMagnets, photoRecordQuote } from "@/lib/shop/photoLineRecord";
+import { isMagnetItem, type ShopPhotoFinish } from "@/lib/storefront/printPrices";
 import { lineArtworkRule, type LineArtworkRule } from "@/lib/files/lineArtwork";
 import { isNotebookBackFile } from "@/lib/notebook/notebookSides";
 import { toDtfPublicSummary, type DtfPublicSummary } from "@/lib/dtf/dtfPublicSummary";
@@ -55,6 +57,27 @@ export function toPublicProductSnapshot(raw: unknown): Record<string, unknown> |
   return out;
 }
 
+export interface CabinetPhotoItem {
+  size: string;
+  finish: ShopPhotoFinish;
+  copies: number;
+  magnet: boolean;
+}
+
+/** Photos of a line with magnets, equal ones added up; null for every other line. Sizes and counts only: no price. */
+function cabinetPhotoItems(shopLineData: unknown): CabinetPhotoItem[] | null {
+  if (!hasPhotoMagnets(shopLineData)) return null;
+  const out = new Map<string, CabinetPhotoItem>();
+  for (const i of photoRecordQuote(shopLineData)!.items) {
+    const magnet = isMagnetItem(i);
+    const key = `${magnet}|${i.size}|${i.finish}`;
+    const same = out.get(key);
+    if (same) same.copies += i.copies;
+    else out.set(key, { size: i.size, finish: i.finish, copies: i.copies, magnet });
+  }
+  return [...out.values()];
+}
+
 /** One position of an order as the customer's orders list shows it. */
 export type CabinetOrderLineView = {
   id: string;
@@ -69,6 +92,8 @@ export type CabinetOrderLineView = {
   sheetSummary: SheetLinePublicSummary | null;
   /** «Другое изделие»: the customer's own name, comment and pieces. */
   customItem?: CustomItemLineData | null;
+  /** A line with photo magnets: every photo by size and finish (`magnet` false = on paper). */
+  photoItems?: CabinetPhotoItem[];
   /** An exact layout size (`lineArtwork.ts`): what a replaced file must be. */
   artworkRule?: LineArtworkRule | null;
   /** A line of an order without a price that the studio has not priced yet: «Цену назначит студия». */
@@ -97,6 +122,8 @@ export type CabinetOrderLineSource = {
   /** «Другое изделие» (`OrderLine.customItemData`) and the studio's price per piece. */
   customItemData?: unknown;
   manualUnitPriceMdl?: number | null;
+  /** Print record of a photo line. */
+  shopLineData?: unknown;
 };
 
 /**
@@ -121,10 +148,12 @@ export function toCabinetOrderLineView(
   const pieces = custom ? custom.quantity : k === "paper_print" ? (opts.fileCopies ?? 0) : 0;
   const linePriceMdl = unit != null && pieces > 0 ? Math.round(unit * pieces * 100) / 100 : null;
   const artworkRule = lineArtworkRule(line);
+  const photoItems = k === "paper_print" ? cabinetPhotoItems(line.shopLineData) : null;
   return {
     id: line.id,
     productType: k,
     ...(artworkRule ? { artworkRule } : {}),
+    ...(photoItems ? { photoItems } : {}),
     mugProductSnapshot: k === "mug" ? toPublicProductSnapshot(line.mugProductSnapshot) : null,
     notebookProductSnapshot:
       k === "notebook" ? toPublicProductSnapshot(line.notebookProductSnapshot) : null,

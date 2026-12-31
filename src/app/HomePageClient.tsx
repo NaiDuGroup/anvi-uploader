@@ -49,7 +49,7 @@ import {
 
 type ProductRoute = "/mug" | "/notebook" | "/pen" | "/thermos" | "/pillow" | "/puzzle" | "/mousepad";
 
-type PaperType = "A0" | "A1" | "A2" | "A3" | "A4" | "A5" | "A6" | "other";
+type PaperType = "A0" | "A1" | "A2" | "A3" | "A4" | "A5" | "A6" | "other" | (typeof PHOTO_PAPERS)[number];
 
 import { generatePreview } from "@/lib/generatePreview";
 import { normalizeExternalLink } from "@/lib/uploads/externalLink";
@@ -57,18 +57,37 @@ import { GUEST_MAX_COPIES, isValidOrderPhone } from "@/lib/guestOrderLimits";
 import { OrderConsentCheckbox } from "@/components/upload/OrderConsentCheckbox";
 import { orderConsentPayload, privacyPolicyUrl } from "@/lib/orderConsent";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
+import { PhotoCropStep } from "@/components/upload/PhotoCropStep";
+import { isPhotoFile, makeExactPhoto, makeReadyPhoto, readPhoto } from "@/lib/photoCrop/browser";
+import { choiceKey, type PhotoDecision } from "@/lib/photoCrop/decision";
+import type { PhotoPx } from "@/lib/photoCrop/geometry";
+import { fileColor, paperText, PHOTO_PAPERS, presetColor, uploadSummary, type PrintColor, type SummaryGroup } from "@/lib/walkIn/paperUpload";
+import { walkInCropDecision, walkInExact } from "@/lib/walkIn/photoCropFiles";
 
 interface FileEntry {
+  id: string;
   file: File;
   copies: number;
-  color: "bw" | "color";
+  /** Chosen by hand; otherwise `fileColor` tells. */
+  color?: PrintColor;
   paperType: PaperType;
   customWidth: string;
   customHeight: string;
   pageCount?: number;
   previewUrl?: string;
   linkUrl?: string;
+  /** A picture: being opened, its pixels, or null when the browser cannot open it. */
+  px?: PhotoPx | "reading" | null;
+  /** What is printed of it (`PhotoCropStep`). */
+  crop?: PhotoDecision;
 }
+
+type Step = 1 | "crop" | 2 | 3;
+
+const newFileId = (): string => Math.random().toString(36).slice(2, 10);
+
+/** The ready file of a framed photo could not be made: the photo's own file is never sent instead. */
+class PrepareError extends Error {}
 
 interface OrderResult {
   id: string;
@@ -76,7 +95,7 @@ interface OrderResult {
   publicToken: string;
 }
 
-const PAPER_OPTIONS: PaperType[] = ["A6", "A5", "A4", "A3", "A2", "A1", "A0", "other"];
+const PAPER_OPTIONS: PaperType[] = ["A6", "A5", "A4", "A3", "A2", "A1", "A0", ...PHOTO_PAPERS, "other"];
 
 const COPY_QUICK_AMOUNTS = [10, 20, 50, 100] as const;
 
@@ -112,7 +131,7 @@ function CopyQuickPresets({
 function StepIndicator({ current, labels }: { current: number; labels: string[] }) {
   return (
     <div className="mb-5">
-      <div className="grid grid-cols-3">
+      <div className={`grid ${labels.length === 4 ? "grid-cols-4" : "grid-cols-3"}`}>
         {labels.map((label, i) => {
           const stepNum = i + 1;
           const isActive = stepNum === current;
@@ -160,14 +179,14 @@ function PaperSizeSelect({
 }: {
   value: PaperType;
   onChange: (v: PaperType) => void;
-  labels: Record<PaperType, string>;
+  labels: (v: PaperType) => string;
   ariaLabel: string;
 }) {
   const paperOptions = useMemo(
     (): MenuSelectOption<PaperType>[] =>
       PAPER_OPTIONS.map((opt) => ({
         value: opt,
-        label: labels[opt],
+        label: labels(opt),
       })),
     [labels],
   );
@@ -181,6 +200,77 @@ function PaperSizeSelect({
       ariaLabel={ariaLabel}
       buttonClassName="h-9 min-h-9 justify-between px-2.5 text-sm font-medium text-gray-700 shadow-none"
     />
+  );
+}
+
+/** A picked file's picture, name and facts, with the button that takes it off the list. */
+function FileFacts({ entry, onRemove }: { entry: FileEntry; onRemove: () => void }) {
+  const { t } = useLanguageStore();
+  return (
+    <>
+      {entry.linkUrl ? (
+        <div className="w-10 h-10 rounded-md bg-blue-50 flex items-center justify-center flex-shrink-0">
+          <Link2 className="w-5 h-5 text-blue-500" />
+        </div>
+      ) : entry.previewUrl ? (
+        <img
+          src={entry.previewUrl}
+          alt=""
+          className="w-10 h-10 rounded-md object-cover flex-shrink-0 bg-gray-100"
+        />
+      ) : (
+        <div className="w-10 h-10 rounded-md bg-gray-100 flex items-center justify-center flex-shrink-0">
+          <FileText className="w-5 h-5 text-gray-400" />
+        </div>
+      )}
+      <div className="min-w-0 flex-1">
+        {entry.linkUrl ? (
+          <>
+            <p className="text-sm text-blue-600 truncate">{entry.linkUrl}</p>
+            <p className="text-xs text-gray-400">{t.upload.externalLink}</p>
+          </>
+        ) : (
+          <>
+            <p className="text-sm text-gray-900 truncate">{entry.file.name}</p>
+            <p className="text-xs text-gray-400">
+              {(entry.file.size / 1024).toFixed(1)} KB
+              {entry.pageCount !== undefined && ` · ${entry.pageCount} p.`}
+            </p>
+            {entry.px === null && <p className="text-xs leading-snug text-amber-700">{t.photoCrop.notOpened}</p>}
+          </>
+        )}
+      </div>
+      <button
+        type="button"
+        onClick={onRemove}
+        className="p-1 rounded text-gray-400 hover:text-red-500 hover:bg-red-50 transition-colors flex-shrink-0"
+      >
+        <Trash2 className="w-3.5 h-3.5" />
+      </button>
+    </>
+  );
+}
+
+/** The last look before sending: how many files, on what paper, in colour or not, how many copies. */
+function OrderSummary({ groups, paperLabel }: { groups: readonly SummaryGroup[]; paperLabel: (v: string) => string }) {
+  const { t } = useLanguageStore();
+  const total: number = groups.reduce((n, g) => n + g.names.length, 0);
+  return (
+    <section aria-labelledby="upload-summary" className="rounded-xl border border-gray-200 p-3 text-sm" data-testid="upload-summary">
+      <h3 id="upload-summary" className="font-semibold text-gray-900">
+        {t.upload.summaryTitle}
+        {groups.length > 1 && `: ${t.common.filesCount(total)}`}
+      </h3>
+      <ul className="mt-1.5 space-y-1.5">
+        {groups.map((g) => (
+          <li key={`${g.paperType}|${g.color}|${g.copies}`} className="text-gray-700">
+            <span className="font-medium text-gray-900">{t.common.filesCount(g.names.length)}</span>
+            {[paperLabel(g.paperType), g.color === "color" ? t.upload.summaryColor : t.upload.summaryBw, t.upload.summaryCopies(g.copies)].map((x) => ` · ${x}`).join("")}
+            {groups.length > 1 && <span className="block truncate text-xs text-gray-500">{g.names.join(", ")}</span>}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -294,7 +384,7 @@ export default function HomePageClient({
   contactInfo?: OrderContactInfo;
 }) {
   const { t, locale } = useLanguageStore();
-  const [step, setStep] = useState(1);
+  const [step, setStep] = useState<Step>(1);
   const cardRef = useRef<HTMLDivElement>(null);
 
   // Navigating to /mug or /notebook can take 1–2 s on first paint
@@ -331,7 +421,8 @@ export default function HomePageClient({
 
   const [files, setFiles] = useState<FileEntry[]>([]);
   const [settingsMode, setSettingsMode] = useState<"same" | "perFile">("same");
-  const [sharedColor, setSharedColor] = useState<"bw" | "color">("bw");
+  /** Null until the customer chooses: pictures start in colour, documents in black and white. */
+  const [sharedColor, setSharedColor] = useState<PrintColor | null>(null);
   const [sharedPaper, setSharedPaper] = useState<PaperType>("A4");
   const [sharedCustomWidth, setSharedCustomWidth] = useState("");
   const [sharedCustomHeight, setSharedCustomHeight] = useState("");
@@ -356,6 +447,9 @@ export default function HomePageClient({
   const [submitting, setSubmitting] = useState(false);
   /** Reason the last submit failed, shown above the submit button. */
   const [submitError, setSubmitError] = useState<"rateLimited" | "fileTooLarge" | "failed" | Exclude<OrderSendFailure, "rejected"> | null>(null);
+  const [prepareFailed, setPrepareFailed] = useState<string | null>(null);
+  /** «Next» was pressed while pictures were still being opened. */
+  const [triedNext, setTriedNext] = useState(false);
   const [uploadProgress, setUploadProgress] = useState({ current: 0, total: 0 });
   const [orderResult, setOrderResult] = useState<OrderResult | null>(null);
   const [copied, setCopied] = useState(false);
@@ -364,16 +458,13 @@ export default function HomePageClient({
   const [linkInput, setLinkInput] = useState("");
   const [linkError, setLinkError] = useState(false);
 
-  const paperLabels: Record<PaperType, string> = {
-    A0: t.upload.paperA0,
-    A1: t.upload.paperA1,
-    A2: t.upload.paperA2,
-    A3: t.upload.paperA3,
-    A4: t.upload.paperA4,
-    A5: t.upload.paperA5,
-    A6: t.upload.paperA6,
-    other: t.upload.paperOther,
-  };
+  const paperLabel = useCallback(
+    (v: string): string => {
+      const size = paperText(v);
+      return size == null ? t.upload.paperOther : v.startsWith("other:") ? t.upload.sizeCm(size) : size;
+    },
+    [t],
+  );
 
   const addFiles = useCallback(async (newFiles: FileList | null) => {
     if (!newFiles) return;
@@ -388,20 +479,29 @@ export default function HomePageClient({
             pageCount = doc.getPageCount();
           } catch { /* non-countable PDF */ }
         }
-        const previewUrl = await generatePreview(file);
+        // Pictures are opened one by one below: many at once can run a phone out of memory.
+        const photo = isPhotoFile(file);
+        const previewUrl = photo ? undefined : await generatePreview(file);
         return {
+          id: newFileId(),
           file,
           copies: 1,
-          color: "bw" as const,
           paperType: "A4" as const,
           customWidth: "",
           customHeight: "",
           pageCount,
           previewUrl,
+          ...(photo ? { px: "reading" as const } : {}),
         };
       }),
     );
     setFiles((prev) => [...prev, ...entries]);
+    for (const e of entries) {
+      if (e.px !== "reading") continue;
+      void readPhoto(e.file).then((facts) =>
+        setFiles((prev) => prev.map((f) => (f.id === e.id ? { ...f, px: facts?.px ?? null, previewUrl: facts?.preview } : f))),
+      );
+    }
   }, []);
 
   const addLink = useCallback(() => {
@@ -413,9 +513,9 @@ export default function HomePageClient({
     }
     setLinkError(false);
     const entry: FileEntry = {
+      id: newFileId(),
       file: new File([], url),
       copies: 1,
-      color: "bw" as const,
       paperType: "A4" as const,
       customWidth: "",
       customHeight: "",
@@ -467,28 +567,41 @@ export default function HomePageClient({
     return "other";
   };
 
-  const getResolvedFiles = (): FileEntry[] => {
+  const getResolvedFiles = (): (FileEntry & { color: PrintColor })[] => {
     if (settingsMode === "same") {
       const paper = sharedPaper === "other"
         ? resolveOtherPaper(sharedCustomWidth, sharedCustomHeight)
         : sharedPaper;
       return files.map((f) => ({
         ...f,
-        color: sharedColor,
+        color: fileColor(f, sharedColor, "same"),
         paperType: paper as PaperType,
         copies: sharedCopies,
       }));
     }
     return files.map((f) => ({
       ...f,
+      color: fileColor(f, sharedColor, "perFile"),
       paperType: (f.paperType === "other"
         ? resolveOtherPaper(f.customWidth, f.customHeight)
         : f.paperType) as PaperType,
     }));
   };
 
+  const reading: boolean = files.some((f) => f.px === "reading");
+  const resolved = getResolvedFiles();
+  // What the shared switch shows: the colour of every file, or neither when they differ.
+  const shownColor: PrintColor | null = resolved.every((f) => f.color === resolved[0]?.color) ? (resolved[0]?.color ?? null) : null;
+  const toCrop = resolved.flatMap((f) => {
+    const decision = walkInCropDecision(f);
+    return decision ? [{ ...f, decision }] : [];
+  });
+
   const goToStep2 = () => {
-    if (files.length > 0) setStep(2);
+    if (files.length === 0) return;
+    setTriedNext(reading);
+    if (reading) return;
+    setStep(toCrop.some((f) => !f.decision.confirmed) ? "crop" : 2);
   };
 
   const goToStep3 = () => {
@@ -503,8 +616,13 @@ export default function HomePageClient({
 
   const handleSubmit = async () => {
     if (!gdprAccepted || files.length === 0) return;
+    if (toCrop.some((f) => !f.decision.confirmed)) {
+      setStep("crop");
+      return;
+    }
     setSubmitting(true);
     setSubmitError(null);
+    setPrepareFailed(null);
 
     try {
       // Anti-bot check (no-op unless TURNSTILE_PROTECT_UPLOADER=1).
@@ -513,7 +631,10 @@ export default function HomePageClient({
       const submitId = submitIds.for({
         phone,
         notes: notes.trim(),
-        files: resolvedFiles.map((f) => ({ file: f.linkUrl ?? f.file, copies: f.copies, color: f.color, paperType: f.paperType })),
+        files: resolvedFiles.map((f) => {
+          const d = walkInCropDecision(f);
+          return { file: f.linkUrl ?? f.file, copies: f.copies, color: f.color, paperType: f.paperType, ...(d ? { crop: choiceKey(d.paperType, d.choice) } : {}) };
+        }),
       });
       const total = resolvedFiles.length;
       setUploadProgress({ current: 0, total });
@@ -542,13 +663,30 @@ export default function HomePageClient({
           continue;
         }
 
+        // Made right before it is sent and let go after: many ready files at once are too much for a phone.
+        const decision = walkInCropDecision(entry);
+        const file: File = decision
+          ? await makeReadyPhoto(entry.file, decision.paperType, decision.choice).then(
+              (made) => made.file,
+              () => {
+                throw new PrepareError(entry.file.name);
+              },
+            )
+          : walkInExact(entry)
+            ? // Nothing was asked about it: if its file cannot be made without a loss, the picture goes as it is.
+              await makeExactPhoto(entry.file, entry.paperType).then(
+                (made) => made?.file ?? entry.file,
+                () => entry.file,
+              )
+            : entry.file;
+
         const res = await fetch("/api/upload-url", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            fileName: entry.file.name,
-            contentType: entry.file.type || "application/octet-stream",
-            fileSize: entry.file.size,
+            fileName: file.name,
+            contentType: file.type || "application/octet-stream",
+            fileSize: file.size,
           }),
         });
         if (!res.ok) {
@@ -561,13 +699,13 @@ export default function HomePageClient({
         const uploadRes = await fetch(uploadUrl, {
           method: "PUT",
           // The server may sign a safer type than the browser reported.
-          headers: { "Content-Type": contentType || entry.file.type || "application/octet-stream" },
-          body: entry.file,
+          headers: { "Content-Type": contentType || file.type || "application/octet-stream" },
+          body: file,
         });
         if (!uploadRes.ok) throw new Error("Failed to upload file");
 
         fileData.push({
-          fileName: entry.file.name,
+          fileName: file.name,
           fileUrl: fileKey,
           copies: entry.copies,
           color: entry.color,
@@ -591,6 +729,10 @@ export default function HomePageClient({
       });
     } catch (err) {
       console.error("Submission error:", err);
+      if (err instanceof PrepareError) {
+        setPrepareFailed(err.message);
+        return;
+      }
       const message = err instanceof Error ? err.message : "";
       const sent = orderSendFailure(err);
       setSubmitError(
@@ -661,7 +803,7 @@ export default function HomePageClient({
     );
   }
 
-  const stepLabels = [t.upload.stepFiles, t.upload.stepDetails, t.upload.stepConfirm];
+  const stepLabels = [t.upload.stepFiles, ...(toCrop.length ? [t.photoCrop.step] : []), t.upload.stepDetails, t.upload.stepConfirm];
 
   return (
     <div className="min-h-dvh bg-gray-50 flex flex-col items-center justify-center gap-4 px-4 py-4">
@@ -677,7 +819,7 @@ export default function HomePageClient({
           <p className="text-sm text-gray-500 mb-3">{t.upload.subtitle}</p>
         )}
 
-        {step === 2 && <StepIndicator current={step} labels={stepLabels} />}
+        {(step === "crop" || step === 2) && <StepIndicator current={stepLabels.indexOf(step === 2 ? t.upload.stepDetails : t.photoCrop.step) + 1} labels={stepLabels} />}
 
         {/* Step 1: Files & Settings */}
         {step === 1 && (
@@ -855,52 +997,6 @@ export default function HomePageClient({
                   </label>
                 </div>
 
-                {/* Compact file list with remove buttons */}
-                <div className="border border-gray-200 rounded-xl divide-y divide-gray-100">
-                  {files.map((entry, index) => (
-                    <div key={index} className="flex items-center gap-3 px-3 py-2">
-                      {entry.linkUrl ? (
-                        <div className="w-10 h-10 rounded-md bg-blue-50 flex items-center justify-center flex-shrink-0">
-                          <Link2 className="w-5 h-5 text-blue-500" />
-                        </div>
-                      ) : entry.previewUrl ? (
-                        <img
-                          src={entry.previewUrl}
-                          alt=""
-                          className="w-10 h-10 rounded-md object-cover flex-shrink-0 bg-gray-100"
-                        />
-                      ) : (
-                        <div className="w-10 h-10 rounded-md bg-gray-100 flex items-center justify-center flex-shrink-0">
-                          <FileText className="w-5 h-5 text-gray-400" />
-                        </div>
-                      )}
-                      <div className="min-w-0 flex-1">
-                        {entry.linkUrl ? (
-                          <>
-                            <p className="text-sm text-blue-600 truncate">{entry.linkUrl}</p>
-                            <p className="text-xs text-gray-400">{t.upload.externalLink}</p>
-                          </>
-                        ) : (
-                          <>
-                            <p className="text-sm text-gray-900 truncate">{entry.file.name}</p>
-                            <p className="text-xs text-gray-400">
-                              {(entry.file.size / 1024).toFixed(1)} KB
-                              {entry.pageCount !== undefined && ` · ${entry.pageCount} p.`}
-                            </p>
-                          </>
-                        )}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => removeFile(index)}
-                        className="p-1 rounded text-gray-400 hover:text-red-500 hover:bg-red-50 transition-colors flex-shrink-0"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-
                 {/* Settings mode toggle */}
                 <div className="flex rounded-xl border border-gray-200 overflow-hidden">
                   <button
@@ -936,9 +1032,10 @@ export default function HomePageClient({
                       <div className="flex rounded-lg border border-gray-200 overflow-hidden">
                         <button
                           type="button"
+                          aria-pressed={shownColor === "color"}
                           onClick={() => setSharedColor("color")}
                           className={`flex items-center gap-1.5 px-3 py-2 text-sm font-medium transition-colors ${
-                            sharedColor === "color"
+                            shownColor === "color"
                               ? "bg-gold text-white"
                               : "bg-white text-gray-600 hover:bg-gray-50"
                           }`}
@@ -948,9 +1045,10 @@ export default function HomePageClient({
                         </button>
                         <button
                           type="button"
+                          aria-pressed={shownColor === "bw"}
                           onClick={() => setSharedColor("bw")}
                           className={`flex items-center gap-1.5 px-3 py-2 text-sm font-medium transition-colors ${
-                            sharedColor === "bw"
+                            shownColor === "bw"
                               ? "bg-gray-800 text-white"
                               : "bg-white text-gray-600 hover:bg-gray-50"
                           }`}
@@ -961,13 +1059,17 @@ export default function HomePageClient({
                       </div>
                     </div>
 
+                    {sharedColor == null && shownColor == null && resolved.every((f, i) => f.color === presetColor(files[i]!)) && (
+                      <p className="text-xs leading-relaxed text-gray-500">{t.upload.colorByKind}</p>
+                    )}
+
                     {/* Paper size */}
                     <div className="flex items-center justify-between">
                       <span className="text-sm text-gray-700">{t.upload.paperSize}</span>
                       <PaperSizeSelect
                         value={sharedPaper}
                         onChange={setSharedPaper}
-                        labels={paperLabels}
+                        labels={paperLabel}
                         ariaLabel={t.upload.paperSize}
                       />
                     </div>
@@ -1028,42 +1130,39 @@ export default function HomePageClient({
                   </div>
                 )}
 
+                {/* The files: after the shared settings, so with fifty of them the settings are still seen at once */}
+                {settingsMode === "same" && (
+                  <div className="border border-gray-200 rounded-xl divide-y divide-gray-100" data-testid="upload-file-list">
+                    {files.map((entry, index) => (
+                      <div key={entry.id} className="flex items-center gap-3 px-3 py-2">
+                        <FileFacts entry={entry} onRemove={() => removeFile(index)} />
+                      </div>
+                    ))}
+                  </div>
+                )}
+
                 {/* "Per file" mode: individual controls per file */}
                 {settingsMode === "perFile" && (
                   <div className="space-y-3">
-                    {files.map((entry, index) => (
+                    {resolved.map(({ color }, index) => {
+                      const entry = files[index]!;
+                      return (
                       <div
-                        key={index}
+                        key={entry.id}
                         className="border border-gray-200 rounded-xl p-4 space-y-3"
                       >
                         <div className="flex items-center gap-3">
-                          {entry.linkUrl ? (
-                            <div className="w-10 h-10 rounded-md bg-blue-50 flex items-center justify-center flex-shrink-0">
-                              <Link2 className="w-5 h-5 text-blue-500" />
-                            </div>
-                          ) : entry.previewUrl ? (
-                            <img
-                              src={entry.previewUrl}
-                              alt=""
-                              className="w-10 h-10 rounded-md object-cover flex-shrink-0 bg-gray-100"
-                            />
-                          ) : (
-                            <div className="w-10 h-10 rounded-md bg-gray-100 flex items-center justify-center flex-shrink-0">
-                              <FileText className="w-5 h-5 text-gray-400" />
-                            </div>
-                          )}
-                          <p className={`text-sm font-medium truncate min-w-0 ${entry.linkUrl ? "text-blue-600" : "text-gray-900"}`}>
-                            {entry.linkUrl ?? entry.file.name}
-                          </p>
+                          <FileFacts entry={entry} onRemove={() => removeFile(index)} />
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2">
                           <div className="flex rounded-lg border border-gray-200 overflow-hidden">
                             <button
                               type="button"
+                              aria-pressed={color === "color"}
                               onClick={() => updateFile(index, "color", "color")}
                               className={`flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium transition-colors ${
-                                entry.color === "color"
+                                color === "color"
                                   ? "bg-gold text-white"
                                   : "bg-white text-gray-600 hover:bg-gray-50"
                               }`}
@@ -1073,9 +1172,10 @@ export default function HomePageClient({
                             </button>
                             <button
                               type="button"
+                              aria-pressed={color === "bw"}
                               onClick={() => updateFile(index, "color", "bw")}
                               className={`flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium transition-colors ${
-                                entry.color === "bw"
+                                color === "bw"
                                   ? "bg-gray-800 text-white"
                                   : "bg-white text-gray-600 hover:bg-gray-50"
                               }`}
@@ -1088,7 +1188,7 @@ export default function HomePageClient({
                           <PaperSizeSelect
                             value={entry.paperType}
                             onChange={(v) => updateFile(index, "paperType", v)}
-                            labels={paperLabels}
+                            labels={paperLabel}
                             ariaLabel={t.upload.paperSize}
                           />
                         </div>
@@ -1145,7 +1245,8 @@ export default function HomePageClient({
                           </div>
                         </div>
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </>
@@ -1158,6 +1259,12 @@ export default function HomePageClient({
               </p>
             </div>
 
+            {triedNext && reading && (
+              <p role="status" className="text-sm text-gray-600">
+                {t.photoCrop.reading}
+              </p>
+            )}
+
             <Button
               onClick={goToStep2}
               className="w-full"
@@ -1168,6 +1275,15 @@ export default function HomePageClient({
               {t.upload.next} <ChevronRight className="w-4 h-4" />
             </Button>
           </div>
+        )}
+
+        {step === "crop" && (
+          <PhotoCropStep
+            files={toCrop}
+            onChange={(changes) => setFiles((prev) => prev.map((f) => (changes.has(f.id) ? { ...f, crop: changes.get(f.id) } : f)))}
+            onBack={() => setStep(1)}
+            onConfirm={() => setStep(2)}
+          />
         )}
 
         {/* Step 2: Contact & Notes */}
@@ -1214,7 +1330,7 @@ export default function HomePageClient({
             </div>
 
             <div className="flex gap-3">
-              <Button variant="outline" onClick={() => setStep(1)} className="flex-1" size="lg">
+              <Button variant="outline" onClick={() => setStep(toCrop.length ? "crop" : 1)} className="flex-1" size="lg">
                 <ChevronLeft className="w-4 h-4" /> {t.upload.back}
               </Button>
               <Button onClick={goToStep3} className="flex-1" size="lg" data-testid="upload-step2-next">
@@ -1251,6 +1367,8 @@ export default function HomePageClient({
               {t.upload.gdprBody}
             </p>
 
+            <OrderSummary groups={uploadSummary(resolved)} paperLabel={paperLabel} />
+
             <OrderConsentCheckbox checked={gdprAccepted} onChange={setGdprAccepted} />
 
             {submitting && uploadProgress.total > 0 && (
@@ -1268,6 +1386,12 @@ export default function HomePageClient({
                   />
                 </div>
               </div>
+            )}
+
+            {prepareFailed && !submitting && (
+              <p role="alert" className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg p-3" data-testid="upload-prepare-error">
+                {t.photoCrop.prepareFailed(prepareFailed)}
+              </p>
             )}
 
             {submitError && !submitting && (

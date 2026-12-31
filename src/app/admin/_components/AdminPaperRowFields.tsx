@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/MenuSelect";
 import type { TranslationDictionary } from "@/lib/i18n/types";
 import type { PaperType } from "@/app/admin/_lib/constants";
+import type { PhotoMagnet } from "@/lib/shop/photoLineRecord";
 import { PAPER_OPTIONS } from "@/app/admin/_lib/constants";
 
 export interface SlotPaperPrint {
@@ -18,6 +19,8 @@ export interface SlotPaperPrint {
   customWidth: string;
   customHeight: string;
   pageCount?: number;
+  /** «Фотомагнит»: the size and the colour above follow it (`magnetPaperPrint`). */
+  magnet?: PhotoMagnet;
 }
 
 export interface AdminPaperRowFieldsProps {

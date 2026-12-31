@@ -1,6 +1,7 @@
 import * as THREE from "three";
-import { MUG_AO_ATTR, MUG_HANDLE_BLEND_ATTR, MUG_MESH_BODY, MUG_MESH_FRINGE, MUG_MESH_HANDLE, MUG_MESH_INSIDE } from "./mug3dMaterials";
-import type { MugShape } from "./mugShape";
+import { MUG_AO_ATTR, MUG_HANDLE_BLEND_ATTR, MUG_MESH_BODY, MUG_MESH_CORK, MUG_MESH_FRINGE, MUG_MESH_HANDLE, MUG_MESH_INSIDE, MUG_MESH_LID } from "./mug3dMaterials";
+import { CORK_TILE_CM } from "./mugCorkTexture";
+import { mugCeramicBaseCm, type MugShape } from "./mugShape";
 
 /**
  * Builds a mug from its sizes instead of loading a GLB per model: body, lip
@@ -25,6 +26,11 @@ const BASE_EDGE_CM = 0.3;
 /** Underside: the centre is recessed by this much inside a narrow foot ring (cm). */
 const FOOT_RECESS_CM = 0.25;
 const FOOT_RING_CM = 1.0;
+/** Cork-base mug: rounded lower edge of the ceramic, above a thin groove over the cork (cm). */
+const CORK_EDGE_CM = 0.32;
+const CORK_GROOVE_CM = 0.04;
+/** The cork cup stands this much proud of the ceramic (cm). */
+const CORK_PROUD_CM = 0.03;
 const FLOOR_CM = 0.75;
 const INNER_FILLET_CM = 0.7;
 /** Max share of the circumference the print may cover (rest is the handle gap). */
@@ -69,6 +75,11 @@ function innerRadiusAt(shape: MugShape, yCm: number): number {
   return radiusAt(shape, yCm) - wallAt(shape, yCm);
 }
 
+/** Radius of the outer lower edge (cm): the card's rounding, else the ordinary tight edge. */
+function baseEdgeCm(shape: MugShape): number {
+  return shape.baseRoundCm ?? BASE_EDGE_CM;
+}
+
 function lathe(pointsCm: THREE.Vector2[], name: string): THREE.Mesh {
   const pts = pointsCm.map((p) => new THREE.Vector2(p.x * MUG_UNIT_PER_CM, p.y * MUG_UNIT_PER_CM));
   const mesh = new THREE.Mesh(new THREE.LatheGeometry(pts, SEGMENTS));
@@ -90,18 +101,27 @@ function bodyMeshes(shape: MugShape): THREE.Mesh[] {
   const rb = radiusAt(shape, 0);
   const yLip = H - LIP_CM;
 
-  // Outside: recessed underside → narrow foot ring → tight rounded edge → wall up to the lip.
-  const outside: THREE.Vector2[] = [
-    new THREE.Vector2(0, FOOT_RECESS_CM),
-    new THREE.Vector2(rb - FOOT_RING_CM, FOOT_RECESS_CM),
-  ];
-  const ringR = FOOT_RECESS_CM;
-  outside.push(...arc(rb - FOOT_RING_CM + ringR, FOOT_RECESS_CM, ringR, Math.PI, Math.PI * 1.5, 6).slice(1));
-  outside.push(new THREE.Vector2(rb - BASE_EDGE_CM, 0));
-  outside.push(...arc(rb - BASE_EDGE_CM, BASE_EDGE_CM, BASE_EDGE_CM, -Math.PI / 2, 0, 10).slice(1));
+  const cork = mugCeramicBaseCm(shape);
+  const edge = baseEdgeCm(shape);
+  const outside: THREE.Vector2[] = [];
+  let yWall = edge;
+  if (cork > 0) {
+    // Outside of a cork-base mug: the rounded lower edge sits in a thin groove on the cork → wall up to the lip.
+    yWall = cork + CORK_GROOVE_CM + CORK_EDGE_CM;
+    const r = radiusAt(shape, yWall);
+    outside.push(new THREE.Vector2(r - 0.6, cork - 0.05), ...arc(r - CORK_EDGE_CM, yWall, CORK_EDGE_CM, -Math.PI / 2, 0, 12));
+  } else {
+    const ring = FOOT_RING_CM + edge - BASE_EDGE_CM;
+    // Outside: recessed underside → narrow foot ring → tight rounded edge → wall up to the lip.
+    outside.push(new THREE.Vector2(0, FOOT_RECESS_CM), new THREE.Vector2(rb - ring, FOOT_RECESS_CM));
+    const ringR = FOOT_RECESS_CM;
+    outside.push(...arc(rb - ring + ringR, FOOT_RECESS_CM, ringR, Math.PI, Math.PI * 1.5, 6).slice(1));
+    outside.push(new THREE.Vector2(rb - edge, 0));
+    outside.push(...arc(rb - edge, edge, edge, -Math.PI / 2, 0, edge > BASE_EDGE_CM ? 24 : 10).slice(1));
+  }
   const wallSteps = 24;
   for (let i = 1; i < wallSteps; i++) {
-    const y = BASE_EDGE_CM + ((yLip - BASE_EDGE_CM) * i) / wallSteps;
+    const y = yWall + ((yLip - yWall) * i) / wallSteps;
     outside.push(new THREE.Vector2(radiusAt(shape, y), y));
   }
 
@@ -115,18 +135,97 @@ function bodyMeshes(shape: MugShape): THREE.Mesh[] {
 
   // Inside: straight (tapered) wall down from the lip → rounded floor → centre.
   const inside: THREE.Vector2[] = [rim[rim.length - 1]!.clone()];
-  const yFillet = FLOOR_CM + INNER_FILLET_CM;
+  // The floor rounds with a rounded lower edge, so the wall keeps its thickness there.
+  const fillet = Math.max(INNER_FILLET_CM, edge - 0.1);
+  const yFillet = FLOOR_CM + fillet;
   for (let i = 1; i <= wallSteps; i++) {
     const y = yLip - ((yLip - yFillet) * i) / wallSteps;
     inside.push(new THREE.Vector2(innerRadiusAt(shape, y), y));
   }
   const rFloor = innerRadiusAt(shape, yFillet);
-  inside.push(...arc(rFloor - INNER_FILLET_CM, yFillet, INNER_FILLET_CM, 0, -Math.PI / 2, 8).slice(1));
+  inside.push(...arc(rFloor - fillet, yFillet, fillet, 0, -Math.PI / 2, 8).slice(1));
   inside.push(new THREE.Vector2(0, FLOOR_CM));
 
   const insideMesh = lathe(inside, MUG_MESH_INSIDE);
   setProfileAttribute(insideMesh, MUG_AO_ATTR, insideOcclusion(shape, inside, yLip));
-  return [lathe(outside, MUG_MESH_BODY), lathe(rim, MUG_MESH_FRINGE), insideMesh];
+  const bodyMesh = lathe(outside, MUG_MESH_BODY);
+  const meshes = [bodyMesh, lathe(rim, MUG_MESH_FRINGE), insideMesh];
+  if (cork > 0) {
+    // The groove over the cork is in shadow.
+    setProfileAttribute(bodyMesh, MUG_AO_ATTR, outside.map((p) => 0.55 + 0.45 * smoothstep(cork, cork + 0.3, p.y)));
+    meshes.push(corkMesh(shape, cork));
+  }
+  return meshes;
+}
+
+/** The cork cup: near-vertical top, a big round shoulder down to a smaller flat bottom (traced from the CORK-320 photos). */
+function corkMesh(shape: MugShape, cork: number): THREE.Mesh {
+  const rc = radiusAt(shape, cork) + CORK_PROUD_CM;
+  const flat = rc * 0.71;
+  const shoulder = cork * 0.727;
+  const profile: THREE.Vector2[] = [new THREE.Vector2(0, 0.02), new THREE.Vector2(flat, 0)];
+  for (let i = 1; i <= 20; i++) {
+    const a = (i / 20) * (Math.PI / 2);
+    profile.push(new THREE.Vector2(flat + (rc - flat) * Math.sin(a), shoulder * (1 - Math.cos(a))));
+  }
+  const bevel = Math.min(0.08, cork * 0.1);
+  profile.push(new THREE.Vector2(rc, cork - bevel), new THREE.Vector2(rc - bevel, cork), new THREE.Vector2(rc - 0.73, cork));
+  const mesh = lathe(profile, MUG_MESH_CORK);
+  // The granules keep their size: a whole number of tiles round, the way along the profile in cm up.
+  const along: number[] = [0];
+  for (let i = 1; i < profile.length; i++) along.push(along[i - 1]! + profile[i]!.distanceTo(profile[i - 1]!));
+  const uv = mesh.geometry.getAttribute("uv") as THREE.BufferAttribute;
+  const round = Math.max(1, Math.round((2 * Math.PI * rc) / CORK_TILE_CM.width));
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * round, along[i % profile.length]! / CORK_TILE_CM.height);
+  return mesh;
+}
+
+/**
+ * Drink-through lid sunk into the rim: a disc below the lip with two thumb
+ * hollows, and a tab over the rim at the handle. It never comes down over the
+ * outside wall, so it does not hide the print.
+ */
+function lidMesh(shape: MugShape): THREE.Mesh {
+  const H = shape.bodyHeightCm;
+  const rin = innerRadiusAt(shape, H - LIP_CM);
+  const s = rin / 3.86; // traced on an 8.4 cm mug
+  const NR = 56;
+  const NA = 144;
+  const pos: number[] = [];
+  const tone: number[] = [];
+  const idx: number[] = [];
+  for (let i = 0; i <= NR; i++) {
+    for (let j = 0; j < NA; j++) {
+      const a = (j / NA) * Math.PI * 2;
+      const fromHandle = Math.abs(Math.atan2(Math.sin(a), Math.cos(a)));
+      const tab = 1 - smoothstep(0.2, 0.62, fromHandle);
+      const r = (i / NR) * (rin - 0.03 + 0.5 * smoothstep(0.7, 1, tab));
+      const x = r * Math.sin(a);
+      const z = -r * Math.cos(a);
+      let y = H - 0.75 + 0.12 * smoothstep(rin - 0.5, rin - 0.25, r);
+      y += tab * 0.95 * smoothstep(rin - 1.9 * s, rin + 0.05, r) - 0.1 * smoothstep(rin + 0.15, rin + 0.47, r);
+      for (const side of [-1, 1]) y -= 0.22 * (1 - smoothstep(0.55, 1, Math.hypot(x / (1.5 * s), (z - (side * 1.55 + 0.35) * s) / (0.95 * s))));
+      pos.push(x * MUG_UNIT_PER_CM, y * MUG_UNIT_PER_CM, z * MUG_UNIT_PER_CM);
+      // Shade in the well and the hollows: white plastic in a white cup would show no relief otherwise.
+      const c = 0.5 + 0.5 * smoothstep(H - 1, H - 0.1, y);
+      tone.push(c, c, c);
+    }
+  }
+  for (let i = 0; i < NR; i++) {
+    for (let j = 0; j < NA; j++) {
+      const a = i * NA + j;
+      const b = i * NA + ((j + 1) % NA);
+      idx.push(a, b, a + NA, b, b + NA, a + NA);
+    }
+  }
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  geom.setAttribute("color", new THREE.Float32BufferAttribute(tone, 3));
+  geom.setIndex(idx);
+  geom.computeVertexNormals();
+  const mesh = new THREE.Mesh(geom);
+  mesh.name = MUG_MESH_LID;
+  return mesh;
 }
 
 /**
@@ -161,6 +260,8 @@ type HandleSpec = {
   /** Centre line: [distance out from the wall (cm), height from the bottom (cm)] on a refHeightCm mug. */
   path: readonly (readonly [number, number])[];
   refHeightCm: number;
+  /** Where the ceramic starts on that mug (cm): the top of its cork, 0 without one. */
+  refBaseCm: number;
   /** Thickness in the handle's plane and across it (cm), along the strap and at the wall. */
   thick: number;
   thickJoint: number;
@@ -193,6 +294,7 @@ const CLASSIC_HANDLE: HandleSpec = {
     [-0.3, 1.86],
   ],
   refHeightCm: 7,
+  refBaseCm: 0,
   thick: 0.66,
   thickJoint: 0.8,
   wide: 1.05,
@@ -233,6 +335,7 @@ const HEART_HANDLE: HandleSpec = {
     [-0.3, 3.45],
   ],
   refHeightCm: 9.6,
+  refBaseCm: 0,
   thick: 0.66,
   thickJoint: 0.78,
   wide: 1.05,
@@ -242,14 +345,44 @@ const HEART_HANDLE: HandleSpec = {
   baseFade: [0.22, 0.42],
 };
 
+/** Big D handle of the cork-base mug, traced from the CORK-320 photos (10.6 cm mug, cork 2.75 cm): it stays on the ceramic. */
+const CORK_HANDLE: HandleSpec = {
+  path: [
+    [-0.25, 9.0],
+    [0, 9.05],
+    [0.7, 9.15],
+    [1.5, 9.12],
+    [2.3, 8.8],
+    [2.85, 8.15],
+    [3.05, 7.2],
+    [2.98, 6.2],
+    [2.7, 5.2],
+    [2.15, 4.4],
+    [1.4, 3.95],
+    [0.6, 3.75],
+    [0, 3.68],
+    [-0.25, 3.66],
+  ],
+  refHeightCm: 10.6,
+  refBaseCm: 2.75,
+  thick: 0.85,
+  thickJoint: 1.1,
+  wide: 1.3,
+  wideJoint: 1.5,
+  flare: 0.7,
+  reach: 1,
+  baseFade: null,
+};
+
 function handleSpec(shape: MugShape): HandleSpec | null {
   if (shape.handleStyle === "none") return null;
-  return shape.handleStyle === "heart" ? HEART_HANDLE : CLASSIC_HANDLE;
+  if (shape.handleStyle === "heart") return HEART_HANDLE;
+  return mugCeramicBaseCm(shape) > 0 ? CORK_HANDLE : CLASSIC_HANDLE;
 }
 
-/** Height scale for this mug: the handle spans the same share of the body height. */
+/** Height scale for this mug: the handle spans the same share of the ceramic height. */
 function handleScale(shape: MugShape, spec: HandleSpec): number {
-  return shape.bodyHeightCm / spec.refHeightCm;
+  return (shape.bodyHeightCm - mugCeramicBaseCm(shape)) / (spec.refHeightCm - spec.refBaseCm);
 }
 
 /** Diameter of the reference mugs the handle paths were traced from (cm). */
@@ -293,7 +426,7 @@ export function handleMesh(shape: MugShape): THREE.Mesh | null {
   const fillet = HANDLE_FILLET_CM * kt;
   const curve = new THREE.CatmullRomCurve3(
     spec.path.map(([d, h]) => {
-      const y = h * k;
+      const y = mugCeramicBaseCm(shape) + (h - spec.refBaseCm) * k;
       return new THREE.Vector3(0, y, -(radiusAt(shape, y) + d * kr * spec.reach));
     }),
     false,
@@ -411,9 +544,16 @@ const LABEL_LIFT_CM = 0.05;
 /** Outer surface radius at a height, including the rounded foot edge and the lip. */
 function outerSurfaceRadiusAt(shape: MugShape, yCm: number): number {
   const yLip = shape.bodyHeightCm - LIP_CM;
-  if (yCm < BASE_EDGE_CM) {
-    const dy = BASE_EDGE_CM - Math.max(0, yCm);
-    return radiusAt(shape, 0) - BASE_EDGE_CM + Math.sqrt(Math.max(0, BASE_EDGE_CM * BASE_EDGE_CM - dy * dy));
+  const cork = mugCeramicBaseCm(shape);
+  if (cork > 0) {
+    const yWall = cork + CORK_GROOVE_CM + CORK_EDGE_CM;
+    if (yCm < yWall) {
+      const dy = Math.min(CORK_EDGE_CM, yWall - yCm);
+      return radiusAt(shape, yWall) - CORK_EDGE_CM + Math.sqrt(CORK_EDGE_CM * CORK_EDGE_CM - dy * dy);
+    }
+  } else if (yCm < baseEdgeCm(shape)) {
+    const dy = baseEdgeCm(shape) - Math.max(0, yCm);
+    return radiusAt(shape, 0) - baseEdgeCm(shape) + Math.sqrt(Math.max(0, baseEdgeCm(shape) ** 2 - dy * dy));
   }
   if (yCm > yLip) {
     const dy = Math.min(LIP_CM, yCm - yLip);
@@ -453,17 +593,23 @@ export function mugLabelGeometry(shape: MugShape, label: MugLabelPlacement): THR
   return geom;
 }
 
-/** Where the design wraps: physical print size on the body, centred on the front. */
+/**
+ * Where the design wraps: physical print size on the body, centred on the front.
+ * On a cork-base mug it sits on the ceramic, never on the cork; a print higher
+ * than the ceramic is shown smaller as a whole, so the design keeps its proportions.
+ */
 export function mugLabelPlacement(shape: MugShape, print?: MugPrintArea | null): MugLabelPlacement {
-  const H = shape.bodyHeightCm;
+  const base = mugCeramicBaseCm(shape);
+  const H = shape.bodyHeightCm - base;
   const usableH = H * LEGACY_HEIGHT_SHARE;
   const heightCm = print ? Math.min(print.heightCm, usableH) : usableH;
-  const centerCm = H / 2;
+  const centerCm = base + H / 2;
+  const fit = print && base > 0 ? heightCm / print.heightCm : 1;
   const yTop = centerCm + heightCm / 2;
   const yBottom = centerCm - heightCm / 2;
   const avgDiameter = radiusAt(shape, centerCm) * 2;
   const share = print
-    ? Math.min(print.widthCm / (Math.PI * avgDiameter), MAX_PRINT_ARC)
+    ? Math.min((print.widthCm * fit) / (Math.PI * avgDiameter), MAX_PRINT_ARC)
     : LEGACY_ARC_DEG / 360;
   const thetaLength = share * Math.PI * 2;
   return {
@@ -482,6 +628,7 @@ export function buildMug(shape: MugShape, print?: MugPrintArea | null): BuiltMug
   for (const m of bodyMeshes(shape)) group.add(m);
   const handle = handleMesh(shape);
   if (handle) group.add(handle);
+  if (shape.hasLid) group.add(lidMesh(shape));
   return {
     group,
     label: mugLabelPlacement(shape, print),

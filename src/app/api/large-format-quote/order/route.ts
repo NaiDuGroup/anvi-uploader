@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getMaybeCustomerUser } from "@/lib/auth";
-import { AdminOrderResolveError } from "@/lib/adminOrderCreateHelpers";
+import { AdminOrderResolveError, assertLfFinishingOnBanner } from "@/lib/adminOrderCreateHelpers";
 import { resolveOrderLines } from "@/lib/orderCreate/orderLines";
 import { LF_ROLL_PACK_MAX_QUANTITY } from "@/lib/largeFormat/largeFormatRollConstants";
 import { LF_CONTOUR_CUT_MAX_QUANTITY, lfContourCutInputSchema } from "@/lib/largeFormat/lfContourCut";
+import { lfFinishingInputSchema } from "@/lib/largeFormat/lfFinishing";
 import { parseLargeFormatLineData } from "@/lib/largeFormat/parseLargeFormatLineData";
 import type { LargeFormatCustomerType } from "@/lib/largeFormat/types";
 import type { AdminOrderLineInput } from "@/lib/validations";
@@ -18,6 +19,8 @@ const lineSchema = z
     quantity: z.number().int().min(1).max(LF_CONTOUR_CUT_MAX_QUANTITY),
     lfSizePresetId: z.string().uuid().nullable().optional(),
     contourCut: lfContourCutInputSchema.nullable().optional(),
+    /** Banner finishing on top of the line's print price (the dealer wizard adds it itself and does not send it). */
+    lfFinishing: lfFinishingInputSchema.nullable().optional(),
   })
   .refine((d) => d.quantity <= LF_ROLL_PACK_MAX_QUANTITY || d.contourCut != null, { message: "quantity_too_large" })
   .refine((d) => Boolean(d.largeFormatMaterialId) !== Boolean(d.materialFamilyKey), {
@@ -45,6 +48,7 @@ function toOrderLine(l: QuoteLine, customerType: LargeFormatCustomerType): Admin
     quantity: l.quantity,
     lfSizePresetId: l.lfSizePresetId ?? null,
     contourCut: l.contourCut ?? null,
+    lfFinishing: l.lfFinishing ?? null,
     files: [],
   } as AdminOrderLineInput;
 }
@@ -58,16 +62,18 @@ async function priceTogether(
     lines.map((l) => toOrderLine(l, customerType)),
   );
   return resolved.map((r, i) => {
-    const pooled = lfLineTotalsMdl.get(i);
-    const total = pooled ?? parseLargeFormatLineData(r.largeFormatExtras?.largeFormatLineData)?.totalSellPrice ?? 0;
-    const alone = lfStandaloneTotalsMdl.get(i);
+    const data = parseLargeFormatLineData(r.largeFormatExtras?.largeFormatLineData);
+    if (data) assertLfFinishingOnBanner(data);
+    const total = lfLineTotalsMdl.get(i) ?? data?.totalSellPrice ?? 0;
+    const printAlone = lfStandaloneTotalsMdl.get(i);
+    const alone = printAlone === undefined ? undefined : printAlone + (data?.finishing?.totalMdl ?? 0);
     return { totalSellPriceMdl: total, ...(alone !== undefined ? { standaloneSellPriceMdl: alone } : {}) };
   });
 }
 
 /**
- * Price quote of ALL the wide-format lines of a wizard order at once (dealer
- * cabinet step 1). Runs the very resolver order create uses
+ * Price quote of ALL the wide-format lines of an order at once (dealer wizard
+ * step 1; the client form with two or more positions). Runs the very resolver order create uses
  * (`resolveOrderLines`): same-material lines share one roll layout and split
  * its price (`lfPooledAllocation.ts`), so the row prices shown before the
  * confirm step equal the confirm step and the saved order. The tier comes

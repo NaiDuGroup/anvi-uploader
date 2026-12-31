@@ -1,7 +1,8 @@
 import { parseMugAttributes } from "@/lib/mug/mugVariantAttributes";
 import { parseNotebookAttributes } from "@/lib/notebook/notebookVariantAttributes";
 import { parsePenAttributes } from "@/lib/pen/penVariantAttributes";
-import { dtfPrintFitsItem } from "@/lib/dtf/dtfLineCalc";
+import { dtfPrintFitsItem, pickPresetForSize, type DtfIncludedPrint } from "@/lib/dtf/dtfLineCalc";
+import { dtfIncludedPrintFor } from "@/lib/dtf/stockGarments";
 import { parseGarmentPriceTiers } from "@/lib/dtf/garmentPriceTiers";
 import { publicAssetUrlFromStorageKey } from "@/lib/mug/publicAssetUrl";
 import { PEN_DEFAULT_PRINT } from "@/lib/printDimensions";
@@ -933,6 +934,8 @@ export interface CatalogItemRow {
   galleryImages: string[];
   /** `StockItem.attributes`: UV print area and norms of a `uvItem`. */
   attributes?: unknown;
+  /** Stock category code: soft toys are sold with a print in the price. */
+  categoryCode?: string;
   variants: CatalogVariantRow[];
   /** First arrival of the item (ISO, `firstReceivedAt.ts`); absent = unknown, never «Nou». */
   firstReceivedAt?: string | null;
@@ -1210,6 +1213,8 @@ export function mapShopProduct(
   let itemArea: { widthCm: number; heightCm: number } | null = null;
   /** Item: print areas of the options published from the stock card; a format must fit every one of them. */
   const stockAreas: { widthCm: number; heightCm: number }[] = [];
+  /** Item: the print its price already holds (toys); one category per product, so the first option's. */
+  let includedPrint: DtfIncludedPrint | null | undefined;
   for (const opt of config.options) {
     const item = itemsBySku.get(opt.sku);
     if (!item?.isActive) continue;
@@ -1218,6 +1223,7 @@ export function mapShopProduct(
     if (config.garment === "item") {
       const limit = shopDtfItemPrintLimit(config, item.attributes);
       itemArea ??= limit;
+      if (includedPrint === undefined) includedPrint = dtfIncludedPrintFor(item.attributes, "other", item.categoryCode);
       if (opt.fromStock && limit) stockAreas.push(limit);
     }
     // One colour per item in the pilot: the first active variant's colour.
@@ -1270,22 +1276,31 @@ export function mapShopProduct(
           price: p.retailPrice,
         }))
     : [];
+  // An item sold with its print (a toy): a format adds only its difference from the included one, as the wizard's engine.
+  const includedPreset =
+    config.garment === "item" && includedPrint
+      ? pickPresetForSize(presets, includedPrint.widthCm, includedPrint.heightCm)
+      : null;
+  if (includedPreset) for (const p of prints) p.includedPrice = includedPreset.retailPrice;
+  /** Every offered print is already paid by the item price: no print price, no run discount to show. */
+  const printFree: boolean = includedPreset != null && prints.every((p) => p.price === includedPreset.retailPrice);
+  const printDiscount: ShopPrintDiscount | null = printed && !printFree ? dtfPricing.printDiscount : null;
   const itemZones: ShopDtfItemZone[] =
     config.garment === "item"
       ? (config.zones ?? []).map((z) => ({ side: z.side, label: pickLocalized(z.label, lang), note: z.note }))
       : [];
   if (config.garment === "item" && (prints.length === 0 || itemZones.length === 0)) return null;
   const itemFrom: number | null = minPrice(colors.map((c) => c.itemPrice));
-  const printFrom: number | null = minPrice(prints.map((p) => p.price));
+  const printFrom: number | null = minPrice(prints.map((p) => p.price - (p.includedPrice ?? 0)));
   const fromPrice: number | null =
     itemFrom == null ? null : printed ? (printFrom == null ? null : itemFrom + printFrom) : itemFrom;
 
   // Per piece at the biggest run: cheapest item tier (+ cheapest print at the deepest discount on a T-shirt).
   const itemTierMin: number | null = minPrice(colors.map((c) => tableMin(c.tiers)));
-  const maxStep: number = Math.max(0, ...(dtfPricing.printDiscount?.steps ?? []).map((s) => s.minQty));
+  const maxStep: number = Math.max(0, ...(printDiscount?.steps ?? []).map((s) => s.minQty));
   const printTierMin: number | null =
     printed && maxStep > 0
-      ? minPrice(prints.map((p) => printUnitPrice(p, maxStep, dtfPricing.printDiscount, dtfPricing.pressFeeMdl)))
+      ? minPrice(prints.map((p) => printUnitPrice(p, maxStep, printDiscount, dtfPricing.pressFeeMdl)))
       : null;
   const tiered: boolean = itemTierMin != null || printTierMin != null;
   const unitFrom: number | null = !tiered
@@ -1312,7 +1327,7 @@ export function mapShopProduct(
       prints,
       itemZones,
       fixedZone: config.garment === "cap" ? CAP_LOGO_ZONE : null,
-      printDiscount: printed ? dtfPricing.printDiscount : null,
+      printDiscount,
       pressFeeMdl: dtfPricing.pressFeeMdl,
     },
     editorHref: null,

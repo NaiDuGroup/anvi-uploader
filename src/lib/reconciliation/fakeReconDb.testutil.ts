@@ -35,6 +35,10 @@ export interface FakeInvoice {
   paidAt?: Date | null;
   receiptSettledAt?: Date | null;
   redirections?: string | null;
+  writtenOffAmount?: string | number | null;
+  writtenOffAt?: Date | null;
+  writtenOffReason?: string | null;
+  writtenOffKind?: string;
 }
 
 export interface FakeAllocation {
@@ -94,9 +98,14 @@ export function createFakeReconDb(seed: {
     paidAt: null,
     receiptSettledAt: null,
     redirections: null,
+    writtenOffAt: null,
+    writtenOffReason: null,
+    writtenOffById: null,
+    writtenOffKind: "cash_pko",
     createdAt: created(i),
     ...f,
     totalAmount: f.totalAmount == null ? null : D(f.totalAmount),
+    writtenOffAmount: f.writtenOffAmount == null ? null : D(f.writtenOffAmount),
   }));
   const allocations: Row[] = (seed.allocations ?? []).map((a, i) => ({
     id: a.id ?? nextId("al"),
@@ -271,7 +280,7 @@ export function createFakeReconDb(seed: {
     const applyData = (row: Row, data: Row) => {
       for (const [k, v] of Object.entries(data)) {
         if (v === undefined) continue;
-        row[k] = (k === "amount" || k === "feeWriteOff") && v != null ? D(v) : v;
+        row[k] = (k === "amount" || k === "feeWriteOff" || k === "writtenOffAmount") && v != null ? D(v) : v;
       }
     };
     return {
@@ -279,6 +288,10 @@ export function createFakeReconDb(seed: {
         let rows = sortRows(findWhere(args.where as Where), args.orderBy);
         if (typeof args.take === "number") rows = rows.slice(0, args.take);
         return rows.map((r) => project(model, r, args.select as Row, args.include as Row));
+      },
+      findFirst: async (args: Row = {}) => {
+        const rows = sortRows(findWhere(args.where as Where), args.orderBy);
+        return rows[0] ? project(model, rows[0], args.select as Row, args.include as Row) : null;
       },
       findUnique: async (args: Row) => {
         const r = byUnique(args.where as Row);

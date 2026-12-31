@@ -10,7 +10,8 @@ import { z } from "zod";
  * running metre; an eyelet 3,5 lei (price list «люверс 3,5»). Eyelets go at
  * most `spacingCm` apart (30–50 cm, the customer's choice) along the chosen
  * edges, always one in each corner of those edges, or only in the four
- * corners. Prices are per piece and the line total is in whole lei.
+ * corners, or (order wizard) an exact number typed by hand. Prices are per
+ * piece and the line total is in whole lei.
  */
 
 export const LF_EDGES = ["top", "bottom", "left", "right"] as const;
@@ -28,6 +29,8 @@ export const LF_EYELET_COST_MDL = 0.42;
 export const LF_EYELET_SPACING_MIN_CM = 30;
 export const LF_EYELET_SPACING_MAX_CM = 50;
 export const LF_EYELET_SPACING_DEFAULT_CM = 50;
+/** «Своё количество»: at most this many eyelets on one piece. */
+export const LF_EYELET_COUNT_MAX = 200;
 /** Eyelet centre from the banner edge (drawn on the preview; the count is measured between corner eyelets). */
 export const LF_EYELET_INSET_CM = 3;
 
@@ -47,6 +50,8 @@ export const lfEyeletsInputSchema = z.discriminatedUnion("mode", [
       edges: edgesSchema.optional(),
     })
     .strict(),
+  /** «Своё количество» (order wizard only): exactly `count` eyelets on one piece. */
+  z.object({ mode: z.literal("count"), count: z.number().int().min(1).max(LF_EYELET_COUNT_MAX) }).strict(),
 ]);
 
 export const lfFinishingInputSchema = z
@@ -69,7 +74,7 @@ export interface LfFinishingData {
   hem?: { edges: LfEdge[]; metersPerPiece: number; ratePerMeterMdl: number; totalMdl: number };
   pockets?: { edges: LfEdge[]; metersPerPiece: number; ratePerMeterMdl: number; totalMdl: number };
   eyelets?: {
-    mode: "corners" | "spacing";
+    mode: LfEyeletsInput["mode"];
     spacingCm?: number;
     edges: LfEdge[];
     countPerPiece: number;
@@ -80,6 +85,30 @@ export interface LfFinishingData {
   totalMdl: number;
   /** Purchase cost of the rings (margin only), whole lei. */
   costMdl: number;
+}
+
+/**
+ * The same choice always as the same JSON (key and edge order, empty parts
+ * left out): what the database returns, what the schema parses and what the
+ * wizard builds compare equal. Null when nothing is ordered.
+ */
+export function normalizeLfFinishing(input: LfFinishingInput | null | undefined): LfFinishingInput | null {
+  if (!input || isEmptyLfFinishing(input)) return null;
+  const e: LfEyeletsInput | undefined = input.eyelets;
+  return {
+    ...(input.hem ? { hem: true } : {}),
+    ...(input.pockets?.length ? { pockets: sortEdges(input.pockets) } : {}),
+    ...(e
+      ? {
+          eyelets:
+            e.mode === "corners"
+              ? { mode: e.mode }
+              : e.mode === "count"
+                ? { mode: e.mode, count: e.count }
+                : { mode: e.mode, spacingCm: e.spacingCm, ...(e.edges ? { edges: sortEdges(e.edges) } : {}) },
+        }
+      : {}),
+  };
 }
 
 /** Nothing ordered (no hem, no pocket, no eyelet). */
@@ -103,6 +132,34 @@ export interface LfEyeletPoint {
 }
 
 /**
+ * «Своё количество»: the corners first, then every next eyelet goes to the
+ * edge with the widest gap, evenly spread along it. Exactly `count` points.
+ */
+function countEyeletPositions(
+  count: number,
+  corners: readonly LfEyeletPoint[],
+  box: { left: number; right: number; top: number; bottom: number },
+): LfEyeletPoint[] {
+  const out: LfEyeletPoint[] = corners.slice(0, count);
+  const spanW: number = box.right - box.left;
+  const spanH: number = box.bottom - box.top;
+  // Equal gaps: the opposite edge comes next (top, bottom, left, right).
+  const between: Record<LfEdge, number> = { top: 0, bottom: 0, left: 0, right: 0 };
+  const gap = (e: LfEdge): number => edgeLengthCm(e, spanW, spanH) / (between[e] + 1);
+  for (let k = out.length; k < count; k++) {
+    between[LF_EDGES.reduce((best, e) => (gap(e) > gap(best) + 1e-9 ? e : best))]++;
+  }
+  for (const e of LF_EDGES) {
+    for (let k = 1; k <= between[e]; k++) {
+      const step: number = gap(e) * k;
+      if (e === "top" || e === "bottom") out.push({ xCm: box.left + step, yCm: box[e] });
+      else out.push({ xCm: box[e], yCm: box.top + step });
+    }
+  }
+  return out;
+}
+
+/**
  * Eyelet centres on one W×H piece (cm from the top-left corner), each once.
  * Along an edge the eyelets are evenly spread between its corner eyelets, at
  * most `spacingCm` apart.
@@ -120,6 +177,7 @@ export function lfEyeletPositions(eyelets: LfEyeletsInput, widthCm: number, heig
     { xCm: right, yCm: bottom },
   ];
   if (eyelets.mode === "corners") return corners;
+  if (eyelets.mode === "count") return countEyeletPositions(eyelets.count, corners, { left, right, top, bottom });
   const edges: LfEdge[] = eyelets.spacingCm > 0 ? sortEdges(eyelets.edges ?? LF_EDGES) : [];
   const out = new Map<string, LfEyeletPoint>();
   const add = (p: LfEyeletPoint) => out.set(`${p.xCm.toFixed(3)}:${p.yCm.toFixed(3)}`, p);
@@ -140,7 +198,7 @@ export function lfEyeletPositions(eyelets: LfEyeletsInput, widthCm: number, heig
 
 /** Eyelets on one piece. */
 export function lfEyeletCount(eyelets: LfEyeletsInput, widthCm: number, heightCm: number): number {
-  return lfEyeletPositions(eyelets, widthCm, heightCm).length;
+  return eyelets.mode === "count" ? eyelets.count : lfEyeletPositions(eyelets, widthCm, heightCm).length;
 }
 
 /** Hem edges: every edge that has no pocket. */
@@ -224,7 +282,9 @@ export function lfFinishingPartsRu(data: LfFinishingData): string[] {
     parts.push(
       data.eyelets.mode === "corners"
         ? `люверсы по углам (${data.eyelets.countPerPiece} шт.)`
-        : `люверсы шаг ≤${data.eyelets.spacingCm} см ${lfEdgesRu(data.eyelets.edges)} (${data.eyelets.countPerPiece} шт.)`,
+        : data.eyelets.mode === "count"
+          ? `люверсы ${data.eyelets.countPerPiece} шт.`
+          : `люверсы шаг ≤${data.eyelets.spacingCm} см ${lfEdgesRu(data.eyelets.edges)} (${data.eyelets.countPerPiece} шт.)`,
     );
   }
   if (data.hem) {

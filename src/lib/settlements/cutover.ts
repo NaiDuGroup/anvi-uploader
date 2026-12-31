@@ -346,6 +346,18 @@ export interface CutoverSalesRefund {
   date: Date;
 }
 
+/**
+ * «Списать остаток» on one sales invoice (MDL): settles the buyer's invoice on
+ * the write-off day like a payment linked to it, but it is not bank money.
+ */
+export interface CutoverSalesWriteOff {
+  buyerIdno: string;
+  invoiceId: string;
+  invoiceDate: Date | null;
+  amount: number;
+  date: Date;
+}
+
 /** One buyer's sales position after the cutover (cents). */
 export interface CutoverSalesSide {
   buyerIdno: string;
@@ -394,6 +406,7 @@ export function salesCutover(input: {
   invoices: readonly CutoverSalesInvoice[];
   credits: readonly CutoverSalesCredit[];
   refunds: readonly CutoverSalesRefund[];
+  writeOffs?: readonly CutoverSalesWriteOff[];
 }): Map<string, CutoverSalesSide> {
   const c = input.cutover;
   const out = new Map<string, CutoverSalesSide>();
@@ -539,6 +552,20 @@ export function salesCutover(input: {
     const amt = cents(r.amount);
     at(r.ownerIdno).bankPaid -= amt;
     book(r.ownerIdno, r.date, amt);
+  }
+
+  // A written-off remainder covers its invoice (all-time too, so the B/f cap
+  // below does not count it as still open) and is booked on its own day.
+  for (const w of input.writeOffs ?? []) {
+    const amt = cents(w.amount);
+    if (amt <= 0) continue;
+    at(w.buyerIdno).bankPaid += amt;
+    book(w.buyerIdno, w.date, -amt, false, [{ key: w.invoiceId, amount: amt }]);
+    if (isLive(c, w.buyerIdno, w.date) && !isLive(c, w.buyerIdno, w.invoiceDate)) {
+      protect(w.buyerIdno, w.invoiceId, amt);
+    } else if (isLive(c, w.buyerIdno, w.date)) {
+      linkLive(w.buyerIdno, w.invoiceId, amt);
+    }
   }
 
   for (const [idno, list] of receipts) {

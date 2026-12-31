@@ -35,6 +35,7 @@ async function paperToConfirm(page: Page) {
   await page.goto("/");
   await page.getByTestId("upload-file-input").setInputFiles(fixturePng);
   await page.getByTestId("upload-step1-next").click();
+  await page.getByTestId("upload-crop-confirm").click();
   await page.getByTestId("upload-phone").fill(`+3736${Date.now().toString().slice(-7)}`);
   await page.getByTestId("upload-step2-next").click();
   await page.getByTestId("upload-gdpr-checkbox").check();

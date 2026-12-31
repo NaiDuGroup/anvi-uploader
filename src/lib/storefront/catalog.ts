@@ -59,6 +59,7 @@ export const loadShopCatalog = cache(async (lang: ShopLang, includeHidden = fals
         imageUrl: true,
         galleryImages: true,
         attributes: true,
+        category: { select: { code: true } },
         variants: {
           select: {
             id: true,
@@ -107,6 +108,7 @@ export const loadShopCatalog = cache(async (lang: ShopLang, includeHidden = fals
     imageUrl: i.imageUrl,
     galleryImages: i.galleryImages,
     attributes: i.attributes,
+    categoryCode: i.category.code,
     firstReceivedAt: firstReceived.get(i.id) ?? null,
     variants: i.variants.map((v) => ({
       id: v.id,

@@ -7,6 +7,8 @@ import { canFlagLayoutIssue, isLayoutRecentlyFixed, isLineNeedsLayout } from "@/
 import { formatLayoutFixedTime, layoutIssueReasonLabel, layoutIssueWaitLabel } from "@/lib/layoutIssueClient";
 import { parseLargeFormatLineData } from "@/lib/largeFormat/parseLargeFormatLineData";
 import { lineArtworkRule } from "@/lib/files/lineArtwork";
+import { lineTypeKey } from "@/lib/productTypeIcons";
+import { replacePhotoPaper } from "@/lib/photoCrop/staffPhotos";
 import type { StaffReplaceTarget } from "./StaffReplaceLayoutFileDialog";
 import { isOwnerReplaceMarkerVisible } from "@/lib/ownerLineFileReplace";
 import { OwnerReplacedBadge } from "./OwnerReplacedBadge";
@@ -56,7 +58,16 @@ interface LayoutIssueLineFields {
   notebookProductSnapshot?: unknown;
   penProductSnapshot?: unknown;
   setData?: unknown;
+  shopLineData?: unknown;
   files?: readonly { id: string; fileName: string; paperType?: string | null }[];
+}
+
+/** Sheets of the files whose replacement is framed (`StaffReplaceTarget.photoPapers`). */
+export function photoPapersOf(
+  files: readonly { id: string; paperType?: string | null }[],
+  paperOf: (paperType: string | null | undefined) => string | null,
+): Record<string, string> {
+  return Object.fromEntries(files.flatMap((f) => (paperOf(f.paperType) ? [[f.id, paperOf(f.paperType)!]] : [])));
 }
 
 /** The staff replace dialog's input for one flagged line of the list. */
@@ -67,8 +78,10 @@ export function staffReplaceTargetOf(orderId: string, line: LayoutIssueLineField
     lineId: line.id,
     lineCode,
     productType: line.productType ?? "",
+    lineType: lineTypeKey(line.productType ?? "", line.uvLineData, line.setData),
     declared: lf ? { widthCm: lf.printWidthCm, heightCm: lf.printHeightCm } : null,
     artworkRule: lineArtworkRule({ ...line, productType: line.productType ?? "" }),
+    photoPapers: photoPapersOf(line.files ?? [], (paperType) => replacePhotoPaper(line, paperType)),
     currentFiles: (line.files ?? []).map((f) => ({ id: f.id, fileName: f.fileName, paperType: f.paperType ?? null })),
   };
 }

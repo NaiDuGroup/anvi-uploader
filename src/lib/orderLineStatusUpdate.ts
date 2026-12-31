@@ -1,7 +1,7 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { formatOrderLineItemRef } from "@/app/admin/_lib/orderLines";
 import type { OrderLogEntry } from "@/lib/orderLog";
-import { planOrderStatusWrite } from "@/lib/orderLineStatusSync";
+import { planOrderStatusWrite, type LinesKeptAfterIssue } from "@/lib/orderLineStatusSync";
 import { giftSetBoxLineStatuses } from "@/lib/giftSet/giftSet";
 import {
   canSetLineStatus,
@@ -300,6 +300,8 @@ export interface PreparedOrderStatusWrite {
   status: string;
   /** Codes (`#9751.1/4`) of the NEEDS_LAYOUT lines the write leaves as they are. */
   keptLineCodes: string[];
+  /** Back from ISSUE: the lines that stay as they are; pass it on to `orderLinesStatusSyncWrite`. */
+  linesKept?: LinesKeptAfterIssue;
 }
 
 /**
@@ -333,10 +335,10 @@ export async function prepareOrderStatusWriteInTx(
   ) {
     throw new PriceRequiredError([orderId]);
   }
-  const plan = planOrderStatusWrite(requestedStatus, order.orderLines);
+  const plan = planOrderStatusWrite(requestedStatus, order.orderLines, order.status);
   const total = order.orderLines.length;
   const codeOf = (lineId: string) =>
     formatOrderLineItemRef(order.orderNumber, order.orderLines.findIndex((l) => l.id === lineId) + 1, total);
   if (!plan.ok) throw new LinesNeedLayoutError(plan.needsLayoutLineIds.map(codeOf));
-  return { order, status: plan.status, keptLineCodes: plan.keptLineIds.map(codeOf) };
+  return { order, status: plan.status, keptLineCodes: plan.keptLineIds.map(codeOf), linesKept: plan.linesKept };
 }

@@ -1,4 +1,5 @@
 import { isManualUnitPriceType, storedManualLineTotalMdl, storedManualUnitPriceMdl } from "@/lib/orderLines/manualLinePrice";
+import { photoMagnetsOfFiles } from "@/lib/shop/photoLineRecord";
 import { CUSTOM_ITEM_PRODUCT_TYPE, parseCustomItemLineData } from "@/lib/customItem";
 import { toPublicProductSnapshot } from "@/lib/cabinetOrderLineView";
 import { UV_DTF_WHITE_LAYERS } from "@/lib/uv/uvConstants";
@@ -149,6 +150,8 @@ export function dealerEditBusinessCardLineData(raw: unknown): Json | null {
   const paper = obj(d.paperSnapshot);
   const postcard = obj(d.postcard);
   const sticker = obj(d.stickerSheet);
+  // Without it the wizard shows a laminated flyer as «без ламинации» and the save takes it off. No rates.
+  const lamination = obj(d.flyerLamination)?.finish ?? obj(d.shopPrint)?.lamination;
   return {
     ...pick(d, [
       "quantity",
@@ -166,6 +169,7 @@ export function dealerEditBusinessCardLineData(raw: unknown): Json | null {
     // Without these the wizard saves the line with no postcard / sticker block and the server refuses it.
     ...(postcard ? { postcard: { ...pick(postcard, POSTCARD_OPTION_KEYS), ...dealerEditPostcardPack(postcard.pack) } } : {}),
     ...(sticker ? { stickerSheet: pick(sticker, STICKER_OPTION_KEYS) } : {}),
+    ...(lamination ? { flyerLamination: { finish: lamination } } : {}),
     paperSnapshot: paper ? pick(paper, ["id"]) : {},
     layout: {},
   };
@@ -210,6 +214,8 @@ export interface DealerEditLineSource {
   stockVariantId: string | null;
   largeFormatMaterialId: string | null;
   sheetPaperId: string | null;
+  /** WAITING / NEEDS_LAYOUT (a started line locks the order); optional: older callers do not select it. */
+  productionStatus?: string | null;
   mugLayoutData: unknown;
   notebookLayoutData: unknown;
   penLayoutData: unknown;
@@ -226,11 +232,15 @@ export interface DealerEditLineSource {
   setData?: unknown;
   /** «Другое изделие»: the dealer's own name / comment / pieces (optional: older callers do not select it). */
   customItemData?: unknown;
+  /** Print record of a photo line: only size and finish of its magnets are passed on. */
+  shopLineData?: unknown;
   /** Studio «ручная цена» per piece (the dealer's price, shown read-only in the edit wizard). */
   manualUnitPriceMdl?: number | string | { toString(): string } | null;
   files: {
     id: string;
     fileName: string;
+    /** Never passed on (matches a file with the print record). */
+    fileUrl?: string;
     copies: number;
     color: string;
     paperType: string | null;
@@ -260,6 +270,7 @@ function dealerEditStudioPrice(line: DealerEditLineSource): { unitMdl: number | 
 
 /** One line for the dealer wizard's edit hydration (same shape as the admin GET, cost-free). */
 export function toDealerEditLine(line: DealerEditLineSource) {
+  const magnets = line.productType === "paper_print" ? photoMagnetsOfFiles(line.shopLineData, line.files.map((f) => ({ ...f, fileUrl: f.fileUrl ?? "" }))) : [];
   return {
     id: line.id,
     sortOrder: line.sortOrder,
@@ -267,6 +278,8 @@ export function toDealerEditLine(line: DealerEditLineSource) {
     stockVariantId: line.stockVariantId,
     largeFormatMaterialId: line.largeFormatMaterialId,
     sheetPaperId: line.sheetPaperId,
+    // The wizard puts lines given «Резка по контуру» in this edit together, but not one that waits for a layout.
+    productionStatus: line.productionStatus ?? null,
     // The dealer's own designs: text, fonts, colours and photo URLs they uploaded.
     mugLayoutData: line.mugLayoutData ?? null,
     notebookLayoutData: line.notebookLayoutData ?? null,
@@ -286,13 +299,14 @@ export function toDealerEditLine(line: DealerEditLineSource) {
     // instead of «Цену назначит студия»; the server keeps them on save (`applyStoredLinePricesToResolved`).
     studioPrice: dealerEditStudioPrice(line),
     sheetSoldPrice: dealerEditSheetSoldPrice(line.businessCardLineData),
-    files: line.files.map((f) => ({
+    files: line.files.map((f, i) => ({
       id: f.id,
       fileName: f.fileName,
       copies: f.copies,
       color: f.color,
       paperType: f.paperType,
       pageCount: f.pageCount,
+      ...(magnets[i] ? { photoMagnet: magnets[i] } : {}),
       ...(f.stickerWidthMm != null && f.stickerHeightMm != null ? { stickerWidthMm: f.stickerWidthMm, stickerHeightMm: f.stickerHeightMm } : {}),
     })),
   };

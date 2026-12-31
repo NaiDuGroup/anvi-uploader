@@ -7,6 +7,8 @@ import { serializeOrderPrice } from "@/lib/orderPriceDecimal";
 import { dealerModifyBlockReason } from "@/lib/dealerOrderModify";
 import { toDealerEditLine } from "@/lib/dealerOrderEditView";
 import { giftSetStockHeldForOrder } from "@/lib/giftSet/giftSetStock";
+import { chargedUrgencyFeeMdl } from "@/lib/dealerUrgency";
+import { loadOrderEditVersion } from "@/lib/orderEdit/orderEditGuard";
 
 /**
  * The dealer wizard's edit-mode prefill for an own order: positions, their
@@ -26,6 +28,7 @@ export async function GET(
   }
   const { id } = await params;
 
+  const editVersion = await loadOrderEditVersion(prisma, id);
   const order = await prisma.order.findFirst({
     where: {
       id,
@@ -45,6 +48,8 @@ export async function GET(
       clientName: true,
       notes: true,
       price: true,
+      urgencyFee: true,
+      urgencyByDealerAt: true,
       orderLines: {
         orderBy: { sortOrder: "asc" },
         select: {
@@ -69,9 +74,10 @@ export async function GET(
           setData: true,
           productionStatus: true,
           customItemData: true,
+          shopLineData: true,
           manualUnitPriceMdl: true,
           files: {
-            select: { id: true, fileName: true, copies: true, color: true, paperType: true, pageCount: true, stickerWidthMm: true, stickerHeightMm: true },
+            select: { id: true, fileName: true, fileUrl: true, copies: true, color: true, paperType: true, pageCount: true, stickerWidthMm: true, stickerHeightMm: true },
           },
         },
       },
@@ -90,6 +96,8 @@ export async function GET(
 
   return NextResponse.json({
     id: order.id,
+    /** The form sends it back with the save (`baseVersion`). */
+    editVersion,
     orderNumber: order.orderNumber,
     phone: order.phone,
     clientName: order.clientName,
@@ -97,6 +105,7 @@ export async function GET(
     studioClient: null,
     notes: order.notes,
     price: serializeOrderPrice(order.price),
+    dealerUrgencyFeeMdl: chargedUrgencyFeeMdl(order),
     orderLines: order.orderLines.map(toDealerEditLine),
     // «Набор»: what each set actually holds of the stock (edit mode adds back only that).
     giftSetStockHeld: await giftSetStockHeldForOrder(prisma, order.id),

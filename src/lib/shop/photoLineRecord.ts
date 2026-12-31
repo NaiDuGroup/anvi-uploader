@@ -1,0 +1,230 @@
+import { parseShopLang, shopT } from "@/lib/storefront/i18n";
+import {
+  isMagnetItem,
+  isMagnetSize,
+  isShopPrintQuote,
+  photoPaperType,
+  polaroidLook,
+  SHOP_PHOTO_SIZES,
+  SHOP_PRINT_MAX_COPIES,
+  shopPrintPrice,
+  type PolaroidLook,
+  type ShopPhotoFinish,
+  type ShopPhotoItem,
+  type ShopPrintQuote,
+} from "@/lib/storefront/printPrices";
+import { printLineTitle, printOptionsText, type ShopPrintItemRecord } from "./printLine";
+
+/**
+ * Photo magnets on order lines. A magnet is a `paper_print` file whose finish
+ * and «magnet» live in the line's print record (`OrderLine.shopLineData`,
+ * kind «print», mode «photo»), written by the anvi.md checkout, and for staff
+ * and dealer orders by the order pipeline from `photoMagnet` of each file.
+ *
+ * The record of a line without `Order.source = "shop"` is production data
+ * only: whether an order came from the site is told by `source`, never by it.
+ *
+ * Everything that changes the files of a line rebuilds the record here
+ * (`photoRecordAfterEdit`). Pure, client-safe.
+ */
+
+/** What a file is as a magnet; null = printed on paper. */
+export interface PhotoMagnet extends PolaroidLook {
+  size: string;
+  finish: ShopPhotoFinish;
+}
+
+/** The fields of a `File` row (or file input) a record is matched by. */
+export interface PhotoFileRef {
+  fileUrl: string;
+  fileName: string;
+  paperType?: string | null;
+}
+
+export interface PhotoRecordFile extends PhotoFileRef {
+  copies: number;
+  /** undefined = as stored for this file. */
+  photoMagnet?: PhotoMagnet | null;
+}
+
+/** Polaroid files of orders before 2026-12-28 (the size on the site was a guess): the same card. */
+const OLD_POLAROID_PAPER_TYPE = "other:8.8x10.7";
+
+export function currentPhotoPaperType(paperType: string | null | undefined): string | null {
+  return paperType === OLD_POLAROID_PAPER_TYPE ? photoPaperType("polaroid") : (paperType ?? null);
+}
+
+const SIZE_BY_PAPER_TYPE: ReadonlyMap<string, string> = new Map(SHOP_PHOTO_SIZES.map((s) => [photoPaperType(s.id), s.id]));
+
+/** Photo size of a stored `paperType` («other:10x15» → «10x15»), or null. */
+export function photoSizeOfPaperType(paperType: string | null | undefined): string | null {
+  return SIZE_BY_PAPER_TYPE.get(currentPhotoPaperType(paperType) ?? "") ?? null;
+}
+
+type PhotoQuote = Extract<ShopPrintQuote, { mode: "photo" }>;
+
+/** The print record of a photo line, or null for any other line data. */
+export function photoRecordQuote(shopLineData: unknown): PhotoQuote | null {
+  if (shopLineData == null || typeof shopLineData !== "object") return null;
+  const d = shopLineData as { kind?: unknown; quote?: unknown };
+  return d.kind === "print" && isShopPrintQuote(d.quote) && d.quote.mode === "photo" ? d.quote : null;
+}
+
+/** Whether a line has a photo magnet on it. */
+export function hasPhotoMagnets(shopLineData: unknown): boolean {
+  return photoRecordQuote(shopLineData)?.items.some(isMagnetItem) === true;
+}
+
+/** Whether every photo of a line is a magnet. */
+export function isMagnetLine(shopLineData: unknown): boolean {
+  return photoRecordQuote(shopLineData)?.items.every(isMagnetItem) === true;
+}
+
+/**
+ * The photo item each file of a line was ordered as: by the stored key, then
+ * by the name (a file replaced under the same name), then by the size when
+ * everything left of that size is of one kind and finish. Null = not known.
+ * Undefined for a line that is not a photo line.
+ */
+export function photoItemsOfFiles(shopLineData: unknown, files: readonly PhotoFileRef[]): (ShopPhotoItem | null)[] | undefined {
+  const quote = photoRecordQuote(shopLineData);
+  if (!quote) return undefined;
+  const printItems = (shopLineData as { printItems?: unknown }).printItems;
+  const records: unknown[] = Array.isArray(printItems) ? printItems : [];
+  const free = quote.items.map((item, i) => {
+    const r = (records[i] ?? {}) as { fileKey?: unknown; fileName?: unknown };
+    return { item, fileKey: r.fileKey, fileName: r.fileName };
+  });
+  const out: (ShopPhotoItem | null)[] = files.map(() => null);
+  const take = (pick: (f: PhotoFileRef) => number): void => {
+    files.forEach((f, i) => {
+      if (out[i]) return;
+      const k = pick(f);
+      if (k >= 0) out[i] = free.splice(k, 1)[0]!.item;
+    });
+  };
+  take((f) => free.findIndex((r) => r.fileKey === f.fileUrl));
+  take((f) => free.findIndex((r) => r.fileName === f.fileName));
+  take((f) => {
+    const same = free.filter((r) => photoPaperType(r.item.size) === currentPhotoPaperType(f.paperType));
+    const kinds = new Set(same.map((r) => `${isMagnetItem(r.item)}|${r.item.finish}`));
+    if (kinds.size !== 1) return -1;
+    // Polaroids laid out differently: which is which is not known, so none is guessed.
+    if (new Set(same.map((r) => `${r.item.card}|${r.item.whole}`)).size > 1) {
+      for (const r of same) r.item = { ...r.item, card: undefined, whole: undefined };
+    }
+    return free.indexOf(same[0]!);
+  });
+  return out;
+}
+
+/** A stored magnet at the size its file has now; null when that size is not made as a magnet. */
+export function magnetAtPaperSize(magnet: Omit<PhotoMagnet, "size"> | null | undefined, paperType: string | null | undefined): PhotoMagnet | null {
+  if (!magnet) return null;
+  const size = photoSizeOfPaperType(paperType);
+  return size && isMagnetSize(size) ? { size, finish: magnet.finish, ...polaroidLook(size, magnet) } : null;
+}
+
+const storedMagnet = (item: ShopPhotoItem | null | undefined): ShopPhotoItem | null => (item && isMagnetItem(item) ? item : null);
+
+/** Magnet of every file of a stored line, in the files' order (null = on paper). */
+export function photoMagnetsOfFiles(shopLineData: unknown, files: readonly PhotoFileRef[]): (PhotoMagnet | null)[] {
+  const items = photoItemsOfFiles(shopLineData, files);
+  return files.map((f, i) => magnetAtPaperSize(storedMagnet(items?.[i]), f.paperType));
+}
+
+/** Copies a magnet may have: a whole number up to the limit of the site. */
+export function isMagnetCopies(copies: number): boolean {
+  return Number.isInteger(copies) && copies >= 1 && copies <= SHOP_PRINT_MAX_COPIES;
+}
+
+/** List price of a line of magnets (retail and dealer alike), or null when any file is not a magnet. */
+export function magnetLineTotalMdl(files: readonly { copies: number; photoMagnet?: PhotoMagnet | null }[]): number | null {
+  if (files.length === 0) return null;
+  const items: ShopPhotoItem[] = [];
+  for (const f of files) {
+    if (!f.photoMagnet) return null;
+    items.push({ size: f.photoMagnet.size, finish: f.photoMagnet.finish, copies: f.copies, magnet: true });
+  }
+  return shopPrintPrice({ kind: "print", mode: "photo", items })?.total ?? null;
+}
+
+const round2 = (n: number): number => Math.round(n * 100) / 100;
+
+function sameItem(a: ShopPhotoItem, b: ShopPhotoItem | undefined): boolean {
+  return !!b && a.size === b.size && a.finish === b.finish && a.copies === b.copies && isMagnetItem(a) === isMagnetItem(b);
+}
+
+/**
+ * The print record of a line after its files changed:
+ * - undefined — leave `shopLineData` alone (no magnet before or after: every
+ *   other paper line and the photo lines of the site stay as they are);
+ * - null — clear it (the magnets are gone);
+ * - else the record to store, in step with the files' sizes, finish and copies.
+ *
+ * A line of the site keeps its own fields (title, options and total follow
+ * the change, an unchanged order keeps the price it was sold at) and its
+ * photos on paper. A paper file the record knows nothing about is left out.
+ */
+export function photoRecordAfterEdit(params: {
+  stored: unknown;
+  /** False when the line became another product. */
+  isPaper: boolean;
+  files: readonly PhotoRecordFile[];
+  /** Site order (`Order.source = "shop"`): a line left with photos on paper keeps its record. */
+  site: boolean;
+  /** Staff price per piece of a studio line. */
+  manualUnitPriceMdl?: number | null;
+  /** Language of the texts (`Order.shopLocale`). */
+  locale?: string | null;
+}): Record<string, unknown> | null | undefined {
+  const { stored, files } = params;
+  const hadMagnets = hasPhotoMagnets(stored);
+  const before = photoItemsOfFiles(stored, files);
+  const kept: { file: PhotoRecordFile; item: ShopPhotoItem }[] = [];
+  if (params.isPaper) {
+    files.forEach((file, i) => {
+      const old = before?.[i] ?? null;
+      const magnet = file.photoMagnet !== undefined ? file.photoMagnet : magnetAtPaperSize(storedMagnet(old), file.paperType);
+      if (magnet) {
+        kept.push({ file, item: { size: magnet.size, finish: magnet.finish, copies: file.copies, magnet: true, ...polaroidLook(magnet.size, magnet) } });
+        return;
+      }
+      const size = photoSizeOfPaperType(file.paperType);
+      if (old && size) kept.push({ file, item: { size, finish: old.finish, copies: file.copies, ...polaroidLook(size, old) } });
+    });
+  }
+  const hasMagnets = kept.some((k) => isMagnetItem(k.item));
+  if (!hasMagnets && !hadMagnets) return undefined;
+  if (kept.length === 0 || (!hasMagnets && !params.site)) return null;
+  const quote: ShopPrintQuote = { kind: "print", mode: "photo", items: kept.map((k) => k.item) };
+  const price = shopPrintPrice(quote);
+  if (!price) return null;
+
+  const prev = photoRecordQuote(stored) ? (stored as Record<string, unknown>) : null;
+  const prevItems = prev ? photoRecordQuote(stored)!.items : [];
+  const unit = params.site ? null : (params.manualUnitPriceMdl ?? null);
+  const names = (totals: readonly number[]): ShopPrintItemRecord[] =>
+    kept.map((k, i) => ({ fileName: k.file.fileName, fileKey: k.file.fileUrl, total: totals[i] ?? 0 }));
+
+  // The same goods of a site order: only the files' names and keys and the polaroid look may differ, the price stays as sold.
+  if (params.site && prev && prevItems.length === kept.length && kept.every((k, i) => sameItem(k.item, prevItems[i]))) {
+    const old = Array.isArray(prev.printItems) ? (prev.printItems as Partial<ShopPrintItemRecord>[]) : [];
+    return { ...prev, quote, printItems: names(kept.map((_, i) => (typeof old[i]?.total === "number" ? old[i]!.total! : price.itemTotals[i]!))) };
+  }
+
+  const itemTotals = unit != null ? kept.map((k) => round2(unit * k.item.copies)) : price.itemTotals;
+  const total = unit != null ? round2(itemTotals.reduce((s, v) => s + v, 0)) : price.total;
+  const t = shopT(parseShopLang(params.locale ?? undefined));
+  return {
+    ...(params.site ? prev : null),
+    kind: "print",
+    title: printLineTitle(quote, t),
+    optionsText: printOptionsText(quote, t),
+    quantity: price.quantity,
+    unitPrice: round2(total / price.quantity),
+    total,
+    quote,
+    printItems: names(itemTotals),
+  };
+}

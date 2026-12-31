@@ -23,6 +23,7 @@ import {
   uvStickerZone,
   uvStickerZoneId,
 } from "@/lib/storefront/printShop/uvStickers";
+import { PickedFileNotice } from "@/components/printClean/PickedFileNotice";
 import { AddedToast } from "./AddedToast";
 import { UploadIcon } from "./ShopIcons";
 import { shopNumText } from "@/lib/storefront/sizes";
@@ -305,10 +306,11 @@ function DesignCard({
   onHeight: (v: string) => void;
   onFile: (f: Design["file"]) => void;
 }) {
-  const { t: shopTr } = useShopLang();
+  const { t: shopTr, lang } = useShopLang();
   const inputId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const token = useRef(0);
+  const [picked, setPicked] = useState<File | null>(null);
   const f = design.file;
   const w: number = num(design.widthStr);
   const h: number = num(design.heightStr);
@@ -321,6 +323,7 @@ function DesignCard({
       return;
     }
     const my = ++token.current;
+    setPicked(file);
     onFile({ status: "uploading", name: file.name, pct: 0 });
     try {
       const sizeP = readImageSize(file);
@@ -389,6 +392,7 @@ function DesignCard({
           </label>
         </div>
       </div>
+      <PickedFileNotice locale={lang} method="film" file={f?.status === "uploading" || f?.status === "done" ? picked : null} />
       <div className="flex flex-wrap gap-3">
         <label className="flex flex-col gap-1 text-sm">
           {t("uvWidth")}

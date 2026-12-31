@@ -1,4 +1,6 @@
 import { parseCustomItemLineData } from "@/lib/customItem";
+import { lfContourCutGeometry, storedLfContourCutInput } from "@/lib/largeFormat/lfContourCut";
+import { normalizeLfFinishing, type LfFinishingInput } from "@/lib/largeFormat/lfFinishing";
 
 /**
  * What a line IS, apart from how many (`spec`), and how many (`qty`): the
@@ -11,7 +13,7 @@ import { parseCustomItemLineData } from "@/lib/customItem";
 
 export interface LineSpecSource {
   productType: string;
-  files: readonly { paperType?: string | null; color?: string | null; pageCount?: number | null }[];
+  files: readonly { paperType?: string | null; color?: string | null; pageCount?: number | null; photoMagnet?: { finish: string } | null }[];
   stockVariantId?: string | null;
   customItemData?: unknown;
   largeFormatLineData?: unknown;
@@ -40,9 +42,9 @@ export function lineSpecKey(src: LineSpecSource): { spec: string; qty: number | 
   const pt = src.productType;
   switch (pt) {
     case "paper_print": {
-      // Format, colour mode, pages per file (copies are the quantity).
+      // Format, colour mode, pages per file (copies are the quantity); a photo magnet is another product than the photo.
       const files = src.files
-        .map((f) => `${s(f.paperType) ?? ""}|${s(f.color) ?? ""}|${n(f.pageCount) ?? 1}`)
+        .map((f) => `${s(f.paperType) ?? ""}|${s(f.color) ?? ""}|${n(f.pageCount) ?? 1}${f.photoMagnet ? `|magnet-${f.photoMagnet.finish}` : ""}`)
         .sort();
       return { spec: `paper:${files.join(";")}`, qty: null };
     }
@@ -58,15 +60,17 @@ export function lineSpecKey(src: LineSpecSource): { spec: string; qty: number | 
       const d = rec(src.largeFormatLineData);
       // `canvasEdge` is left out: white or mirrored canvas sides cost the same.
       const material = s(d?.materialFamilyKey) ?? s(rec(d?.materialSnapshot)?.id);
+      const cut = storedLfContourCutInput(rec(d?.contourCut) as Parameters<typeof storedLfContourCutInput>[0]);
       const spec = {
         material,
         w: n(d?.printWidthCm),
         h: n(d?.printHeightCm),
         preset: s(rec(d?.sizePresetSnapshot)?.presetId),
         wrap: n(d?.galleryWrapCm),
-        finishing: rec(d?.finishing)?.input ?? null,
+        finishing: normalizeLfFinishing(rec(d?.finishing)?.input as LfFinishingInput | undefined),
         kit: s(rec(d?.kit)?.id),
-        cut: pick(rec(d?.contourCut), ["shape", "cornerRadiusMm", "insetMm"]),
+        // The black outline is left out: it costs nothing.
+        cut: cut ? lfContourCutGeometry(cut) : null,
       };
       return { spec: `lf:${JSON.stringify(spec)}`, qty: n(d?.quantity) };
     }

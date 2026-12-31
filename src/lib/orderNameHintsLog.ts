@@ -1,4 +1,5 @@
 import type { Prisma } from "@prisma/client";
+import { hasPhotoMagnets } from "@/lib/shop/photoLineRecord";
 import { orderLineHistorySnapshot } from "@/lib/orderEditSnapshot";
 import {
   NAME_HINTS_LEFT_ACTION,
@@ -9,7 +10,7 @@ import {
 
 interface SavedOrder {
   notes: string | null;
-  orderLines: readonly (Parameters<typeof orderLineHistorySnapshot>[0] & { setGroupId: string | null })[];
+  orderLines: readonly (Parameters<typeof orderLineHistorySnapshot>[0] & { setGroupId: string | null; shopLineData?: unknown })[];
 }
 
 function findingsOf(order: SavedOrder): NameHintFinding[] {
@@ -20,6 +21,7 @@ function findingsOf(order: SavedOrder): NameHintFinding[] {
       quantity: orderLineHistorySnapshot(line).qty ?? line.files.reduce((sum, f) => sum + f.copies, 0),
       fileNames: line.files.map((f) => f.fileName).sort(),
       inGiftSet: line.setGroupId != null,
+      magnet: hasPhotoMagnets(line.shopLineData),
     })),
     order.notes,
   );

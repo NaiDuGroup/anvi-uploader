@@ -175,10 +175,10 @@ describe("dealerLineTotalsMdl — «Другое изделие» and staff pric
 describe("dealerStoredLineTotalsMdl (cabinet: which stored lines wait for the studio)", () => {
   it("reads stored snapshots and staff prices", async () => {
     const totals = await dealerStoredLineTotalsMdl([
-      { productType: "custom_item", customItemData: { name: "Пазл", quantity: 3 }, manualUnitPriceMdl: 80, files: [] },
-      { productType: "custom_item", customItemData: { name: "Подушка", quantity: 2 }, files: [] },
-      { productType: "paper_print", files: [{ copies: 1, color: "color", paperType: "A1", pageCount: null }] },
-      { productType: "uv_print", uvLineData: { pricing: { totalSellPriceMdl: 120 } }, files: [] },
+      { productType: "custom_item", customItemData: { name: "Пазл", quantity: 3 }, manualUnitPriceMdl: 80, shopLineData: null, files: [] },
+      { productType: "custom_item", customItemData: { name: "Подушка", quantity: 2 }, shopLineData: null, files: [] },
+      { productType: "paper_print", shopLineData: null, files: [{ fileName: "a.jpg", fileUrl: "k/a.jpg", copies: 1, color: "color", paperType: "A1", pageCount: null }] },
+      { productType: "uv_print", uvLineData: { pricing: { totalSellPriceMdl: 120 } }, shopLineData: null, files: [] },
     ]);
     expect(totals).toEqual([240, null, null, 120]);
   });

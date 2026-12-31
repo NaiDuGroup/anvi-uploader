@@ -1,3 +1,4 @@
+import { PHOTO_MAGNET_STRINGS } from "./photoMagnet";
 import type { TranslationDictionary } from "./types";
 import { enStockQty } from "./stockQty";
 import { enFilesCount } from "./filesCount";
@@ -5,6 +6,8 @@ import { dtfEn } from "./dtf/en";
 import { uvEn } from "./uv/en";
 import { layoutIssueEn } from "./layoutIssue/en";
 import { orderMergeEn } from "./orderMerge/en";
+import { orderEditEn } from "./orderEdit/en";
+import { debtWriteOffEn } from "./debtWriteOff/en";
 import { orderPanelEn } from "./orderPanel/en";
 import { dealerUrgencyEn } from "./dealerUrgency/en";
 import { orderHistoryEn } from "./orderHistory/en";
@@ -26,6 +29,7 @@ import { lfFillersEn } from "./lfFillers/en";
 import { postcardPackEn } from "./postcardPack/en";
 import { postcardPackBoardEn } from "./postcardPackBoard/en";
 import { announcementsEn } from "./announcements/en";
+import { photoCropEn } from "./photoCrop/en";
 import { ProductPickerGroup } from "../productPickerGroup";
 
 export const en: TranslationDictionary = {
@@ -65,6 +69,7 @@ export const en: TranslationDictionary = {
     close: "Close",
     photo: (n, total) => `Photo ${n} of ${total}`,
   },
+  photoCrop: photoCropEn,
   upload: {
     title: "Print Upload",
     subtitle: "Upload your files and we'll handle the rest",
@@ -114,6 +119,12 @@ export const en: TranslationDictionary = {
     differentSettings: "Different settings per file",
     copiesLabel: "Copies",
     copiesQuickPresetsAria: "Quick copy count",
+    sizeCm: (size) => `${size} cm`,
+    colorByKind: "Photos are printed in colour, documents in black and white. Choose here to make it the same for all.",
+    summaryTitle: "What you are sending",
+    summaryColor: "colour",
+    summaryBw: "black and white",
+    summaryCopies: (n) => `${n} ${n === 1 ? "copy" : "copies"} each`,
     gdprTitle: "Before you submit",
     gdprBody: "Please check that you uploaded the right files — we print them exactly as they are. Files are kept for 6 months after upload and then deleted automatically. Your phone number and order details stay in our order history: to contact you, for repeat orders and for accounting.",
     gdprConsentBefore: "I have checked the files (size, colours, text, quantity), I have the right to have them printed, and I agree to the processing of my data to fulfil the order, in accordance with the ",
@@ -626,6 +637,8 @@ export const en: TranslationDictionary = {
       bulkSetProduct: "Set product for selected",
       bulkApply: "Apply",
       bulkSelectRowsHint: "Tick the rows first",
+      bulkSetSize: "Size for selected",
+      bulkSizeRowsHint: "Tick rows of printing on paper",
       addOrderPosition: "Add row",
       attachFileRowAriaLabel: "Attach file for this line",
       attachFileRow: "Attach file",
@@ -715,6 +728,8 @@ export const en: TranslationDictionary = {
       lfEffectivePrintableWidthCm: (cm) =>
         `Printable width (across roll): ${Number.isInteger(cm) ? cm : cm.toFixed(1)} cm`,
       lfPackPreviewTitle: "Roll layout (schematic)",
+      lfPackPreviewRows: (rows) => `(${rows} items)`,
+      orderFilesChanged: "The order was changed while the form was open. Open it again.",
       lfPooledShareNote: (n, alone, cur) => `Part of a shared roll layout (${n} items) · alone it would be ${alone} ${cur}`,
       lfPackDoesNotFit: "This print size does not fit the material’s printable width (try rotating dimensions or another roll).",
       lfBulk: {
@@ -725,6 +740,8 @@ export const en: TranslationDictionary = {
         lfOnly: "«File batch» is for wide-format printing and sticker sheets only",
         quantityTitle: "File batch: quantity = number of files",
         eachFileNote: "Each file — 1 pc., one size for the whole line.",
+        ownCopiesNote: (pieces) => `${pieces} pcs in total: the files have different quantities. One size for the whole line.`,
+        ownCopiesNeedCut: "The files of this batch have different quantities, so it cannot be saved without the contour cut. Turn the cut on again, or remove the row and add the files one by one.",
         missing: (count) => `Missing from storage: ${count} — upload the batch again.`,
         progress: (done, total) => `Uploaded ${done} / ${total}`,
         rowLabel: (count) => `Batch: ${count} ${count === 1 ? "file" : "files"}`,
@@ -749,14 +766,18 @@ export const en: TranslationDictionary = {
         summary: (shape, outline) => `Contour cut: ${shape}${outline ? " · black outline" : ""}`,
         priceLine: (frames, contourMeters, feeMdl) =>
           `Cut: ${frames} ${frames === 1 ? "frame" : "frames"} × 0.37 m · ${contourMeters.toFixed(1)} m of cut · ${feeMdl} MDL`,
-        mergedHead: (rows, quantity, lineTotalMdl) =>
-          `One line: ${rows} files, ${quantity} pcs (same cut, one cut fee)${lineTotalMdl != null ? ` · ${lineTotalMdl} MDL for the line` : ""}`,
-        mergedShare: (copies, rowShareMdl) =>
-          `This file: ${copies} pcs${rowShareMdl != null ? ` · ${rowShareMdl} MDL of the line total` : ""}`,
+        mergedHead: (files, quantity, lineTotalMdl) =>
+          `One line: ${files} files, ${quantity} pcs (same cut, one cut fee)${lineTotalMdl != null ? ` · ${lineTotalMdl} MDL for the line` : ""}`,
+        mergedShare: (copies, rowShareMdl, pack) =>
+          `${pack ? "This batch" : "This file"}: ${copies} pcs${rowShareMdl != null ? ` · ${rowShareMdl} MDL of the line total` : ""}`,
         roundedShort: (radiusMm) => `rounded R${radiusMm} mm`,
         tooBig: (maxWcm, maxHcm, frameWcm, frameLcm) =>
           `For contour cut a sticker is at most ${maxWcm}×${maxHcm} cm (frame ${frameWcm}×${frameLcm} cm, 2 cm margins). Make it smaller or turn off «Contour cut».`,
         tooSmall: (minMm) => `For contour cut every sticker side must be at least ${minMm} mm.`,
+        linesStarted: (files) =>
+          `While the form was open, the workshop took up the item «${files}». It stays on its own, other stickers will not be added to it. Your changes are still here: check the rows and the price and save again.`,
+        linesStartedRetry:
+          "While the form was open, the workshop took up one of the items you are combining. Your changes are still here: press «Save» again and the form will refresh the order.",
         insetTooLarge: (maxInsetMm) => `The inset is too large for this size — at most ${maxInsetMm} mm.`,
       },
       lfPackQuantityTooLarge: (max) => `Too many copies for layout calculation (max ${max}).`,
@@ -905,6 +926,11 @@ export const en: TranslationDictionary = {
     mugCatalogBodyHeight: "Height, cm",
     mugCatalogTopDiameter: "Top diameter, cm",
     mugCatalogBottomDiameter: "Bottom diameter, cm",
+    mugCatalogCorkHeight: "Cork base height, cm",
+    mugCatalogCorkHint: "Empty — no cork. The body height includes the cork; the print sits on the ceramic above it.",
+    mugCatalogBaseRound: "Base rounding, cm",
+    mugCatalogBaseRoundHint: "Radius of the rounded lower edge (440 ml mugs: 1.6). Empty — the ordinary edge.",
+    mugCatalogHasLid: "Has a lid",
     mugCatalogHandle: "Handle",
     mugCatalogHandleClassic: "Classic",
     mugCatalogHandleHeart: "Heart",
@@ -3214,6 +3240,30 @@ export const en: TranslationDictionary = {
   layoutIssue: layoutIssueEn,
   postcardPack: postcardPackEn,
   postcardPackBoard: postcardPackBoardEn,
+  bannerFinishing: {
+    eyelets: "Eyelets",
+    none: "No eyelets",
+    corners: "Corners (4)",
+    perimeter: "All around",
+    count: "Exact number",
+    spacing: "Max distance:",
+    cm: (n) => `${n} cm`,
+    countLabel: "Eyelets on one banner:",
+    required: "Choose: with or without eyelets",
+    countRequired: (max) => `Enter the number of eyelets: 1 to ${max}`,
+    pcs: (n) => `${n} pcs`,
+    pieces: (n) => `${n} banners`,
+    meters: (m) => `${m} m`,
+    perMeter: (mdl) => `${mdl} MDL per metre`,
+    hem: "Welded hem",
+    pockets: "Pockets",
+    edges: { top: "top", bottom: "bottom", left: "left", right: "right" },
+    total: (mdl) => `Finishing: ${mdl} MDL`,
+    textNone: "No eyelets",
+    textCorners: (n) => `Corner eyelets (${n} pcs)`,
+    textSpacing: (cm, n) => `Eyelets every ≤${cm} cm (${n} pcs)`,
+    textCount: (n) => `Eyelets: ${n} pcs`,
+  },
   canvasEdge: {
     label: "Canvas edge",
     mirror: "Mirror",
@@ -3228,6 +3278,8 @@ export const en: TranslationDictionary = {
   },
   orderPanel: orderPanelEn,
   orderMerge: orderMergeEn,
+  orderEdit: orderEditEn,
+  debtWriteOff: debtWriteOffEn,
   dealerUrgency: dealerUrgencyEn,
   orderHistory: orderHistoryEn,
   sublimation: sublimationEn,
@@ -3755,12 +3807,9 @@ export const en: TranslationDictionary = {
     markDone: "Printed",
     undoTo: (status) => `Back to “${status}”`,
     lineActionHint: (lineCode) => `Changes only line ${lineCode}. The order status follows on its own.`,
-    orderLabel: "Whole order",
-    orderDropdownHint:
-      "Status of the whole order: changes ALL lines at once, except those waiting for a file. To mark one line, use its “Start printing” / “Printed” buttons.",
     boardTipTitle: "New: every line has its own status.",
     boardTipText:
-      "“Start printing” and “Printed” change only that line — the order status follows on its own. “Whole order” changes every line at once, except those waiting for a file.",
+      "“Start printing” and “Printed” change only that line — the order status follows on its own. Returned to the studio and delivered are set in the orders list.",
     boardTipDismiss: "Got it",
     saveFailed: "Could not change the line status",
     summary: (orderStatus, done, total) => `${orderStatus} · done ${done} of ${total}`,
@@ -3780,6 +3829,9 @@ export const en: TranslationDictionary = {
     quantity: "Number of sets",
     colour: "Colour",
     variantOutOfStock: "out of stock",
+    soldOut: "Sold out",
+    soldOutSaved: "sold out · already in the order",
+    soldOutList: (colours) => `Sold out: ${colours}`,
     stockLeft: (n) => `${n} in stock`,
     noVariants: "No matching stock items",
     readyItemMissing: "The set's stock item does not exist yet — create it in «Settings → Gift set templates».",
@@ -3826,6 +3878,8 @@ export const en: TranslationDictionary = {
       quantity: "Enter the number of sets",
       variant: "One of the items has no product in stock",
       ready_item_missing: "The set's stock item is missing",
+      sold_out: "This colour is sold out — pick another colour",
+      sold_out_quantity: "This colour is sold out — the number of sets cannot be increased",
     },
     errors: {
       gift_set_template_unknown: "Gift set template not found",
@@ -3835,6 +3889,8 @@ export const en: TranslationDictionary = {
       gift_set_item_mismatch: "The colour is not a variant of the set item",
       gift_set_other_item: "Sets take stock items only",
       gift_set_box_mismatch: "A set needs exactly one box / set item line (as in its template)",
+      gift_set_colour_sold_out: "The set is sold out in this colour — pick another colour",
+      gift_set_sold_out_quantity: "The set is sold out in this colour — the quantity cannot be increased",
     },
     settingsTitle: "Gift set templates",
     settingsHint:
@@ -3862,6 +3918,8 @@ export const en: TranslationDictionary = {
     readyItemFound: (n) => `in stock: ${n} colours`,
     readyItemNotFound: "not in stock yet",
     readyPriceFromStock: (sku) => `The price comes from stock (card ${sku})`,
+    settingsSoldOut: "Colours: tick the ones that are sold out",
+    settingsSoldOutHint: "A ticked colour cannot be ordered by staff or dealers. Existing orders can still be edited. The stock count does not change.",
     createReadyItem: "Create item (6 colours)",
     readyItemCreated: "Item created — enter the stock with a receipt or «Stocktake»",
     zones: "Print places (one file each)",
@@ -3921,6 +3979,7 @@ export const en: TranslationDictionary = {
       settingsPhotoFailed: "Photo upload failed",
     },
   },
+  photoMagnet: PHOTO_MAGNET_STRINGS.en,
   pricePending: {
     chooseType: "Choose the position type",
     notPaperHint: "Not paper? Choose «Other item» and write what it is (thermos, puzzle, pillow…)",

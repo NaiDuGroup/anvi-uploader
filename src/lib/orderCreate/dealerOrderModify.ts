@@ -10,7 +10,11 @@ import {
   syncAdminOrderStructureInTx,
   type OrderWithLinesAndFiles,
   applyStoredLinePricesToResolved,
+  dbLineSpecSource,
+  resolvedLineSpecSource,
 } from "@/lib/adminOrderUpdateHelpers";
+import { samePositions } from "@/lib/orderCreate/samePositions";
+import { assertOrderNotChanged } from "@/lib/orderEdit/orderEditGuard";
 import { expandToOneFilePerLine } from "@/lib/adminOrderCreateHelpers";
 import { storedLfContourCutInput } from "@/lib/largeFormat/lfContourCut";
 import { parseBusinessCardLineData } from "@/lib/businessCard/parseBusinessCardLineData";
@@ -20,7 +24,7 @@ import { findArtworkLargerThanOrdered } from "@/lib/files/serverArtworkCheck";
 import { assertArtworkOfEdit } from "@/lib/files/lineArtworkServer";
 import { resolveOrderLines } from "@/lib/orderCreate/orderLines";
 import { assertEditKnowsMergedLinesInTx } from "@/lib/orderMerge/orderMergeServer";
-import { storedGiftSetPrices } from "@/lib/giftSet/giftSet";
+import { storedGiftSetPrices, storedReadySets } from "@/lib/giftSet/giftSet";
 import { dealerFreeLines, dealerLineTotalsMdl, dealerOrderTotalMdl } from "@/lib/orderCreate/dealerLinePrices";
 import { serializeOrderPrice } from "@/lib/orderPriceDecimal";
 import type { AdminOrderLineInput, DealerOrderUpdateInput, UpdateAdminOrderInput } from "@/lib/validations";
@@ -34,11 +38,13 @@ import { returnUvStockForOrder } from "@/lib/uv/uvOrderStock";
 import { returnSublimationStockForOrder } from "@/lib/sublimation/sublimationOrderStock";
 import { loadDealerUrgencyOffer } from "@/lib/dealerUrgencyServer";
 import {
+  chargedUrgencyFeeMdl,
   DEALER_URGENCY_OFF_COLUMNS,
   dealerUrgencyOnColumns,
   orderUrgencyState,
   planDealerUrgencyChange,
   priceWithUrgencyFee,
+  storedPriceToStaff,
   URGENCY_LOG_ACTIONS,
   type DealerUrgencyOffer,
   type OrderUrgencyState,
@@ -187,6 +193,8 @@ export interface DealerEditResult {
   totalMdl: number | null;
   /** Goods only (lines), without the urgency fee. */
   goodsTotalMdl: number | null;
+  /** The positions are as they were: the order keeps the price it had (`samePositions.ts`). */
+  priceKept: boolean;
   /** «Срочно» as it is / would be after this edit, and what turning it on costs now. */
   urgency: DealerUrgencyOffer & { state: OrderUrgencyState; orderFeeMdl: number | null };
 }
@@ -201,13 +209,14 @@ export interface DealerEditResult {
  */
 /**
  * The dealer payload as update lines: every line priced «dealer» (set before the
- * stored lines are merged in, so a NEW large-format line is complete), and
- * «Резка по контуру» kept server-side — the dealer payload carries no cut:
- * - a stored cut line stays one line with all its files;
- * - a NEW large-format line made of files of a stored cut line (the dealer
- *   resized one artwork of a merged cut line, so it split off) keeps that
- *   line's cut (the input only: shape, radius, inset, outline). A line built
- *   from other files never gets a cut — the dealer cannot add one.
+ * stored lines are merged in, so a NEW large-format line is complete).
+ * «Резка по контуру» is saved as the form sent it: a cut, or null for none —
+ * then every file is a line of its own with its copies. Only a payload without
+ * the field (a page opened before dealers had the cut) keeps the stored cut: that
+ * of its line, or of the line its files came from (the input only: shape,
+ * radius, inset, outline). A cut line stays one line, its pieces are the copies
+ * of its files; so does a studio «Пакет файлов» (one print per file) that comes
+ * back as one.
  * A «Пакет файлов» of cards (made by the staff) is not the dealer's to change
  * and his wizard shows only one front and back of it: the line is saved as
  * stored, with every file, whatever the payload says of it. Files of a pack
@@ -224,11 +233,20 @@ export function dealerEditStructureLines(
     if (cutInput) cutByLineId.set(l.id, cutInput);
   }
   const cutByFileId = new Map<string, LfContourCutInput>();
+  const lfCopies = new Map<string, number>();
   for (const l of preOrder.orderLines) {
     const cutInput = cutByLineId.get(l.id);
-    if (!cutInput) continue;
-    for (const f of l.files) cutByFileId.set(f.id, cutInput);
+    for (const f of l.files) {
+      if (cutInput) cutByFileId.set(f.id, cutInput);
+      lfCopies.set(f.id, f.copies);
+    }
   }
+  /** Stored «Пакет файлов» lines without the cut: several files, one print each. */
+  const lfPackLineIds = new Set(
+    preOrder.orderLines
+      .filter((l) => l.productType === "large_format_print" && l.files.length > 1 && !cutByLineId.has(l.id) && l.files.every((f) => f.copies === 1))
+      .map((l) => l.id),
+  );
   const packLines = new Map(
     preOrder.orderLines
       .filter((l) => parseBusinessCardLineData(l.businessCardLineData)?.postcard?.pack != null)
@@ -254,15 +272,33 @@ export function dealerEditStructureLines(
       const own = l.files.filter((f) => packOf(f) == null);
       return [...back.map(storedPack), ...(own.length > 0 ? [{ ...line, files: own }] : [])];
     }
-    if (l.productType !== "large_format_print" || l.orderLineId != null) return [line];
-    const fromCut = l.files
-      .map((f) => ("fileId" in f ? cutByFileId.get(f.fileId) : undefined))
-      .find((x): x is LfContourCutInput => x != null);
-    return [fromCut ? { ...line, contourCut: fromCut } : line];
+    if (l.productType !== "large_format_print") return [line];
+    const files = l.files.map((f) =>
+      "fileId" in f && f.copies == null && lfCopies.has(f.fileId) ? { ...f, copies: lfCopies.get(f.fileId) } : f,
+    );
+    const storedCut: LfContourCutInput | undefined =
+      l.orderLineId != null
+        ? cutByLineId.get(l.orderLineId)
+        : l.files.map((f) => ("fileId" in f ? cutByFileId.get(f.fileId) : undefined)).find((x) => x != null);
+    const contourCut = l.contourCut !== undefined ? l.contourCut : storedCut;
+    const pieces: number = files.reduce((sum, f) => sum + (f.copies ?? 1), 0);
+    return [
+      {
+        ...line,
+        files,
+        ...(contourCut !== undefined ? { contourCut } : {}),
+        ...(contourCut != null && files.length > 1 ? { quantity: pieces } : {}),
+      },
+    ];
   });
   return expandToOneFilePerLine(
     withTier,
-    (l) => l.productType === "large_format_print" && l.orderLineId != null && cutByLineId.has(l.orderLineId),
+    (l) =>
+      l.productType === "large_format_print" &&
+      l.orderLineId != null &&
+      lfPackLineIds.has(l.orderLineId) &&
+      l.quantity === l.files.length &&
+      l.files.every((f) => f.copies === 1),
   );
 }
 
@@ -274,6 +310,14 @@ export async function dealerEditOrder(params: {
 }): Promise<DealerEditResult> {
   const { orderId, actor, input } = params;
   const preOrder = await loadOwnModifiableOrder(prisma, orderId, actor);
+  const editCheck = {
+    orderId,
+    // A price preview saves nothing: it is never refused for the version.
+    sent: input.dryRun ? null : input.baseVersion,
+    knownLineIds: input.baseLineIds ?? input.lines.map((l) => l.orderLineId),
+    viewer: { userId: actor.userId, kind: "dealer" as const },
+  };
+  await assertOrderNotChanged(prisma, { ...editCheck, order: preOrder });
 
   const structure = { lines: dealerEditStructureLines(preOrder, input.lines) };
   const lineInputs: AdminOrderLineInput[] = buildAdminOrderUpdateLineInputs(preOrder, structure).map(
@@ -290,13 +334,25 @@ export async function dealerEditOrder(params: {
     dealerCabinet: true,
     // A saved set keeps its price (and a staff set price) when the template price changed since.
     storedGiftSetPrices: storedGiftSetPrices(preOrder.orderLines),
+    storedReadySets: storedReadySets(preOrder.orderLines),
   });
   if (!input.dryRun) await assertArtworkOfEdit(preOrder, structure.lines, resolved);
   // The studio's prices on kept lines («ручная цена», a sold sheet run) survive
   // the dealer's edit while the line is what the studio priced (a new spec → «Ждёт цены»).
   applyStoredLinePricesToResolved(preOrder, structure.lines, resolved, { dealerEdit: true });
   const lineTotalsMdl = await dealerLineTotalsMdl(resolved, lfLineTotalsMdl);
-  const goodsTotalMdl = dealerOrderTotalMdl(lineTotalsMdl, dealerFreeLines(resolved));
+  const calculatedGoodsMdl = dealerOrderTotalMdl(lineTotalsMdl, dealerFreeLines(resolved));
+  const editedPositions = resolved.map(resolvedLineSpecSource);
+  /**
+   * The goods price of the order after this edit. The price it has stays while
+   * the positions are the same — the studio may have set it by hand; other
+   * positions, or no price yet, are priced by the lines.
+   */
+  const goodsAfterEdit = (order: OrderWithLinesAndFiles): { goodsTotalMdl: number | null; priceKept: boolean } => {
+    const stored = storedPriceToStaff(serializeOrderPrice(order.price), chargedUrgencyFeeMdl(order));
+    const priceKept = stored != null && samePositions(editedPositions, order.orderLines.map(dbLineSpecSource));
+    return { goodsTotalMdl: priceKept ? stored : calculatedGoodsMdl, priceKept };
+  };
 
   // «Срочно»: the stored fee stays as it was (a later rate change never touches
   // it); turning it on takes the dealer's current rate from the database.
@@ -307,10 +363,12 @@ export async function dealerEditOrder(params: {
   const preState: OrderUrgencyState =
     prePlan.kind === "on" ? "dealer" : prePlan.kind === "off" ? "off" : orderUrgencyState(preOrder);
   if (input.dryRun) {
+    const { goodsTotalMdl, priceKept } = goodsAfterEdit(preOrder);
     return {
       lineTotalsMdl,
       totalMdl: priceWithUrgencyFee(goodsTotalMdl, preState === "dealer" ? preFee : null),
       goodsTotalMdl,
+      priceKept,
       urgency: { ...preOffer, state: preState, orderFeeMdl: preState === "dealer" ? preFee : null },
     };
   }
@@ -319,7 +377,14 @@ export async function dealerEditOrder(params: {
     await params.hooks?.beforeLock?.();
     const locked = await lockOwnModifiableOrder(tx, orderId, actor);
     await params.hooks?.afterLock?.();
-    await assertEditKnowsMergedLinesInTx(tx, orderId, input.baseLineIds ?? input.lines.map((l) => l.orderLineId));
+    await assertEditKnowsMergedLinesInTx(tx, orderId, editCheck.knownLineIds);
+    // Re-read under the lock: the checks, the price and the sync work on the rows as they are now.
+    const order = await tx.order.findUniqueOrThrow({
+      where: { id: orderId },
+      include: ORDER_WITH_LINES_AND_FILES,
+    });
+    await assertOrderNotChanged(tx, { ...editCheck, order });
+    const { goodsTotalMdl, priceKept } = goodsAfterEdit(order);
     // Urgency planned again on the locked row (staff may have changed 🔥 meanwhile).
     const offer = await loadDealerUrgencyOffer(tx, actor.studioCustomerId);
     const lockedUrgency = {
@@ -333,11 +398,6 @@ export async function dealerEditOrder(params: {
     const totalMdl = priceWithUrgencyFee(goodsTotalMdl, feeInPrice);
     const state: OrderUrgencyState =
       plan.kind === "on" ? "dealer" : plan.kind === "off" ? "off" : orderUrgencyState(lockedUrgency);
-    // Re-read under the lock: the sync works on the rows as they are now.
-    const order = await tx.order.findUniqueOrThrow({
-      where: { id: orderId },
-      include: ORDER_WITH_LINES_AND_FILES,
-    });
     const nextNotes = input.notes !== undefined ? input.notes?.trim() || null : order.notes;
 
     const { archivedFiles, changes } = await syncAdminOrderStructureInTx(
@@ -401,13 +461,14 @@ export async function dealerEditOrder(params: {
         } as unknown as Prisma.InputJsonValue,
       },
     });
-    return { totalMdl, state, feeInPrice, offer };
+    return { totalMdl, goodsTotalMdl, priceKept, state, feeInPrice, offer };
   }, HEAVY_TX_OPTIONS);
 
   return {
     lineTotalsMdl,
     totalMdl: written.totalMdl,
-    goodsTotalMdl,
+    goodsTotalMdl: written.goodsTotalMdl,
+    priceKept: written.priceKept,
     urgency: {
       ...written.offer,
       state: written.state,

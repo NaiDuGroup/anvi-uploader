@@ -12,9 +12,5 @@ export default async function WorkshopBoardPage() {
   const allowed = ["workshop", "superadmin"];
   if (!allowed.includes(user.role)) redirect("/admin/orders");
 
-  return (
-    <WorkshopBoardClient
-      currentUser={{ id: user.id, name: user.name, role: user.role }}
-    />
-  );
+  return <WorkshopBoardClient />;
 }

@@ -120,13 +120,14 @@ export function printDiscountPct(discount: ShopPrintDiscount | null | undefined,
  * Matches the quote's «Imprimare» + «Presare» rows divided by the pieces.
  */
 export function printUnitPrice(
-  print: Pick<ShopPrintOption, "price">,
+  print: Pick<ShopPrintOption, "price" | "includedPrice">,
   quantity: number,
   discount: ShopPrintDiscount | null | undefined,
   pressFeeMdl = 0,
 ): number {
   const pct: number = printDiscountPct(discount, Math.max(1, quantity));
-  return discountedPrice(print.price, pct, discount?.roundTo ?? 0) + pressFeeMdl;
+  const net = (price: number): number => discountedPrice(price, pct, discount?.roundTo ?? 0);
+  return net(print.price) - (print.includedPrice != null ? net(print.includedPrice) : 0) + pressFeeMdl;
 }
 
 /** Smallest run that gets any print discount (null = none). */

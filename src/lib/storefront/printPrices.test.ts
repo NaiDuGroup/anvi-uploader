@@ -1,21 +1,29 @@
 import { describe, expect, it } from "vitest";
 import { PDFDocument } from "pdf-lib";
 import { repeatPrintLine } from "@/lib/shop/account/accountRules";
-import { parseShopPrintLine, printOptionsText, printStaffSummaryRu, printQtyText, shopPrintFiles, shopPrintFilesProblem } from "@/lib/shop/printLine";
+import { parseShopPrintLine, printItemText, printLineImage, printLineTitle, printOptionsText, printStaffSummaryRu, printQtyText, shopPrintFiles, shopPrintFilesProblem } from "@/lib/shop/printLine";
 import { canStepQuantity, lineQuantity, parseCart, serializeCart, withQuantity, type CartLine } from "./cart";
 import { lineMissingFile } from "./fileRules";
 import { SHOP_LANGS, SHOP_STRING_KEYS, shopT } from "./i18n";
 import { describeQuoteLine, EMPTY_LINE_LABELS } from "./lineLabels";
+import { nearestMagnetSize, patchPhotoChoice } from "./printForm";
+import { parsePublicQuoteLine } from "@/lib/publicQuote/publicQuoteSchema";
+import { betterPhotoSize, photoCrop } from "./printFit";
 import { countPdfPages, isBigPrintFile, printFileKind } from "./printFiles";
 import {
   docSheets,
+  isMagnetSize,
   isShopPrintQuote,
+  photoCard,
+  photoLineKind,
+  photoSizeText,
   photoDpi,
   photoLowRes,
   printItemPaperType,
   SHOP_DOC_PRICES,
   SHOP_PHOTO_DEFAULT_FINISH,
   SHOP_PHOTO_SIZES,
+  SHOP_POLAROID,
   SHOP_PRINT_MAX_FILES,
   SHOP_PRINT_PRICE_TABLE,
   shopPrintPrice,
@@ -28,7 +36,7 @@ const doc = (items: Partial<ShopDocItem>[]): ShopPrintQuote => ({
   mode: "doc",
   items: items.map((i) => ({ format: "A4", color: "bw", sides: "one", pages: 1, copies: 1, ...i })),
 });
-const photo = (items: { size?: string; finish?: "glossy" | "matte"; copies?: number }[]): ShopPrintQuote => ({
+const photo = (items: { size?: string; finish?: "glossy" | "matte"; copies?: number; magnet?: true }[]): ShopPrintQuote => ({
   kind: "print",
   mode: "photo",
   items: items.map((i) => ({ size: "10x15", finish: "glossy", copies: 1, ...i })),
@@ -71,10 +79,13 @@ describe("print price list (PDF pages 6 and 9)", () => {
       "13x18": 10,
       "15x21": 15,
       "18x24": 25,
+      "20x25": 30,
+      "20x30": 30,
       "21x30": 30,
       "25x30": 35,
       "25x38": 40,
       "30x40": 70,
+      "30x42": 70,
       "30x45": 70,
     });
     const p = shopPrintPrice(photo([{ copies: 10 }, { size: "13x18", finish: "matte", copies: 2 }, { size: "21x30" }]))!;
@@ -118,6 +129,101 @@ describe("print price list (PDF pages 6 and 9)", () => {
   });
 });
 
+describe("photo magnets", () => {
+  const m = (size: string, copies = 1, finish: "glossy" | "matte" = "glossy") => ({ size, copies, finish, magnet: true as const });
+
+  it("price of every size, the same for both finishes; 30×45 is not made", () => {
+    const prices = { polaroid: 35, "9x13": 35, "10x15": 35, "13x18": 60, "15x21": 70, "18x24": 80, "20x25": 110, "20x30": 110, "21x30": 110, "25x30": 140, "25x38": 150, "30x40": 200, "30x42": 200 };
+    for (const s of SHOP_PHOTO_SIZES) {
+      const want: number | undefined = (prices as Record<string, number>)[s.id];
+      expect(isMagnetSize(s.id), s.id).toBe(want != null);
+      for (const finish of ["glossy", "matte"] as const) {
+        expect(shopPrintPrice(photo([m(s.id, 1, finish)]))?.total ?? null, s.id).toBe(want ?? null);
+        // No quantity discount.
+        if (want) expect(shopPrintPrice(photo([m(s.id, 120, finish)]))!.total).toBe(want * 120);
+      }
+    }
+  });
+
+  it("a magnet and a paper photo of one size are separate price pools", () => {
+    const p = shopPrintPrice(photo([{ copies: 10 }, m("10x15", 3), { copies: 1 }]))!;
+    expect(p.itemTotals).toEqual([60, 105, 6]);
+    expect(p.total).toBe(171);
+    expect(p.quantity).toBe(14);
+    // A paper tier is not reached with magnets.
+    const table = { ...SHOP_PRINT_PRICE_TABLE, photo: { ...SHOP_PRINT_PRICE_TABLE.photo, "10x15": [{ minQty: 1, priceMdl: 6 }, { minQty: 100, priceMdl: 4 }] } };
+    expect(shopPrintPrice(photo([{ copies: 10 }, m("10x15", 200)]), table)!.itemTotals).toEqual([60, 7000]);
+  });
+
+  it("validation: only `true`, only a magnet size; items without the field stay valid", () => {
+    expect(isShopPrintQuote(photo([m("10x15")]))).toBe(true);
+    expect(isShopPrintQuote(photo([{ size: "30x45" }]))).toBe(true);
+    expect(isShopPrintQuote(photo([m("30x45")]))).toBe(false);
+    for (const magnet of [false, 1, "true", null]) {
+      expect(isShopPrintQuote({ kind: "print", mode: "photo", items: [{ size: "10x15", finish: "glossy", copies: 1, magnet }] })).toBe(false);
+    }
+  });
+
+  it("texts: title, options, count, staff note", () => {
+    const ro = shopT("ro");
+    const ru = shopT("ru");
+    const only = photo([m("10x15", 3, "matte")]);
+    const mixed = photo([{ copies: 2 }, m("10x15", 3, "matte"), { copies: 1 }]);
+    expect([photoLineKind(only), photoLineKind(mixed), photoLineKind(photo([{}])), photoLineKind(doc([{}]))]).toEqual(["magnet", "mixed", "photo", "photo"]);
+    expect(printLineTitle(only, ro)).toBe("Magneți foto");
+    expect(printLineTitle(mixed, ru)).toBe("Фото и фотомагниты");
+    expect(printOptionsText(mixed, ro)).toBe("10×15 · Lucioasă × 3; Magnet · 10×15 · Mată × 3");
+    expect(printQtyText(only, ru)).toBe("3 магнита");
+    expect(printQtyText(mixed, ro)).toBe("3 fotografii, 3 magneți");
+    expect(printStaffSummaryRu(only)).toBe("Фотомагниты: 3 шт. (10×15 мат ×3)");
+    expect(printStaffSummaryRu(mixed)).toBe("Фотопечать: 3 фото (10×15 ×3) + Фотомагниты: 3 шт. (10×15 мат ×3)");
+    expect(printStaffSummaryRu(photo([m("polaroid", 2, "matte")]))).toBe("Фотомагниты: 2 шт. (Polaroid 7,5×10 мат ×2)");
+    expect(printStaffSummaryRu(mixed, { short: true })).toBe("Фотопечать: 3 фото + Фотомагниты: 3 шт.");
+    expect(printLineImage(only)).toBe("/photo-magnet.svg");
+    expect(printLineImage(mixed)).toBe("/photo-print.svg");
+    const parsed = parseShopPrintLine({ kind: "print", quote: mixed }, ru)!;
+    expect(parsed.title).toBe("Фото и фотомагниты");
+    expect(parsed.rows[1]).toMatchObject({ text: "Магнит · 10×15 · Матовая × 3", magnet: true });
+    expect(parsed.rows[0]).not.toHaveProperty("magnet");
+  });
+
+  it("the form: a size that is not made as a magnet changes visibly and comes back on paper", () => {
+    expect(nearestMagnetSize("30x45")).toBe("30x42");
+    expect(nearestMagnetSize("polaroid")).toBe("polaroid");
+    const start = { photo: { size: "30x45", finish: "matte" as const, copies: 2 } };
+    const on = patchPhotoChoice(start, { magnet: true });
+    expect(on).toEqual({ photo: { size: "30x42", finish: "matte", copies: 2, magnet: true }, resizedFrom: "30x45", paperFinish: "matte" });
+    // Other fields keep the message, a new size clears it.
+    expect(patchPhotoChoice(on, { copies: 5 }).resizedFrom).toBe("30x45");
+    expect(patchPhotoChoice(on, { size: "10x15" })).toEqual({ photo: { size: "10x15", finish: "matte", copies: 2, magnet: true }, paperFinish: "matte" });
+    // «For all files» with 30×45 while this one is a magnet.
+    expect(patchPhotoChoice({ photo: { ...start.photo, size: "10x15", magnet: true } }, { size: "30x45" }).resizedFrom).toBe("30x45");
+    expect(patchPhotoChoice(on, { magnet: false })).toEqual(start);
+  });
+
+  it("starts a magnet matte and gives the paper finish back", () => {
+    const paper = { photo: { size: "10x15", finish: "glossy" as const, copies: 1 } };
+    const magnet = patchPhotoChoice(paper, { magnet: true });
+    expect(magnet.photo.finish).toBe("matte");
+    expect(patchPhotoChoice(patchPhotoChoice(magnet, { copies: 3 }), { magnet: false }).photo.finish).toBe("glossy");
+    // A finish picked on the magnet stays, on it and back on paper.
+    const glossy = patchPhotoChoice(magnet, { finish: "glossy" });
+    expect(glossy.photo.finish).toBe("glossy");
+    expect(patchPhotoChoice(glossy, { size: "13x18" }).photo.finish).toBe("glossy");
+    expect(patchPhotoChoice(patchPhotoChoice(magnet, { finish: "matte" }), { magnet: false }).photo.finish).toBe("matte");
+    // «Magnet» again on a glossy magnet changes nothing.
+    expect(patchPhotoChoice(glossy, { magnet: true }).photo.finish).toBe("glossy");
+  });
+
+  it("never suggests a size that is not made as a magnet", () => {
+    const px = { width: 6000, height: 4000 };
+    for (const s of SHOP_PHOTO_SIZES) {
+      const better = betterPhotoSize(px, s.id, true);
+      if (better) expect(isMagnetSize(better)).toBe(true);
+    }
+  });
+});
+
 describe("photo quality at the chosen size", () => {
   it("dpi in either orientation; < 150 dpi warns", () => {
     // 1800×1200 px on 10×15 cm → 304 dpi.
@@ -125,8 +231,54 @@ describe("photo quality at the chosen size", () => {
     expect(photoLowRes({ width: 1800, height: 1200 }, "10x15")).toBe(false);
     expect(photoLowRes({ width: 1800, height: 1200 }, "30x45")).toBe(true);
     expect(photoLowRes(null, "10x15")).toBe(false);
-    // Polaroid: the 7.9×7.9 image window.
-    expect(photoDpi({ width: 933, height: 933 }, "polaroid")).toBe(300);
+    // Polaroid: the window 6.5×8 (portrait and square photos) or 9×5.5 (landscape).
+    expect(photoDpi({ width: 768, height: 945 }, "polaroid")).toBe(300);
+    expect(photoDpi({ width: 768, height: 768 }, "polaroid")).toBe(244);
+    expect(photoDpi({ width: 1063, height: 650 }, "polaroid")).toBe(300);
+  });
+
+  it("polaroid: the card and its window add up with the margins; the photo chooses the card", () => {
+    const size = SHOP_PHOTO_SIZES.find((s) => s.id === "polaroid")!;
+    expect(photoSizeText(size)).toBe("Polaroid 7,5×10");
+    for (const c of Object.values(SHOP_POLAROID)) {
+      expect(c.window.widthCm + c.margin.left + c.margin.right).toBe(c.card.widthCm);
+      expect(c.window.heightCm + c.margin.top + c.margin.bottom).toBe(c.card.heightCm);
+    }
+    expect(photoCard(size, { width: 3, height: 4 })).toBe(SHOP_POLAROID.portrait);
+    expect(photoCard(size, { width: 4, height: 4 })).toBe(SHOP_POLAROID.portrait);
+    expect(photoCard(size, null)).toBe(SHOP_POLAROID.portrait);
+    expect(photoCard(size, { width: 4, height: 3 })).toBe(SHOP_POLAROID.landscape);
+    expect(photoCard(SHOP_PHOTO_SIZES.find((s) => s.id === "10x15")!, { width: 4, height: 3 })).toBeNull();
+  });
+});
+
+describe("polaroid: the customer's card and the photo kept whole", () => {
+  const base = { photo: { size: "polaroid", finish: "matte" as const, copies: 2, magnet: true as const } };
+
+  it("kept in the form while the size is a polaroid, gone with it", () => {
+    const set = patchPhotoChoice(patchPhotoChoice(base, { card: "landscape" }), { whole: true });
+    expect(set.photo).toEqual({ ...base.photo, card: "landscape", whole: true });
+    expect(patchPhotoChoice(set, { copies: 3 }).photo).toMatchObject({ card: "landscape", whole: true, copies: 3 });
+    expect(patchPhotoChoice(patchPhotoChoice(set, { card: null }), { whole: false }).photo).toEqual(base.photo);
+    expect(patchPhotoChoice(set, { size: "10x15" }).photo).toEqual({ ...base.photo, size: "10x15" });
+  });
+
+  it("valid on a polaroid only, in the cart and at the checkout, and free", () => {
+    const line = (size: string) => ({ kind: "print" as const, mode: "photo" as const, items: [{ size, finish: "matte" as const, copies: 2, card: "portrait" as const, whole: true as const }] });
+    expect(isShopPrintQuote(line("polaroid"))).toBe(true);
+    expect(isShopPrintQuote(line("10x15"))).toBe(false);
+    expect(parsePublicQuoteLine(line("polaroid")).ok).toBe(true);
+    expect(parsePublicQuoteLine(line("10x15")).ok).toBe(false);
+    expect(shopPrintPrice(line("polaroid"))!.total).toBe(16);
+    expect(printItemText("photo", line("polaroid").items[0]!, shopT("ru"))).toBe("Polaroid 7,5×10 · Матовая · Вертикально · Целиком, с белыми полями × 2");
+  });
+
+  it("quality and cut follow the choice", () => {
+    const px = { width: 1063, height: 650 };
+    expect(photoDpi(px, "polaroid", { card: "portrait" })).toBe(206);
+    expect(photoDpi(px, "polaroid", { card: "portrait", whole: true })).toBe(415);
+    expect(photoCrop(px, "polaroid", { card: "portrait" })!.pct).toBe(50);
+    expect(photoCrop(px, "polaroid", { card: "portrait", whole: true })).toBeNull();
   });
 });
 
@@ -180,7 +332,7 @@ describe("order files (as print.anvi.md stores them)", () => {
       ["other:10x15", "color", 4],
       ["other:21x30", "color", 1],
     ]);
-    expect(printItemPaperType("photo", { size: "polaroid", finish: "matte", copies: 1 })).toBe("other:8.8x10.7");
+    expect(printItemPaperType("photo", { size: "polaroid", finish: "matte", copies: 1 })).toBe("other:7.5x10");
   });
 
   it("files are required, one per item", () => {
@@ -243,6 +395,12 @@ describe("cart and languages", () => {
     expect(parseCart(JSON.stringify({ v: 1, lines: [bad] }))).toEqual([]);
   });
 
+  it("a stored cart keeps a magnet line and drops a magnet of a size that is not made", () => {
+    const l = line(photo([{ copies: 2, magnet: true }]));
+    expect(parseCart(serializeCart([l]))).toEqual([{ ...l, lastTotal: null }]);
+    expect(parseCart(JSON.stringify({ v: 1, lines: [line(photo([{ size: "30x45", magnet: true }]))] }))).toEqual([]);
+  });
+
   it("no quantity stepper; the quantity is the file count; a missing file is flagged", () => {
     const l = line(doc([{}, {}]));
     expect(canStepQuantity(l.quote)).toBe(false);
@@ -274,7 +432,7 @@ describe("cart and languages", () => {
 });
 
 describe("«Repetă comanda» of a print line", () => {
-  const q = photo([{ copies: 2 }, { size: "13x18" }, { size: "21x30" }]);
+  const q = photo([{ copies: 2, magnet: true }, { size: "13x18" }, { size: "21x30" }]);
   const items = [
     { fileName: "a.jpg", fileKey: "shop-orders/1-a.jpg", total: 12 },
     { fileName: "b.jpg", fileKey: "shop-orders/1-b.jpg", total: 10 },

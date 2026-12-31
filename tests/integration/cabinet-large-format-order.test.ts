@@ -314,6 +314,73 @@ describe.skipIf(!shouldRun)("integration: cabinet LF order create", () => {
     await prisma.order.delete({ where: { id: body.id } });
   });
 
+  it("retail banner positions: finishing priced on the server, stored price = quoted price", async () => {
+    const who = await createPortalCustomer({ isDealer: false, tag: `b${Date.now()}` });
+    createdCustomerIds.push(who.customerId);
+    createdUserIds.push(who.userId);
+    const rates = { stockLm: 50, manualFinalRetailPricePerLinearMeter: 200 };
+    const banner = await createTestLfMaterial("BANNER MATT 1.52*30m", rates);
+    const other = await createTestLfMaterial(`Cabinet LF not banner ${Date.now()}`, rates);
+    createdMaterials.push(banner, other);
+    const headers = { "Content-Type": "application/json", Cookie: await cabinetLogin(who.phone) };
+    const post = (path: string, body: object) =>
+      fetch(`${baseUrl()}${path}`, { method: "POST", headers, body: JSON.stringify(body) });
+
+    const fields = (materialId: string, lfFinishing?: object) => ({
+      largeFormatMaterialId: materialId,
+      printWidthCm: 200,
+      printHeightCm: 100,
+      quantity: 1,
+      lfSizePresetId: null,
+      ...(lfFinishing ? { lfFinishing } : {}),
+    });
+    const order = (lines: object[]) =>
+      post("/api/orders", {
+        lines: lines.map((l, i) => ({
+          productType: "large_format_print",
+          ...l,
+          files: [{ fileName: `b${i}.pdf`, fileUrl: testUploadKey(`cabinet-banner-${i}`), copies: 1, color: "color", paperType: "large_format" }],
+        })),
+      });
+    const saved = async (res: Response) => {
+      expect(res.status).toBe(201);
+      const { id } = (await res.json()) as { id: string };
+      const o = await prisma.order.findUniqueOrThrow({
+        where: { id },
+        include: { orderLines: { orderBy: { sortOrder: "asc" } } },
+      });
+      await prisma.order.delete({ where: { id } });
+      return {
+        price: Number(o.price),
+        lines: o.orderLines.map((l) => l.largeFormatLineData as { totalSellPrice: number; finishing?: { input: object; totalMdl: number } }),
+      };
+    };
+
+    // One position: the order carries its price (print + 12 eyelets × 3.5).
+    const every50 = { eyelets: { mode: "spacing", spacingCm: 50 } };
+    const plain = ((await (await post("/api/large-format-quote", fields(banner.id))).json()) as { totalSellPriceMdl: number }).totalSellPriceMdl;
+    const quote = (await (await post("/api/large-format-quote", fields(banner.id, every50))).json()) as { totalSellPriceMdl: number };
+    expect(quote.totalSellPriceMdl).toBe(plain + 42);
+    const one = await saved(await order([fields(banner.id, every50)]));
+    expect(one.price).toBe(quote.totalSellPriceMdl);
+    expect(one.lines[0]!.finishing).toMatchObject({ input: every50, totalMdl: 42 });
+
+    // Two positions, each with its own finishing: the order quote is what gets stored.
+    const two = [fields(banner.id, every50), fields(banner.id, { hem: true, pockets: ["top"] })];
+    const together = (await (await post("/api/large-format-quote/order", { lines: two })).json()) as {
+      lines: { totalSellPriceMdl: number }[];
+    };
+    const both = await saved(await order(two));
+    expect(both.lines.map((l) => l.totalSellPrice)).toEqual(together.lines.map((l) => l.totalSellPriceMdl));
+    expect(both.price).toBe(together.lines[0]!.totalSellPriceMdl + together.lines[1]!.totalSellPriceMdl);
+    expect(both.lines.map((l) => l.finishing?.totalMdl)).toEqual([42, 110]);
+
+    // Refused: finishing on another material, a price smuggled into the finishing.
+    const wrong = await order([fields(other.id, every50)]);
+    expect([wrong.status, ((await wrong.json()) as { code?: string }).code]).toEqual([400, "lf_finishing_banner_only"]);
+    expect((await order([fields(banner.id, { eyelets: { mode: "corners", unitPriceMdl: 0 } })])).status).toBe(400);
+  });
+
   it("rejects large-format orders without a customer session", async () => {
     const { material, preset } = await createMaterialWithPreset(`anon${Date.now()}`);
     createdMaterials.push(material);

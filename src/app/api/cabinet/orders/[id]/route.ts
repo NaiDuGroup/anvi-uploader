@@ -26,6 +26,7 @@ import { AdminOrderUpdateError } from "@/lib/adminOrderUpdateHelpers";
 import { ZodError } from "zod";
 import { OrderEditStaleError } from "@/lib/orderMerge/orderMergeServer";
 import { editStaleResponse } from "@/lib/orderMerge/orderMergeErrors";
+import { OrderChangedError, orderChangedResponse } from "@/lib/orderEdit/orderEditGuard";
 import { uvErrorCodeFromZodIssues } from "@/lib/uv/uvErrors";
 import { chargedUrgencyFeeMdl, orderUrgencyState } from "@/lib/dealerUrgency";
 
@@ -111,6 +112,7 @@ export async function GET(
           setData: true,
           sublimationLineData: true,
           customItemData: true,
+          shopLineData: true,
           manualUnitPriceMdl: true,
           stockVariantId: true,
           setGroupId: true,
@@ -254,6 +256,7 @@ export async function PUT(
         lineTotalsMdl: result.lineTotalsMdl,
         totalMdl: result.totalMdl,
         goodsTotalMdl: result.goodsTotalMdl,
+        priceKept: result.priceKept,
         urgency: result.urgency,
       });
     }
@@ -273,6 +276,7 @@ export async function PUT(
       return NextResponse.json({ error: error.message, code: error.message }, { status: 400 });
     }
     if (error instanceof OrderEditStaleError) return editStaleResponse();
+    if (error instanceof OrderChangedError) return orderChangedResponse(error);
     if (error instanceof AdminOrderUpdateError) {
       return NextResponse.json({ error: error.message, code: "invalid_lines" }, { status: 400 });
     }

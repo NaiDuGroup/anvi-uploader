@@ -8,18 +8,21 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 const findMany = vi.fn();
 vi.mock("@/lib/prisma", () => ({ prisma: { stockVariant: { findMany: (...a: unknown[]) => findMany(...a) } } }));
+let storedTemplates: unknown = null;
 vi.mock("@/lib/accounting/accountingSettings", () => ({
-  getOrCreateAccountingSettings: async () => ({ giftSetTemplates: null }),
+  getOrCreateAccountingSettings: async () => ({ giftSetTemplates: storedTemplates }),
   invalidateAccountingSettings: () => {},
 }));
 
 import type { ResolvedAdminOrderLine } from "@/lib/adminOrderCreateHelpers";
+import { DEFAULT_GIFT_SET_TEMPLATES } from "./giftSet";
 import { applyGiftSetsToResolved } from "./giftSetServer";
 
 const VAR = "11111111-1111-4111-8111-111111111111";
 const variant = { id: VAR, sku: "GIFT-SET-THERMOS-BLACK", label: "чёрный", options: { color: "чёрный", colorHex: "#1f2937" }, item: { sku: "GIFT-SET-THERMOS" } };
 
 beforeEach(() => {
+  storedTemplates = null;
   findMany.mockReset();
   findMany.mockImplementation(async (args: { where: { id?: { in: string[] }; sku?: { in: string[] } } }) => {
     if (args.where.id) return args.where.id.in.includes(VAR) ? [variant] : [];
@@ -108,5 +111,35 @@ describe("applyGiftSetsToResolved — set C with its stock line", () => {
     const r = lines();
     (r[3]!.input.set as { readyVariantId: string }).readyVariantId = "22222222-2222-4222-8222-222222222222";
     await expect(applyGiftSetsToResolved(r, { allowManualPrice: false })).rejects.toMatchObject({ message: "gift_set_item_mismatch" });
+  });
+});
+
+describe("applyGiftSetsToResolved — sold-out colours", () => {
+  const sellOut = (...skus: string[]): void => {
+    storedTemplates = DEFAULT_GIFT_SET_TEMPLATES.map((t) => (t.kind === "ready" ? { ...t, soldOutSkus: skus } : t));
+  };
+  const saved = (variantId: string, quantity: number) => new Map([["g", { variantId, quantity }]]);
+
+  it("refuses a new set in a sold-out colour, for staff and dealers", async () => {
+    sellOut("GIFT-SET-THERMOS-BLACK");
+    for (const allowManualPrice of [true, false]) {
+      await expect(applyGiftSetsToResolved(lines(), { allowManualPrice })).rejects.toMatchObject({ message: "gift_set_colour_sold_out" });
+    }
+  });
+
+  it("another colour marked: the order goes in", async () => {
+    sellOut("GIFT-SET-THERMOS-GOLD");
+    await expect(applyGiftSetsToResolved(lines(), { allowManualPrice: false })).resolves.toBeUndefined();
+  });
+
+  it("edit: the saved colour stays, a switch to it or more sets are refused", async () => {
+    sellOut("GIFT-SET-THERMOS-BLACK");
+    const edit = (storedReady: ReturnType<typeof saved>) => applyGiftSetsToResolved(lines(), { allowManualPrice: true, storedReady });
+    await expect(edit(saved(VAR, 2))).resolves.toBeUndefined();
+    await expect(edit(saved(VAR, 5))).resolves.toBeUndefined();
+    await expect(edit(saved(VAR, 1))).rejects.toMatchObject({ message: "gift_set_sold_out_quantity" });
+    await expect(edit(saved("22222222-2222-4222-8222-222222222222", 2))).rejects.toMatchObject({ message: "gift_set_colour_sold_out" });
+    // Saved in another set of the order: does not cover this one.
+    await expect(edit(new Map([["other", { variantId: VAR, quantity: 9 }]]))).rejects.toMatchObject({ message: "gift_set_colour_sold_out" });
   });
 });

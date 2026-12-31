@@ -100,6 +100,17 @@ export interface AccountLineText {
   noQty: boolean;
 }
 
+/** A big photo order is stored in parts of 50 files: the parts of one name are one product. */
+export function withoutRepeatedPrints<T extends { text: AccountLineText | null }>(lines: readonly T[]): T[] {
+  const seen = new Set<string>();
+  return lines.filter(({ text }) => {
+    if (!text?.noQty) return true;
+    if (seen.has(text.title)) return false;
+    seen.add(text.title);
+    return true;
+  });
+}
+
 /** «Tricou, 10 buc.» for one line, «Cană și încă 2 produse» for more; "" without lines. */
 export function accountOrderTitle(lines: readonly AccountLineText[], t: ShopT): string {
   const first = lines[0];

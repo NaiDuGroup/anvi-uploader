@@ -8,11 +8,15 @@ import type { TranslationDictionary } from "@/lib/i18n";
 import { CABINET_UNREAD_KEY } from "@/lib/swr";
 import { uploadFile } from "@/app/admin/_components/orderForms/uploadHelpers";
 import { ArtworkSizeCheckLine } from "@/components/ArtworkSizeCheckLine";
+import { PickedFileNotice } from "@/components/printClean/PickedFileNotice";
+import { useReplacePhoto, UnpreparedPhoto } from "@/components/photoCrop/useReplacePhoto";
+import { PhotoPrepareError } from "@/components/photoCrop/usePhotoRows";
 import { checkArtworkSize } from "@/lib/files/artworkSizeCheck";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import { artworkProblem, artworkProblemOf, artworkProblemText, type LineArtworkRule } from "@/lib/files/lineArtwork";
 import type { PrintSizeCm } from "@/lib/files/declaredPrintSize";
 import { readLocalFileMetaCached, useLocalFileMeta } from "@/lib/files/useLocalFileMeta";
+import type { PickedPrintMethod } from "@/lib/printClean/uploadCheck";
 import { cn } from "@/lib/utils";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 import { Button } from "@/components/ui/button";
@@ -61,6 +65,9 @@ export function ReplaceLayoutFileDialog({
   card,
   realSize,
   minDpi,
+  printMethod = null,
+  itemHex = null,
+  photoPaper = null,
   t,
   onDone,
   onClose,
@@ -85,6 +92,11 @@ export function ReplaceLayoutFileDialog({
   realSize?: LineArtworkRule["realSize"];
   /** Mugs / notebooks / pens: the least resolution the new file may have (`replacementMinDpi`). */
   minDpi?: number;
+  /** UV / film: hidden half-transparent places of the new file are pointed out. */
+  printMethod?: PickedPrintMethod | null;
+  itemHex?: string | null;
+  /** Print on paper: the sheet (`File.paperType`) a new picture is framed for; null = it goes as picked. */
+  photoPaper?: string | null;
   t: TranslationDictionary;
   /** After a successful save (or when the line turned out not flagged any more): refresh the order. */
   onDone: () => void | Promise<unknown>;
@@ -97,8 +109,10 @@ export function ReplaceLayoutFileDialog({
   const [file, setFile] = useState<File | null>(null);
   const [phase, setPhase] = useState<"idle" | "uploading" | "saving">("idle");
   const [error, setError] = useState<string | null>(null);
+  const [unprepared, setUnprepared] = useState<PhotoPrepareError | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const busy = phase !== "idle";
+  const photo = useReplacePhoto(file, photoPaper);
 
   const meta = useLocalFileMeta(file);
   const wrongSize = Boolean(file && declared && exact && artworkProblem(meta, declared, { card, realSize }, { minDpi }));
@@ -119,6 +133,7 @@ export function ReplaceLayoutFileDialog({
   const handleSave = async () => {
     if (!file || busy) return;
     setError(null);
+    setUnprepared(null);
     // The meta may still be reading when the button is pressed: check on the real facts.
     if (declared) {
       const facts = await readLocalFileMetaCached(file);
@@ -138,9 +153,13 @@ export function ReplaceLayoutFileDialog({
     setPhase("uploading");
     let uploaded: { fileName: string; fileUrl: string };
     try {
-      uploaded = await uploadFile(file);
-    } catch {
+      uploaded = await uploadFile(await photo.fileToSend());
+    } catch (e) {
       setPhase("idle");
+      if (e instanceof PhotoPrepareError) {
+        setUnprepared(e);
+        return;
+      }
       setError(L.replaceUploadFailed);
       return;
     }
@@ -243,6 +262,7 @@ export function ReplaceLayoutFileDialog({
             if (!next) return;
             setFile(next);
             setError(null);
+            setUnprepared(null);
           }}
         />
 
@@ -257,6 +277,7 @@ export function ReplaceLayoutFileDialog({
               {file.name}
             </p>
             <ArtworkSizeCheckLine className="mt-1" file={file} declared={declared} exact={exact} card={card} realSize={realSize} minDpi={minDpi} />
+            <PickedFileNotice className="mt-2" file={file} method={printMethod} itemHex={itemHex} />
             <button
               type="button"
               onClick={() => inputRef.current?.click()}
@@ -277,6 +298,17 @@ export function ReplaceLayoutFileDialog({
           </button>
         )}
 
+        {photo.view}
+
+        {unprepared && !busy ? (
+          <UnpreparedPhoto
+            error={unprepared}
+            onSendAsIs={() => {
+              photo.sendAsPicked();
+              void handleSave();
+            }}
+          />
+        ) : null}
         {tooLarge ? (
           <p className="mt-2 text-sm font-semibold text-red-700">{L.replaceTooLarge}</p>
         ) : null}
@@ -299,7 +331,7 @@ export function ReplaceLayoutFileDialog({
             type="button"
             data-testid="replace-file-confirm"
             onClick={() => void handleSave()}
-            disabled={!file || busy || tooLarge || wrongSize}
+            disabled={!file || busy || tooLarge || wrongSize || photo.waiting}
           >
             {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
             {phase === "uploading" ? L.replaceUploading : phase === "saving" ? L.replaceSaving : L.replaceConfirm}

@@ -278,6 +278,19 @@ export function LogoutButton({ className }: { className: string }) {
   );
 }
 
+/** The session ended while the page was open: what to do, instead of «something went wrong». `next`: back to this page after the login. */
+export function SessionEnded({ next }: { next: string }) {
+  const { t, href } = useShopLang();
+  return (
+    <>
+      {t("accSessionEnded")}{" "}
+      <Link href={href(`/shop/cont?next=${encodeURIComponent(next)}`)} className="relative inline-flex min-h-11 items-center underline">
+        {t("accLoginTitle")}
+      </Link>
+    </>
+  );
+}
+
 /**
  * «Repetă comanda»: the order's lines (same stored files) go into the cart, then the cart opens.
  * `compact`: the short «Repetă» of an order card.
@@ -286,7 +299,7 @@ export function RepeatOrderButton({ orderNumber, compact = false }: { orderNumbe
   const { t, lang, href } = useShopLang();
   const router = useRouter();
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<string | null>(null);
+  const [msg, setMsg] = useState<React.ReactNode>(null);
   const run = async () => {
     setBusy(true);
     setMsg(null);
@@ -294,7 +307,7 @@ export function RepeatOrderButton({ orderNumber, compact = false }: { orderNumbe
       const res = await fetch(`/api/shop/account/orders/${orderNumber}/repeat?lang=${lang}`, { cache: "no-store" });
       const body = (await res.json().catch(() => null)) as { lines?: RepeatLine[]; skipped?: number } | null;
       if (!res.ok || !body?.lines) {
-        setMsg(t("accError"));
+        setMsg(res.status === 401 ? <SessionEnded next="/cont/comenzi" /> : t("accError"));
         setBusy(false);
         return;
       }

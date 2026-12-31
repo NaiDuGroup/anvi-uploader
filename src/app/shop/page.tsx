@@ -133,7 +133,7 @@ export default async function ShopHomePage() {
           return (
             <div key={g.id} className="flex flex-col gap-3">
               <h3 className="m-0 text-base font-extrabold text-(--muted) sm:text-lg">{g.title}</h3>
-              <div className={`grid gap-3.5 sm:grid-cols-6 ${tiles.length === 4 ? "grid-cols-4" : "grid-cols-3"}`}>
+              <div className={`grid gap-3.5 ${tiles.length === 7 ? "grid-cols-4 lg:grid-cols-7" : `sm:grid-cols-6 ${tiles.length === 4 ? "grid-cols-4" : "grid-cols-3"}`}`}>
                 {tiles.map((c) => (
                   <Link key={c.key} href={href(c.path)} className="flex flex-col items-center gap-2.5 text-center no-underline">
                     <ShopImg src={c.image} alt="" className="aspect-square w-full rounded-full" />

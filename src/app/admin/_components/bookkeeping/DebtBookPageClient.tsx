@@ -551,6 +551,9 @@ export default function DebtBookPageClient({ side, role }: { side: DebtSide; rol
             setSettle(null);
             await mutate();
           }}
+          onChanged={async () => {
+            await mutate();
+          }}
         />
       ) : null}
     </div>

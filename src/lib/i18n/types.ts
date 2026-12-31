@@ -4,6 +4,8 @@ import type { FileMetaText } from "@/lib/files/fileMetaFormat";
 import type { UvDictionary } from "./uv/types";
 import type { LayoutIssueDictionary } from "./layoutIssue/types";
 import type { OrderMergeDictionary } from "./orderMerge/types";
+import type { OrderEditDictionary } from "./orderEdit/types";
+import type { DebtWriteOffDictionary } from "./debtWriteOff/types";
 import type { OrderPanelDictionary } from "./orderPanel/types";
 import type { DealerUrgencyDictionary } from "./dealerUrgency/types";
 import type { OrderHistoryDictionary } from "./orderHistory/types";
@@ -12,6 +14,7 @@ import type { LfFillersDictionary } from "./lfFillers/types";
 import type { PostcardPackDictionary } from "./postcardPack/types";
 import type { PostcardPackBoardDictionary } from "./postcardPackBoard/types";
 import type { AnnouncementsDictionary } from "./announcements/types";
+import type { PhotoCropDictionary } from "./photoCrop/types";
 import type { SublimationDictionary } from "./sublimation/types";
 import type { PrintMethodsDictionary } from "./printMethods/types";
 import type { ImportsDictionary } from "./imports/types";
@@ -95,6 +98,7 @@ export interface TranslationDictionary {
     close: string;
     photo: (n: number, total: number) => string;
   },
+  photoCrop: PhotoCropDictionary;
   upload: {
     title: string;
     subtitle: string;
@@ -149,6 +153,15 @@ export interface TranslationDictionary {
     differentSettings: string;
     copiesLabel: string;
     copiesQuickPresetsAria: string;
+    /** «10×15 cm» in the format list. */
+    sizeCm: (size: string) => string;
+    /** Pictures and documents together, the colour not chosen by hand. */
+    colorByKind: string;
+    /** The order before it is sent. */
+    summaryTitle: string;
+    summaryColor: string;
+    summaryBw: string;
+    summaryCopies: (n: number) => string;
     gdprTitle: string;
     gdprBody: string;
     /** The single required checkbox (files checked + data consent), split so the policy link renders inline: before + link + after. */
@@ -713,6 +726,8 @@ export interface TranslationDictionary {
       bulkSetProduct: string;
       bulkApply: string;
       bulkSelectRowsHint: string;
+      bulkSetSize: string;
+      bulkSizeRowsHint: string;
       /** Append an empty wizard row (up to catalog limit). */
       addOrderPosition: string;
       /** Per-row file picker label when no upload yet (`aria-label` on input wrapper). */
@@ -846,6 +861,10 @@ export interface TranslationDictionary {
       /** Derived printable width across roll (cm), after trim / optional override. */
       lfEffectivePrintableWidthCm: (cm: number) => string;
       lfPackPreviewTitle: string;
+      /** After the title: how many rows share the roll layout. */
+      lfPackPreviewRows: (rows: number) => string;
+      /** Save refused: a file of the form is no longer in the order. */
+      orderFilesChanged: string;
       /** Row of a shared roll layout: its price is a share; what it would cost alone. */
       lfPooledShareNote: (groupSize: number, aloneMdl: number, currency: string) => string;
       lfPackDoesNotFit: string;
@@ -858,6 +877,10 @@ export interface TranslationDictionary {
         lfOnly: string;
         quantityTitle: string;
         eachFileNote: string;
+        /** Pack of a stored cut line whose files have other copies than 1: the pieces of all of them. */
+        ownCopiesNote: (pieces: number) => string;
+        /** Such a pack without the cut: it could only be printed once per file. */
+        ownCopiesNeedCut: string;
         missing: (count: number) => string;
         progress: (done: number, total: number) => string;
         rowLabel: (count: number) => string;
@@ -884,16 +907,23 @@ export interface TranslationDictionary {
         /** Row / confirm label: «Резка по контуру: скруглённый R3 мм · чёрная обводка». */
         summary: (shape: string, outline: boolean) => string;
         priceLine: (frames: number, contourMeters: number, feeMdl: number) => string;
-        /** Rows with the same cut settings are one line: its files, pieces, line total and this row's share. */
         /** First row of a merged cut line: the line once («Одна позиция: 3 файла, 125 шт · 212 MDL за позицию»). */
-        mergedHead: (rows: number, quantity: number, lineTotalMdl: number | null) => string;
-        /** Every row of a merged cut line: its share («этот файл: 60 шт, 127,2 MDL из позиции»). */
-        mergedShare: (copies: number, rowShareMdl: number | null) => string;
+        mergedHead: (files: number, quantity: number, lineTotalMdl: number | null) => string;
+        /** Every row of a merged cut line: its share («Этот файл: 60 шт · 127,2 MDL из суммы позиции»; `pack` = a «Пакет файлов» row). */
+        mergedShare: (copies: number, rowShareMdl: number | null, pack: boolean) => string;
         roundedShort: (radiusMm: number) => string;
         /** Piece bigger than a cut frame: max usable piece (cm) and the frame (cm). */
         tooBig: (maxWcm: number, maxHcm: number, frameWcm: number, frameLcm: number) => string;
         /** Piece side below the cut minimum (mm). */
         tooSmall: (minMm: number) => string;
+        /**
+         * Save refused: the workshop started a line meanwhile that this save would
+         * put together with others. The form has put the rows together anew;
+         * `files`: the files of that line.
+         */
+        linesStarted: (files: string) => string;
+        /** The same, but the form could not read the order again. */
+        linesStartedRetry: string;
         /** The inset leaves no cut shape: largest inset for this size (mm). */
         insetTooLarge: (maxInsetMm: number) => string;
       };
@@ -1065,6 +1095,11 @@ export interface TranslationDictionary {
     mugCatalogBodyHeight: string;
     mugCatalogTopDiameter: string;
     mugCatalogBottomDiameter: string;
+    mugCatalogCorkHeight: string;
+    mugCatalogCorkHint: string;
+    mugCatalogBaseRound: string;
+    mugCatalogBaseRoundHint: string;
+    mugCatalogHasLid: string;
     mugCatalogHandle: string;
     mugCatalogHandleClassic: string;
     mugCatalogHandleHeart: string;
@@ -3581,6 +3616,31 @@ export interface TranslationDictionary {
   postcardPack: PostcardPackDictionary;
   /** «Пакет файлов» of cards on the board, in order lists and the cabinet. */
   postcardPackBoard: PostcardPackBoardDictionary;
+  /** «Отделка баннера» of the order wizard (`BannerFinishingField`) and its texts (`LfFinishingWords`). */
+  bannerFinishing: {
+    eyelets: string;
+    none: string;
+    corners: string;
+    perimeter: string;
+    count: string;
+    spacing: string;
+    cm: (n: number) => string;
+    countLabel: string;
+    required: string;
+    countRequired: (max: number) => string;
+    pcs: (n: number) => string;
+    pieces: (n: number) => string;
+    meters: (m: string) => string;
+    perMeter: (mdl: number) => string;
+    hem: string;
+    pockets: string;
+    edges: Record<"top" | "bottom" | "left" | "right", string>;
+    total: (mdl: number) => string;
+    textNone: string;
+    textCorners: (count: number) => string;
+    textSpacing: (cm: number, count: number) => string;
+    textCount: (count: number) => string;
+  };
   /** «Край холста»: mirrored or white folded sides of a canvas print. */
   canvasEdge: {
     label: string;
@@ -3599,6 +3659,9 @@ export interface TranslationDictionary {
   };
   orderPanel: OrderPanelDictionary;
   orderMerge: OrderMergeDictionary;
+  orderEdit: OrderEditDictionary;
+  /** «Списать остаток» on a sales invoice (debtors / settlements). */
+  debtWriteOff: DebtWriteOffDictionary;
   dealerUrgency: DealerUrgencyDictionary;
   orderHistory: OrderHistoryDictionary;
   /** «Сублимация» order lines. */
@@ -4123,10 +4186,6 @@ export interface TranslationDictionary {
     undoTo: (status: string) => string;
     /** Tooltip of every per-line button: only this line changes. */
     lineActionHint: (lineCode: string) => string;
-    /** Label before the order-level status dropdown on a board card. */
-    orderLabel: string;
-    /** Tooltip of the order-level dropdown: it moves every line. */
-    orderDropdownHint: string;
     /** One-time tip at the top of the workshop board. */
     boardTipTitle: string;
     boardTipText: string;
@@ -4155,6 +4214,12 @@ export interface TranslationDictionary {
     quantity: string;
     colour: string;
     variantOutOfStock: string;
+    /** A ready set's colour the owner marked as gone: cannot be ordered. */
+    soldOut: string;
+    /** Same, for the colour the edited order was saved in (stays selectable). */
+    soldOutSaved: string;
+    /** «Нет в наличии: чёрный, золотой». */
+    soldOutList: (colours: string) => string;
     stockLeft: (n: number) => string;
     noVariants: string;
     readyItemMissing: string;
@@ -4210,7 +4275,7 @@ export interface TranslationDictionary {
     boardProcurement: string;
     noBox: string;
     lineShare: (amount: string) => string;
-    pickProblem: { quantity: string; variant: string; ready_item_missing: string };
+    pickProblem: { quantity: string; variant: string; ready_item_missing: string; sold_out: string; sold_out_quantity: string };
     errors: Record<string, string>;
     settingsTitle: string;
     settingsHint: string;
@@ -4238,6 +4303,9 @@ export interface TranslationDictionary {
     readyItemNotFound: string;
     /** Ready set in «Шаблоны наборов»: the price is read from its stock card. */
     readyPriceFromStock: (sku: string) => string;
+    /** Ready set: checkboxes of its colours that cannot be ordered any more. */
+    settingsSoldOut: string;
+    settingsSoldOutHint: string;
     createReadyItem: string;
     readyItemCreated: string;
     zones: string;
@@ -4300,6 +4368,7 @@ export interface TranslationDictionary {
     };
   };
   /** Dealer orders without a price («Ждёт цены») and «Другое изделие». */
+  photoMagnet: import("./photoMagnet").PhotoMagnetStrings;
   pricePending: {
     chooseType: string;
     notPaperHint: string;

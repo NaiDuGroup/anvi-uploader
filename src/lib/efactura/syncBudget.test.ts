@@ -151,6 +151,51 @@ describe("syncFiscalInvoices time budget", () => {
   });
 });
 
+describe("syncFiscalInvoices when a list does not answer", () => {
+  const aborted = () => new Error("This operation was aborted");
+  beforeEach(() => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    client.listSupplierInvoices.mockResolvedValue([]);
+    client.searchInvoices.mockResolvedValue([identity("000000001")]);
+    client.listArchivedInvoices.mockResolvedValue([identity("000000002")]);
+    db.fiscalInvoice.findMany.mockResolvedValue([]);
+  });
+
+  it("accepted list times out: search, archive and the status refresh still run", async () => {
+    client.listSupplierInvoices.mockRejectedValue(aborted());
+    const res = await syncFiscalInvoices();
+    expect(res).toMatchObject({ fetched: 0, searchedListed: 4, archivedListed: 1, stoppedByTime: false, failedLists: ["accepted"] });
+    expect(db.fiscalInvoice.findMany).toHaveBeenCalled();
+  });
+
+  it("one search fails: the rest is saved, the status refresh is skipped", async () => {
+    client.searchInvoices.mockRejectedValueOnce(aborted());
+    const res = await syncFiscalInvoices();
+    expect(res).toMatchObject({ searchedListed: 3, archivedListed: 1, stoppedByTime: false, failedLists: ["search"] });
+    expect(db.fiscalInvoice.findMany).not.toHaveBeenCalled();
+  });
+
+  it("archive fails: searches are kept, the status refresh is skipped", async () => {
+    client.listArchivedInvoices.mockRejectedValue(aborted());
+    const res = await syncFiscalInvoices();
+    expect(res).toMatchObject({ searchedListed: 4, archivedListed: 0, failedLists: ["archive"] });
+    expect(db.fiscalInvoice.findMany).not.toHaveBeenCalled();
+  });
+
+  it("every search fails: an error, even when the archive answered (its rows are saved)", async () => {
+    client.searchInvoices.mockRejectedValue(aborted());
+    await expect(syncFiscalInvoices()).rejects.toThrow("e-Factura не отдала списки продаж: нет ответа вовремя");
+    expect(db.fiscalInvoice.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("nothing answers: an error", async () => {
+    client.listSupplierInvoices.mockRejectedValue(aborted());
+    client.searchInvoices.mockRejectedValue(new Error("HTTP 500"));
+    client.listArchivedInvoices.mockRejectedValue(aborted());
+    await expect(syncFiscalInvoices()).rejects.toThrow("HTTP 500");
+  });
+});
+
 describe("SOAP archive paging", () => {
   afterEach(() => {
     vi.unstubAllGlobals();

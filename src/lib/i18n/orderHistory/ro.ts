@@ -104,6 +104,9 @@ export const orderHistoryRo: OrderHistoryDictionary = {
     positionFiles: (position, files) => `Poziția ${position}: ${files}`,
     files: (files) => `Fișiere: ${files}`,
     nameParts: {
+      "Фотомагниты": "Magnet foto",
+      "мат": "mat",
+      "глянец": "lucios",
       "2 стороны": "2 fețe",
       "1 сторона": "1 față",
       "изделия клиента": "produsele clientului",

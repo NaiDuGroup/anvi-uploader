@@ -20,6 +20,8 @@ export interface NameHintLine {
   quantity: number | null;
   fileNames: readonly string[];
   inGiftSet: boolean;
+  /** «Фотомагнит»: a chosen product, not a type left as it was. */
+  magnet?: boolean;
 }
 
 export function nameHintFindings(lines: readonly NameHintLine[], notes: string | null): NameHintFinding[] {
@@ -29,7 +31,7 @@ export function nameHintFindings(lines: readonly NameHintLine[], notes: string |
     if (!file) continue;
     const named = quantityOnlyInName(line);
     if (named != null) out.push({ kind: "quantity", file, named });
-    if (line.productType === "paper_print" && !line.inGiftSet) {
+    if (line.productType === "paper_print" && !line.inGiftSet && !line.magnet) {
       const hint = suggestLineTypes({ notes, fileNames: line.fileNames })[0];
       if (hint) out.push({ kind: "type", file, target: hint.target });
     }

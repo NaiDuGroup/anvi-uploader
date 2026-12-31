@@ -1,6 +1,9 @@
 import type { ShopT } from "@/lib/storefront/i18n";
+import { SHOP_PHOTO_MAGNET_IMAGE, SHOP_PHOTO_PRINT_IMAGE } from "@/lib/storefront/links";
 import {
+  isMagnetItem,
   isShopPrintQuote,
+  photoLineKind,
   photoSizeText,
   printItemPaperType,
   shopPhotoSize,
@@ -15,7 +18,7 @@ import type { FileInput } from "@/lib/validations";
  * One `paper_print` order line per cart line; one `File` row per item with
  * copies, colour, `paperType` («A4», «A3», photos «other:10x15») and the
  * page count — exactly what a print.anvi.md upload stores. What a `File`
- * row has no column for (duplex, photo finish) is in `shopLineData.printItems`
+ * row has no column for (duplex, photo finish, magnet) is in `shopLineData.printItems`
  * and shown by the admin (`ShopPrintLineSummary`) and the staff note.
  * Pure (client-safe: the admin reads `parseShopPrintLine`).
  */
@@ -64,7 +67,19 @@ export function shopPrintItemRecords(
 
 // ─── Text (customer language, or Russian for staff) ──────────────────────────
 
-/** «A4 · Alb-negru · Față-verso · 12 pag. × 2» / «10×15 · Lucios × 3». */
+/** «10×15 · Lucios», a magnet «Magnet · 10×15 · Lucios». */
+function photoOptionLabel(p: ShopPhotoItem, t: ShopT): string {
+  const size = shopPhotoSize(p.size);
+  return [
+    isMagnetItem(p) ? t("printMagnet") : null,
+    size ? photoSizeText(size) : p.size,
+    p.finish === "matte" ? t("printMatte") : t("printGlossy"),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+/** «A4 · Alb-negru · Față-verso · 12 pag. × 2» / «10×15 · Lucios × 3» / «Magnet · 10×15 · Mat × 3». */
 export function printItemText(mode: ShopPrintQuote["mode"], item: ShopDocItem | ShopPhotoItem, t: ShopT): string {
   if (mode === "doc") {
     const d = item as ShopDocItem;
@@ -76,14 +91,20 @@ export function printItemText(mode: ShopPrintQuote["mode"], item: ShopDocItem | 
     ].join(" · ") + ` × ${d.copies}`;
   }
   const p = item as ShopPhotoItem;
-  const size = shopPhotoSize(p.size);
-  return `${size ? photoSizeText(size) : p.size} · ${p.finish === "matte" ? t("printMatte") : t("printGlossy")} × ${p.copies}`;
+  const look: string = [
+    p.card ? t(p.card === "landscape" ? "printCardLandscape" : "printCardPortrait") : null,
+    p.whole ? t("printCardWhole") : null,
+  ]
+    .filter(Boolean)
+    .map((s) => ` · ${s}`)
+    .join("");
+  return `${photoOptionLabel(p, t)}${look} × ${p.copies}`;
 }
 
 /**
  * Options of a print line grouped by price row, for the cart and the staff
  * note: «A4 · Alb-negru · O față: 3 fișiere, 24 pag. tipărite» /
- * «10×15 · Lucios × 12 · 13×18 · Mat × 2».
+ * «10×15 · Lucios × 12; Magnet · 13×18 · Mat × 2».
  */
 export function printOptionsText(quote: ShopPrintQuote, t: ShopT): string {
   if (quote.mode === "doc") {
@@ -105,8 +126,7 @@ export function printOptionsText(quote: ShopPrintQuote, t: ShopT): string {
   }
   const groups = new Map<string, { label: string; copies: number }>();
   for (const p of quote.items as ShopPhotoItem[]) {
-    const size = shopPhotoSize(p.size);
-    const label = `${size ? photoSizeText(size) : p.size} · ${p.finish === "matte" ? t("printMatte") : t("printGlossy")}`;
+    const label = photoOptionLabel(p, t);
     const g = groups.get(label) ?? { label, copies: 0 };
     g.copies += p.copies;
     groups.set(label, g);
@@ -114,17 +134,38 @@ export function printOptionsText(quote: ShopPrintQuote, t: ShopT): string {
   return [...groups.values()].map((g) => `${g.label} × ${g.copies}`).join("; ");
 }
 
+/** «Printare documente» / «Printare foto» / «Magneți foto» / «Fotografii și magneți foto». */
 export function printLineTitle(quote: ShopPrintQuote, t: ShopT): string {
-  return quote.mode === "doc" ? t("printDocTitle") : t("printPhotoTitle");
+  if (quote.mode === "doc") return t("printDocTitle");
+  const kind = photoLineKind(quote);
+  return t(kind === "magnet" ? "printMagnetTitle" : kind === "mixed" ? "printMixedTitle" : "printPhotoTitle");
 }
 
-/** «итого 57 стр.» / «15 фото» — the staff note's count of a print line. */
+/** Picture of a print line without a file thumbnail (account, a cart line whose photo the browser cannot open). */
+export function printLineImage(quote: unknown): string {
+  return isShopPrintQuote(quote) && photoLineKind(quote) === "magnet" ? SHOP_PHOTO_MAGNET_IMAGE : SHOP_PHOTO_PRINT_IMAGE;
+}
+
+/** «итого 57 стр.» / «15 фото» / «12 фото, 3 магнита» — the count of a print line. */
 export function printQtyText(quote: ShopPrintQuote, t: ShopT): string {
-  const n: number =
-    quote.mode === "doc"
-      ? (quote.items as ShopDocItem[]).reduce((s, d) => s + d.pages * d.copies, 0)
-      : (quote.items as ShopPhotoItem[]).reduce((s, p) => s + p.copies, 0);
-  return quote.mode === "doc" ? t("printPrintedPages", { n }) : t("printPhotosN", { n });
+  if (quote.mode === "doc") {
+    return t("printPrintedPages", { n: quote.items.reduce((s, d) => s + d.pages * d.copies, 0) });
+  }
+  const { photos, magnets } = photoCounts(quote.items);
+  return [photos || !magnets ? t("printPhotosN", { n: photos }) : null, magnets ? t("printMagnetsN", { n: magnets }) : null]
+    .filter(Boolean)
+    .join(", ");
+}
+
+/** Pieces on paper and as magnets. */
+function photoCounts(items: readonly ShopPhotoItem[]): { photos: number; magnets: number } {
+  let photos = 0;
+  let magnets = 0;
+  for (const p of items) {
+    if (isMagnetItem(p)) magnets += p.copies;
+    else photos += p.copies;
+  }
+  return { photos, magnets };
 }
 
 /** Russian plural: «1 файл / 2 файла / 5 файлов». */
@@ -139,7 +180,9 @@ export function ruPlural(n: number, forms: readonly [string, string, string]): s
  * One Russian line of a print order line for the staff note (the files and
  * their options are in the `File` rows and `ShopPrintLineSummary`):
  * «Печать документов: 4 файла, 20 стр. (A4 ч/б ×13, A4 цвет ×7)» /
- * «Фотопечать: 5 фото (10×15 ×3, 30×45 мат ×2)». `short` leaves out the
+ * «Фотопечать: 5 фото (10×15 ×3, 30×45 мат ×2)» /
+ * «Фотомагниты: 3 шт. (10×15 мат ×3)»; a line with both names both:
+ * «Фотопечать: 2 фото (10×15 ×2) + Фотомагниты: 3 шт. (10×15 мат ×3)». `short` leaves out the
  * groups. `customerPages`: documents whose page count is the customer's
  * (not read by the server) — flagged «стр. указаны клиентом».
  */
@@ -148,31 +191,38 @@ export function printStaffSummaryRu(
   opts: { short?: boolean; customerPages?: number } = {},
 ): string {
   const files: number = quote.items.length;
-  const groups = new Map<string, number>();
-  let head: string;
+  const detailRu = (groups: ReadonlyMap<string, number>): string =>
+    opts.short || groups.size === 0 ? "" : ` (${[...groups].map(([k, n]) => `${k} ×${n}`).join(", ")})`;
+  let text: string;
   if (quote.mode === "doc") {
+    const groups = new Map<string, number>();
     let pages = 0;
     for (const d of quote.items as ShopDocItem[]) {
       const key = `${d.format} ${d.color === "color" ? "цвет" : "ч/б"}${d.sides === "two" ? " 2-стор." : ""}`;
       groups.set(key, (groups.get(key) ?? 0) + d.pages * d.copies);
       pages += d.pages * d.copies;
     }
-    head = `Печать документов: ${files} ${ruPlural(files, ["файл", "файла", "файлов"])}, ${pages} стр.`;
+    text = `Печать документов: ${files} ${ruPlural(files, ["файл", "файла", "файлов"])}, ${pages} стр.${detailRu(groups)}`;
   } else {
-    let photos = 0;
-    for (const p of quote.items as ShopPhotoItem[]) {
+    const { photos, magnets } = photoCounts(quote.items);
+    const photoGroups = new Map<string, number>();
+    const magnetGroups = new Map<string, number>();
+    for (const p of quote.items) {
+      const groups = isMagnetItem(p) ? magnetGroups : photoGroups;
       const size = shopPhotoSize(p.size);
       const key = `${size ? photoSizeText(size) : p.size}${p.finish === "matte" ? " мат" : ""}`;
       groups.set(key, (groups.get(key) ?? 0) + p.copies);
-      photos += p.copies;
     }
-    head = `Фотопечать: ${photos} фото`;
+    text = [
+      photos || !magnets ? `Фотопечать: ${photos} фото${detailRu(photoGroups)}` : null,
+      magnets ? `Фотомагниты: ${magnets} шт.${detailRu(magnetGroups)}` : null,
+    ]
+      .filter(Boolean)
+      .join(" + ");
   }
-  const detail: string =
-    opts.short || groups.size === 0 ? "" : ` (${[...groups].map(([k, n]) => `${k} ×${n}`).join(", ")})`;
   const c: number = opts.customerPages ?? 0;
   const flag: string = c > 0 ? ` — стр. указаны клиентом${c < files ? ` (${c} из ${files})` : ""}` : "";
-  return head + detail + flag;
+  return text + flag;
 }
 
 // ─── Admin view of a stored line ─────────────────────────────────────────────
@@ -184,13 +234,15 @@ export interface ShopPrintLineRow {
   total: number | null;
   /** The page count is the customer's (not read by the server). */
   pagesByCustomer: boolean;
+  /** Glued on a magnetic sheet after the photo lab. */
+  magnet?: true;
 }
 
 /**
  * Rows of a stored print line (`OrderLine.shopLineData`), or null when the
  * line is not a storefront print line.
  */
-export function parseShopPrintLine(raw: unknown, t: ShopT): { mode: ShopPrintQuote["mode"]; rows: ShopPrintLineRow[] } | null {
+export function parseShopPrintLine(raw: unknown, t: ShopT): { mode: ShopPrintQuote["mode"]; title: string; rows: ShopPrintLineRow[] } | null {
   if (raw == null || typeof raw !== "object") return null;
   const d = raw as Record<string, unknown>;
   if (d.kind !== "print" || !isShopPrintQuote(d.quote)) return null;
@@ -203,7 +255,8 @@ export function parseShopPrintLine(raw: unknown, t: ShopT): { mode: ShopPrintQuo
       text: printItemText(quote.mode, item, t),
       total: typeof r?.total === "number" ? r.total : null,
       pagesByCustomer: quote.mode === "doc" && r?.pagesBy === "customer",
+      ...(isMagnetItem(item) ? { magnet: true as const } : {}),
     };
   });
-  return { mode: quote.mode, rows };
+  return { mode: quote.mode, title: printLineTitle(quote, t), rows };
 }

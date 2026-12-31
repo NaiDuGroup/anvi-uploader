@@ -1,7 +1,7 @@
 import { lfLineCanvasEdge, type LfCanvasEdge } from "./canvasEdge";
 import { lfContourCutSummaryRu, storedLfContourCutInput } from "./lfContourCut";
 import type { LfContourCutInput } from "./lfContourCutTypes";
-import { lfFinishingSummaryRu } from "./lfFinishing";
+import { lfFinishingSummaryRu, type LfFinishingInput } from "./lfFinishing";
 import { lfKitTitleRu } from "./lfKits";
 import { parseLargeFormatLineData } from "./parseLargeFormatLineData";
 import { lfSheetsCountRu } from "./lfSheet";
@@ -23,6 +23,8 @@ export interface LfLineSummaryParts {
   canvasEdge?: LfCanvasEdge;
   /** «Резка по контуру» as chosen (shape, radius, outline) — the dealer cabinet shows it in its language. */
   contourCut?: LfContourCutInput;
+  /** Banner finishing as chosen — the cabinet shows it in its language. */
+  finishing?: LfFinishingInput;
 }
 
 /** Compact LF line facts for admin order list rows (material + size + qty). */
@@ -44,6 +46,7 @@ export function lfLineSummaryPartsFromRaw(raw: unknown): LfLineSummaryParts | nu
       const cut = storedLfContourCutInput(data.contourCut);
       return cut ? { contourCut: cut } : {};
     })(),
+    ...(data.finishing ? { finishing: data.finishing.input } : {}),
     ...(data.sheetLayout
       ? { sheetsLabel: lfSheetsCountRu(data.sheetLayout.sheetsCount, data.sheetLayout) }
       : {}),

@@ -19,6 +19,11 @@ export interface FiscalPaidInput {
   totalAmount: Prisma.Decimal | null;
   /** Settled by a fiscal receipt (cash/card at the POS) — paid regardless of bank. */
   receiptSettledAt: Date | null;
+  /**
+   * «Списать остаток»: the remainder the studio decided not to collect. It
+   * covers the invoice like money does (but is never money received).
+   */
+  writtenOffAmount?: Prisma.Decimal | null;
 }
 
 /**
@@ -27,7 +32,10 @@ export interface FiscalPaidInput {
  * paid; otherwise the remaining allocations must cover the full total (an
  * invoice without a total can't be proven covered). `allocated` includes any
  * bank fee written off on those allocations (`feeWriteOff`): a foreign
- * transfer that arrived short by the bank's fee still pays the invoice.
+ * transfer that arrived short by the bank's fee still pays the invoice. A
+ * written-off remainder (`writtenOffAmount`) counts as covered too, so a
+ * written-off invoice is not reopened while its allocations stay as they were;
+ * it reopens (with the write-off kept) only when real money is taken away.
  */
 export function staysPaid(
   fi: FiscalPaidInput,
@@ -35,7 +43,9 @@ export function staysPaid(
 ): boolean {
   if (fi.receiptSettledAt) return true;
   if (fi.totalAmount == null) return false;
-  return (allocated ?? ZERO).greaterThanOrEqualTo(fi.totalAmount);
+  return (allocated ?? ZERO)
+    .plus(fi.writtenOffAmount ?? ZERO)
+    .greaterThanOrEqualTo(fi.totalAmount);
 }
 
 export interface ReopenedFiscalInvoice {
@@ -70,6 +80,7 @@ export async function reopenUncoveredFiscalInvoices(
       buyerIdno: true,
       totalAmount: true,
       receiptSettledAt: true,
+      writtenOffAmount: true,
     },
   });
   if (paid.length === 0) return [];

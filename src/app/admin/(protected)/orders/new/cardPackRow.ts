@@ -237,19 +237,41 @@ export function packRowLineId(rows: readonly { id: string; sourceOrderLineId: st
   return lid != null && rows.some((r) => r.id !== rowId && r.sourceOrderLineId === lid) ? null : lid;
 }
 
-/** Rows saved as one line: `rows[start]` and the ones right after it from the same stored line. `alone` rows never join. */
+/**
+ * Rows of an edited order saved as one line: `rows[start]` and the later ones of
+ * the same stored line. `alone` rows never join; nor does a row that is no
+ * longer `same` as the first — the line is saved with the first row's settings,
+ * so another size, material or price of the row would be lost.
+ */
 export function storedLineRun<R extends { sourceOrderLineId: string | null }>(
   rows: readonly R[],
   start: number,
   alone: (row: R) => boolean,
+  same: (first: R, row: R) => boolean = () => true,
 ): R[] {
   const first = rows[start]!;
-  const run = [first];
-  if (first.sourceOrderLineId == null || alone(first)) return run;
-  for (let i = start + 1; i < rows.length; i++) {
-    const r = rows[i]!;
-    if (r.sourceOrderLineId !== first.sourceOrderLineId || alone(r)) break;
-    run.push(r);
-  }
-  return run;
+  if (first.sourceOrderLineId == null || alone(first)) return [first];
+  return [
+    first,
+    ...rows.slice(start + 1).filter((r) => r.sourceOrderLineId === first.sourceOrderLineId && !alone(r) && same(first, r)),
+  ];
+}
+
+/**
+ * Whether two rows of a stored line still say the same of it: `first` / `row`
+ * are the fields of the line as each row would send them, without the files.
+ * A line total («ручная цена») stands on the first row only, so an empty one on
+ * another row is not a difference. `ignore`: fields the line gets another way.
+ */
+export function sameLineFields(
+  first: Readonly<Record<string, unknown>>,
+  row: Readonly<Record<string, unknown>>,
+  ignore: readonly string[] = [],
+): boolean {
+  return [...new Set([...Object.keys(first), ...Object.keys(row)])].every(
+    (k) =>
+      ignore.includes(k) ||
+      (k === "manualLineTotalMdl" && row[k] == null) ||
+      JSON.stringify(first[k] ?? null) === JSON.stringify(row[k] ?? null),
+  );
 }

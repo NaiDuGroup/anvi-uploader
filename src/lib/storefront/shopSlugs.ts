@@ -1,7 +1,7 @@
 import { SHOP_BC_SLUG } from "./businessCards";
 import { SHOP_CATEGORIES, SHOP_PRODUCTS } from "./catalogConfig";
 import { SHOP_LF_CATEGORY_SLUG, SHOP_LF_SLUGS } from "./largeFormat";
-import { SHOP_PRINT_SLUG } from "./printPrices";
+import { SHOP_MAGNET_SLUG, SHOP_PRINT_SLUG } from "./printPrices";
 import { PS_CATEGORY_SLUG, PS_PRODUCTS } from "./printShop/config";
 import { SHOP_UV_STICKERS_SLUG } from "./printShop/uvStickers";
 import { SHOP_LEGACY_REDIRECTS } from "./shopHost";
@@ -19,6 +19,7 @@ export function reservedShopSlugs(): Set<string> {
     ...SHOP_LF_SLUGS,
     SHOP_BC_SLUG,
     SHOP_PRINT_SLUG,
+    SHOP_MAGNET_SLUG,
     SHOP_UV_STICKERS_SLUG,
     PS_CATEGORY_SLUG,
     SHOP_LF_CATEGORY_SLUG,

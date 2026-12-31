@@ -5,6 +5,7 @@ import { uvZoneIdFromPaperType } from "@/lib/uv/uvConstants";
 import type { CartLine } from "@/lib/storefront/cart";
 import { studioFileOfOrderLine, type ShopStudioFile } from "@/lib/storefront/design";
 import type { ShopFileRef, ShopQuoteLine } from "@/lib/storefront/types";
+import { isShopLfQuote } from "@/lib/storefront/largeFormat";
 import { isShopPrintQuote } from "@/lib/storefront/printPrices";
 import { SHOP_ORDER_FILE_PREFIX } from "../constants";
 
@@ -16,18 +17,17 @@ import { SHOP_ORDER_FILE_PREFIX } from "../constants";
 export interface FileOrderState {
   orderNumber: number;
   status: string;
-  paymentStatus: string;
-  isPaid: boolean;
   deletedAt: Date | null;
 }
 
 /**
- * The studio still needs this order's files: not trashed, not delivered,
- * and paid or waiting for payment. While so, the customer cannot delete them.
+ * The studio still needs this order's files: not trashed, not delivered. The
+ * payment does not matter: an order whose online payment failed may be paid
+ * again, or be in work already and paid at hand-over. While so, the customer
+ * cannot delete them.
  */
 export function orderNeedsFiles(o: FileOrderState): boolean {
-  if (o.deletedAt != null || o.status === "DELIVERED") return false;
-  return o.isPaid || o.paymentStatus === "paid" || o.paymentStatus === "pending";
+  return o.deletedAt == null && o.status !== "DELIVERED";
 }
 
 export interface CustomerFileRow {
@@ -140,7 +140,8 @@ export function buildRepeatLines(
       });
       continue;
     }
-    const where = lookup(quote);
+    // A wide-format line the studio changed into something the shop does not sell (another material, too long…).
+    const where = quote.kind === "largeFormat" && !isShopLfQuote(quote) ? null : lookup(quote);
     if (!where) {
       skipped++;
       continue;

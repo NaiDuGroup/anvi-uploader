@@ -1,3 +1,4 @@
+import { PHOTO_MAGNET_STRINGS } from "./photoMagnet";
 import type { TranslationDictionary } from "./types";
 import { ruStockQty } from "./stockQty";
 import { ruFilesCount } from "./filesCount";
@@ -5,6 +6,8 @@ import { dtfRu } from "./dtf/ru";
 import { uvRu } from "./uv/ru";
 import { layoutIssueRu } from "./layoutIssue/ru";
 import { orderMergeRu } from "./orderMerge/ru";
+import { orderEditRu } from "./orderEdit/ru";
+import { debtWriteOffRu } from "./debtWriteOff/ru";
 import { orderPanelRu } from "./orderPanel/ru";
 import { dealerUrgencyRu } from "./dealerUrgency/ru";
 import { orderHistoryRu } from "./orderHistory/ru";
@@ -26,6 +29,7 @@ import { lfFillersRu } from "./lfFillers/ru";
 import { postcardPackRu } from "./postcardPack/ru";
 import { postcardPackBoardRu } from "./postcardPackBoard/ru";
 import { announcementsRu } from "./announcements/ru";
+import { photoCropRu } from "./photoCrop/ru";
 import { ProductPickerGroup } from "../productPickerGroup";
 
 /** Centimetres with a decimal comma: 9.6 → "9,6". */
@@ -94,6 +98,7 @@ export const ru: TranslationDictionary = {
     close: "Закрыть",
     photo: (n, total) => `Фото ${n} из ${total}`,
   },
+  photoCrop: photoCropRu,
   upload: {
     title: "Загрузка на печать",
     subtitle: "Загрузите файлы, а мы позаботимся об остальном",
@@ -143,6 +148,12 @@ export const ru: TranslationDictionary = {
     differentSettings: "Разные параметры для каждого файла",
     copiesLabel: "Копии",
     copiesQuickPresetsAria: "Быстрый выбор числа копий",
+    sizeCm: (size) => `${size} см`,
+    colorByKind: "Фото напечатаем в цвете, документы – чёрно-белыми. Если выбрать здесь, будет одинаково для всех.",
+    summaryTitle: "Что вы отправляете",
+    summaryColor: "цветная печать",
+    summaryBw: "чёрно-белая печать",
+    summaryCopies: (n) => `по ${n} ${n % 10 >= 1 && n % 10 <= 4 && (n % 100 < 11 || n % 100 > 14) ? "копии" : "копий"}`,
     gdprTitle: "Перед отправкой",
     gdprBody: "Проверьте, что загрузили нужные файлы — мы печатаем их как есть. Файлы хранятся 6 месяцев после загрузки, затем удаляются автоматически. Телефон и данные заказа остаются в истории заказов: для связи с вами, повторных заказов и учёта.",
     gdprConsentBefore: "Я проверил(а) файлы (размер, цвета, текст, количество), имею право их печатать и согласен(на) на обработку моих данных для выполнения заказа по ",
@@ -666,6 +677,8 @@ export const ru: TranslationDictionary = {
       bulkSetProduct: "Тип для выбранных",
       bulkApply: "Применить",
       bulkSelectRowsHint: "Отметьте строки галочками",
+      bulkSetSize: "Размер для выбранных",
+      bulkSizeRowsHint: "Отметьте строки «Печать на бумаге»",
       addOrderPosition: "Добавить позицию",
       attachFileRowAriaLabel: "Прикрепить файл для этой строки",
       attachFileRow: "Прикрепить файл",
@@ -755,6 +768,8 @@ export const ru: TranslationDictionary = {
       lfEffectivePrintableWidthCm: (cm) =>
         `Полезная ширина (поперёк рулона): ${Number.isInteger(cm) ? cm : cm.toFixed(1)} см`,
       lfPackPreviewTitle: "Раскладка на рулоне (схема)",
+      lfPackPreviewRows: (rows) => `(${rows} поз.)`,
+      orderFilesChanged: "Заказ изменили, пока форма была открыта. Откройте его заново.",
       lfPooledShareNote: (n, alone, cur) => `Часть общей раскладки рулона (${n} поз.) · отдельно было бы ${alone} ${cur}`,
       lfPackDoesNotFit:
         "Размер не помещается в полезную ширину материала (попробуйте другую ориентацию или рулон).",
@@ -766,6 +781,8 @@ export const ru: TranslationDictionary = {
         lfOnly: "«Пакет файлов» — только для широкоформатной печати и наклеек на листе",
         quantityTitle: "Пакет файлов: количество = число файлов",
         eachFileNote: "Каждый файл — 1 шт., один размер на всю позицию.",
+        ownCopiesNote: (pieces) => `Всего ${pieces} шт: у файлов разное количество. Один размер на всю позицию.`,
+        ownCopiesNeedCut: "У файлов этого пакета разное количество, без резки по контуру он не сохранится. Верните резку или уберите строку и добавьте файлы по одному.",
         missing: (count) => `Нет в хранилище: ${count} — загрузите пакет заново.`,
         progress: (done, total) => `Загружено ${done} / ${total}`,
         rowLabel: (count) => {
@@ -796,14 +813,18 @@ export const ru: TranslationDictionary = {
         summary: (shape, outline) => `Резка по контуру: ${shape}${outline ? " · чёрная обводка" : ""}`,
         priceLine: (frames, contourMeters, feeMdl) =>
           `Резка: ${frames} ${frames % 10 === 1 && frames % 100 !== 11 ? "рамка" : frames % 10 >= 2 && frames % 10 <= 4 && (frames % 100 < 12 || frames % 100 > 14) ? "рамки" : "рамок"} × 0,37 м · ${contourMeters.toFixed(1).replace(".", ",")} м реза · ${feeMdl} MDL`,
-        mergedHead: (rows, quantity, lineTotalMdl) =>
-          `Одна позиция: ${rows} ${rows % 10 === 1 && rows % 100 !== 11 ? "файл" : rows % 10 >= 2 && rows % 10 <= 4 && (rows % 100 < 12 || rows % 100 > 14) ? "файла" : "файлов"}, ${quantity} шт (одинаковая резка, одна плата за резку)${lineTotalMdl != null ? ` · ${lineTotalMdl} MDL за позицию` : ""}`,
-        mergedShare: (copies, rowShareMdl) =>
-          `Этот файл: ${copies} шт${rowShareMdl != null ? ` · ${rowShareMdl} MDL из суммы позиции` : ""}`,
+        mergedHead: (files, quantity, lineTotalMdl) =>
+          `Одна позиция: ${files} ${files % 10 === 1 && files % 100 !== 11 ? "файл" : files % 10 >= 2 && files % 10 <= 4 && (files % 100 < 12 || files % 100 > 14) ? "файла" : "файлов"}, ${quantity} шт (одинаковая резка, одна плата за резку)${lineTotalMdl != null ? ` · ${lineTotalMdl} MDL за позицию` : ""}`,
+        mergedShare: (copies, rowShareMdl, pack) =>
+          `${pack ? "Этот пакет" : "Этот файл"}: ${copies} шт${rowShareMdl != null ? ` · ${rowShareMdl} MDL из суммы позиции` : ""}`,
         roundedShort: (radiusMm) => `скруглённый R${radiusMm} мм`,
         tooBig: (maxWcm, maxHcm, frameWcm, frameLcm) =>
           `Для резки по контуру наклейка не больше ${maxWcm}×${maxHcm} см (рамка ${frameWcm}×${frameLcm} см, поля 2 см). Уменьшите размер или снимите «Резка по контуру».`,
         tooSmall: (minMm) => `Для резки по контуру каждая сторона наклейки — не меньше ${minMm} мм.`,
+        linesStarted: (files) =>
+          `Пока форма была открыта, цех занялся позицией «${files}». Она останется отдельной, другие наклейки к ней не добавятся. Ваши изменения на месте: проверьте строки и цену и сохраните ещё раз.`,
+        linesStartedRetry:
+          "Пока форма была открыта, цех занялся одной из позиций, которые вы объединяете. Ваши изменения на месте: нажмите «Сохранить» ещё раз, форма обновит заказ.",
         insetTooLarge: (maxInsetMm) =>
           `Отступ слишком большой для этого размера — не больше ${String(maxInsetMm).replace(".", ",")} мм.`,
       },
@@ -954,6 +975,11 @@ export const ru: TranslationDictionary = {
     mugCatalogBodyHeight: "Высота, см",
     mugCatalogTopDiameter: "Диаметр сверху, см",
     mugCatalogBottomDiameter: "Диаметр снизу, см",
+    mugCatalogCorkHeight: "Высота пробкового дна, см",
+    mugCatalogCorkHint: "Пусто — без пробки. Высота корпуса считается вместе с пробкой; печать встаёт на керамику над ней.",
+    mugCatalogBaseRound: "Скругление дна, см",
+    mugCatalogBaseRoundHint: "Радиус закругления у дна (у кружек 440 мл — 1,6). Пусто — обычное дно.",
+    mugCatalogHasLid: "Есть крышка",
     mugCatalogHandle: "Ручка",
     mugCatalogHandleClassic: "Обычная",
     mugCatalogHandleHeart: "Сердечко",
@@ -3452,6 +3478,30 @@ export const ru: TranslationDictionary = {
   layoutIssue: layoutIssueRu,
   postcardPack: postcardPackRu,
   postcardPackBoard: postcardPackBoardRu,
+  bannerFinishing: {
+    eyelets: "Люверсы",
+    none: "Без люверсов",
+    corners: "По углам (4)",
+    perimeter: "По периметру",
+    count: "Своё количество",
+    spacing: "Шаг, не больше:",
+    cm: (n) => `${n} см`,
+    countLabel: "Люверсов на одном баннере:",
+    required: "Выберите: с люверсами или без",
+    countRequired: (max) => `Укажите количество люверсов: от 1 до ${max}`,
+    pcs: (n) => `${n} шт.`,
+    pieces: (n) => `${n} изд.`,
+    meters: (m) => `${m} м`,
+    perMeter: (mdl) => `${mdl} MDL за метр`,
+    hem: "Проклейка края",
+    pockets: "Карманы",
+    edges: { top: "верх", bottom: "низ", left: "лево", right: "право" },
+    total: (mdl) => `Отделка: ${mdl} MDL`,
+    textNone: "Без люверсов",
+    textCorners: (n) => `Люверсы по углам (${n} шт.)`,
+    textSpacing: (cm, n) => `Люверсы, шаг ≤${cm} см (${n} шт.)`,
+    textCount: (n) => `Люверсы ${n} шт.`,
+  },
   canvasEdge: {
     label: "Край холста",
     mirror: "Зеркало",
@@ -3466,6 +3516,8 @@ export const ru: TranslationDictionary = {
   },
   orderPanel: orderPanelRu,
   orderMerge: orderMergeRu,
+  orderEdit: orderEditRu,
+  debtWriteOff: debtWriteOffRu,
   dealerUrgency: dealerUrgencyRu,
   orderHistory: orderHistoryRu,
   sublimation: sublimationRu,
@@ -3999,12 +4051,9 @@ export const ru: TranslationDictionary = {
     markDone: "Напечатано",
     undoTo: (status) => `Вернуть в «${status}»`,
     lineActionHint: (lineCode) => `Меняет только позицию ${lineCode}. Статус заказа посчитается сам.`,
-    orderLabel: "Весь заказ",
-    orderDropdownHint:
-      "Статус всего заказа: меняет ВСЕ позиции сразу, кроме тех, что ждут файл. Чтобы отметить одну позицию, используйте её кнопки «Начать печать» / «Напечатано».",
     boardTipTitle: "Новое: у каждой позиции свой статус.",
     boardTipText:
-      "«Начать печать» и «Напечатано» меняют только эту позицию — статус заказа считается сам. «Весь заказ» меняет все позиции сразу, кроме ждущих файл.",
+      "«Начать печать» и «Напечатано» меняют только эту позицию — статус заказа считается сам. «Передан в студию» и «Передан клиенту» ставятся в списке заказов.",
     boardTipDismiss: "Понятно",
     saveFailed: "Не удалось сменить статус позиции",
     summary: (orderStatus, done, total) => `${orderStatus} · готово ${done} из ${total}`,
@@ -4024,6 +4073,9 @@ export const ru: TranslationDictionary = {
     quantity: "Сколько наборов",
     colour: "Цвет",
     variantOutOfStock: "нет на складе",
+    soldOut: "Нет в наличии",
+    soldOutSaved: "нет в наличии · уже в заказе",
+    soldOutList: (colours) => `Нет в наличии: ${colours}`,
     stockLeft: (n) => `на складе ${n}`,
     noVariants: "Нет подходящих товаров на складе",
     readyItemMissing: "Товар набора ещё не заведён на складе — создайте его в «Настройки → Шаблоны наборов».",
@@ -4070,6 +4122,8 @@ export const ru: TranslationDictionary = {
       quantity: "Укажите количество наборов",
       variant: "Для одного из предметов нет товара на складе",
       ready_item_missing: "Нет товара набора на складе",
+      sold_out: "Этого цвета нет в наличии — выберите другой цвет",
+      sold_out_quantity: "Этого цвета больше нет в наличии — количество наборов нельзя увеличить",
     },
     errors: {
       gift_set_template_unknown: "Шаблон набора не найден — проверьте «Шаблоны наборов»",
@@ -4079,6 +4133,8 @@ export const ru: TranslationDictionary = {
       gift_set_item_mismatch: "Цвет набора не из товара набора",
       gift_set_other_item: "В наборе только товары со склада",
       gift_set_box_mismatch: "У набора должна быть одна строка коробки / товара набора (как в шаблоне)",
+      gift_set_colour_sold_out: "Набора в этом цвете нет в наличии — выберите другой цвет",
+      gift_set_sold_out_quantity: "Набора в этом цвете больше нет в наличии — количество нельзя увеличить",
     },
     settingsTitle: "Шаблоны наборов",
     settingsHint:
@@ -4106,6 +4162,8 @@ export const ru: TranslationDictionary = {
     readyItemFound: (n) => `на складе: ${n} цв.`,
     readyItemNotFound: "товара ещё нет на складе",
     readyPriceFromStock: (sku) => `Цена берётся со склада (карточка ${sku})`,
+    settingsSoldOut: "Цвета: отметьте, каких нет в наличии",
+    settingsSoldOutHint: "Отмеченный цвет нельзя заказать ни сотрудникам, ни дилерам. Уже оформленные заказы можно редактировать. Остаток на складе не меняется.",
     createReadyItem: "Создать товар (6 цветов)",
     readyItemCreated: "Товар создан — остатки внесите приходом или в «Инвентаризации»",
     zones: "Места печати (по файлу на каждое)",
@@ -4165,6 +4223,7 @@ export const ru: TranslationDictionary = {
       settingsPhotoFailed: "Фото не загрузилось",
     },
   },
+  photoMagnet: PHOTO_MAGNET_STRINGS.ru,
   pricePending: {
     chooseType: "Выберите тип позиции",
     notPaperHint: "Это не бумага? Выберите «Другое изделие» и напишите, что это (термос, пазл, подушка…)",

@@ -1,7 +1,7 @@
 import { SHOP_CATEGORIES } from "./catalogConfig";
 import { pickLocalized, type Localized, type ShopLang } from "./i18n";
 import { SHOP_LF_CATEGORY_IMAGE, SHOP_LF_CATEGORY_SLUG } from "./largeFormat";
-import { SHOP_PHOTO_PRINT_IMAGE, SHOP_PHOTO_PRINT_PATH } from "./links";
+import { SHOP_PHOTO_MAGNET_IMAGE, SHOP_PHOTO_MAGNET_PATH, SHOP_PHOTO_PRINT_IMAGE, SHOP_PHOTO_PRINT_PATH } from "./links";
 import { PS_CATEGORY_IMAGE, PS_CATEGORY_NAME, PS_CATEGORY_SLUG } from "./printShop/config";
 import type { ShopCategorySlug } from "./types";
 
@@ -15,7 +15,8 @@ import type { ShopCategorySlug } from "./types";
  */
 
 /** A nav destination: a stock category or one of the service pages. */
-export type ShopNavKey = ShopCategorySlug | typeof PS_CATEGORY_SLUG | typeof SHOP_LF_CATEGORY_SLUG | "printare";
+export type ShopNavKey = ShopCategorySlug | ShopNavServiceKey;
+type ShopNavServiceKey = typeof PS_CATEGORY_SLUG | typeof SHOP_LF_CATEGORY_SLUG | "printare" | "magneti-foto";
 
 export type ShopNavGroupId = "photo-gifts" | "print" | "merch";
 
@@ -35,7 +36,7 @@ export const SHOP_NAV_GROUPS: readonly ShopNavGroupConfig[] = [
   {
     id: "photo-gifts",
     title: { ro: "Cadouri cu poza ta", ru: "Подарки с вашим фото", en: "Gifts with your photo" },
-    links: ["cani", "caiete", "tricouri", "jucarii", "cadouri"],
+    links: ["cani", "caiete", "tricouri", "magneti-foto", "jucarii", "cadouri"],
   },
   {
     id: "merch",
@@ -60,20 +61,23 @@ const SHORT_NAMES: Partial<Record<ShopNavKey, Localized>> = {
   [SHOP_LF_CATEGORY_SLUG]: { ro: "Mare format", ru: "Широкоформат", en: "Large format" },
 };
 
-const SERVICE_NAMES: Record<typeof PS_CATEGORY_SLUG | typeof SHOP_LF_CATEGORY_SLUG | "printare", Localized> = {
+const SERVICE_NAMES: Record<ShopNavServiceKey, Localized> = {
   [PS_CATEGORY_SLUG]: PS_CATEGORY_NAME,
   [SHOP_LF_CATEGORY_SLUG]: { ro: "Print mare format", ru: "Широкоформатная печать", en: "Large format printing" },
   printare: { ro: "Foto și documente", ru: "Фото и документы", en: "Photos and documents" },
+  "magneti-foto": { ro: "Magneți foto", ru: "Фотомагниты", en: "Photo magnets" },
 };
 
-const SERVICE_IMAGES: Record<typeof PS_CATEGORY_SLUG | typeof SHOP_LF_CATEGORY_SLUG | "printare", string> = {
+const SERVICE_IMAGES: Record<ShopNavServiceKey, string> = {
   [PS_CATEGORY_SLUG]: PS_CATEGORY_IMAGE,
   [SHOP_LF_CATEGORY_SLUG]: SHOP_LF_CATEGORY_IMAGE,
   printare: SHOP_PHOTO_PRINT_IMAGE,
+  "magneti-foto": SHOP_PHOTO_MAGNET_IMAGE,
 };
 
 /** «/shop/…» path of a nav destination (map it with the host's `href`). */
 export function shopNavPath(key: ShopNavKey): string {
+  if (key === "magneti-foto") return SHOP_PHOTO_MAGNET_PATH;
   return key === "printare" ? SHOP_PHOTO_PRINT_PATH : `/shop/${key}`;
 }
 

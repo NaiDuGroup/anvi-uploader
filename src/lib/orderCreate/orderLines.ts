@@ -19,9 +19,10 @@ import { isSheetProductType } from "@/lib/sheetProduct/sheetProductConfig";
 import { newLineProductionFields } from "@/lib/orderLineStatusSync";
 import type { AdminOrderLineInput } from "@/lib/validations";
 import { applyGiftSetsToResolved } from "@/lib/giftSet/giftSetServer";
-import type { StoredGiftSetPrice } from "@/lib/giftSet/giftSet";
+import type { StoredGiftSetPrice, StoredReadySet } from "@/lib/giftSet/giftSet";
 import { uvDealerLinesIssue } from "@/lib/uv/uvDealerClientItem";
 import { stickerFileSizeColumns } from "@/lib/stickerSheet/stickerSheet";
+import { photoRecordAfterEdit } from "@/lib/shop/photoLineRecord";
 
 export interface ResolvedOrderLines {
   resolved: ResolvedAdminOrderLine[];
@@ -43,6 +44,8 @@ export async function resolveOrderLines(
     allowUnpricedPrint?: boolean;
     /** Edit: the order's stored set prices — a saved set keeps its price when the template changed since. */
     storedGiftSetPrices?: ReadonlyMap<string, StoredGiftSetPrice>;
+    /** Edit: the order's saved ready sets — their colour stays valid when it is sold out now. */
+    storedReadySets?: ReadonlyMap<string, StoredReadySet>;
     /** Dealer cabinet: UV on a client's item needs its photo and real size (`uvDealerClientItemIssue`). */
     dealerCabinet?: boolean;
   },
@@ -86,7 +89,11 @@ export async function resolveOrderLines(
     });
   }
   // «Набор»: template check + set price (staff manual set price: applied again by the admin route).
-  await applyGiftSetsToResolved(resolved, { allowManualPrice: false, storedPrices: opts?.storedGiftSetPrices });
+  await applyGiftSetsToResolved(resolved, {
+    allowManualPrice: false,
+    storedPrices: opts?.storedGiftSetPrices,
+    storedReady: opts?.storedReadySets,
+  });
 
   return { resolved, lfLineTotalsMdl, lfStandaloneTotalsMdl };
 }
@@ -190,7 +197,17 @@ export async function createOrderWithResolvedLines(params: {
           manualUnitPriceMdl: r.manualUnitPriceMdl ?? undefined,
           setGroupId: r.giftSetExtras?.setGroupId ?? undefined,
           setData: r.giftSetExtras ? (r.giftSetExtras.setData as unknown as Prisma.InputJsonValue) : undefined,
-          shopLineData: params.shopLineData?.[i] ?? undefined,
+          // A site line brings its own snapshot; staff and dealer photo magnets get their print record.
+          shopLineData:
+            params.shopLineData?.[i] ??
+            ((photoRecordAfterEdit({
+              stored: null,
+              isPaper: li.productType === "paper_print",
+              files: li.files,
+              site: false,
+              manualUnitPriceMdl: r.manualUnitPriceMdl,
+              locale: params.order.shopLocale,
+            }) ?? undefined) as Prisma.InputJsonValue | undefined),
           files: {
             create: li.files.map((file) => ({
               orderId: o.id,

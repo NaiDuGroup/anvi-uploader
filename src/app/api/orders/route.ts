@@ -62,6 +62,7 @@ import {
   expandToOneFilePerLine,
   OrderLineLimitError,
   adminOrderDtfRunQuantities,
+  assertLfFinishingOnBanner,
   resolveAdminOrderLineProducts,
   resolveLargeFormatLine,
   resolvedLineStockVariantId,
@@ -74,7 +75,7 @@ import {
 import { withMatchedLfSizePresets } from "@/lib/largeFormat/lfSizePresetMatch";
 import type { BusinessCardLineData } from "@/lib/businessCard/types";
 import type { AdminOrderLineInput, CabinetOrderLineInput } from "@/lib/validations";
-import type { LargeFormatCustomerType } from "@/lib/largeFormat/types";
+import type { LargeFormatCustomerType, LargeFormatLineData } from "@/lib/largeFormat/types";
 import type { Prisma } from "@prisma/client";
 import { isSheetProductType } from "@/lib/sheetProduct/sheetProductConfig";
 import { stickerFileSizeColumns } from "@/lib/stickerSheet/stickerSheet";
@@ -1126,8 +1127,16 @@ async function createCabinetMultiLineOrder(params: {
         const data = r.businessCardExtras
           .businessCardLineData as unknown as BusinessCardLineData;
         priceSum += data.totalSellPriceMdl;
+      } else if (line.productType === "large_format_print" && r.largeFormatExtras) {
+        // Not in a shared roll layout (alone on its roll, or a preset size): its own price.
+        priceSum += (r.largeFormatExtras.largeFormatLineData as unknown as LargeFormatLineData).totalSellPrice;
       } else {
         allLinesPriced = false;
+      }
+    }
+    for (const r of resolved) {
+      if (r.largeFormatExtras) {
+        assertLfFinishingOnBanner(r.largeFormatExtras.largeFormatLineData as unknown as LargeFormatLineData);
       }
     }
   } catch (err) {

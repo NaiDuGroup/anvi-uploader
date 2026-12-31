@@ -48,6 +48,7 @@ import {
   NOTEBOOK_GAP_H_CM,
   NOTEBOOK_GAP_V_CM,
 } from "@/lib/notebook/composeNotebookBatchPng";
+import { cleanFileForPrint } from "@/lib/printClean/cleanInBrowser";
 import { readRasterFileDpi } from "@/lib/files/readRasterDpi";
 import { planNotebookTiles } from "@/lib/notebook/notebookBatchPlan";
 import { notebookTileWarningTexts } from "@/lib/workshopBoard/notebookBatchResultText";
@@ -220,7 +221,10 @@ export function NotebookBatchLayoutTool({ onSaved, defaultOpen = false }: Props 
     setUploadWarning(null);
     try {
       const files = tiles.map((tile) => tile.file);
-      const result = await composeNotebookBatchPng(files);
+      // As the board does: no hidden spots under the white of the UV sheet.
+      const clean: File[] = [];
+      for (const file of files) clean.push(await cleanFileForPrint(file));
+      const result = await composeNotebookBatchPng(clean);
       const parsed = tiles.map((tile) => tile.parsed);
       const fileName = buildNotebookBatchFileName(parsed);
       // 1. Give the operator the file immediately — history is a bonus, not a gate.

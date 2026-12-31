@@ -50,6 +50,7 @@ import type {
   ShopVariant,
 } from "@/lib/storefront/types";
 import { AddedToast } from "./AddedToast";
+import { pickedPrintMethod } from "@/lib/printClean/uploadCheck";
 import { ArtworkUpload, type ArtworkState } from "./ArtworkUpload";
 import { OptionPicker, ProductGallery, QtyStepper, StickyCtaLabel } from "./ProductBits";
 import { PuzzleFormatCards, PuzzleOutlinePicture } from "./PuzzleFormatCards";
@@ -765,6 +766,7 @@ function ProductEditor({ product, editLine, extras }: { product: ShopProduct; ed
                   // card fixes the print (`lineArtwork.ts`); the editor fits a picture that is not.
                   exactCm={z === zoneKeys[0] ? exactLayoutCm : null}
                   onFit={editorLink ? (file) => openToFit(file) : undefined}
+                  printMethod={pickedPrintMethod(product.dtf ? "dtf_apparel" : product.simpleKind === "uvItem" ? "uv_print" : product.simpleKind)}
                 />
               );
             })}
@@ -1125,7 +1127,8 @@ function ShirtPrintPicker({
               </button>
               {prints.map((p) => {
                 const on: boolean = value[side] === p.presetId;
-                const price: string = formatPrice(printUnitPrice(p, pieces, discount, pressFeeMdl), lang);
+                const added: number = printUnitPrice(p, pieces, discount, pressFeeMdl);
+                const price: string = added > 0 ? formatPrice(added, lang) : t("printIncluded");
                 return (
                   <button
                     key={p.presetId}
@@ -1138,7 +1141,7 @@ function ShirtPrintPicker({
                     }`}
                   >
                     <span className="text-sm font-bold">{p.label}</span>
-                    <span className="text-xs text-(--muted2)">+{price}</span>
+                    <span className="text-xs text-(--muted2)">{added > 0 ? `+${price}` : t("printIncluded")}</span>
                   </button>
                 );
               })}

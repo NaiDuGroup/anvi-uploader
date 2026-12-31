@@ -56,6 +56,8 @@ export interface ShopOrderView {
  */
 export type ShopLineDescriber = ((quote: unknown) => { title: string; optionsText: string } | null) & {
   leadTime?: (quote: unknown) => ShopLeadTime | null;
+  /** Name of a line the studio added (`kind: "studio"`, no quote). */
+  studioTitle?: string;
 };
 
 type Decimalish = { toString(): string } | number | null | undefined;
@@ -131,7 +133,7 @@ function lineView(
   } catch {
     live = null;
   }
-  const title: string = live?.title || d.title;
+  const title: string = live?.title || (d.kind === "studio" && describe?.studioTitle) || d.title;
   const optionsText: unknown = live ? live.optionsText : d.optionsText;
   const missing: string[] = files ? missingDtfFileZones(raw, files) : [];
   return {

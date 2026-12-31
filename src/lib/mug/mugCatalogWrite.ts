@@ -8,7 +8,7 @@ import {
 import { parsePrintMethods, type PrintMethod } from "@/lib/stock/unified/printMethods";
 import { adjustToActual } from "@/lib/stock/unified/ledger";
 import { MUG_SURFACE_DEFAULTS, type MugFinish } from "./mugSurface";
-import { MUG_SHAPE_DEFAULTS, type MugHandleStyle } from "./mugShape";
+import { MUG_SHAPE_DEFAULTS, parseMugBaseRound, parseMugCorkHeight, type MugHandleStyle } from "./mugShape";
 import {
   MUG_VARIANT_INCLUDE,
   MUG_VARIANT_WHERE,
@@ -74,6 +74,11 @@ export type MugCatalogFields = {
   topDiameterCm?: number;
   bottomDiameterCm?: number;
   handleStyle?: MugHandleStyle;
+  /** Cork cup under the ceramic (cm); null / 0 = none. */
+  corkBaseHeightCm?: number | null;
+  /** Rounded lower edge (cm); null / 0 = the ordinary one. */
+  baseRoundCm?: number | null;
+  hasLid?: boolean;
   isActive: boolean;
   sortOrder: number;
   internalNotes: string | null;
@@ -161,8 +166,20 @@ function normalizedSku(sku: string): string {
   return sku.trim().toUpperCase();
 }
 
+/** Cork + lid as stored: the keys exist only on mugs that have them. */
+function corkFields(corkBaseHeightCm: unknown, hasLid: unknown, bodyHeightCm: number): Pick<MugAttributes, "corkBaseHeightCm" | "hasLid"> {
+  const cork: number | null = parseMugCorkHeight(corkBaseHeightCm, bodyHeightCm);
+  return { ...(cork != null ? { corkBaseHeightCm: cork } : {}), ...(hasLid === true ? { hasLid: true as const } : {}) };
+}
+
+/** Rounded lower edge as stored: the key exists only on mugs that have one (never with cork). */
+function roundField(baseRoundCm: unknown, a: MugAttributes): Pick<MugAttributes, "baseRoundCm"> {
+  const round: number | null = a.corkBaseHeightCm ? null : parseMugBaseRound(baseRoundCm, a.bodyHeightCm, a.bottomDiameterCm);
+  return round != null ? { baseRoundCm: round } : {};
+}
+
 function attributesOf(f: MugCatalogFields): MugAttributes {
-  return {
+  const attrs: MugAttributes = {
     bodyColorHex: f.bodyColorHex,
     handleColorHex: f.handleColorHex,
     innerColorHex: f.innerColorHex,
@@ -179,7 +196,9 @@ function attributesOf(f: MugCatalogFields): MugAttributes {
     topDiameterCm: f.topDiameterCm ?? MUG_SHAPE_DEFAULTS.topDiameterCm,
     bottomDiameterCm: f.bottomDiameterCm ?? MUG_SHAPE_DEFAULTS.bottomDiameterCm,
     handleStyle: f.handleStyle ?? MUG_SHAPE_DEFAULTS.handleStyle,
+    ...corkFields(f.corkBaseHeightCm, f.hasLid, f.bodyHeightCm ?? MUG_SHAPE_DEFAULTS.bodyHeightCm),
   };
+  return { ...attrs, ...roundField(f.baseRoundCm, attrs) };
 }
 
 export async function loadMugVariantForAdmin(
@@ -270,13 +289,29 @@ export async function updateMugCatalogItem(
   if (patch.topDiameterCm !== undefined) attrs.topDiameterCm = patch.topDiameterCm;
   if (patch.bottomDiameterCm !== undefined) attrs.bottomDiameterCm = patch.bottomDiameterCm;
   if (patch.handleStyle !== undefined) attrs.handleStyle = patch.handleStyle;
+  const cork = corkFields(
+    patch.corkBaseHeightCm !== undefined ? patch.corkBaseHeightCm : attrs.corkBaseHeightCm,
+    patch.hasLid !== undefined ? patch.hasLid : attrs.hasLid,
+    attrs.bodyHeightCm,
+  );
+  delete attrs.corkBaseHeightCm;
+  delete attrs.hasLid;
+  Object.assign(attrs, cork);
+  const round = patch.baseRoundCm !== undefined ? patch.baseRoundCm : attrs.baseRoundCm;
+  delete attrs.baseRoundCm;
+  Object.assign(attrs, roundField(round, attrs));
   // Only a write of the size is checked: a stored 9.6 × 21 mug can still be switched off or repriced.
   if (patch.printWidthCm !== undefined || patch.printHeightCm !== undefined) assertPrintSizeNotTurned(attrs);
 
+  const stored: Prisma.JsonObject = { ...(existing.item.attributes as Prisma.JsonObject) };
+  // Written only when set, so a cork, lid or rounding taken off must not come back from the stored card.
+  delete stored.corkBaseHeightCm;
+  delete stored.hasLid;
+  delete stored.baseRoundCm;
   const itemData: Prisma.StockItemUpdateInput = {
     // Keep unknown attribute keys other tools may have added.
     attributes: {
-      ...(existing.item.attributes as Prisma.JsonObject),
+      ...stored,
       ...mugAttributesJson(attrs),
     },
   };

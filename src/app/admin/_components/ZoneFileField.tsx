@@ -3,9 +3,11 @@
 import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, ChevronDown, Upload, X } from "lucide-react";
 import { ArtworkSizeCheckLine } from "@/components/ArtworkSizeCheckLine";
+import { PickedFileNotice } from "@/components/printClean/PickedFileNotice";
 import { FileDropzone } from "@/components/upload/FileDropzone";
 import type { PrintSizeCm } from "@/lib/files/declaredPrintSize";
 import type { TranslationDictionary } from "@/lib/i18n/types";
+import type { PickedPrintMethod } from "@/lib/printClean/uploadCheck";
 
 /** Another DTF / UV row's only file, offered for this zone. */
 export interface ZoneFileCandidate {
@@ -29,6 +31,8 @@ export function ZoneFileField({
   metaText,
   declared,
   exact = false,
+  printMethod = null,
+  itemHex = null,
   metaEndpoint,
   candidates,
   onUpload,
@@ -44,6 +48,9 @@ export function ZoneFileField({
   declared: PrintSizeCm | null;
   /** Main print of a thermos: another size is refused. */
   exact?: boolean;
+  /** UV / film: hidden half-transparent places of a picked file are pointed out. */
+  printMethod?: PickedPrintMethod | null;
+  itemHex?: string | null;
   metaEndpoint?: string;
   candidates: readonly ZoneFileCandidate[];
   onUpload: (file: File) => void;
@@ -95,6 +102,7 @@ export function ZoneFileField({
         ) : metaText ? (
           <p className="text-[11px] tabular-nums text-gray-500">{metaText}</p>
         ) : null}
+        <PickedFileNotice className="mt-1" file={file} method={printMethod} itemHex={itemHex} />
       </div>
     );
   }

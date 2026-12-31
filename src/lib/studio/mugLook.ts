@@ -113,6 +113,9 @@ export function mugLookKey(l: StudioMugLook): string {
     s.topDiameterCm,
     s.bottomDiameterCm,
     s.handleStyle,
+    s.corkBaseHeightCm ?? "-",
+    s.baseRoundCm ?? "-",
+    s.hasLid ? "lid" : "-",
     l.print?.widthCm ?? "-",
     l.print?.heightCm ?? "-",
   ].join(",");

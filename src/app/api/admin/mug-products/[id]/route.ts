@@ -72,6 +72,11 @@ const patchBody = z.object({
   topDiameterCm: shapeCm.optional(),
   bottomDiameterCm: shapeCm.optional(),
   handleStyle: z.enum(MUG_HANDLE_STYLES).optional(),
+  /** Cork cup under the ceramic (cm); null / 0 = none. */
+  corkBaseHeightCm: z.number().min(0).max(MUG_SHAPE_LIMITS.maxCm).nullable().optional(),
+  /** Rounded lower edge (cm); null / 0 = the ordinary one. */
+  baseRoundCm: z.number().min(0).max(MUG_SHAPE_LIMITS.maxCm).nullable().optional(),
+  hasLid: z.boolean().optional(),
   printMethods: printMethodsSchema.optional(),
   isActive: z.boolean().optional(),
   sortOrder: z.number().int().optional(),

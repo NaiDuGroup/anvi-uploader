@@ -1,4 +1,4 @@
-import { photoLowRes, shopPhotoSize, SHOP_DOC_FORMATS, SHOP_PHOTO_SIZES, type ShopDocFormat } from "./printPrices";
+import { isMagnetSize, photoCard, photoLowRes, shopPhotoSize, SHOP_DOC_FORMATS, SHOP_PHOTO_SIZES, type PolaroidLook, type ShopDocFormat } from "./printPrices";
 
 /**
  * Does a file of the print page (`/printare`) fit the chosen size? Photos
@@ -25,16 +25,23 @@ export interface PhotoCrop {
   keep: { width: number; height: number };
 }
 
-/** The cut when the photo fills `sizeId` (the paper is turned to follow the photo); null when unknown. */
-export function photoCrop(px: Px | null | undefined, sizeId: string): PhotoCrop | null {
+/**
+ * The cut when the photo fills `sizeId` (the paper is turned to follow the
+ * photo; the polaroid has a window of its own for each orientation); null when unknown
+ * or when nothing is cut because the customer wants the whole photo on the card.
+ */
+export function photoCrop(px: Px | null | undefined, sizeId: string, look: PolaroidLook = {}): PhotoCrop | null {
   const s = shopPhotoSize(sizeId);
-  if (!valid(px) || !s) return null;
-  const area = s.imageCm ?? s;
-  const image: number = ratio(px.width, px.height);
-  const paper: number = ratio(area.widthCm, area.heightCm);
+  if (!valid(px) || !s || (s.cards && look.whole)) return null;
+  const area = photoCard(s, px, look.card)?.window ?? s;
+  // A card stands as chosen, a plain sheet turns with the photo.
+  const image: number = s.cards ? px.width / px.height : ratio(px.width, px.height);
+  const paper: number = s.cards ? area.widthCm / area.heightCm : ratio(area.widthCm, area.heightCm);
   const share: number = Math.min(image, paper) / Math.max(image, paper);
   // A longer picture loses its ends, a squarer one its long edges.
-  const cutsWidth: boolean = px.width >= px.height === image > paper;
+  const cutsWidth: boolean = s.cards
+    ? px.width / px.height > area.widthCm / area.heightCm
+    : px.width >= px.height === image > paper;
   return {
     pct: Math.round((1 - share) * 100),
     keep: cutsWidth ? { width: share, height: 1 } : { width: 1, height: share },
@@ -44,16 +51,17 @@ export function photoCrop(px: Px | null | undefined, sizeId: string): PhotoCrop 
 /**
  * A size of about the same area that keeps clearly more of the photo, or
  * null. Only when a real part of the photo is lost (a phone photo on 10×15
- * loses 11%: not a reason to offer a dearer size). Never for the polaroid card (its square window is the point of it).
+ * loses 11%: not a reason to offer a dearer size). Never for the polaroid card (its look is the point of it);
+ * for a `magnet` only sizes made as one.
  */
-export function betterPhotoSize(px: Px | null | undefined, sizeId: string): string | null {
+export function betterPhotoSize(px: Px | null | undefined, sizeId: string, magnet = false): string | null {
   const now = photoCrop(px, sizeId);
   const size = shopPhotoSize(sizeId);
-  if (!now || !size || size.imageCm || now.pct < CROP_WARN_PCT) return null;
+  if (!now || !size || size.cards || now.pct < CROP_WARN_PCT) return null;
   const area: number = size.widthCm * size.heightCm;
   const fits = SHOP_PHOTO_SIZES.filter((s) => {
     const a: number = s.widthCm * s.heightCm;
-    if (s.id === sizeId || s.imageCm || a > area * 1.35 || a < area * 0.65) return false;
+    if (s.id === sizeId || s.cards || (magnet && !isMagnetSize(s.id)) || a > area * 1.35 || a < area * 0.65) return false;
     return photoCrop(px, s.id)!.pct <= now.pct / 2 && !photoLowRes(px, s.id);
   });
   const far = (s: { widthCm: number; heightCm: number }): number => Math.abs(s.widthCm * s.heightCm - area);

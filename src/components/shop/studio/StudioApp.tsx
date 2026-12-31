@@ -28,7 +28,7 @@ import {
 } from "@/lib/studio/document";
 import { thermosViewArea, type CanvasReserve } from "@/lib/studio/canvasFit";
 import { fitAllTextBoxes, fitTextBox, loadTextFonts, onStudioFontsLoaded, textFontsReady } from "@/lib/studio/fonts";
-import { inkForProduct } from "@/lib/studio/productInk";
+import { inkAfterMove, inkForProduct } from "@/lib/studio/productInk";
 import { syncTwins } from "@/lib/studio/twins";
 import { commit as commitHistory, initHistory, mapHistory, redo as redoHistory, replacePresent, resetHistory, undo as undoHistory, type History } from "@/lib/studio/history";
 import { studioEditorT, type StudioEditorKey } from "@/lib/studio/i18n.editor";
@@ -36,6 +36,7 @@ import type { StudioT } from "@/lib/studio/i18n";
 import { artPlace, newArtLayer, newImageLayer, placeFree, placePhotoOnStrip } from "@/lib/studio/layerFactory";
 import { patchMugShell } from "@/lib/studio/patchMug";
 import { whiteOnMug } from "@/lib/studio/mugInk";
+import { printsWhiteInk } from "@/lib/studio/whiteInk";
 import { contentBox, studioColorAt, studioInkFor } from "@/lib/studio/quality";
 import { sideMargin } from "@/lib/studio/adapt";
 import { fitFrame, frameFits } from "@/lib/studio/frameFit";
@@ -380,6 +381,7 @@ export function StudioApp({
   const bodyColor: string | null = patchShell ?? productColor;
   const whitePatch: boolean = patchShell != null;
   const whiteAs: string | undefined = whiteOnMug(kind, product, productColor);
+  const whiteInk: boolean = printsWhiteInk(kind, product);
   const walkIn: boolean = host?.walkIn != null;
   const productSpecs: StudioSurfaceSpec[] = useMemo(() => {
     const own: StudioSurfaceSpec[] = specsOverride ?? studioSurfaces(kind, printOverride ?? printOfItem(kind, item));
@@ -392,9 +394,9 @@ export function StudioApp({
             shape: isPuzzleShape(item.puzzleShape) ? item.puzzleShape : null,
           })
         : own;
-    return whiteAs || walkIn || whitePatch ? base.map((s) => ({ ...s, ...(whiteAs ? { whiteAs } : {}), ...(whitePatch ? { whitePatch } : {}), ...(walkIn ? { walkIn } : {}) })) : base;
+    return whiteAs || walkIn || whitePatch || whiteInk ? base.map((s) => ({ ...s, ...(whiteAs ? { whiteAs } : {}), ...(whiteInk ? { whiteInk } : {}), ...(whitePatch ? { whitePatch } : {}), ...(walkIn ? { walkIn } : {}) })) : base;
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by the print area numbers
-  }, [kind, printKey, whiteAs, whitePatch, walkIn]);
+  }, [kind, printKey, whiteAs, whitePatch, whiteInk, walkIn]);
 
   // ─── Document + history ────────────────────────────────────────────────
   const [hist, setHist] = useState<History<StudioDoc> | null>(null);
@@ -488,6 +490,16 @@ export function StudioApp({
     },
     [kind, product.variants],
   );
+
+  // A walk-in page: another model is another product under the same open design (each notebook cover is one), so
+  // `changeVariant` does not see it: the inks follow here.
+  const inkedSlug = useRef(product.slug);
+  const startHex: string | undefined = variant?.hex;
+  useEffect(() => {
+    if (inkedSlug.current === product.slug) return;
+    inkedSlug.current = product.slug;
+    if ((kind === "thermos" || kind === "notebook") && startHex) setHist((h) => (h ? mapHistory(h, (d) => inkForProduct(d, startHex)) : h));
+  }, [kind, product.slug, startHex]);
 
   // A walk-in page: one choice for all its steps.
   const hostVariant: string | undefined = host?.walkIn?.variantId;
@@ -774,9 +786,16 @@ export function StudioApp({
     // Over a photo: by its colour there (white is never picked where it is not printed).
     const box = layerBounds(l);
     const photo: string | null = spec.whiteAs || !on.layers.some((x) => ((x.kind === "image" && x.src) || x.kind === "art") && !x.hidden && rectsIntersect(layerBounds(x), box)) ? null : (studioPhotoSampler({ ...from, surfaces: [{ ...on, layers: [...on.layers, l] }] }, [spec], renderAssets)?.(on.id, box.x + box.w / 2, box.y + box.h / 2) ?? null);
-    const ink: string = photo ? readableInk(photo) : studioInkFor(on, box, productColor, spec);
+    // An empty photo spot is not a photo: the product is under the letters there.
+    const ink: string = photo ? readableInk(photo) : studioInkFor({ ...on, layers: on.layers.filter((x) => x.kind !== "image" || x.src) }, box, productColor, spec);
     // Thermos and notebook: the ink follows the body/cover colour from here on, until the customer picks one.
     return { ...l, color: ink, ...(kind === "thermos" || kind === "notebook" ? { autoInk: { base: l.color, shown: ink } } : {}) };
+  };
+
+  /** A change made on the canvas: a text dragged off a photo onto the cover (or back) takes the ink that reads there. */
+  const canvasChange = (next: StudioDoc, tag?: string): void => {
+    const follows: boolean = (kind === "thermos" || kind === "notebook") && productColor != null;
+    setDoc(follows ? inkAfterMove(doc, next, productColor!, (on, x, y) => studioPhotoSampler({ ...next, surfaces: [on] }, [spec], renderAssets)?.(on.id, x, y) ?? null) : next, tag);
   };
 
   const ctx: StudioPanelCtx = {
@@ -913,7 +932,7 @@ export function StudioApp({
         setPickedIds(ids);
         if (isPhone && ids.length === 0 && sheet === "props") setSheet(null);
       }}
-      onChange={setDoc}
+      onChange={canvasChange}
       productColor={productColor}
       zoom={zoom}
       onZoomChange={setZoom}

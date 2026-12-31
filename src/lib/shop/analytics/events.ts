@@ -49,6 +49,8 @@ export const SHOP_EVENT_CATEGORIES: readonly string[] = [
 
 /** Section pages that are a product form themselves (the page is the product). */
 const PRODUCT_SECTIONS: ReadonlySet<string> = new Set(["printare", "carti-de-vizita"]);
+/** Landing pages of a form that sells under another section (its cart lines carry that slug). */
+const SECTION_ALIASES: Readonly<Record<string, string>> = { "magneti-foto": "printare" };
 
 /** One event as the tracker sends it. */
 export interface ShopEventInput {
@@ -232,6 +234,8 @@ export function shopPageOf(pathname: string): {
     const s = segs[0]!.toLowerCase();
     if (s === "cos") return { path: p, step: "cart_view" };
     if (s === "checkout") return { path: p, step: "checkout_start" };
+    const alias: string | undefined = SECTION_ALIASES[s];
+    if (alias) return { path: p, category: alias, product: alias };
     if (SHOP_EVENT_CATEGORIES.includes(s)) {
       return PRODUCT_SECTIONS.has(s) ? { path: p, category: s, product: s } : { path: p, category: s };
     }

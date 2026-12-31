@@ -20,6 +20,7 @@ import {
 import { MIXED_PRODUCT_ICON, PRODUCT_TYPE_ICONS } from "@/lib/productTypeIcons";
 import type { TranslationDictionary } from "@/lib/i18n";
 import type { CabinetOrderLineView } from "@/lib/cabinetOrderLineView";
+import { photoSizeText, shopPhotoSize } from "@/lib/storefront/printPrices";
 import { cn } from "@/lib/utils";
 import { formatAmountMdl } from "@/lib/money";
 import { FileThumb } from "@/components/FileThumb";
@@ -90,12 +91,13 @@ export function cabinetProductLabel(kind: string, t: TranslationDictionary): str
 
 /** Label of one position: UV-DTF sticker lines read «UV-DTF наклейки», not «UV-печать». */
 export function cabinetLineLabel(
-  line: Pick<CabinetOrderLineView, "productType" | "uvSummary">,
+  line: Pick<CabinetOrderLineView, "productType" | "uvSummary" | "photoItems">,
   t: TranslationDictionary,
 ): string {
   if (line.productType === "uv_print" && line.uvSummary?.source === "stickers") {
     return t.uv.workshop.stickers;
   }
+  if (line.photoItems?.every((p) => p.magnet)) return t.photoMagnet.title;
   return cabinetProductLabel(line.productType, t);
 }
 
@@ -238,6 +240,21 @@ function CabinetLineDigestBody({
         </div>
       ) : null;
     default:
+      if (line.photoItems) {
+        return (
+          <ul data-testid="cabinet-photo-items" className="m-0 list-none space-y-0.5 p-0 text-xs leading-snug text-gray-700">
+            {line.photoItems.map((p, i) => {
+              const size = shopPhotoSize(p.size);
+              return (
+                <li key={i}>
+                  <span className="font-medium text-gray-900">{p.magnet ? t.photoMagnet.title : t.photoMagnet.photo}</span>
+                  {` · ${size ? photoSizeText(size) : p.size} · ${t.photoMagnet[p.finish]} · ${t.pricePending.pieces(p.copies)}`}
+                </li>
+              );
+            })}
+          </ul>
+        );
+      }
       // Paper print: colour / B&W · format · copies, once per distinct setting.
       return files.length > 0 ? <OrderFileSpecs files={files} t={t} compact /> : null;
   }

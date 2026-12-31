@@ -434,6 +434,7 @@ describe.skipIf(!isLocalDb)("integration: dealer edit / cancel own orders", () =
         lineTotalsMdl: [5 * MUG_PRICE],
         totalMdl: 5 * MUG_PRICE,
         goodsTotalMdl: 5 * MUG_PRICE,
+        priceKept: false,
         urgency: { available: true, feeMdl: expect.any(Number), state: "off", orderFeeMdl: null },
       });
       expect(await mugStock(mugId)).toBe(startStock - 3);
@@ -680,6 +681,8 @@ describe.skipIf(!isLocalDb)("integration: dealer edit / cancel own orders", () =
             businessCardLineData: { ...pcData, totalSellPriceMdl: OLD_PURCELL, postcard: { ...pcData.postcard, figuredCut: true } } as never,
           },
         });
+        // The order was sold at that price too: positions left as they are keep the order's price.
+        await prisma.order.update({ where: { id: orderId }, data: { price: OLD_PURCELL + STICKER_60 } });
         const fourth = await prefill();
         expect((fourth[0]!.businessCardLineData.postcard as { figuredCut: boolean }).figuredCut).toBe(true);
         const stale = fourth.map((l, i) =>
@@ -688,6 +691,7 @@ describe.skipIf(!isLocalDb)("integration: dealer edit / cancel own orders", () =
         expect((await save(stale, [40, 60], "unchanged old purcell")).price).toBe(OLD_PURCELL + STICKER_60);
         const kept = await prisma.orderLine.findUniqueOrThrow({ where: { id: pcLine.id } });
         expect(kept.workshopCut).toBe("purcell");
+        expect((kept.businessCardLineData as { totalSellPriceMdl: number }).totalSellPriceMdl).toBe(OLD_PURCELL);
         expect((kept.businessCardLineData as { postcard: { figuredCut: boolean } }).postcard.figuredCut).toBe(false);
         // A changed run is priced for the guillotine (no Purcell fee), the workshop choice stays.
         expect((await save(await prefill(), [80, 60], "more again")).price).toBe(470 + STICKER_60); // 20 × (9 + 10) + 4.2 + 80 × 1.05 = 468.2

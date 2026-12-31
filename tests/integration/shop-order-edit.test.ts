@@ -40,6 +40,11 @@ import { saveLocalFile } from "@/lib/local-storage";
 import { runShopCheckout } from "@/lib/shop/checkout";
 import { buildShopOrderView } from "@/lib/shop/orderView";
 import { GET as getAdminOrder, PATCH as patchAdminOrder } from "@/app/api/admin/orders/[id]/route";
+import { buildRepeatLines } from "@/lib/shop/account/accountRules";
+import { shopLineDescriber } from "@/lib/shop/orders";
+import { resolveShopLfLine } from "@/lib/shop/largeFormatShop";
+import type { ShopLfQuote } from "@/lib/storefront/largeFormat";
+import { cleanupTestLfMaterial, createTestLfMaterial, type TestLfMaterial } from "./lfMaterialSeed";
 import { cleanupTestMugs, createTestMug, mugStock } from "./mugSeed";
 
 const STAMP = `${Date.now()}`.slice(-7);
@@ -62,6 +67,7 @@ describe.skipIf(!isLocalDb)("integration: storefront order edited in the admin w
   let staffId = "";
   let orderId = "";
   let flyerPaperId = "";
+  let bannerRoll: TestLfMaterial | null = null;
 
   beforeAll(async () => {
     for (const [k, v] of Object.entries({ R2_ACCOUNT_ID: "local-dev", TURNSTILE_SECRET_KEY: "", NEXT_PUBLIC_TURNSTILE_SITE_KEY: "" })) {
@@ -84,6 +90,7 @@ describe.skipIf(!isLocalDb)("integration: storefront order edited in the admin w
   afterAll(async () => {
     await prisma.order.deleteMany({ where: { phone: PHONE } });
     if (flyerPaperId) await prisma.sheetPaper.deleteMany({ where: { id: flyerPaperId } });
+    if (bannerRoll) await cleanupTestLfMaterial(bannerRoll);
     await cleanupTestMugs([mug, mug2]);
     await prisma.user.deleteMany({ where: { id: staffId } });
     await prisma.shopCustomer.deleteMany({ where: { email: `it-shop-edit-${STAMP}@example.test` } });
@@ -362,5 +369,86 @@ describe.skipIf(!isLocalDb)("integration: storefront order edited in the admin w
     expect(afterData).toMatchObject({ quantity: 50, totalSellPriceMdl: shopTotal, pricingSource: "shop_pack", artworkFit: "cover" });
     expect(after.shopLineData).toEqual(line.shopLineData);
     expect(Number((await prisma.order.findUniqueOrThrow({ where: { id } })).price)).toBe(shopTotal);
+  });
+
+  it("banner finishing: the buyer's page, the automatic note and the reorder follow the saved line", async () => {
+    bannerRoll = await createTestLfMaterial(`BANNER MATT 1.37*${STAMP}m`, { stockLm: 50, costPerLm: 40, rollWidthMeters: "1.370", printableWidthMeters: "1.320" });
+    const key = `uploads/${Date.now()}-${randomUUID().slice(0, 8)}-banner.png`;
+    await saveLocalFile(key, await png(2000, 1000));
+    const quote: ShopLfQuote = {
+      kind: "largeFormat",
+      product: "banner",
+      material: "banner",
+      widthCm: 200,
+      heightCm: 100,
+      quantity: 2,
+      finishing: { hem: true, pockets: ["top"], eyelets: { mode: "count", count: 18 } },
+    };
+    const res = await runShopCheckout(
+      {
+        locale: "ro",
+        customer: { name: "IT ShopEdit", phone: PHONE, email: `it-shop-edit-${STAMP}@example.test` },
+        delivery: { method: "pickup" },
+        lines: [{ quote, files: [{ fileKey: key, fileName: "banner.png" }], title: "Banner", optionsText: "200×100 cm", note: "la colț" }],
+        acceptTerms: true,
+        submitId: randomUUID(),
+      },
+      process.env,
+      { payOnDelivery: true },
+    );
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+    const id = res.body.orderId as string;
+    const load = () =>
+      prisma.order.findUniqueOrThrow({ where: { id }, include: { orderLines: { include: { files: true } } } });
+    const first = await load();
+    expect(first.notes).toContain("люверсы 18 шт.");
+    const describeRo = shopLineDescriber({ variants: {}, garments: {}, prints: {} }, "ro");
+    const save = async (lfFinishing: unknown, total: number, notes: string) => {
+      const line = (await load()).orderLines[0]!;
+      const patch = await patchAdminOrder(
+        req(`/api/admin/orders/${id}`, "PATCH", {
+          phone: PHONE,
+          price: total,
+          notes,
+          lines: [
+            {
+              orderLineId: line.id,
+              productType: "large_format_print",
+              customerType: "retail",
+              largeFormatMaterialId: bannerRoll!.id,
+              printWidthCm: 200,
+              printHeightCm: 100,
+              quantity: 2,
+              lfFinishing,
+              lfKit: null,
+              manualLineTotalMdl: total,
+              shopTotalMdl: total,
+              files: [{ fileId: line.files[0]!.id, copies: 2, color: "color" }],
+            },
+          ],
+        }),
+        ctx(id),
+      );
+      expect(patch.status, await patch.clone().text()).toBe(200);
+      return load();
+    };
+
+    // «Без люверсов», with a line the staff typed under the automatic note.
+    const none = await save(null, 1140, `${first.notes}\nпозвонить: было 18 люверсов`);
+    expect(none.notes).toBe(
+      "Сайт · Оплата при получении · Самовывоз\n1) Баннер 200×100 см, баннер Frontlit 440 г — 2 шт. — прим.: la colț\nпозвонить: было 18 люверсов",
+    );
+    expect(buildShopOrderView(none, describeRo).lines).toEqual([{ title: "Banner", optionsText: "200×100 cm", quantity: 2, total: 1140 }]);
+
+    // Another finishing at the same price still reaches the buyer, the note and the reorder.
+    const seven = await save({ eyelets: { mode: "count", count: 7 } }, 1140, none.notes!);
+    expect(seven.notes).toContain("люверсы 7 шт.");
+    expect(seven.notes).toContain("прим.: la colț\nпозвонить: было 18 люверсов");
+    expect(buildShopOrderView(seven, describeRo).lines[0]!.optionsText).toMatch(/\b7\b/);
+    const again = buildRepeatLines(seven.orderLines, () => ({ slug: "banner", image: null }));
+    expect(again.skipped).toBe(0);
+    expect(again.lines[0]!.quote).toMatchObject({ quantity: 2, finishing: { eyelets: { mode: "count", count: 7 } } });
+    // And the shop can price it.
+    expect((await resolveShopLfLine(again.lines[0]!.quote as ShopLfQuote)).data.finishing?.eyelets?.countPerPiece).toBe(7);
   });
 });

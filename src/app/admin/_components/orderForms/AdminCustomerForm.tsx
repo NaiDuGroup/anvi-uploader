@@ -8,6 +8,7 @@ import type { LargeFormatCustomerType } from "@/lib/largeFormat/types";
 import ClientPicker, { type ClientPickerValue } from "../ClientPicker";
 import { parseAmountMdl, sanitizeMoneyInput } from "@/lib/money";
 import { ORDER_STAFF_NOTES_MAX } from "@/lib/orderNotesLimit";
+import { PriceApartHint } from "./PriceApartHint";
 
 export interface CustomerFormValue {
   phone: string;
@@ -19,7 +20,7 @@ export interface CustomerFormValue {
    * number at submit time via `parseAmountMdl`.
    */
   priceStr: string;
-  /** Edit mode: what the page itself last put in `priceStr`; another value was typed by the staff. */
+  /** What the page itself last put in `priceStr`; another value was typed by the staff. */
   autoPriceStr?: string;
   selectedClient: ClientPickerValue | null;
   /**
@@ -79,6 +80,9 @@ export interface AdminCustomerFormProps {
    * the delivery and takes the promo off (hint «+ доставка … = к оплате …»).
    */
   shopPrice?: { extrasMdl: number; deliveryMdl: number; discountMdl: number; promoCode: string | null } | null;
+  /** The lines add up to this, another amount than the price field: said under it, with a button to take it. */
+  lineSumApartMdl?: number | null;
+  onUseLineSum?: () => void;
 }
 
 /**
@@ -94,6 +98,8 @@ export function AdminCustomerForm({
   partialPrice = false,
   noPriceGuard = false,
   shopPrice = null,
+  lineSumApartMdl = null,
+  onUseLineSum,
 }: AdminCustomerFormProps) {
   const registryClientLocked = value.selectedClient != null;
 
@@ -245,6 +251,9 @@ export function AdminCustomerForm({
             <p data-testid="wizard-partial-price-hint" className="mt-1 text-xs text-amber-700">
               {t.pricePending.partialTotal}
             </p>
+          ) : null}
+          {lineSumApartMdl != null && onUseLineSum ? (
+            <PriceApartHint value={value} lineSumMdl={lineSumApartMdl} onUse={onUseLineSum} t={t} />
           ) : null}
         </div>
 

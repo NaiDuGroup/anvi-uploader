@@ -55,6 +55,7 @@ import { resolveGalleryWrapCm } from "@/lib/largeFormat/lfLayoutBorder";
 import { withLfCanvasEdge } from "@/lib/largeFormat/canvasEdge";
 import { resolveEffectivePrintableWidthMeters } from "@/lib/largeFormat/largeFormatRollConstants";
 import { largeFormatMaterialToSnapshot } from "@/lib/largeFormat/toLargeFormatSnapshot";
+import { isLfBannerMaterial } from "@/lib/largeFormat/lfFinishingWizard";
 import { applyLfLineExtras, hasLfLineExtras } from "@/lib/largeFormat/lfLineExtras";
 import {
   isLfContourCutFamily,
@@ -134,6 +135,7 @@ import { consumeMugPrintStock, deductSublimationLineStock } from "@/lib/sublimat
 import { sublimationSideFromPaperType } from "@/lib/sublimation/sublimationConstants";
 import { resolveSublimationLine } from "@/lib/sublimation/resolveSublimationLine";
 import type { SublimationLineData } from "@/lib/sublimation/types";
+import { isMagnetCopies } from "@/lib/shop/photoLineRecord";
 import { buildCustomItemLineData, CUSTOM_ITEM_PRODUCT_TYPE, type CustomItemLineData } from "@/lib/customItem";
 
 /** Hard cap on positions after each file is split onto its own line. */
@@ -182,7 +184,7 @@ function fileCopies(file: object): number | undefined {
  */
 export function expandToOneFilePerLine<T extends OneFileLine<F>, F>(
   lines: readonly T[],
-  /** Extra lines to keep whole (dealer edit: a stored cut line, whose cut the dealer payload does not carry). */
+  /** Extra lines to keep whole (dealer edit: a studio «Пакет файлов»; storefront edit: a line of the buyer). */
   keepWhole?: (line: T) => boolean,
 ): T[] {
   const out: T[] = [];
@@ -349,6 +351,11 @@ export async function resolveAdminOrderLineProducts(
   let dtfExtras: ResolvedAdminOrderLine["dtfExtras"];
   let uvExtras: ResolvedAdminOrderLine["uvExtras"];
   let sublimationExtras: ResolvedAdminOrderLine["sublimationExtras"];
+
+  // The print record of a photo magnet counts whole copies up to the site's limit.
+  if (line.productType === "paper_print" && line.files.some((f) => f.photoMagnet && !isMagnetCopies(f.copies))) {
+    throw new AdminOrderResolveError("magnet_copies_invalid");
+  }
 
   if (isMug) {
     if (line.mugOther) {
@@ -1395,6 +1402,16 @@ export function withLfLineExtras(
   const res = applyLfLineExtras(data, extras);
   if (!res.ok) throw new AdminOrderResolveError(res.code);
   return withLfCanvasEdge(withLfContourCut(res.data, line.contourCut ?? null), line.canvasEdge);
+}
+
+/**
+ * Customer orders and quotes: eyelets, hem and pockets are offered for the
+ * outdoor banner only, so a request with them on another material is refused.
+ */
+export function assertLfFinishingOnBanner(data: LargeFormatLineData): void {
+  if (data.finishing && !isLfBannerMaterial(data.materialSnapshot.name)) {
+    throw new AdminOrderResolveError("lf_finishing_banner_only");
+  }
 }
 
 /**

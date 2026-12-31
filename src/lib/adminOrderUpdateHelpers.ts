@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { storedLinePriceStillApplies, type LineSpecSource } from "@/lib/orderLines/lineSpecKey";
+import { storedLinePriceStillApplies } from "@/lib/orderLines/lineSpecKey";
+import type { PositionLine } from "@/lib/orderCreate/samePositions";
 import { renameGeneratedLayoutsInTx } from "@/lib/files/generatedLayoutName";
 import {
   isManualUnitPriceType,
@@ -8,9 +9,10 @@ import {
 } from "@/lib/orderLines/manualLinePrice";
 import type { File as DbFile, Order, OrderLine } from "@prisma/client";
 import type { Prisma } from "@prisma/client";
-import { lineLfContourCut, storedLfContourCutInput } from "@/lib/largeFormat/lfContourCut";
+import { LF_CUT_LINES_STARTED_CODE, lineLfContourCut, storedLfContourCutInput } from "@/lib/largeFormat/lfContourCut";
 import { Prisma as PrismaNs } from "@prisma/client";
 import { newLineProductionFields } from "@/lib/orderLineStatusSync";
+import { ORDER_FILES_CHANGED_CODE } from "@/lib/orderEditCodes";
 import { isWorkshopPhaseStatus } from "@/lib/orderStatusFromLines";
 import { rederiveOrderStatusInTx } from "@/lib/orderLineStatusUpdate";
 import { markLayoutFixedLinesInTx } from "@/lib/orderLineLayoutIssue";
@@ -20,15 +22,16 @@ import { orderLineHistorySnapshot } from "@/lib/orderEditSnapshot";
 import { logNameHintsLeft } from "@/lib/orderNameHintsLog";
 import type {
   AdminOrderLineInput,
-  FileInput,
+  LineFileInput,
   UpdateAdminOrderInput,
 } from "@/lib/validations";
 import type { MugLayoutData, NotebookLayoutData, PenLayoutData } from "@/lib/validations";
 import { returnMugStockForOrder } from "@/lib/mug/mugOrderStock";
 import { carryShopSheetFields, shopPackRunToKeep } from "@/lib/shop/shopOrderEdit";
+import { magnetAtPaperSize, photoMagnetsOfFiles, photoRecordAfterEdit, type PhotoMagnet, type PhotoRecordFile } from "@/lib/shop/photoLineRecord";
 import { returnMaterialStockForOrder } from "@/lib/stock/unified/materialOrderStock";
 import { applyGiftSetsToResolved } from "@/lib/giftSet/giftSetServer";
-import { storedGiftSetPrices } from "@/lib/giftSet/giftSet";
+import { storedGiftSetPrices, storedReadySets } from "@/lib/giftSet/giftSet";
 import { returnNotebookStockForOrder } from "@/lib/notebook/notebookOrderStock";
 import { returnPenStockForOrder } from "@/lib/pen/penOrderStock";
 import {
@@ -88,6 +91,16 @@ function collectFilesById(order: OrderWithLinesAndFiles): Map<string, DbFile> {
   return m;
 }
 
+/** What every stored file of the order is as a photo magnet (null = on paper), by file id. */
+function storedPhotoMagnets(order: OrderWithLinesAndFiles): Map<string, PhotoMagnet | null> {
+  return new Map(
+    order.orderLines.flatMap((l) => {
+      const magnets = l.productType === "paper_print" ? photoMagnetsOfFiles(l.shopLineData, l.files) : [];
+      return l.files.map((f, i) => [f.id, magnets[i] ?? null] as const);
+    }),
+  );
+}
+
 export function mergeExistingOrderFile(
   dbFile: DbFile,
   patch: {
@@ -97,8 +110,11 @@ export function mergeExistingOrderFile(
     paperType?: string;
     pageCount?: number | null;
     stickerSize?: { widthMm: number; heightMm: number } | null;
+    photoMagnet?: PhotoMagnet | null;
   },
-): FileInput {
+  /** The magnet the file is now ({@link storedPhotoMagnets}). */
+  storedMagnet: PhotoMagnet | null = null,
+): LineFileInput {
   return {
     fileName: dbFile.fileName,
     fileUrl: dbFile.fileUrl,
@@ -118,6 +134,11 @@ export function mergeExistingOrderFile(
         : dbFile.stickerWidthMm != null && dbFile.stickerHeightMm != null
           ? { widthMm: dbFile.stickerWidthMm, heightMm: dbFile.stickerHeightMm }
           : null,
+    // Photo magnet: absent = as stored, at the size the file has now.
+    photoMagnet:
+      patch.photoMagnet !== undefined
+        ? patch.photoMagnet
+        : magnetAtPaperSize(storedMagnet, patch.paperType ?? dbFile.paperType),
   };
 }
 
@@ -162,20 +183,21 @@ export function buildAdminOrderUpdateLineInputs(
 ): AdminOrderLineInput[] {
   const filesById = collectFilesById(order);
   const lineById = new Map(order.orderLines.map((l) => [l.id, l]));
+  const magnets = storedPhotoMagnets(order);
 
   const lineInputs: AdminOrderLineInput[] = [];
 
   for (const pl of validated.lines) {
     const dbLine = pl.orderLineId ? lineById.get(pl.orderLineId) ?? null : null;
 
-    const mergedFiles: FileInput[] = [];
+    const mergedFiles: LineFileInput[] = [];
     for (const spec of pl.files) {
       if ("fileId" in spec) {
         const dbf = filesById.get(spec.fileId);
         if (!dbf || dbf.orderId !== order.id) {
-          throw new AdminOrderUpdateError(`Unknown file: ${spec.fileId}`);
+          throw new AdminOrderUpdateError(ORDER_FILES_CHANGED_CODE);
         }
-        mergedFiles.push(mergeExistingOrderFile(dbf, spec));
+        mergedFiles.push(mergeExistingOrderFile(dbf, spec, magnets.get(dbf.id)));
       } else {
         mergedFiles.push(spec);
       }
@@ -307,7 +329,7 @@ export function buildAdminOrderUpdateLineInputs(
         pl.lfSizePresetId !== undefined
           ? pl.lfSizePresetId
           : (prevLf?.sizePresetSnapshot?.presetId ?? null),
-      // Finishing / roll-up set the wizard does not edit: kept from the line (`undefined` keeps, `null` clears).
+      // Banner finishing / roll-up set: `undefined` keeps the stored one, `null` clears it.
       lfFinishing: pl.lfFinishing !== undefined ? pl.lfFinishing : (prevLf?.finishing?.input ?? null),
       lfKit: pl.lfKit !== undefined ? pl.lfKit : (prevLf?.kit?.id ?? null),
       // «Резка по контуру»: the payload's option when sent (`null` clears), else the stored one.
@@ -373,7 +395,7 @@ export function buildAdminOrderUpdateLineInputs(
   return lineInputs;
 }
 
-function resolvedLineSpecSource(r: ResolvedAdminOrderLine): LineSpecSource {
+export function resolvedLineSpecSource(r: ResolvedAdminOrderLine): PositionLine {
   return {
     productType: r.input.productType,
     files: r.input.files,
@@ -383,19 +405,26 @@ function resolvedLineSpecSource(r: ResolvedAdminOrderLine): LineSpecSource {
     dtfLineData: r.dtfExtras?.dtfLineData,
     uvLineData: r.uvExtras?.uvLineData,
     sublimationLineData: r.sublimationExtras?.sublimationLineData,
+    businessCardLineData: r.businessCardExtras?.businessCardLineData,
+    setData: r.giftSetExtras?.setData,
   };
 }
 
-function dbLineSpecSource(l: OrderWithLinesAndFiles["orderLines"][number]): LineSpecSource {
+export function dbLineSpecSource(l: OrderWithLinesAndFiles["orderLines"][number]): PositionLine {
   return {
     productType: l.productType,
-    files: l.files,
+    files:
+      l.productType === "paper_print"
+        ? photoMagnetsOfFiles(l.shopLineData, l.files).map((photoMagnet, i) => ({ ...l.files[i]!, photoMagnet }))
+        : l.files,
     stockVariantId: l.stockVariantId,
     customItemData: l.customItemData,
     largeFormatLineData: l.largeFormatLineData,
     dtfLineData: l.dtfLineData,
     uvLineData: l.uvLineData,
     sublimationLineData: l.sublimationLineData,
+    businessCardLineData: l.businessCardLineData,
+    setData: l.setData,
   };
 }
 
@@ -490,7 +519,12 @@ export async function resolveLinesForAdminOrderUpdate(
 
   // «Набор»: the set price wins over a line's manual price (staff may set the price of one set).
   // A saved set keeps its stored price when the template price changed since (season prices).
-  await applyGiftSetsToResolved(resolved, { allowManualPrice: true, storedPrices: storedGiftSetPrices(order.orderLines) });
+  // Same for a colour marked «Нет в наличии» since: the saved set may keep it.
+  await applyGiftSetsToResolved(resolved, {
+    allowManualPrice: true,
+    storedPrices: storedGiftSetPrices(order.orderLines),
+    storedReady: storedReadySets(order.orderLines),
+  });
 
   return resolved;
 }
@@ -682,6 +716,40 @@ export function stickerPackResolvedCopies(r: ResolvedAdminOrderLine | undefined,
 }
 
 /**
+ * Lines given «Резка по контуру» in one edit are saved as one line: it takes the
+ * files of the others, which are then removed (`lfCutMergeRows.ts`); new files
+ * join it too. The wizard never does that to a line whose work started; one
+ * started while the form was open would vanish from the board (or the pieces
+ * put on it would count as printed), so the save is refused. A line that waits
+ * for a layout may get a new file in place of a removed one: the fix it waits
+ * for. `order`: read under the order lock.
+ */
+export function assertCutLinesNotStarted(
+  order: Pick<OrderWithLinesAndFiles, "orderLines">,
+  lines: UpdateAdminOrderInput["lines"],
+): void {
+  const lineById = new Map(order.orderLines.map((l) => [l.id, l]));
+  const lineByFileId = new Map(order.orderLines.flatMap((l) => l.files.map((f) => [f.id, l] as const)));
+  for (const pl of lines) {
+    const target = pl.orderLineId ? lineById.get(pl.orderLineId) : undefined;
+    if (!target || pl.productType !== "large_format_print" || pl.contourCut == null) continue;
+    const lineOf = pl.files.map((f) => ("fileId" in f ? lineByFileId.get(f.fileId) : undefined));
+    const sources = lineOf.filter((l) => l != null && l.id !== target.id);
+    const movedIntoStarted: boolean = sources.length > 0 && [target, ...sources].some((l) => l!.productionStatus !== "WAITING");
+    const added: number = pl.files.filter((f) => !("fileId" in f)).length;
+    const kept: number = lineOf.filter((l) => l?.id === target.id).length;
+    // A stored line without files (they were deleted) gets its artwork back.
+    const room: number =
+      target.productionStatus === "WAITING" || target.files.length === 0
+        ? Infinity
+        : target.productionStatus === "NEEDS_LAYOUT"
+          ? target.files.length - kept
+          : 0;
+    if (movedIntoStarted || added > room) throw new AdminOrderUpdateError(LF_CUT_LINES_STARTED_CODE);
+  }
+}
+
+/**
  * Applies validated multi-line snapshot inside an existing transaction.
  */
 export async function syncAdminOrderStructureInTx(
@@ -705,6 +773,7 @@ export async function syncAdminOrderStructureInTx(
     skipChangeLog?: boolean;
   },
 ): Promise<{ archivedFiles: { id: string; fileName: string }[]; changes: OrderEditChange[] }> {
+  assertCutLinesNotStarted(order, validated.lines);
   const filesById = collectFilesById(order);
   const before: OrderHistorySnapshot = {
     lines: order.orderLines.map(orderLineHistorySnapshot),
@@ -810,6 +879,7 @@ export async function syncAdminOrderStructureInTx(
     });
   }
 
+  const magnets = storedPhotoMagnets(order);
   const desiredFileIds = new Set<string>();
   /** File URLs each kept line ends up with (to spot a replaced file on a «Нужен макет» line). */
   const newUrlsByLine = new Map<string, string[]>();
@@ -821,6 +891,7 @@ export async function syncAdminOrderStructureInTx(
   for (let li = 0; li < validated.lines.length; li++) {
     const prismaLineId = targetLineIds[li]!;
     const lineUrls: string[] = newUrlsByLine.get(prismaLineId) ?? [];
+    const recordFiles: PhotoRecordFile[] = [];
     newUrlsByLine.set(prismaLineId, lineUrls);
     // Sticker «Пакет файлов» of mixed sizes: every design keeps its own size on its row.
     const lineData = resolved[li]?.businessCardExtras?.businessCardLineData;
@@ -832,10 +903,11 @@ export async function syncAdminOrderStructureInTx(
       if ("fileId" in spec) {
         const dbf = filesById.get(spec.fileId);
         if (!dbf || dbf.orderId !== order.id) {
-          throw new AdminOrderUpdateError(`Unknown file: ${spec.fileId}`);
+          throw new AdminOrderUpdateError(ORDER_FILES_CHANGED_CODE);
         }
         desiredFileIds.add(spec.fileId);
-        const merged = mergeExistingOrderFile(dbf, spec);
+        const merged = mergeExistingOrderFile(dbf, spec, magnets.get(dbf.id));
+        recordFiles.push(merged);
         lineUrls.push(merged.fileUrl);
         const data = {
           orderLineId: prismaLineId,
@@ -854,6 +926,7 @@ export async function syncAdminOrderStructureInTx(
         written.add(spec.fileId);
       } else {
         lineUrls.push(spec.fileUrl);
+        recordFiles.push(spec);
         const id = randomUUID();
         newFiles.push({
           id,
@@ -869,6 +942,21 @@ export async function syncAdminOrderStructureInTx(
         });
         desiredFileIds.add(id);
       }
+    }
+    // Photo magnets: size, finish, copies and files of the print record follow the edit.
+    const record = photoRecordAfterEdit({
+      stored: storedLines.get(prismaLineId)?.shopLineData,
+      isPaper: validated.lines[li]!.productType === "paper_print",
+      files: recordFiles,
+      site: order.source === "shop",
+      manualUnitPriceMdl: resolved[li]!.manualUnitPriceMdl,
+      locale: order.shopLocale,
+    });
+    if (record !== undefined) {
+      await tx.orderLine.update({
+        where: { id: prismaLineId },
+        data: { shopLineData: record === null ? PrismaNs.DbNull : (record as Prisma.InputJsonValue) },
+      });
     }
   }
   if (newFiles.length > 0) await tx.file.createMany({ data: newFiles });

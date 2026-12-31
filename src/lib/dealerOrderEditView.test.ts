@@ -220,6 +220,11 @@ describe("toDealerEditLine: cost-free prefill", () => {
     expect(JSON.stringify(out)).not.toMatch(/feeMdl|contourMeters|frames/);
   });
 
+  it("says whether the line waits (the wizard puts newly cut lines together, never one that needs a layout)", () => {
+    expect(toDealerEditLine(source({ productionStatus: "NEEDS_LAYOUT" })).productionStatus).toBe("NEEDS_LAYOUT");
+    expect(toDealerEditLine(source({})).productionStatus).toBeNull();
+  });
+
   it("keeps the stock variant, files and the public product name", () => {
     const mug = lines[5]!;
     expect(mug.stockVariantId).toBe("v-mug");
@@ -295,6 +300,15 @@ describe("toDealerEditLine: sheet lines (cards, postcards, stickers)", () => {
     const draft = postcardDraftFromLineData(parseBusinessCardLineData(pc.businessCardLineData)!);
     expect(draft).toEqual(postcardDraftFromLineData(parseBusinessCardLineData(pcFull)!));
     expect(postcardLineInputSchema.safeParse(draft).success).toBe(true);
+  });
+
+  it("a flyer reopens with its lamination, also one a storefront buyer paid for, without the rate", () => {
+    for (const lam of [{ flyerLamination: { finish: "gloss", perSheetMdl: 15, laminationMdl: 135 } }, { shopPrint: { product: "flyers", format: "a6", lamination: "gloss", finishingRu: "" } }]) {
+      const line = toDealerEditLine(source({ productType: "flyer", businessCardLineData: { ...bcFull, ...lam } }));
+      expect(parseBusinessCardLineData(line.businessCardLineData)!.flyerLamination).toEqual({ finish: "gloss" });
+      expect(leakedPaths(line)).toEqual([]);
+    }
+    expect(toDealerEditLine(source({ productType: "flyer", businessCardLineData: bcFull })).businessCardLineData).not.toHaveProperty("flyerLamination");
   });
 
   it("stickers reopen with the same options and run", () => {

@@ -1,5 +1,10 @@
 import type { Prisma } from "@prisma/client";
+import { parseLargeFormatLineData } from "@/lib/largeFormat/parseLargeFormatLineData";
+import type { LargeFormatLineData } from "@/lib/largeFormat/types";
+import { parseShopLang, shopT } from "@/lib/storefront/i18n";
+import { describeShopLfLine } from "@/lib/storefront/largeFormatLabels";
 import { lineHistorySummary, type RawOrderLine } from "@/lib/workshopBoard/groupLines";
+import { shopLfQuoteAfterEdit, shopNotesAfterLfEdit } from "./shopLfLineEdit";
 
 /**
  * Staff edit of a storefront (anvi.md) order in the admin order wizard.
@@ -19,8 +24,10 @@ import { lineHistorySummary, type RawOrderLine } from "@/lib/workshopBoard/group
  *   ledger is put back and the new lines take theirs, so only the difference
  *   moves (the checkout took stock through the same ledger).
  * - What the buyer sees: kept lines keep `shopLineData` (title, options, quote,
- *   editor data); a changed quantity or price is written into it; lines the
- *   studio added get a plain «added by the studio» entry. Delivery, contact,
+ *   editor data); a changed quantity or price is written into it, and a
+ *   wide-format line's quote and options follow its saved material, size and
+ *   finishing (its row of the automatic order note too); lines the studio
+ *   added get a plain «added by the studio» entry. Delivery, contact,
  *   payment and the buyer's account link are columns the wizard never writes.
  */
 
@@ -59,29 +66,37 @@ export function carryShopSheetFields(prev: unknown, next: unknown): unknown {
  * `shopLineData` after a staff edit, or null when nothing the buyer sees changed.
  * - a shop line whose price changed: quantity / total / unit price follow the
  *   edit (title, options, quote and editor data stay); `staffEdited` marks it;
+ * - a wide-format line (`edit.lf`, as saved) whose material, size, pieces or
+ *   finishing changed: its quote and options follow too, also at the same price;
  * - a line the studio added (no shop data): a plain entry in the order's language.
  */
 export function shopLineDataAfterEdit(
   prev: unknown,
-  edit: { quantity: number | null; total: number | null },
+  edit: { quantity: number | null; total: number | null; lf?: LargeFormatLineData | null },
   locale: string | null | undefined,
 ): Record<string, unknown> | null {
   const p = asRecord(prev);
   if (p && typeof p.title === "string") {
     const prevQty = typeof p.quantity === "number" ? p.quantity : null;
     const prevTotal = typeof p.total === "number" ? p.total : null;
+    const lfQuote = edit.lf ? shopLfQuoteAfterEdit(p.quote, edit.lf) : null;
+    const lfChanged: boolean = lfQuote != null && lfQuote !== p.quote;
     // Same price: the line is as the buyer ordered it (the staff count of a
     // line need not be the shop's, e.g. a banner's pieces vs m²) — left alone.
-    if (edit.total == null || (prevTotal != null && Math.abs(round2(edit.total) - prevTotal) < 0.005)) return null;
+    if (!lfChanged && (edit.total == null || (prevTotal != null && Math.abs(round2(edit.total) - prevTotal) < 0.005))) return null;
     // A print line (photos / documents) counts files, not a run: its quantity stays.
-    const quantity = p.kind === "print" ? prevQty : (edit.quantity ?? prevQty);
-    const total = round2(edit.total);
+    const quantity = lfQuote ? lfQuote.quantity : p.kind === "print" ? prevQty : (edit.quantity ?? prevQty);
+    const total = edit.total == null ? prevTotal : round2(edit.total);
     // The quote keeps the run too («Comandă din nou», lead time).
     const quote = asRecord(p.quote);
+    const lfText = lfQuote && lfChanged ? describeShopLfLine(lfQuote, shopT(parseShopLang(locale))) : null;
     return {
       ...p,
+      // The product name changes only with the product (another material, a stand set).
+      ...(lfText && lfQuote!.product !== quote?.product ? { title: lfText.title } : {}),
+      ...(lfText ? { optionsText: lfText.optionsText } : {}),
       ...(quote && quantity != null && typeof quote.quantity === "number" && p.kind !== "print"
-        ? { quote: { ...quote, quantity } }
+        ? { quote: { ...(lfQuote ?? quote), quantity } }
         : {}),
       ...(quantity != null ? { quantity } : {}),
       ...(total != null ? { total } : {}),
@@ -104,17 +119,25 @@ export function shopLineDataAfterEdit(
 /**
  * After the wizard saved a storefront order: bring each line's `shopLineData`
  * in line with the edit (`totals[i]` = the price the wizard showed for line i,
- * lines in `sortOrder`). Quantities come from the saved lines.
+ * lines in `sortOrder`). Quantities come from the saved lines. The automatic
+ * rows of the order note follow the wide-format lines (`before` = the lines
+ * as they were, in order).
  */
 export async function applyShopLineViewsInTx(
   tx: Prisma.TransactionClient,
-  params: { orderId: string; locale: string | null; totals: readonly (number | null | undefined)[] },
+  params: {
+    orderId: string;
+    locale: string | null;
+    totals: readonly (number | null | undefined)[];
+    before: readonly { id: string; shopLineData: unknown }[];
+  },
 ): Promise<void> {
   const lines = await tx.orderLine.findMany({
     where: { orderId: params.orderId },
     orderBy: { sortOrder: "asc" },
     include: { files: true },
   });
+  const dataNow = new Map<string, unknown>(lines.map((l) => [l.id, l.shopLineData]));
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!;
     const total = params.totals[i];
@@ -124,13 +147,21 @@ export async function applyShopLineViewsInTx(
     } catch {
       qty = null;
     }
-    const next = shopLineDataAfterEdit(line.shopLineData, { quantity: qty, total: total ?? null }, params.locale);
+    const lf = line.productType === "large_format_print" ? parseLargeFormatLineData(line.largeFormatLineData) : null;
+    const next = shopLineDataAfterEdit(line.shopLineData, { quantity: qty, total: total ?? null, lf }, params.locale);
     if (!next) continue;
+    dataNow.set(line.id, next);
     await tx.orderLine.update({
       where: { id: line.id },
       data: { shopLineData: next as Prisma.InputJsonValue },
     });
   }
+  const { notes } = await tx.order.findUniqueOrThrow({ where: { id: params.orderId }, select: { notes: true } });
+  const nextNotes = shopNotesAfterLfEdit(
+    notes,
+    params.before.map((l) => ({ before: l.shopLineData, after: dataNow.get(l.id) })),
+  );
+  if (nextNotes !== notes) await tx.order.update({ where: { id: params.orderId }, data: { notes: nextNotes } });
 }
 
 /**

@@ -1,3 +1,4 @@
+import { PHOTO_MAGNET_STRINGS } from "./photoMagnet";
 import type { TranslationDictionary } from "./types";
 import { roStockQty } from "./stockQty";
 import { roFilesCount } from "./filesCount";
@@ -5,6 +6,8 @@ import { dtfRo } from "./dtf/ro";
 import { uvRo } from "./uv/ro";
 import { layoutIssueRo } from "./layoutIssue/ro";
 import { orderMergeRo } from "./orderMerge/ro";
+import { orderEditRo } from "./orderEdit/ro";
+import { debtWriteOffRo } from "./debtWriteOff/ro";
 import { orderPanelRo } from "./orderPanel/ro";
 import { dealerUrgencyRo } from "./dealerUrgency/ro";
 import { orderHistoryRo } from "./orderHistory/ro";
@@ -26,6 +29,7 @@ import { lfFillersRo } from "./lfFillers/ro";
 import { postcardPackRo } from "./postcardPack/ro";
 import { postcardPackBoardRo } from "./postcardPackBoard/ro";
 import { announcementsRo } from "./announcements/ro";
+import { photoCropRo } from "./photoCrop/ro";
 import { ProductPickerGroup } from "../productPickerGroup";
 
 /** Centimetres with a decimal comma: 9.6 → "9,6". */
@@ -70,6 +74,7 @@ export const ro: TranslationDictionary = {
     close: "Închide",
     photo: (n, total) => `Poza ${n} din ${total}`,
   },
+  photoCrop: photoCropRo,
   upload: {
     title: "Încărcare Print",
     subtitle: "Încărcați fișierele și noi ne ocupăm de rest",
@@ -119,6 +124,12 @@ export const ro: TranslationDictionary = {
     differentSettings: "Setări diferite pentru fiecare fișier",
     copiesLabel: "Copii",
     copiesQuickPresetsAria: "Număr rapid de copii",
+    sizeCm: (size) => `${size} cm`,
+    colorByKind: "Fotografiile se tipăresc color, documentele alb-negru. Dacă alegeți aici, va fi la fel pentru toate.",
+    summaryTitle: "Ce trimiteți",
+    summaryColor: "color",
+    summaryBw: "alb-negru",
+    summaryCopies: (n) => (n === 1 ? "câte o copie" : n % 100 >= 1 && n % 100 <= 19 ? `câte ${n} copii` : `câte ${n} de copii`),
     gdprTitle: "Înainte de trimitere",
     gdprBody: "Verificați că ați încărcat fișierele potrivite — le imprimăm exact așa cum sunt. Fișierele se păstrează 6 luni de la încărcare, apoi se șterg automat. Telefonul și datele comenzii rămân în istoricul comenzilor: pentru a vă contacta, pentru comenzi repetate și pentru evidența contabilă.",
     gdprConsentBefore: "Am verificat fișierele (dimensiunea, culorile, textul, cantitatea), am dreptul să le folosesc pentru imprimare și sunt de acord cu prelucrarea datelor mele pentru executarea comenzii, conform ",
@@ -634,6 +645,8 @@ export const ro: TranslationDictionary = {
       bulkSetProduct: "Setează produs pentru selectate",
       bulkApply: "Aplică",
       bulkSelectRowsHint: "Bifați mai întâi rândurile",
+      bulkSetSize: "Mărime pentru selectate",
+      bulkSizeRowsHint: "Bifați rânduri cu tipar pe hârtie",
       addOrderPosition: "Adaugă poziție",
       attachFileRowAriaLabel: "Atașează fișier pentru această poziție",
       attachFileRow: "Atașează fișier",
@@ -723,6 +736,8 @@ export const ro: TranslationDictionary = {
       lfEffectivePrintableWidthCm: (cm) =>
         `Lățime imprimabilă (pe lățimea ruloului): ${Number.isInteger(cm) ? cm : cm.toFixed(1)} cm`,
       lfPackPreviewTitle: "Aranjament pe rolă (schematic)",
+      lfPackPreviewRows: (rows) => `(${rows} poz.)`,
+      orderFilesChanged: "Comanda a fost modificată cât formularul era deschis. Deschide-o din nou.",
       lfPooledShareNote: (n, alone, cur) => `Parte din aranjamentul comun pe rolă (${n} poz.) · separat ar fi ${alone} ${cur}`,
       lfPackDoesNotFit:
         "Dimensiunea nu încape în lățimea imprimabilă a materialului (încercați altă orientare sau alt rulou).",
@@ -734,6 +749,8 @@ export const ro: TranslationDictionary = {
         lfOnly: "«Pachet de fișiere» — doar pentru print format mare și autocolante pe coală",
         quantityTitle: "Pachet de fișiere: cantitatea = numărul de fișiere",
         eachFileNote: "Fiecare fișier — 1 buc., o singură dimensiune pe toată poziția.",
+        ownCopiesNote: (pieces) => `În total ${pieces} buc: fișierele au cantități diferite. O singură dimensiune pe toată poziția.`,
+        ownCopiesNeedCut: "Fișierele acestui pachet au cantități diferite, fără tăiere pe contur nu se poate salva. Activează din nou tăierea sau șterge rândul și adaugă fișierele pe rând.",
         missing: (count) => `Lipsesc din stocare: ${count} — încărcați pachetul din nou.`,
         progress: (done, total) => `Încărcate ${done} / ${total}`,
         rowLabel: (count) => `Pachet: ${count} ${count === 1 ? "fișier" : count % 100 >= 1 && count % 100 <= 19 ? "fișiere" : "de fișiere"}`,
@@ -758,14 +775,18 @@ export const ro: TranslationDictionary = {
         summary: (shape, outline) => `Tăiere pe contur: ${shape}${outline ? " · contur negru" : ""}`,
         priceLine: (frames, contourMeters, feeMdl) =>
           `Tăiere: ${frames} ${frames === 1 ? "cadru" : "cadre"} × 0,37 m · ${contourMeters.toFixed(1).replace(".", ",")} m de tăiere · ${feeMdl} MDL`,
-        mergedHead: (rows, quantity, lineTotalMdl) =>
-          `O singură poziție: ${rows} fișiere, ${quantity} buc (aceeași tăiere, taxa de tăiere o dată)${lineTotalMdl != null ? ` · ${lineTotalMdl} MDL pe poziție` : ""}`,
-        mergedShare: (copies, rowShareMdl) =>
-          `Acest fișier: ${copies} buc${rowShareMdl != null ? ` · ${rowShareMdl} MDL din suma poziției` : ""}`,
+        mergedHead: (files, quantity, lineTotalMdl) =>
+          `O singură poziție: ${files} fișiere, ${quantity} buc (aceeași tăiere, taxa de tăiere o dată)${lineTotalMdl != null ? ` · ${lineTotalMdl} MDL pe poziție` : ""}`,
+        mergedShare: (copies, rowShareMdl, pack) =>
+          `${pack ? "Acest pachet" : "Acest fișier"}: ${copies} buc${rowShareMdl != null ? ` · ${rowShareMdl} MDL din suma poziției` : ""}`,
         roundedShort: (radiusMm) => `rotunjit R${radiusMm} mm`,
         tooBig: (maxWcm, maxHcm, frameWcm, frameLcm) =>
           `Pentru tăiere pe contur autocolantul este de cel mult ${maxWcm}×${maxHcm} cm (cadru ${frameWcm}×${frameLcm} cm, margini 2 cm). Micșorați dimensiunea sau dezactivați «Tăiere pe contur».`,
         tooSmall: (minMm) => `Pentru tăiere pe contur fiecare latură trebuie să fie de cel puțin ${minMm} mm.`,
+        linesStarted: (files) =>
+          `Cât formularul era deschis, atelierul s-a ocupat de poziția «${files}». Ea rămâne separată, alte autocolante nu se adaugă la ea. Modificările tale sunt păstrate: verifică rândurile și prețul și salvează încă o dată.`,
+        linesStartedRetry:
+          "Cât formularul era deschis, atelierul s-a ocupat de una dintre pozițiile pe care le unești. Modificările tale sunt păstrate: apasă «Salvează» încă o dată, formularul va actualiza comanda.",
         insetTooLarge: (maxInsetMm) => `Retragerea este prea mare pentru această dimensiune — cel mult ${String(maxInsetMm).replace(".", ",")} mm.`,
       },
       lfPackQuantityTooLarge: (max) => `Prea multe copii pentru calculul aranjamentului (max ${max}).`,
@@ -914,6 +935,11 @@ export const ro: TranslationDictionary = {
     mugCatalogBodyHeight: "Înălțime, cm",
     mugCatalogTopDiameter: "Diametru sus, cm",
     mugCatalogBottomDiameter: "Diametru jos, cm",
+    mugCatalogCorkHeight: "Înălțimea bazei din plută, cm",
+    mugCatalogCorkHint: "Gol — fără plută. Înălțimea corpului include pluta; imprimarea stă pe ceramica de deasupra ei.",
+    mugCatalogBaseRound: "Rotunjirea bazei, cm",
+    mugCatalogBaseRoundHint: "Raza rotunjirii de la bază (cănile de 440 ml — 1,6). Gol — bază obișnuită.",
+    mugCatalogHasLid: "Are capac",
     mugCatalogHandle: "Mâner",
     mugCatalogHandleClassic: "Standard",
     mugCatalogHandleHeart: "Inimă",
@@ -3241,6 +3267,30 @@ export const ro: TranslationDictionary = {
   layoutIssue: layoutIssueRo,
   postcardPack: postcardPackRo,
   postcardPackBoard: postcardPackBoardRo,
+  bannerFinishing: {
+    eyelets: "Capse",
+    none: "Fără capse",
+    corners: "În colțuri (4)",
+    perimeter: "Pe tot conturul",
+    count: "Alt număr",
+    spacing: "Distanța maximă:",
+    cm: (n) => `${n} cm`,
+    countLabel: "Capse pe un banner:",
+    required: "Alegeți: cu capse sau fără",
+    countRequired: (max) => `Indicați numărul de capse: de la 1 la ${max}`,
+    pcs: (n) => `${n} buc.`,
+    pieces: (n) => `${n} bannere`,
+    meters: (m) => `${m} m`,
+    perMeter: (mdl) => `${mdl} MDL pe metru`,
+    hem: "Margini sudate",
+    pockets: "Buzunare",
+    edges: { top: "sus", bottom: "jos", left: "stânga", right: "dreapta" },
+    total: (mdl) => `Finisare: ${mdl} MDL`,
+    textNone: "Fără capse",
+    textCorners: (n) => `Capse în colțuri (${n} buc.)`,
+    textSpacing: (cm, n) => `Capse la max. ${cm} cm (${n} buc.)`,
+    textCount: (n) => `Capse: ${n} buc.`,
+  },
   canvasEdge: {
     label: "Marginea pânzei",
     mirror: "Oglindă",
@@ -3255,6 +3305,8 @@ export const ro: TranslationDictionary = {
   },
   orderPanel: orderPanelRo,
   orderMerge: orderMergeRo,
+  orderEdit: orderEditRo,
+  debtWriteOff: debtWriteOffRo,
   dealerUrgency: dealerUrgencyRo,
   orderHistory: orderHistoryRo,
   sublimation: sublimationRo,
@@ -3786,12 +3838,9 @@ export const ro: TranslationDictionary = {
     markDone: "Tipărit",
     undoTo: (status) => `Înapoi la «${status}»`,
     lineActionHint: (lineCode) => `Schimbă doar poziția ${lineCode}. Statutul comenzii se calculează singur.`,
-    orderLabel: "Toată comanda",
-    orderDropdownHint:
-      "Statutul întregii comenzi: schimbă TOATE pozițiile deodată, în afară de cele care așteaptă fișier. Pentru o singură poziție folosiți butoanele ei «Începe tiparul» / «Tipărit».",
     boardTipTitle: "Nou: fiecare poziție are statutul ei.",
     boardTipText:
-      "«Începe tiparul» și «Tipărit» schimbă doar acea poziție — statutul comenzii se calculează singur. «Toată comanda» schimbă toate pozițiile deodată, în afară de cele care așteaptă fișier.",
+      "«Începe tiparul» și «Tipărit» schimbă doar acea poziție — statutul comenzii se calculează singur. Returul în studio și livrarea se marchează în lista de comenzi.",
     boardTipDismiss: "Am înțeles",
     saveFailed: "Nu s-a putut schimba statutul poziției",
     summary: (orderStatus, done, total) => `${orderStatus} · gata ${done} din ${total}`,
@@ -3811,6 +3860,9 @@ export const ro: TranslationDictionary = {
     quantity: "Câte seturi",
     colour: "Culoare",
     variantOutOfStock: "nu e în stoc",
+    soldOut: "Indisponibil",
+    soldOutSaved: "indisponibil · deja în comandă",
+    soldOutList: (colours) => `Indisponibil: ${colours}`,
     stockLeft: (n) => `în stoc ${n}`,
     noVariants: "Nu sunt produse potrivite în stoc",
     readyItemMissing: "Produsul setului nu e creat în stoc — creați-l în «Setări → Șabloane seturi».",
@@ -3857,6 +3909,8 @@ export const ro: TranslationDictionary = {
       quantity: "Indicați numărul de seturi",
       variant: "Pentru unul dintre produse nu există marfă în stoc",
       ready_item_missing: "Produsul setului lipsește din stoc",
+      sold_out: "Culoarea nu mai este disponibilă — alegeți alta",
+      sold_out_quantity: "Culoarea nu mai este disponibilă — numărul de seturi nu poate fi mărit",
     },
     errors: {
       gift_set_template_unknown: "Șablonul setului nu a fost găsit",
@@ -3866,6 +3920,8 @@ export const ro: TranslationDictionary = {
       gift_set_item_mismatch: "Culoarea nu e din produsul setului",
       gift_set_other_item: "În set doar produse din stoc",
       gift_set_box_mismatch: "Setul trebuie să aibă un singur rând de cutie / articol al setului (ca în șablon)",
+      gift_set_colour_sold_out: "Setul în această culoare nu este disponibil — alegeți altă culoare",
+      gift_set_sold_out_quantity: "Setul în această culoare nu mai este disponibil — cantitatea nu poate fi mărită",
     },
     settingsTitle: "Șabloane seturi",
     settingsHint:
@@ -3893,6 +3949,8 @@ export const ro: TranslationDictionary = {
     readyItemFound: (n) => `în stoc: ${n} culori`,
     readyItemNotFound: "produsul nu e încă în stoc",
     readyPriceFromStock: (sku) => `Prețul se ia din stoc (fișa ${sku})`,
+    settingsSoldOut: "Culori: bifați ce nu este disponibil",
+    settingsSoldOutHint: "Culoarea bifată nu poate fi comandată nici de angajați, nici de dealeri. Comenzile existente pot fi editate. Stocul nu se schimbă.",
     createReadyItem: "Creează produsul (6 culori)",
     readyItemCreated: "Produs creat — introduceți stocul prin recepție sau «Inventariere»",
     zones: "Locuri de imprimare (câte un fișier)",
@@ -3952,6 +4010,7 @@ export const ro: TranslationDictionary = {
       settingsPhotoFailed: "Foto nu s-a încărcat",
     },
   },
+  photoMagnet: PHOTO_MAGNET_STRINGS.ro,
   pricePending: {
     chooseType: "Alegeți tipul poziției",
     notPaperHint: "Nu e hârtie? Alegeți «Alt produs» și scrieți ce este (termos, puzzle, pernă…)",

@@ -112,12 +112,12 @@ export function dtfPrintFitsItem(
 }
 
 /** Smallest price list entry (by area) that the transfer fits into, in either orientation. */
-export function pickPresetForSize(
-  presets: readonly DtfPresetOption[],
+export function pickPresetForSize<P extends Pick<DtfPresetOption, "widthCm" | "heightCm" | "retailPrice">>(
+  presets: readonly P[],
   widthCm: number,
   heightCm: number,
-): DtfPresetOption | null {
-  let best: DtfPresetOption | null = null;
+): P | null {
+  let best: P | null = null;
   for (const preset of presets) {
     if (!fitsWithin(widthCm, heightCm, preset)) continue;
     if (best == null || preset.widthCm * preset.heightCm < best.widthCm * best.heightCm) {

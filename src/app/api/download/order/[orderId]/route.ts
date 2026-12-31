@@ -3,6 +3,8 @@ import { prisma } from "@/lib/prisma";
 import { getSessionUser } from "@/lib/auth";
 import { getPresignedDownloadUrl } from "@/lib/r2";
 import { readLocalFile } from "@/lib/local-storage";
+import { orderZipPaths, POLAROID_ORIGINALS_FOLDER, polaroidFiles } from "@/lib/shop/photoLabZip";
+import { PolaroidSheets } from "@/lib/shop/polaroidSheet";
 import archiver from "archiver";
 import { PassThrough } from "stream";
 
@@ -21,7 +23,7 @@ export async function GET(
 
   const order = await prisma.order.findUnique({
     where: { id: orderId },
-    include: { files: true },
+    include: { files: true, orderLines: { select: { id: true, shopLineData: true }, orderBy: { sortOrder: "asc" } } },
   });
 
   if (!order || order.deletedAt || order.files.length === 0) {
@@ -33,24 +35,37 @@ export async function GET(
   archive.pipe(passthrough);
 
   const orderLabel = `#${String(order.orderNumber).padStart(4, "0")}`;
-  const usedNames = new Map<string, number>();
+  // Photos sorted into folders for the photo lab; all other files by their own names.
+  const paths = orderZipPaths(order.files, order.orderLines);
+  // Polaroids go to the lab two on a 15×10 sheet, one set of sheets per folder.
+  const polaroids = polaroidFiles(order.files, order.orderLines);
+  const sheets = new Map<string, PolaroidSheets>();
 
-  for (const file of order.files) {
-    let name = file.fileName;
-    const count = usedNames.get(name) ?? 0;
-    if (count > 0) {
-      const dot = name.lastIndexOf(".");
-      name = dot > 0
-        ? `${name.slice(0, dot)}_${count}${name.slice(dot)}`
-        : `${name}_${count}`;
+  /** A file's bytes: a polaroid also onto its sheet; one that cannot be opened goes as any other photo. */
+  const add = async (i: number, data: Buffer): Promise<void> => {
+    const file = order.files[i]!;
+    const polaroid = polaroids[i];
+    let path = paths[i]!;
+    if (polaroid) {
+      const set = sheets.get(polaroid.folder) ?? new PolaroidSheets(polaroid.folder, (p, jpeg) => archive.append(jpeg, { name: `${orderLabel}/${p}` }));
+      sheets.set(polaroid.folder, set);
+      try {
+        await set.add(data, polaroid.look, file.copies);
+        path = `${POLAROID_ORIGINALS_FOLDER}/${path.replace(/\//g, "_")}`;
+      } catch (err) {
+        console.error(`No polaroid sheet for ${file.id}:`, err);
+      }
     }
-    usedNames.set(file.fileName, count + 1);
-    name = `${orderLabel}/${name}`;
+    archive.append(data, { name: `${orderLabel}/${path}` });
+  };
+
+  for (const [i, file] of order.files.entries()) {
+    const name = `${orderLabel}/${paths[i]!}`;
 
     if (isLocalDev) {
       const localData = await readLocalFile(file.fileUrl);
       if (localData) {
-        archive.append(localData, { name });
+        await add(i, localData);
       } else {
         archive.append(Buffer.from(`[local-dev placeholder] ${file.fileName}\n`), { name });
       }
@@ -63,11 +78,13 @@ export async function GET(
       if (!r2Response.ok || !r2Response.body) continue;
 
       const arrayBuffer = await r2Response.arrayBuffer();
-      archive.append(Buffer.from(arrayBuffer), { name });
+      await add(i, Buffer.from(arrayBuffer));
     } catch (err) {
       console.error(`Failed to add file ${file.fileName} to ZIP:`, err);
     }
   }
+
+  for (const set of sheets.values()) await set.finish();
 
   archive.finalize();
 

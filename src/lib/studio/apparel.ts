@@ -178,6 +178,7 @@ export function apparelSurfaceSpecs(product: Pick<ShopProduct, "dtf">, garment: 
       pxH: cmToPx(f.heightCm, APPAREL_DPI),
       zones: [],
       seams: [],
+      whiteInk: true,
     });
   }
   return out;

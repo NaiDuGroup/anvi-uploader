@@ -4,13 +4,14 @@ import { DELIVERY_DISPLAY_PRICE } from "./checkout";
 import { SHOP_LOW_DPI } from "./dtfPrint";
 import { formatPrice } from "./format";
 import { pickLocalized, shopT, type Localized, type ShopLang } from "./i18n";
+import { SHOP_MAGNET_LEAD_TIME } from "./leadTime";
 import { formatShopHours } from "./studioText";
 
 /**
  * Copy of the storefront's info pages (/despre, /livrare-si-plata,
  * /intrebari) in ro / ru / en. Studio facts are placeholders filled from the
  * studio card (Settings → studio info) and the shop constants:
- * `{address}`, `{hours}`, `{phone}`, `{readyIn}`, `{courierChisinau}`,
+ * `{address}`, `{hours}`, `{phone}`, `{readyIn}`, `{magnetDays}`, `{courierChisinau}`,
  * `{courierMoldova}`, `{lowDpi}`, `{soon}`. `[text](/path)` is a storefront
  * link (clean path, adjusted for print.anvi.md/shop). Pure (unit-tested).
  */
@@ -74,18 +75,18 @@ const DESPRE: InfoPageDef = {
     "ANVI-STUDIO is a print workshop in Chișinău. We print in-house: UV, DTF, sublimation and a Ricoh digital press.",
   ),
   lead: L(
-    "ANVI-STUDIO este un atelier de imprimare din Chișinău. Pe anvi.md comanzi produse cu designul tău — carnete, pixuri, căni, tricouri, șepci, cărți de vizită — sau [printare de fotografii și documente](/printare), iar noi le imprimăm în atelierul nostru.",
-    "ANVI-STUDIO — мастерская печати в Кишинёве. На anvi.md вы заказываете вещи со своим дизайном — блокноты, ручки, кружки, футболки, кепки, визитки — или [печать фото и документов](/printare), а мы печатаем их в своей мастерской.",
-    "ANVI-STUDIO is a print workshop in Chișinău. On anvi.md you order items with your own design — notebooks, pens, mugs, T-shirts, caps, business cards — or [photo and document printing](/printare), and we print them in our workshop.",
+    "ANVI-STUDIO este un atelier de imprimare din Chișinău. Pe anvi.md comanzi produse cu designul tău — carnete, pixuri, căni, tricouri, șepci, cărți de vizită — și le imprimăm în atelierul nostru. Tot aici comanzi [printare de fotografii și documente](/printare).",
+    "ANVI-STUDIO — мастерская печати в Кишинёве. На anvi.md вы заказываете вещи со своим дизайном — блокноты, ручки, кружки, футболки, кепки, визитки, — и мы печатаем их в своей мастерской. Здесь же можно заказать [печать фото и документов](/printare).",
+    "ANVI-STUDIO is a print workshop in Chișinău. On anvi.md you order items with your own design — notebooks, pens, mugs, T-shirts, caps, business cards — and we print them in our workshop. You can also order [photo and document printing](/printare) here.",
   ),
   sections: [
     {
       heading: L("Producție proprie", "Своё производство", "In-house production"),
       blocks: [
         p(
-          "Tot ce comanzi pe site imprimăm în atelierul nostru din Chișinău, pe echipamentul propriu:",
-          "Всё, что вы заказываете на сайте, мы печатаем в своей мастерской в Кишинёве, на своём оборудовании:",
-          "Everything you order on the site is printed in our Chișinău workshop, on our own equipment:",
+          "În atelierul nostru din Chișinău, pe echipamentul propriu, facem:",
+          "В своей мастерской в Кишинёве, на своём оборудовании, мы делаем:",
+          "In our Chișinău workshop, on our own equipment, we do:",
         ),
         {
           kind: "list",
@@ -107,9 +108,14 @@ const DESPRE: InfoPageDef = {
               "Ricoh Pro C5200s digital press — business cards on 350 g/m² paper, cut on an automatic guillotine.",
             ),
             L(
-              "Printare documente și fotografii — încarci fișierele pe pagina [Printare foto și documente](/printare), alegi formatul și numărul de copii.",
-              "Печать документов и фотографий — загрузите файлы на странице [Печать фото и документов](/printare), выберите формат и число копий.",
-              "Document and photo printing — upload your files on the [Photo and document printing](/printare) page, choose the format and the number of copies.",
+              "Printare documente — încarci fișierele pe pagina [Printare foto și documente](/printare), alegi formatul și numărul de copii.",
+              "Печать документов — загрузите файлы на странице [Печать фото и документов](/printare), выберите формат и число копий.",
+              "Document printing — upload your files on the [Photo and document printing](/printare) page, choose the format and the number of copies.",
+            ),
+            L(
+              "[Magneți foto](/magneti-foto) — lipim fotografia ta pe folie magnetică și o tăiem la dimensiune.",
+              "[Фотомагниты](/magneti-foto) — наклеиваем ваше фото на магнитный лист и обрезаем по размеру.",
+              "[Photo magnets](/magneti-foto) — we glue your photo on a magnetic sheet and cut it to size.",
             ),
           ],
         },
@@ -172,15 +178,19 @@ const LIVRARE: InfoPageDef = {
     "Free pickup at our Chișinău workshop, EVS courier in Chișinău and delivery across Moldova. Online card payment.",
   ),
   lead: L(
-    "Comanzi pe site, noi imprimăm în atelier, iar tu alegi cum primești comanda.",
-    "Вы заказываете на сайте, мы печатаем в мастерской, а вы выбираете, как получить заказ.",
-    "You order on the site, we print in the workshop, and you choose how to receive the order.",
+    "Comanzi pe site, noi imprimăm, iar tu alegi cum primești comanda.",
+    "Вы заказываете на сайте, мы печатаем, а вы выбираете, как получить заказ.",
+    "You order on the site, we print, and you choose how to receive the order.",
   ),
   sections: [
     {
       heading: L("Termen de producție", "Срок изготовления", "Production time"),
       blocks: [
-        p("{readyIn}.", "{readyIn}.", "{readyIn}."),
+        p(
+          "{readyIn}. Magneți foto: {magnetDays} zile lucrătoare.",
+          "{readyIn}. Фотомагниты: {magnetDays} рабочих дня.",
+          "{readyIn}. Photo magnets: {magnetDays} working days.",
+        ),
         p(
           "Termenul curge de la confirmarea plății. Pentru tiraje mari sau unele produse poate fi mai lung — atunci îl confirmăm separat. Dacă fișierul are o problemă tehnică, te putem contacta înainte de imprimare.",
           "Срок считается с момента подтверждения оплаты. Для больших тиражей и некоторых товаров он может быть дольше — тогда мы сообщим его отдельно. Если с файлом есть техническая проблема, мы можем связаться с вами до печати.",
@@ -330,9 +340,9 @@ const FAQ: InfoPageDef = {
       heading: L("Printați fotografii și documente?", "Печатаете фотографии и документы?", "Do you print photos and documents?"),
       blocks: [
         p(
-          "Da. Pe pagina [Printare foto și documente](/printare) încarci documentele sau fotografiile, alegi formatul și numărul de copii și vezi prețul imediat. Le tipărim în atelier, iar tu le ridici sau le primești prin curier.",
-          "Да. На странице [Печать фото и документов](/printare) загрузите документы или фотографии, выберите формат и число копий — цена видна сразу. Мы печатаем их в мастерской, а вы забираете их сами или получаете курьером.",
-          "Yes. On the [Photo and document printing](/printare) page you upload documents or photos, choose the format and the number of copies and see the price right away. We print them at the workshop, and you pick them up or get them by courier.",
+          "Da. Pe pagina [Printare foto și documente](/printare) încarci documentele sau fotografiile, alegi formatul și numărul de copii și vezi prețul imediat. Le tipărim, iar tu le ridici sau le primești prin curier.",
+          "Да. На странице [Печать фото и документов](/printare) загрузите документы или фотографии, выберите формат и число копий — цена видна сразу. Мы печатаем их, а вы забираете их сами или получаете курьером.",
+          "Yes. On the [Photo and document printing](/printare) page you upload documents or photos, choose the format and the number of copies and see the price right away. We print them, and you pick them up or get them by courier.",
         ),
       ],
     },
@@ -516,6 +526,7 @@ export function infoPageVars(o: {
     address: o.address,
     hours: formatShopHours(o.hours, o.lang),
     phone: o.phone ? formatPhone(o.phone) : "",
+    magnetDays: `${SHOP_MAGNET_LEAD_TIME.from}–${SHOP_MAGNET_LEAD_TIME.to}`,
     readyIn: t("readyIn").replace(/^\s*✓\s*/, ""),
     courierChisinau: formatPrice(DELIVERY_DISPLAY_PRICE.courier_chisinau, o.lang),
     courierMoldova: formatPrice(DELIVERY_DISPLAY_PRICE.courier_moldova, o.lang),

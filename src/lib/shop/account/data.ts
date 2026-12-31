@@ -6,7 +6,7 @@ import type { ShopLang } from "@/lib/storefront/i18n";
 import { tryLoadShopCatalog } from "@/lib/storefront/catalog";
 import { buildLineLabels, describeQuoteLine } from "@/lib/storefront/lineLabels";
 import { shopT } from "@/lib/storefront/i18n";
-import { SHOP_PHOTO_PRINT_IMAGE } from "@/lib/storefront/links";
+import { printLineImage } from "@/lib/shop/printLine";
 import { SHOP_PRINT_SLUG } from "@/lib/storefront/printPrices";
 import { quoteVariantId } from "@/lib/storefront/stock";
 import type { ShopCatalog, ShopQuoteLine } from "@/lib/storefront/types";
@@ -19,7 +19,7 @@ import { isShopPayOnDelivery } from "../payOnDelivery";
 import { deleteShopOrderFiles } from "../shopFiles";
 import { studioFileOfOrderLine, type ShopStudioFile } from "@/lib/storefront/design";
 import { buildRepeatLines, groupCustomerFiles, orderNeedsFiles, type CustomerFile, type RepeatLine, type RepeatLookup } from "./accountRules";
-import { accountFileHasThumb, accountOrderTitle, splitHomeOrders, type AccountLineText, type AccountOrderState } from "./homeRules";
+import { accountFileHasThumb, accountOrderTitle, splitHomeOrders, withoutRepeatedPrints, type AccountLineText, type AccountOrderState } from "./homeRules";
 
 /**
  * Data of the storefront account pages. Every query is scoped by the
@@ -129,6 +129,7 @@ function lineText(d: LineSummary["data"], describe: ShopLineDescriber | null): A
   } catch {
     live = undefined;
   }
+  if (d.kind === "studio") live = describe?.studioTitle;
   return { title: live || d.title, quantity: typeof d.quantity === "number" ? d.quantity : 0, noQty: d.kind === "print" };
 }
 
@@ -144,19 +145,21 @@ async function withLines(customerId: string, rows: readonly AccountOrderRow[], l
   const t = shopT(lang);
   const photo = (quote: unknown): string | null => {
     const p = lookup && quote != null && typeof quote === "object" ? lookup(quote as ShopQuoteLine) : null;
-    return p?.image ?? (p?.slug === SHOP_PRINT_SLUG ? SHOP_PHOTO_PRINT_IMAGE : null);
+    return p?.image ?? (p?.slug === SHOP_PRINT_SLUG ? printLineImage(quote) : null);
   };
   return rows.map((r) => {
-    const own = lines.filter((l) => l.orderNumber === r.orderNumber);
+    const own = withoutRepeatedPrints(
+      lines.filter((l) => l.orderNumber === r.orderNumber).map((l) => ({ text: lineText(l.data, describe), quote: l.data.quote })),
+    );
     return {
       ...r,
-      title: accountOrderTitle(own.map((l) => lineText(l.data, describe)).filter((l): l is AccountLineText => l != null), t),
-      photos: own.map((l) => photo(l.data.quote)),
+      title: accountOrderTitle(own.map((l) => l.text).filter((l): l is AccountLineText => l != null), t),
+      photos: own.map((l) => photo(l.quote)),
     };
   });
 }
 
-/** `/cont/comenzi`: the customer's orders, newest first. */
+/** `/cont/comenzi`: the customer's newest `take` orders. */
 export async function listAccountOrders(customerId: string, lang: ShopLang, take = 50): Promise<AccountOrderRow[]> {
   const [rows, payOnDelivery] = await Promise.all([
     prisma.order.findMany({ where: ownOrders(customerId), orderBy: { createdAt: "desc" }, take, select: ORDER_ROW_SELECT }),
@@ -306,7 +309,7 @@ export async function listAccountFiles(customerId: string, take = 1000): Promise
       fileName: true,
       sizeBytes: true,
       order: {
-        select: { orderNumber: true, status: true, paymentStatus: true, isPaid: true, deletedAt: true, createdAt: true },
+        select: { orderNumber: true, status: true, deletedAt: true, createdAt: true },
       },
     },
     orderBy: { order: { createdAt: "desc" } },
@@ -346,7 +349,7 @@ export async function deleteAccountFile(
     where: { fileUrl: key, ...NOT_PURGED },
     select: {
       id: true,
-      order: { select: { shopCustomerId: true, orderNumber: true, status: true, paymentStatus: true, isPaid: true, deletedAt: true } },
+      order: { select: { shopCustomerId: true, orderNumber: true, status: true, deletedAt: true } },
     },
   });
   // Any row of another account (or none of this one): not this customer's file.
