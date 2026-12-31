@@ -9,6 +9,7 @@
  * (or the mug line), a DTF garment → `dtf_apparel`.
  */
 import { isFlatSheetCategory } from "@/lib/sublimation/flatSheet";
+import { MUGS_CATEGORY_CODE } from "@/lib/sublimation/sublimationConstants";
 import type { DtfCatalogJson, DtfGarmentJson } from "@/lib/dtf/dtfDto";
 import { localizedDtfName } from "@/lib/dtf/stockGarments";
 import type { UvLocalizedNames, UvStockItemJson } from "@/lib/uv/dto";
@@ -115,8 +116,8 @@ function itemEntry(item: UvStockItemJson, method: StockMethod): StockMenuEntry {
     printArea:
       method === "uv_print"
         ? (item.printArea ?? (item.printSizeEditable ? (item.fallbackPrintArea ?? null) : null))
-        : // Sublimation print sizes matter only on flat sheets (pillows, puzzles).
-          isFlatSheetCategory(item.categoryCode)
+        : // Sublimation print sizes matter on flat sheets (pillows, puzzles) and mugs.
+          isFlatSheetCategory(item.categoryCode) || item.categoryCode === MUGS_CATEGORY_CODE
           ? item.printArea
           : null,
     methods: [method],

@@ -168,4 +168,35 @@ test.describe("workshop board: line statuses only", () => {
     expect(await label.evaluate((el) => el.tagName)).toBe("SPAN");
     await expect(page.locator('[data-testid^="order-status-trigger-"]')).toHaveCount(0);
   });
+
+  test("an order with a problem comes back to the board with its printed lines still printed", async ({ page }) => {
+    await loginAs(page, "e2e-workshop@anvi.test");
+    await openBoard(page);
+    const [a, b] = lineIds as [string, string];
+    await page.getByTestId(`line-mark-done-${a}`).click();
+    await expectLines("DONE", "WAITING");
+
+    const openMenu = async () => {
+      await page.goto("/admin/orders");
+      await page.getByTestId("admin-search").fill(phone);
+      const trigger = page.getByTestId(`order-status-trigger-table-${orderId}`);
+      await expect(trigger).toBeVisible({ timeout: 30_000 });
+      await trigger.click();
+    };
+    await openMenu();
+    await page.getByTestId("status-option-ISSUE").click();
+    const modal = page.locator("div.max-w-md", { has: page.locator("button.bg-red-600") });
+    await modal.locator("button.text-left").first().click();
+    await modal.locator("button.bg-red-600").click();
+    await expectOrder("ISSUE");
+
+    await openMenu();
+    await page.getByTestId("status-option-SENT_TO_WORKSHOP").click();
+    await expectOrder("WORKSHOP_PRINTING");
+    await expectLines("DONE", "WAITING");
+
+    await openBoard(page);
+    await expect(page.getByTestId(`line-status-${a}`)).toHaveAttribute("data-status", "DONE");
+    await expect(page.getByTestId(`line-mark-printing-${b}`)).toBeVisible();
+  });
 });

@@ -372,7 +372,7 @@ export async function PATCH(
       let keptLineCodes: string[] = [];
       // Lines follow the REQUESTED status (WORKSHOP_READY → DONE) even when the
       // stored one is derived differently (a kept «Нужен макет» line → WORKSHOP_PRINTING).
-      const linesSync = orderLinesStatusSyncWrite(data.status);
+      let linesSync = orderLinesStatusSyncWrite(data.status);
       if (typeof data.status === "string") {
         const prepared = await measure("lockOrder", () =>
           prepareOrderStatusWriteInTx(
@@ -386,6 +386,7 @@ export async function PATCH(
           ),
         );
         if (prepared) {
+          linesSync = orderLinesStatusSyncWrite(data.status, new Date(), prepared.linesKept);
           data.status = prepared.status;
           // Photos only: such an order never enters the workshop.
           if (prepared.status === "IN_PROGRESS" && data.isWorkshop === true) {

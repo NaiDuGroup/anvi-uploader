@@ -343,6 +343,36 @@ describe.skipIf(!isLocalDb)("integration: photo lab", () => {
     expect((await load(o.id)).status).toBe("WORKSHOP_READY");
   });
 
+  it("mug + photos back from ISSUE: the printed mug stays, the photos stay at the lab", async () => {
+    const o = await order(["mug", "mug", "photo"]);
+    await start(o.id);
+    const s = await ship([o.orderLines[2]!.id]);
+    const [mug, second] = o.orderLines.map((l) => l.id) as [string, string];
+    const state = async () => {
+      const now = await load(o.id);
+      return [now.status, now.orderLines.map((l) => l.productionStatus), now.orderLines[2]!.labStatus];
+    };
+    const viaIssue = async (status: string) => {
+      expect((await patch(o.id, { status: "ISSUE", issueReason: "вопрос к клиенту" })).status).toBe(200);
+      expect((await patch(o.id, { status })).status).toBe(200);
+    };
+    await lineStatus(mug, "DONE");
+    await viaIssue("SENT_TO_WORKSHOP");
+    expect(await state()).toEqual(["WORKSHOP_PRINTING", ["DONE", "WAITING", "PRINTING"], "SENT"]);
+    await viaIssue("WORKSHOP_PRINTING");
+    expect(await state()).toEqual(["WORKSHOP_PRINTING", ["DONE", "PRINTING", "PRINTING"], "SENT"]);
+    await lineStatus(second, "DONE");
+    // Only the photos are out: «Готово в цеху» goes on waiting for them.
+    await viaIssue("WORKSHOP_READY");
+    expect(await state()).toEqual(["WORKSHOP_PRINTING", ["DONE", "DONE", "PRINTING"], "SENT"]);
+    // All mugs printed + sent back = a reprint of the mugs, never of the photos.
+    await viaIssue("SENT_TO_WORKSHOP");
+    expect(await state()).toEqual(["SENT_TO_WORKSHOP", ["WAITING", "WAITING", "PRINTING"], "SENT"]);
+    for (const id of [mug, second]) await lineStatus(id, "DONE");
+    await receiveShipment(s.id, users.admin.id);
+    expect(await state()).toEqual(["WORKSHOP_READY", ["DONE", "DONE", "DONE"], "RECEIVED"]);
+  });
+
   it("two presses at once and a repeated press make one shipment", async () => {
     const o = await order(["photo"]);
     await start(o.id);

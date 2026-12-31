@@ -150,6 +150,35 @@ describe("planOrderStatusWrite («Весь заказ» over «Нужен мак
     }
   });
 
+  it("back from ISSUE: lines go on from where they were", () => {
+    const plan = (to: string, ...s: string[]) => planOrderStatusWrite(to, ls(...s), "ISSUE");
+    expect(plan("SENT_TO_WORKSHOP", "DONE", "PRINTING", "WAITING")).toEqual({ ok: true, status: "WORKSHOP_PRINTING", keptLineIds: [], linesKept: "all" });
+    expect(plan("SENT_TO_WORKSHOP", "WAITING", "WAITING")).toMatchObject({ status: "SENT_TO_WORKSHOP" });
+    expect(plan("SENT_TO_WORKSHOP", "DONE", "NEEDS_LAYOUT")).toEqual({ ok: true, status: "WORKSHOP_PRINTING", keptLineIds: ["l2"], linesKept: "all" });
+    expect(plan("WORKSHOP_PRINTING", "DONE", "WAITING")).toEqual({ ok: true, status: "WORKSHOP_PRINTING", keptLineIds: [], linesKept: "done" });
+    // All printed and sent back = a reprint; «Готово» and the studio statuses move every line, as before.
+    expect(plan("SENT_TO_WORKSHOP", "DONE", "DONE")).toEqual({ ok: true, status: "SENT_TO_WORKSHOP", keptLineIds: [] });
+    expect(plan("WORKSHOP_READY", "DONE", "WAITING")).toEqual({ ok: true, status: "WORKSHOP_READY", keptLineIds: [] });
+    expect(plan("IN_PROGRESS", "DONE", "WAITING")).toEqual({ ok: true, status: "IN_PROGRESS", keptLineIds: [] });
+    // From any other status nothing changed.
+    expect(planOrderStatusWrite("SENT_TO_WORKSHOP", ls("DONE", "WAITING"), "WORKSHOP_PRINTING")).toEqual({ ok: true, status: "SENT_TO_WORKSHOP", keptLineIds: [] });
+  });
+
+  it("back from ISSUE with photos at the lab: judged by the workshop's own lines, the photos never move", () => {
+    const plan = (to: string, ...l: [string, string][]) =>
+      planOrderStatusWrite(to, l.map(([workPlace, productionStatus], i) => ({ id: `l${i + 1}`, workPlace, productionStatus })), "ISSUE");
+    const photo: [string, string] = ["lab", "PRINTING"];
+    // A printed line beside one that waits: nothing starts over, whatever the photos do.
+    expect(plan("SENT_TO_WORKSHOP", ["workshop", "DONE"], ["workshop", "WAITING"], photo)).toMatchObject({ status: "WORKSHOP_PRINTING", linesKept: "all" });
+    expect(plan("WORKSHOP_PRINTING", ["workshop", "DONE"], ["workshop", "WAITING"], photo)).toMatchObject({ status: "WORKSHOP_PRINTING", linesKept: "done" });
+    expect(plan("SENT_TO_WORKSHOP", ["workshop", "WAITING"], ["lab", "DONE"])).toMatchObject({ status: "SENT_TO_WORKSHOP", linesKept: "all" });
+    // Everything the workshop makes is printed and sent back = a reprint, as without photos.
+    expect(plan("SENT_TO_WORKSHOP", ["workshop", "DONE"], photo)).toEqual({ ok: true, status: "SENT_TO_WORKSHOP", keptLineIds: [] });
+    // «Готово в цеху» keeps the print and goes on waiting for the lab.
+    expect(plan("WORKSHOP_READY", ["workshop", "DONE"], photo)).toEqual({ ok: true, status: "WORKSHOP_PRINTING", keptLineIds: [] });
+    expect(plan("SENT_TO_WORKSHOP", photo)).toMatchObject({ ok: true, status: "IN_PROGRESS" });
+  });
+
   it("ISSUE: allowed, lines untouched", () => {
     expect(planOrderStatusWrite("ISSUE", ls("NEEDS_LAYOUT"))).toEqual({ ok: true, status: "ISSUE", keptLineIds: [] });
   });
