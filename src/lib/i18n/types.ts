@@ -4,6 +4,7 @@ import type { FileMetaText } from "@/lib/files/fileMetaFormat";
 import type { UvDictionary } from "./uv/types";
 import type { LayoutIssueDictionary } from "./layoutIssue/types";
 import type { OrderMergeDictionary } from "./orderMerge/types";
+import type { OrderEditDictionary } from "./orderEdit/types";
 import type { DebtWriteOffDictionary } from "./debtWriteOff/types";
 import type { OrderPanelDictionary } from "./orderPanel/types";
 import type { DealerUrgencyDictionary } from "./dealerUrgency/types";
@@ -3658,6 +3659,7 @@ export interface TranslationDictionary {
   };
   orderPanel: OrderPanelDictionary;
   orderMerge: OrderMergeDictionary;
+  orderEdit: OrderEditDictionary;
   /** «Списать остаток» on a sales invoice (debtors / settlements). */
   debtWriteOff: DebtWriteOffDictionary;
   dealerUrgency: DealerUrgencyDictionary;

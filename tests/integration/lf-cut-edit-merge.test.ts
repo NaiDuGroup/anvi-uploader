@@ -287,9 +287,9 @@ describe.skipIf(!isLocalDb)("integration: «Резка по контуру» add
     return ((await res.json()) as { orderLines: LoadedLine[] }).orderLines;
   }
 
-  async function saveAdmin(id: string, loaded: LoadedLine[], lines: unknown[]) {
+  async function saveAdmin(id: string, loaded: LoadedLine[], lines: unknown[], baseVersion?: string) {
     const res = await patchAdminOrder(
-      req("PATCH", { phone: PHONE, clientName: "IT cut edit", baseLineIds: loaded.map((l) => l.id), lines }),
+      req("PATCH", { phone: PHONE, clientName: "IT cut edit", baseLineIds: loaded.map((l) => l.id), baseVersion, lines }),
       ctx(id),
     );
     return { status: res.status, body: (await res.json()) as { error?: string } };
@@ -401,6 +401,29 @@ describe.skipIf(!isLocalDb)("integration: «Резка по контуру» add
       [first!.id, "PRINTING", 1],
       [loaded[1]!.id, "WAITING", 2],
     ]);
+  });
+
+  it("started meanwhile is not «somebody edited»: with the version of the opening the retry passes, a real edit in between asks", async () => {
+    const id = await createOrder(3);
+    const [, , last] = await storedLines(id);
+    const loaded = await loadAdmin(id);
+    const { editVersion } = (await (await getAdminOrder(req("GET"), ctx(id))).json()) as { editVersion: string };
+    const all = payloadLines(rowsOf(loaded, () => true));
+
+    await prisma.orderLine.update({ where: { id: last!.id }, data: { productionStatus: "PRINTING" } });
+    expect(await saveAdmin(id, loaded, all, editVersion)).toMatchObject({ status: 400, body: { error: "lf_cut_lines_started" } });
+
+    // The form put together anew: the started line stays apart. The version is still the one of the opening.
+    const now = await loadAdmin(id);
+    const apart = payloadLines(rowsOf(now, () => true));
+    expect(apart).toHaveLength(2);
+    await prisma.order.update({ where: { id }, data: { notes: "typed by a colleague" } });
+    expect(await saveAdmin(id, loaded, apart, editVersion)).toMatchObject({ status: 409, body: { code: "order_changed" } });
+    expect(await storedLines(id)).toHaveLength(3);
+
+    await prisma.order.update({ where: { id }, data: { notes: null } });
+    expect((await saveAdmin(id, loaded, apart, editVersion)).status).toBe(200);
+    expect(await storedLines(id)).toHaveLength(2);
   });
 
   /** An order with one saved cut line, a file per entry of `copies`. */

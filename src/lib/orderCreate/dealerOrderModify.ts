@@ -10,7 +10,11 @@ import {
   syncAdminOrderStructureInTx,
   type OrderWithLinesAndFiles,
   applyStoredLinePricesToResolved,
+  dbLineSpecSource,
+  resolvedLineSpecSource,
 } from "@/lib/adminOrderUpdateHelpers";
+import { samePositions } from "@/lib/orderCreate/samePositions";
+import { assertOrderNotChanged } from "@/lib/orderEdit/orderEditGuard";
 import { expandToOneFilePerLine } from "@/lib/adminOrderCreateHelpers";
 import { storedLfContourCutInput } from "@/lib/largeFormat/lfContourCut";
 import { parseBusinessCardLineData } from "@/lib/businessCard/parseBusinessCardLineData";
@@ -34,11 +38,13 @@ import { returnUvStockForOrder } from "@/lib/uv/uvOrderStock";
 import { returnSublimationStockForOrder } from "@/lib/sublimation/sublimationOrderStock";
 import { loadDealerUrgencyOffer } from "@/lib/dealerUrgencyServer";
 import {
+  chargedUrgencyFeeMdl,
   DEALER_URGENCY_OFF_COLUMNS,
   dealerUrgencyOnColumns,
   orderUrgencyState,
   planDealerUrgencyChange,
   priceWithUrgencyFee,
+  storedPriceToStaff,
   URGENCY_LOG_ACTIONS,
   type DealerUrgencyOffer,
   type OrderUrgencyState,
@@ -187,6 +193,8 @@ export interface DealerEditResult {
   totalMdl: number | null;
   /** Goods only (lines), without the urgency fee. */
   goodsTotalMdl: number | null;
+  /** The positions are as they were: the order keeps the price it had (`samePositions.ts`). */
+  priceKept: boolean;
   /** «Срочно» as it is / would be after this edit, and what turning it on costs now. */
   urgency: DealerUrgencyOffer & { state: OrderUrgencyState; orderFeeMdl: number | null };
 }
@@ -302,6 +310,14 @@ export async function dealerEditOrder(params: {
 }): Promise<DealerEditResult> {
   const { orderId, actor, input } = params;
   const preOrder = await loadOwnModifiableOrder(prisma, orderId, actor);
+  const editCheck = {
+    orderId,
+    // A price preview saves nothing: it is never refused for the version.
+    sent: input.dryRun ? null : input.baseVersion,
+    knownLineIds: input.baseLineIds ?? input.lines.map((l) => l.orderLineId),
+    viewer: { userId: actor.userId, kind: "dealer" as const },
+  };
+  await assertOrderNotChanged(prisma, { ...editCheck, order: preOrder });
 
   const structure = { lines: dealerEditStructureLines(preOrder, input.lines) };
   const lineInputs: AdminOrderLineInput[] = buildAdminOrderUpdateLineInputs(preOrder, structure).map(
@@ -325,7 +341,18 @@ export async function dealerEditOrder(params: {
   // the dealer's edit while the line is what the studio priced (a new spec → «Ждёт цены»).
   applyStoredLinePricesToResolved(preOrder, structure.lines, resolved, { dealerEdit: true });
   const lineTotalsMdl = await dealerLineTotalsMdl(resolved, lfLineTotalsMdl);
-  const goodsTotalMdl = dealerOrderTotalMdl(lineTotalsMdl, dealerFreeLines(resolved));
+  const calculatedGoodsMdl = dealerOrderTotalMdl(lineTotalsMdl, dealerFreeLines(resolved));
+  const editedPositions = resolved.map(resolvedLineSpecSource);
+  /**
+   * The goods price of the order after this edit. The price it has stays while
+   * the positions are the same — the studio may have set it by hand; other
+   * positions, or no price yet, are priced by the lines.
+   */
+  const goodsAfterEdit = (order: OrderWithLinesAndFiles): { goodsTotalMdl: number | null; priceKept: boolean } => {
+    const stored = storedPriceToStaff(serializeOrderPrice(order.price), chargedUrgencyFeeMdl(order));
+    const priceKept = stored != null && samePositions(editedPositions, order.orderLines.map(dbLineSpecSource));
+    return { goodsTotalMdl: priceKept ? stored : calculatedGoodsMdl, priceKept };
+  };
 
   // «Срочно»: the stored fee stays as it was (a later rate change never touches
   // it); turning it on takes the dealer's current rate from the database.
@@ -336,10 +363,12 @@ export async function dealerEditOrder(params: {
   const preState: OrderUrgencyState =
     prePlan.kind === "on" ? "dealer" : prePlan.kind === "off" ? "off" : orderUrgencyState(preOrder);
   if (input.dryRun) {
+    const { goodsTotalMdl, priceKept } = goodsAfterEdit(preOrder);
     return {
       lineTotalsMdl,
       totalMdl: priceWithUrgencyFee(goodsTotalMdl, preState === "dealer" ? preFee : null),
       goodsTotalMdl,
+      priceKept,
       urgency: { ...preOffer, state: preState, orderFeeMdl: preState === "dealer" ? preFee : null },
     };
   }
@@ -348,7 +377,14 @@ export async function dealerEditOrder(params: {
     await params.hooks?.beforeLock?.();
     const locked = await lockOwnModifiableOrder(tx, orderId, actor);
     await params.hooks?.afterLock?.();
-    await assertEditKnowsMergedLinesInTx(tx, orderId, input.baseLineIds ?? input.lines.map((l) => l.orderLineId));
+    await assertEditKnowsMergedLinesInTx(tx, orderId, editCheck.knownLineIds);
+    // Re-read under the lock: the checks, the price and the sync work on the rows as they are now.
+    const order = await tx.order.findUniqueOrThrow({
+      where: { id: orderId },
+      include: ORDER_WITH_LINES_AND_FILES,
+    });
+    await assertOrderNotChanged(tx, { ...editCheck, order });
+    const { goodsTotalMdl, priceKept } = goodsAfterEdit(order);
     // Urgency planned again on the locked row (staff may have changed 🔥 meanwhile).
     const offer = await loadDealerUrgencyOffer(tx, actor.studioCustomerId);
     const lockedUrgency = {
@@ -362,11 +398,6 @@ export async function dealerEditOrder(params: {
     const totalMdl = priceWithUrgencyFee(goodsTotalMdl, feeInPrice);
     const state: OrderUrgencyState =
       plan.kind === "on" ? "dealer" : plan.kind === "off" ? "off" : orderUrgencyState(lockedUrgency);
-    // Re-read under the lock: the sync works on the rows as they are now.
-    const order = await tx.order.findUniqueOrThrow({
-      where: { id: orderId },
-      include: ORDER_WITH_LINES_AND_FILES,
-    });
     const nextNotes = input.notes !== undefined ? input.notes?.trim() || null : order.notes;
 
     const { archivedFiles, changes } = await syncAdminOrderStructureInTx(
@@ -430,13 +461,14 @@ export async function dealerEditOrder(params: {
         } as unknown as Prisma.InputJsonValue,
       },
     });
-    return { totalMdl, state, feeInPrice, offer };
+    return { totalMdl, goodsTotalMdl, priceKept, state, feeInPrice, offer };
   }, HEAVY_TX_OPTIONS);
 
   return {
     lineTotalsMdl,
     totalMdl: written.totalMdl,
-    goodsTotalMdl,
+    goodsTotalMdl: written.goodsTotalMdl,
+    priceKept: written.priceKept,
     urgency: {
       ...written.offer,
       state: written.state,

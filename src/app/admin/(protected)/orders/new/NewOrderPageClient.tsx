@@ -86,6 +86,7 @@ import {
   parseAdminCopiesInput,
   type CustomerFormValue,
 } from "@/app/admin/_components/orderForms";
+import { PriceApartHint } from "@/app/admin/_components/orderForms/PriceApartHint";
 import { resolveR2Key, uploadFile, uploadOncePerFile, type UploadResult } from "@/app/admin/_components/orderForms/uploadHelpers";
 import { WizardLibraryPickButton, WizardReuseInfo, WizardMissingFileNote, WizardExpiredPhotosNote } from "@/app/admin/_components/library/WizardLibraryParts";
 import { LibraryPickerDialog } from "@/app/admin/_components/library/LibraryPickerDialog";
@@ -384,7 +385,7 @@ import {
   type LfContourCutSettings,
   LF_CUT_LINES_STARTED_CODE,
 } from "@/lib/largeFormat/lfContourCut";
-import { ORDER_FILES_CHANGED_CODE } from "@/lib/orderEditCodes";
+import { ORDER_FILES_CHANGED_CODE, type OrderChangedBody } from "@/lib/orderEditCodes";
 import { lfContourCutLabel, lfContourCutPieceMessage, lfRollPickQuantity, lfSelectionAllowsContourCut } from "./lfContourCutWizard";
 import { LfBulkSlotNote, LfContourCutFields } from "./LfContourCutFields";
 import { allocatePooledPricingsByStandalone } from "@/lib/largeFormat/lfPooledAllocation";
@@ -585,7 +586,9 @@ import {
   prefillCustomItem,
 } from "@/lib/customItem";
 import { customItemPrefills } from "./customItemPrefill";
-import { editPriceStep, type EditPriceState } from "./editPriceFill";
+import { editPriceStep, lineSumApartFromPrice, newOrderPriceField, type EditPriceState } from "./editPriceFill";
+import { orderChangedSaveError, OrderChangedSaveError, restoreGoneFiles, type LoadedOrderFile } from "./orderChangedSave";
+import { OrderChangedDialog } from "./OrderChangedDialog";
 import { paperRowHint } from "./paperRowHint";
 import {
   AdminBusinessCardRowFields,
@@ -2008,6 +2011,8 @@ interface DealerQuoteResponse {
   totalMdl?: number | null;
   goodsTotalMdl?: number | null;
   lineTotalsMdl?: (number | null)[];
+  /** Edit: the positions are as they were, the order keeps its price. */
+  priceKept?: boolean;
   urgency?: DealerUrgencyQuote;
   error?: string;
   code?: string;
@@ -2043,6 +2048,8 @@ async function putDealerOrderEdit(
   dryRun: boolean,
   urgent?: boolean,
   baseLineIds?: string[],
+  /** Version the form was opened with; a price preview needs none. */
+  baseVersion?: string,
 ): Promise<DealerQuoteResponse> {
   const res = await fetch(`/api/cabinet/orders/${orderId}`, {
     method: "PUT",
@@ -2052,6 +2059,7 @@ async function putDealerOrderEdit(
       dryRun: dryRun || undefined,
       urgent,
       baseLineIds,
+      baseVersion,
       lines: lines.map((line) => {
         const out: AdminOrderUpdateLineInput = { ...line };
         delete out.customerType;
@@ -2066,6 +2074,8 @@ async function putDealerOrderEdit(
   if (!res.ok) {
     const artwork = artworkProblemOf(body);
     if (artwork) throw new ArtworkSizeError(artwork);
+    const changed = orderChangedSaveError(body);
+    if (changed) throw changed;
     // «invalid_lines» only says that `error` is about the lines.
     throw new Error((body.code === "invalid_lines" ? body.error : body.code) ?? body.error ?? "Failed to update order");
   }
@@ -4006,6 +4016,19 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
   const storedLineTypesRef = useRef<Map<string, string>>(new Map());
   /** Lines the edited order had when this form was opened: the server refuses to save over lines merged in since. */
   const editBaseLineIdsRef = useRef<string[] | undefined>(undefined);
+  /** Edit: version of the order this form knows (`orderEditGuard.ts`): the one it opened with, or was told to save over. */
+  const editVersionRef = useRef<string | undefined>(undefined);
+  /** Edit: the stored files as the form opened with them, by id. */
+  const loadedFilesRef = useRef<ReadonlyMap<string, LoadedOrderFile>>(new Map());
+  /** «Save my version»: the files the order has now (null: nobody changed it). */
+  const currentFileIdsRef = useRef<ReadonlySet<string> | null>(null);
+  /** A save refused because the order was edited meanwhile: the dialog is open. */
+  const [orderChanged, setOrderChanged] = useState<OrderChangedBody | null>(null);
+  /** Edit: a file uploaded by a refused save is not sent again by the next one. */
+  const [uploadForEdit] = useState(() => uploadOncePerFile(uploadFile));
+  const paperUploadsRef = useRef(new Map<string, Promise<UploadResult>>());
+  /** Dealer edit: goods price the order was opened with (null = the studio has not priced it). */
+  const [dealerPriceNowMdl, setDealerPriceNowMdl] = useState<number | null>(null);
   /** «Набор»: stored box line id by set group (edit: the box line is not a row; it keeps its id on save). */
   const setBoxLineIdsRef = useRef<Map<string, string>>(new Map());
   /** «Набор»: stock unit the saved order already holds per set group (box / set item SKU × N): the stock row counts it as available. */
@@ -4420,7 +4443,9 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
           clientId: string | null;
           notes: string | null;
           price: number | null;
-          /** Staff GET only: dealer urgency fee still charged (inside `price`). */
+          /** Sent back with the save (`orderEditGuard.ts`). */
+          editVersion?: string;
+          /** Dealer urgency fee still charged (inside `price`). */
           dealerUrgencyFeeMdl?: number;
           /** Staff GET only: made by an admin / workshop account (`orderPriceGuard.ts`). */
           createdByStaff?: boolean;
@@ -4497,6 +4522,9 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         }
 
         editBaseLineIdsRef.current = editOrderId ? order.orderLines.map((l) => l.id) : undefined;
+        editVersionRef.current = editOrderId ? order.editVersion : undefined;
+        currentFileIdsRef.current = null;
+        loadedFilesRef.current = new Map(editOrderId ? order.orderLines.flatMap((l) => l.files).map((f) => [f.id, f]) : []);
 
         const mugs = mugProductItemsRef.current;
         const nbs = notebookProductItemsRef.current;
@@ -5127,6 +5155,9 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         setAssignBySlot(nextAssign);
         const staffFee = dealerMode || repeatFiles ? 0 : (order.dealerUrgencyFeeMdl ?? 0);
         setStaffUrgencyFeeMdl(staffFee);
+        setDealerPriceNowMdl(
+          dealerMode && editOrderId && order.price != null ? round2(Number(order.price) - (order.dealerUrgencyFeeMdl ?? 0)) : null,
+        );
         // A repeat is a new staff order; an edit keeps who made the order.
         setEditCreatedByStaff(Boolean(repeatFiles) || order.createdByStaff !== false);
         // Dealer urgency fee still charged: the field is the goods price (price − fee);
@@ -6162,15 +6193,13 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     if (editOrderId) return;
 
     // A dealer's (or a staff goods) order with a line the studio still prices
-    // stays without a price («Ждёт цены»), never a partial sum.
+    // stays without a price («Ждёт цены»), never a partial sum. A price typed by
+    // the staff stays whatever the lines are (`newOrderPriceField`).
     const next =
       orderLinesSubtotalMdl > 0 && !(unpricedWaits && anySlotHasNoPrice)
         ? round2(orderLinesSubtotalMdl).toFixed(2)
         : "";
-    setCustomer((prev) => {
-      if (prev.priceStr === next) return prev;
-      return { ...prev, priceStr: next };
-    });
+    setCustomer((prev) => newOrderPriceField(prev, next));
   }, [orderLinesSubtotalMdl, editOrderId, unpricedWaits, anySlotHasNoPrice]);
 
   // Edit mode: an order price that is the sum of the lines follows them through
@@ -6226,6 +6255,21 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     customer.autoPriceStr,
     customer.customerType,
   ]);
+
+  /** The lines add up to another price than the one in the field (staff only). */
+  const lineSumApartMdl: number | null =
+    dealerMode || editLoading
+      ? null
+      : lineSumApartFromPrice({
+          priceStr: customer.priceStr,
+          subtotal: orderLinesSubtotalMdl,
+          allLinesPriced: !anySlotHasNoPrice,
+        });
+  /** Puts the line sum in the price field; from then on it follows the lines again. */
+  function takeLineSum(): void {
+    const next: string = round2(orderLinesSubtotalMdl).toFixed(2);
+    setCustomer((prev) => ({ ...prev, priceStr: next, autoPriceStr: next }));
+  }
 
   const layoutFocusDoneRef = useRef(false);
   useEffect(() => {
@@ -8138,6 +8182,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
           totalMdl: res.totalMdl ?? null,
           goodsTotalMdl: res.goodsTotalMdl !== undefined ? res.goodsTotalMdl : (res.totalMdl ?? null),
           lineTotalsMdl: res.lineTotalsMdl ?? [],
+          priceKept: res.priceKept === true,
           urgency,
         });
       } catch {
@@ -8644,11 +8689,25 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     setSubmitting(true);
     setError("");
     setUnpreparedPhoto(null);
-    const uploadPicked = uploadOncePerFile(uploadFile);
+    // A new order uploads anew on every try: a try whose answer got lost may have made an order with those files.
+    const uploadPicked = editOrderId ? uploadForEdit : uploadOncePerFile(uploadFile);
     // One file at a time, right before it is sent: fifty ready photos at once are too much for a phone.
-    const uploadPaperRow: PaperRowUpload = async (file, slotId) => {
+    const uploadReadyPaper: PaperRowUpload = async (file, slotId) => {
       const ready = await photoRows.readyFile(slotId);
       return ready ? uploadFile(ready) : uploadPicked(file);
+    };
+    const uploadPaperRow: PaperRowUpload = (file, slotId) => {
+      if (!editOrderId) return uploadReadyPaper(file, slotId);
+      // The ready photo is made anew every time: known by the row, its picture and its frame.
+      const key = [slotId, pickedFileId(file), photoRows.keyOf(slotId)].join("|");
+      const done = paperUploadsRef.current;
+      let upload = done.get(key);
+      if (!upload) {
+        upload = uploadReadyPaper(file, slotId);
+        done.set(key, upload);
+        upload.catch(() => done.delete(key));
+      }
+      return upload;
     };
     let navigated = false;
     try {
@@ -8674,7 +8733,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         } else {
           setUploadPhase("creating");
         }
-        const lines = await buildAdminOrderUpdateLines(
+        const formLines = await buildAdminOrderUpdateLines(
           slots,
           patchAssign,
           bcPaperById,
@@ -8689,6 +8748,9 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
           uploadPaperRow,
           touchedSlotIds,
         );
+        const lines = currentFileIdsRef.current
+          ? restoreGoneFiles(formLines, loadedFilesRef.current, currentFileIdsRef.current)
+          : formLines;
         setUploadPhase("creating");
         const trimmedPrice = customer.priceStr.trim();
         const patchBody: Record<string, unknown> = {
@@ -8697,6 +8759,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
           clientId: customer.selectedClient?.id ?? null,
           notes: customer.notes.trim() || null,
           baseLineIds: editBaseLineIdsRef.current,
+          baseVersion: editVersionRef.current,
           lines,
         };
         if (trimmedPrice === "") {
@@ -8711,7 +8774,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
           }
         }
         if (dealerMode) {
-          await putDealerOrderEdit(editOrderId, lines, customer.notes, false, dealerUrgentForSubmit(), editBaseLineIdsRef.current);
+          await putDealerOrderEdit(editOrderId, lines, customer.notes, false, dealerUrgentForSubmit(), editBaseLineIdsRef.current, editVersionRef.current);
           router.push(backHref);
           router.refresh();
           navigated = true;
@@ -8729,6 +8792,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
             detail?: string;
           };
           if (body.code === ORDER_MERGED_CODE) throw new Error(ORDER_MERGED_CODE);
+          const changed = orderChangedSaveError(body);
+          if (changed) throw changed;
           const artwork = artworkProblemOf(body);
           if (artwork) throw new ArtworkSizeError(artwork);
           if (body.detail || body.error) {
@@ -8791,6 +8856,11 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       router.refresh();
       navigated = true;
     } catch (err) {
+      if (err instanceof OrderChangedSaveError) {
+        // Asked in a dialog; closed without an answer, the form is as it was and the next save asks again.
+        setOrderChanged(err.body);
+        return;
+      }
       if (editOrderId && err instanceof Error && err.message === LF_CUT_LINES_STARTED_CODE) {
         const refreshed = await refreshStartedLines(editOrderId).catch(() => null);
         if (refreshed) {
@@ -8838,6 +8908,18 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         setUploadPhase("idle");
       }
     }
+  }
+
+  /**
+   * «Save my version»: over the order as the refusal showed it, so one more
+   * change in between asks again. The other checks of the save stay as they are.
+   */
+  function saveOverChanges(): void {
+    if (!orderChanged?.version) return;
+    editVersionRef.current = orderChanged.version;
+    currentFileIdsRef.current = new Set(orderChanged.fileIds ?? []);
+    setOrderChanged(null);
+    void handleSubmit();
   }
 
   /** The photo whose file could not be made goes as it was picked, and the order is sent again. */
@@ -9701,6 +9783,12 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         }}
         onClose={() => setGiftSetLeave(null)}
       />
+      <OrderChangedDialog
+        change={orderChanged}
+        onReopen={() => window.location.reload()}
+        onSaveAnyway={dealerMode ? undefined : saveOverChanges}
+        onClose={() => setOrderChanged(null)}
+      />
       <div className="mx-auto w-full max-w-[1600px] px-4 py-6 sm:py-8 text-gray-900">
       <header className="mb-4 flex items-center justify-between gap-3">
         <div className="flex items-center gap-3">
@@ -9993,6 +10081,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                     partialPrice={partialLineSum}
                     noPriceGuard={staffNoPriceGuard}
                     shopPrice={shopEdit}
+                    lineSumApartMdl={lineSumApartMdl}
+                    onUseLineSum={takeLineSum}
                   />
                 )}
               </div>
@@ -12146,6 +12236,12 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                     : t.cabinet.newOrder.studioPricesLine}
                               </p>
                             )}
+                            {dealerPriceNowMdl != null &&
+                            (partialLineSum || Math.abs(dealerPriceNowMdl - orderLinesSubtotalMdl) >= 0.005) ? (
+                              <p data-testid="dealer-price-now" className="mt-1 max-w-[14rem] text-[11px] font-normal leading-tight text-gray-500">
+                                {t.orderEdit.dealerPriceNow(formatAmountMdl(dealerPriceNowMdl, t.admin.currency))}
+                              </p>
+                            ) : null}
                           </div>
                         </td>
                         <td colSpan={2} className="py-2 pr-3" aria-hidden />
@@ -12191,6 +12287,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
             onDealerUrgentChange={setDealerUrgent}
             staffUrgencyFeeMdl={staffUrgencyOfferFeeMdl}
             shopPrice={shopEdit}
+            lineSumApartMdl={lineSumApartMdl}
+            onUseLineSum={takeLineSum}
           />
         )}
         {step === "confirm" ? unconfirmedPacks() : null}
@@ -12503,6 +12601,8 @@ type DealerQuoteState =
       /** Lines only, without the urgency fee. */
       goodsTotalMdl: number | null;
       lineTotalsMdl: (number | null)[];
+      /** Edit: the positions are as they were, the order keeps its price. */
+      priceKept: boolean;
       urgency: DealerUrgencyQuote;
     };
 
@@ -12594,6 +12694,8 @@ function MultiConfirmStep({
   onDealerUrgentChange,
   staffUrgencyFeeMdl = null,
   shopPrice = null,
+  lineSumApartMdl = null,
+  onUseLineSum,
 }: {
   t: ReturnType<typeof useLanguageStore.getState>["t"];
   /** Storefront order edit: the price is the lines' price; delivery / promo are added on save. */
@@ -12611,6 +12713,9 @@ function MultiConfirmStep({
    * the dealer's (this fee, `dealerUrgent` state); null = not offered.
    */
   staffUrgencyFeeMdl?: number | null;
+  /** The lines add up to this, another price than the order's (`PriceApartHint`). */
+  lineSumApartMdl?: number | null;
+  onUseLineSum?: () => void;
 }) {
   const urgency = dealerQuote?.status === "ok" ? dealerQuote.urgency : null;
   const showUrgency = urgency != null && (urgency.available || urgency.state !== "off");
@@ -12729,6 +12834,9 @@ function MultiConfirmStep({
                 {t.dealerUrgency.feeLine} {t.dealerUrgency.feeShort(feeInTotal)}
               </p>
             )}
+            {dealerQuote.status === "ok" && dealerQuote.priceKept && (
+              <p data-testid="dealer-price-kept" className="mt-1 text-xs text-gray-500">{t.orderEdit.dealerPriceKept}</p>
+            )}
             {dealerQuote.status === "ok" && shownTotal == null && (
               <p className="mt-1 text-xs text-gray-500">{t.cabinet.newOrder.wizardTotalPartial}</p>
             )}
@@ -12805,6 +12913,11 @@ function MultiConfirmStep({
                 staffUrgencyFeeMdl,
                 Math.round(((parseAmountMdl(customer.priceStr) ?? 0) + staffUrgencyFeeMdl) * 100) / 100,
               )}
+            </dd>
+          ) : null}
+          {lineSumApartMdl != null && onUseLineSum ? (
+            <dd className="mt-0.5">
+              <PriceApartHint value={customer} lineSumMdl={lineSumApartMdl} onUse={onUseLineSum} t={t} />
             </dd>
           ) : null}
         </div>

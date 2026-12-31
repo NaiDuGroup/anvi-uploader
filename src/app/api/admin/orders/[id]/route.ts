@@ -11,6 +11,7 @@ import { notifyDealerPriceSetInTx } from "@/lib/dealerPriceSetNotice";
 import { HEAVY_TX_OPTIONS, prisma } from "@/lib/prisma";
 import { assertEditKnowsMergedLinesInTx, OrderEditStaleError } from "@/lib/orderMerge/orderMergeServer";
 import { editStaleResponse } from "@/lib/orderMerge/orderMergeErrors";
+import { assertOrderNotChanged, loadOrderEditVersion, OrderChangedError, orderChangedResponse } from "@/lib/orderEdit/orderEditGuard";
 import { shopOrderEditBlock, shopOrderPriceExtrasMdl, shopOrderPriceFromLines } from "@/lib/shop/orderFlags";
 import { applyShopLineViewsInTx } from "@/lib/shop/shopOrderEdit";
 import {
@@ -77,6 +78,7 @@ export async function GET(
   }
 
   const { id } = await params;
+  const editVersion = await loadOrderEditVersion(prisma, id);
   const order = await loadAdminOrderDetail(id);
   if (!order) {
     return NextResponse.json({ error: "Order not found" }, { status: 404 });
@@ -91,6 +93,8 @@ export async function GET(
     : null;
   return NextResponse.json({
     ...serializeOrderWithPrice(rest),
+    /** The form sends it back with the save (`baseVersion`). */
+    editVersion,
     dealerUrgencyFeeMdl: chargedUrgencyFeeMdl(order),
     createdByStaff: creator != null && isAdmin(creator.role),
     giftSetStockHeld: await giftSetStockHeldForOrder(prisma, order.id),
@@ -194,6 +198,15 @@ export async function PATCH(
         { status: 400 },
       );
     }
+
+    const editCheck = {
+      orderId: id,
+      sent: validated.baseVersion,
+      knownLineIds: validated.baseLineIds ?? validated.lines.map((l) => l.orderLineId),
+      viewer: { userId: user.id, kind: "staff" as const },
+    };
+    // Before the lines are resolved: a file replaced meanwhile would only fail as «files changed».
+    await assertOrderNotChanged(prisma, { ...editCheck, order: oldOrder });
 
     let nextClientId: string | null =
       validated.clientId !== undefined
@@ -327,7 +340,8 @@ export async function PATCH(
         include: { files: true, orderLines: { orderBy: { sortOrder: "asc" }, include: { files: true } } },
       });
       if (!locked) throw new AdminOrderUpdateError("Order not found");
-      await assertEditKnowsMergedLinesInTx(tx, id, validated.baseLineIds ?? validated.lines.map((l) => l.orderLineId));
+      await assertEditKnowsMergedLinesInTx(tx, id, editCheck.knownLineIds);
+      await assertOrderNotChanged(tx, { ...editCheck, order: locked });
       // Sent to the workshop or paid while the staff edited: not saved over.
       const lockedShopBlock = shopOrderEditBlock(locked);
       if (lockedShopBlock) throw new AdminOrderUpdateError(lockedShopBlock.message);
@@ -384,6 +398,7 @@ export async function PATCH(
       return NextResponse.json({ error: error.message }, { status: 400 });
     }
     if (error instanceof OrderEditStaleError) return editStaleResponse();
+    if (error instanceof OrderChangedError) return orderChangedResponse(error);
     if (error instanceof AdminOrderUpdateError) {
       return NextResponse.json({ error: error.message }, { status: 400 });
     }

@@ -6,6 +6,7 @@ import { dtfEn } from "./dtf/en";
 import { uvEn } from "./uv/en";
 import { layoutIssueEn } from "./layoutIssue/en";
 import { orderMergeEn } from "./orderMerge/en";
+import { orderEditEn } from "./orderEdit/en";
 import { debtWriteOffEn } from "./debtWriteOff/en";
 import { orderPanelEn } from "./orderPanel/en";
 import { dealerUrgencyEn } from "./dealerUrgency/en";
@@ -3277,6 +3278,7 @@ export const en: TranslationDictionary = {
   },
   orderPanel: orderPanelEn,
   orderMerge: orderMergeEn,
+  orderEdit: orderEditEn,
   debtWriteOff: debtWriteOffEn,
   dealerUrgency: dealerUrgencyEn,
   orderHistory: orderHistoryEn,

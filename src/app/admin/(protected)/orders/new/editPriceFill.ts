@@ -1,3 +1,5 @@
+import { parseAmountMdl } from "@/lib/money";
+
 /**
  * Edit mode of the order wizard: does the order price follow the sum of the
  * lines? Pure (unit-tested); the wizard runs {@link editPriceStep} after every
@@ -58,6 +60,50 @@ function round2(n: number): number {
 
 function sameMoney(a: number, b: number): boolean {
   return Math.abs(round2(a) - round2(b)) < 0.005;
+}
+
+/** The price field as the wizard keeps it: its text, and what the page itself last put there. */
+export interface PriceField {
+  priceStr: string;
+  autoPriceStr?: string;
+}
+
+/** The price in the field is the staff's own typing. An empty field is not; nor is the line sum typed by hand. */
+export function priceIsTyped({ priceStr, autoPriceStr }: PriceField): boolean {
+  const price = parseAmountMdl(priceStr);
+  if (price === null) return false;
+  const auto = parseAmountMdl(autoPriceStr ?? "");
+  return auto === null || !sameMoney(price, auto);
+}
+
+/**
+ * New order: what a change of the lines leaves in the price field. `lineSum`:
+ * the text the lines give («» while one of them waits for the studio's price).
+ * A typed price stays, whatever the lines cost; an untouched or erased field
+ * takes the line sum. (An edit has {@link editPriceStep}: there the order
+ * already has a price nobody typed in this form.)
+ */
+export function newOrderPriceField<F extends PriceField>(field: F, lineSum: string): F {
+  if (priceIsTyped(field)) return field;
+  if (field.priceStr === lineSum && field.autoPriceStr === lineSum) return field;
+  return { ...field, priceStr: lineSum, autoPriceStr: lineSum };
+}
+
+/**
+ * The quiet line under the price: the sum of the lines when the price is
+ * another one, else null. Never while a line has no price: its sum says
+ * nothing about the order. Both are goods — without the dealer's urgency fee
+ * and a storefront order's delivery / promo, which the server adds.
+ */
+export function lineSumApartFromPrice(params: {
+  priceStr: string;
+  subtotal: number;
+  allLinesPriced: boolean;
+}): number | null {
+  const sum = round2(params.subtotal);
+  if (!params.allLinesPriced || !(sum > 0)) return null;
+  const price = parseAmountMdl(params.priceStr);
+  return price !== null && sameMoney(price, sum) ? null : sum;
 }
 
 /** One run: the new state and what to do with the price field (`fill` = the sum of the lines). */

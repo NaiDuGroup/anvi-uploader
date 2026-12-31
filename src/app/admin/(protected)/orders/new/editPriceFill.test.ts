@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { editPriceStep, type EditPriceInput, type EditPriceState } from "./editPriceFill";
+import {
+  editPriceStep,
+  lineSumApartFromPrice,
+  newOrderPriceField,
+  priceIsTyped,
+  type EditPriceInput,
+  type EditPriceState,
+  type PriceField,
+} from "./editPriceFill";
 
 /** The action for a price field `price` after the lines go from `from` (null = just opened) to `to`. */
 function change(
@@ -336,5 +344,68 @@ describe("random editing: the price at the end depends on the lines at the end, 
       const rows = opened(random(seed)).rows;
       expect(play(seed, { rows, field: "777.00" }, null).field, `seed ${seed}`).toBe("777.00");
     }
+  });
+});
+
+describe("newOrderPriceField (new order)", () => {
+  const typed = (field: PriceField, priceStr: string): PriceField => ({ ...field, priceStr });
+  const blank: PriceField = { priceStr: "" };
+
+  it("an untouched price follows the lines, also down to nothing", () => {
+    let f = newOrderPriceField(blank, "100.00");
+    expect(f.priceStr).toBe("100.00");
+    f = newOrderPriceField(f, "250.00");
+    expect(f.priceStr).toBe("250.00");
+    expect(newOrderPriceField(f, "").priceStr).toBe("");
+  });
+
+  it("a typed price stays through every change of the lines", () => {
+    let f = typed(newOrderPriceField(blank, "100.00"), "90");
+    for (const sum of ["200.00", "", "600.00"]) {
+      f = newOrderPriceField(f, sum);
+      expect(f.priceStr).toBe("90");
+    }
+  });
+
+  it("typed before the first line has a price: stays", () => {
+    expect(newOrderPriceField(typed(blank, "90"), "100.00").priceStr).toBe("90");
+    expect(newOrderPriceField(typed(blank, "0"), "100.00").priceStr).toBe("0");
+  });
+
+  it("erased: follows again from the next change of the lines", () => {
+    const erased = typed(newOrderPriceField(typed(newOrderPriceField(blank, "100.00"), "90"), "200.00"), "");
+    expect(newOrderPriceField(erased, "300.00")).toEqual({ priceStr: "300.00", autoPriceStr: "300.00" });
+  });
+
+  it("the line sum typed by hand is the line sum, as in an edit", () => {
+    const f = typed(newOrderPriceField(blank, "100.00"), "100");
+    expect(priceIsTyped(f)).toBe(false);
+    expect(newOrderPriceField(f, "200.00").priceStr).toBe("200.00");
+  });
+
+  it("gives back the same object when nothing changes (no needless render)", () => {
+    const f = newOrderPriceField(blank, "100.00");
+    expect(newOrderPriceField(f, "100.00")).toBe(f);
+    const t = typed(f, "90");
+    expect(newOrderPriceField(t, "300.00")).toBe(t);
+  });
+});
+
+describe("lineSumApartFromPrice (the quiet line under the price)", () => {
+  const apart = (priceStr: string, subtotal: number, allLinesPriced = true) =>
+    lineSumApartFromPrice({ priceStr, subtotal, allLinesPriced });
+
+  it("says the line sum when the price is another one or missing", () => {
+    expect(apart("150", 284)).toBe(284);
+    expect(apart("150.00", 150.01)).toBe(150.01);
+    expect(apart("", 284)).toBe(284);
+    expect(apart("0", 284)).toBe(284);
+  });
+
+  it("silent when equal, without a line sum, and while a line has no price", () => {
+    expect(apart("284", 284.0000001)).toBeNull();
+    expect(apart("284,00", 284)).toBeNull();
+    expect(apart("150", 0)).toBeNull();
+    expect(apart("150", 100, false)).toBeNull();
   });
 });

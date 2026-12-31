@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { storedLinePriceStillApplies, type LineSpecSource } from "@/lib/orderLines/lineSpecKey";
+import { storedLinePriceStillApplies } from "@/lib/orderLines/lineSpecKey";
+import type { PositionLine } from "@/lib/orderCreate/samePositions";
 import { renameGeneratedLayoutsInTx } from "@/lib/files/generatedLayoutName";
 import {
   isManualUnitPriceType,
@@ -394,7 +395,7 @@ export function buildAdminOrderUpdateLineInputs(
   return lineInputs;
 }
 
-function resolvedLineSpecSource(r: ResolvedAdminOrderLine): LineSpecSource {
+export function resolvedLineSpecSource(r: ResolvedAdminOrderLine): PositionLine {
   return {
     productType: r.input.productType,
     files: r.input.files,
@@ -404,10 +405,12 @@ function resolvedLineSpecSource(r: ResolvedAdminOrderLine): LineSpecSource {
     dtfLineData: r.dtfExtras?.dtfLineData,
     uvLineData: r.uvExtras?.uvLineData,
     sublimationLineData: r.sublimationExtras?.sublimationLineData,
+    businessCardLineData: r.businessCardExtras?.businessCardLineData,
+    setData: r.giftSetExtras?.setData,
   };
 }
 
-function dbLineSpecSource(l: OrderWithLinesAndFiles["orderLines"][number]): LineSpecSource {
+export function dbLineSpecSource(l: OrderWithLinesAndFiles["orderLines"][number]): PositionLine {
   return {
     productType: l.productType,
     files:
@@ -420,6 +423,8 @@ function dbLineSpecSource(l: OrderWithLinesAndFiles["orderLines"][number]): Line
     dtfLineData: l.dtfLineData,
     uvLineData: l.uvLineData,
     sublimationLineData: l.sublimationLineData,
+    businessCardLineData: l.businessCardLineData,
+    setData: l.setData,
   };
 }
 

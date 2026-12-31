@@ -6,6 +6,7 @@ import { dtfRu } from "./dtf/ru";
 import { uvRu } from "./uv/ru";
 import { layoutIssueRu } from "./layoutIssue/ru";
 import { orderMergeRu } from "./orderMerge/ru";
+import { orderEditRu } from "./orderEdit/ru";
 import { debtWriteOffRu } from "./debtWriteOff/ru";
 import { orderPanelRu } from "./orderPanel/ru";
 import { dealerUrgencyRu } from "./dealerUrgency/ru";
@@ -3515,6 +3516,7 @@ export const ru: TranslationDictionary = {
   },
   orderPanel: orderPanelRu,
   orderMerge: orderMergeRu,
+  orderEdit: orderEditRu,
   debtWriteOff: debtWriteOffRu,
   dealerUrgency: dealerUrgencyRu,
   orderHistory: orderHistoryRu,
