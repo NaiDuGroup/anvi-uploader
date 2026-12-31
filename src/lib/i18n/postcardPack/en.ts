@@ -124,6 +124,9 @@ export const postcardPackEn: PostcardPackDictionary = {
   fileSmall: (size, dpi) => `too small to print: ${dpi} dpi at ${size} cm, 300 is needed`,
   checkingFiles: (done, total) => `checking the files: ${done} of ${total}`,
   blockFiles: (n) => `${n1(n, "file does", "files do")} not fit — see the list under the row`,
+  oneFront: (n) => `One front for all, ${n1(n, "back", "backs")}: every back is a card of its own. Please check`,
+  unusedMost: (n, total) => `${n} of ${total} files will not be in the order: they are backs no design has`,
+  blockUnused: (n, total) => `${n} of ${total} files will not be in the order — sort them out under the row`,
   errors: {
     postcard_pack_quantity: "The line quantity does not match the pack. Reload the page and try again",
     postcard_pack_sides: "The printed sides do not match the pack. Reload the page and try again",

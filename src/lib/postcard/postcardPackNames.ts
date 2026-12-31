@@ -9,7 +9,7 @@
  * and the wizard shows it to be checked. Pure (names only, no file contents).
  */
 import { normalizeHintText, parseGsm } from "@/lib/orderTypeHint/orderTypeHint";
-import { stickerCopiesFromPath, stickerNaturalCompare } from "@/lib/stickerSheet/stickerSheetFiles";
+import { fileNameNaturalCompare, stickerCopiesFromPath, stickerNaturalCompare } from "@/lib/stickerSheet/stickerSheetFiles";
 import { artworkFitsTrim } from "@/lib/sheetProduct/sheetArtworkPlacement";
 import { POSTCARD_BLEED_CM, POSTCARD_FOLDED_PRESET_ID, POSTCARD_PRESETS, type PostcardPresetId } from "./postcard";
 
@@ -26,7 +26,7 @@ export interface PackNamesSize {
   heightCm: number;
 }
 
-/** A front of the pack; `front` / `back` are indexes into the input files. */
+/** A design of the pack; `front` / `back` are indexes into the input files. Designs with one common front repeat it. */
 export interface PackNamesCard {
   front: number;
   back: number | null;
@@ -211,7 +211,7 @@ export function splitPackBySize(input: readonly PackNameFile[], shapes: readonly
   });
   const order = input
     .map((_, i) => i)
-    .sort((a, b) => stickerNaturalCompare(place[a]!.folders, place[b]!.folders) || stickerNaturalCompare(place[a]!.base, place[b]!.base) || a - b);
+    .sort((a, b) => stickerNaturalCompare(place[a]!.folders, place[b]!.folders) || fileNameNaturalCompare(place[a]!.base, place[b]!.base) || a - b);
   for (const i of order) {
     const { size, paper, own } = fileNamedSize(input[i]!)!;
     const shape = shapes[i] ?? null;
@@ -474,7 +474,7 @@ export function readPostcardPackNames(
     .sort(
       (a, b) =>
         stickerNaturalCompare(rawGroups[a]!, rawGroups[b]!) ||
-        stickerNaturalCompare(files[a]!.base, files[b]!.base) ||
+        fileNameNaturalCompare(files[a]!.base, files[b]!.base) ||
         a - b,
     );
 
@@ -495,6 +495,8 @@ export function readPostcardPackNames(
 
   /** «BACK», «la toate» at the root of a pack with folders: for every set without its own back. */
   let rootBack: number | null = null;
+  /** The only front of a set with several backs → those backs, each a design of its own (#12560: numbered cards). */
+  const backsOfFront = new Map<number, number[]>();
   for (const g of groupList) {
     const list = inGroup(g);
     const named = list.filter((i) => info[i]!.side === "back");
@@ -504,6 +506,10 @@ export function readPostcardPackNames(
     const rootOnly = g === "" && groupList.length > 1;
     if (fronts.length === 0 && !rootOnly) continue;
     backs.push(...named);
+    if (fronts.length === 1 && named.length > 1 && !named.some((b) => FOR_ALL.test(info[b]!.text))) {
+      backsOfFront.set(fronts[0]!, named);
+      continue;
+    }
     const frontByKey = new Map<string, number | null>();
     for (const i of fronts) frontByKey.set(info[i]!.key, frontByKey.has(info[i]!.key) ? null : i);
     const loose: number[] = [];
@@ -554,6 +560,10 @@ export function readPostcardPackNames(
   }
 
   const fronts = order.filter((i) => !isBack.has(i));
+  const designs = fronts.flatMap((front): { front: number; back: number | null; oneFrontOf: number }[] => {
+    const own = backsOfFront.get(front);
+    return own ? own.map((back) => ({ front, back, oneFrontOf: own.length })) : [{ front, back: backOf.get(front) ?? null, oneFrontOf: 1 }];
+  });
 
   // Copies: the file, its folders, then the archive name.
   const siblings = new Map<string, Set<string>>();
@@ -583,7 +593,7 @@ export function readPostcardPackNames(
   };
   const totalPieces = firstNumber(TOTAL, jobTexts.filter((t) => !sharedTexts.has(t)));
   const sheetsOfEach = firstNumber([SHEETS_OF_EACH]);
-  const evenShare = totalPieces != null && fronts.length > 0 && totalPieces % fronts.length === 0 ? totalPieces / fronts.length : null;
+  const evenShare = totalPieces != null && designs.length > 0 && totalPieces % designs.length === 0 ? totalPieces / designs.length : null;
   const copiesOf = (i: number): { copies: number; guessed: boolean } => {
     const f = files[i]!;
     const a = f.archive ? (archiveCopies.get(f.archive) ?? null) : null;
@@ -602,9 +612,15 @@ export function readPostcardPackNames(
     return { copies: evenShare ?? spareCopies ?? 1, guessed: true };
   };
 
-  const cards = fronts.map((i) => {
-    const c = copiesOf(i);
-    return { front: i, back: backOf.get(i) ?? null, copies: c.copies, copiesGuessed: c.guessed, group: groups[i]! };
+  const cards = designs.map(({ front, back, oneFrontOf }): PackNamesCard => {
+    const group = groups[front]!;
+    if (back == null || oneFrontOf === 1) {
+      const c = copiesOf(front);
+      return { front, back, copies: c.copies, copiesGuessed: c.guessed, group };
+    }
+    // One front, many backs: the back is the design, so it says the copies. «200 buc» on 200 backs counts them all.
+    const { copies } = copiesOf(back);
+    return { front, back, copies: copies === oneFrontOf ? 1 : copies, copiesGuessed: true, group };
   });
   return {
     size: size.value ?? notesSize,

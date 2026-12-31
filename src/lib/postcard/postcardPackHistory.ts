@@ -7,7 +7,7 @@
 
 import { postcardAssemblyFacts, type PostcardAssemblyFacts, type PostcardPackData } from "./postcardPack";
 
-/** A pack as the history compares it: the cards with the name of their front file. */
+/** A pack as the history compares it: the cards with the name of their front file (of the back, when several cards share the front). */
 export interface PostcardPackSnapshot {
   separateSets: boolean;
   assembly?: PostcardPackData["assembly"];
@@ -52,12 +52,15 @@ export function postcardPackSnapshot(
   files: readonly { fileUrl: string; fileName: string }[],
 ): PostcardPackSnapshot {
   const names = new Map(files.map((f) => [f.fileUrl, f.fileName]));
+  const times = new Map<string, number>();
+  for (const c of pack.cards) times.set(c.front, (times.get(c.front) ?? 0) + 1);
+  const designOf = (c: PostcardPackData["cards"][number]): string => (times.get(c.front)! > 1 && c.back != null ? c.back : c.front);
   return {
     separateSets: pack.separateSets,
     ...(pack.assembly ? { assembly: pack.assembly } : {}),
     ...(pack.exactSize ? { exactSize: true as const } : {}),
     ...(pack.headUpBacks ? { headUpBacks: true as const } : {}),
-    cards: pack.cards.map((c) => ({ ...c, name: names.get(c.front) ?? "" })),
+    cards: pack.cards.map((c) => ({ ...c, name: names.get(designOf(c)) ?? "" })),
   };
 }
 
