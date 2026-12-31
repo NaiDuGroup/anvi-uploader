@@ -94,6 +94,31 @@ describe("pack print", () => {
     });
   }
 
+  it("one common front, a back of its own on every card: also on the last, partly filled sheet", async () => {
+    const front: Rgb = [10, 10, 10];
+    store.set("fata", await solid(front, 59, 84));
+    const cards: PostcardPackCard[] = [];
+    for (let i = 0; i < 13; i++) {
+      store.set(`b${i}`, await solid([20 + i * 15, 200, 40], 59, 84));
+      cards.push({ front: "fata", back: `b${i}`, copies: 1, group: "" });
+    }
+    const line = packLine(cards, { w: 5.5, h: 8 });
+    const { layout } = sheetLineGeometry(line);
+    const part = await render(line);
+    const per = layout.cardsPerSheet;
+    expect(part.pages).toHaveLength(2 * Math.ceil(13 / per));
+    expect(reads.filter((u) => u === "fata")).toHaveLength(1);
+    for (let s = 0; s * per < 13; s++) {
+      const [f, b] = [await sampler(part.rasters[part.pages[2 * s]!.image]!), await sampler(part.rasters[part.pages[2 * s + 1]!.image]!)];
+      layout.placements.forEach((p, slot) => {
+        const i = s * per + slot;
+        const [x, y] = [p.xCm + p.widthCm * 0.3, p.yCm + p.heightCm * 0.4];
+        expect(f(x, y)).toEqual(i < 13 ? front : [255, 255, 255]);
+        expect(b(layout.sheetWidthCm - x, y)).toEqual(i < 13 ? [20 + i * 15, 200, 40] : [255, 255, 255]);
+      });
+    }
+  }, 60_000);
+
   it("one design: byte for byte the rasters of the ordinary line (front and turned back, with and without bleed)", async () => {
     for (const [w, h, px] of [[5.5, 8, [590, 840]], [10.5, 14.8, [525, 740]]] as const) {
       // Not symmetric, so a wrong turn shows.

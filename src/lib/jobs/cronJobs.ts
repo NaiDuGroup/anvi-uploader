@@ -4,7 +4,7 @@
  * by `trackJob` (`job_run` in the «Журнал»); a failure alerts the staff chat.
  */
 import { NextResponse, type NextRequest } from "next/server";
-import { syncFiscalInvoices, enrichFiscalInvoiceDetails } from "@/lib/efactura/sync";
+import { syncFiscalInvoices, enrichFiscalInvoiceDetails, type SalesListKey } from "@/lib/efactura/sync";
 import { runAutoMatch } from "@/lib/reconciliation/autoMatch";
 import { isEFacturaLive } from "@/lib/efactura";
 import { syncPurchaseInvoices } from "@/lib/purchasing/syncPurchaseInvoices";
@@ -56,6 +56,12 @@ function makeShouldStop(deps: JobBudgetDeps): () => boolean {
 const ENRICH_CHUNKS = 6;
 const ENRICH_LIMIT = 50;
 
+const SALES_LIST_RU: Readonly<Record<SalesListKey, string>> = {
+  accepted: "принятые",
+  search: "поиск",
+  archive: "архив",
+};
+
 /** «Журнал» line of a sales run. */
 export function salesSummary(r: {
   /** Accepted list (`GetAcceptedInvoices`). */
@@ -73,6 +79,8 @@ export function salesSummary(r: {
   /** null = auto-match skipped (no time left; it reruns next time). */
   matched: number | null;
   stoppedByTime: boolean;
+  /** Lists that did not answer (fully); the run went on without them. */
+  failedLists?: readonly SalesListKey[];
 }): string {
   // The three lists may overlap: «найдено» is what e-Factura returned, not distinct invoices.
   const found = r.fetched + r.searchedListed + r.archivedListed;
@@ -82,6 +90,7 @@ export function salesSummary(r: {
     (r.statusUpdated > 0 ? `, статус изменился: ${r.statusUpdated}` : "") +
     `, детали: ${r.enrichProcessed}${r.enrichRemaining > 0 ? ` (осталось ${r.enrichRemaining})` : ""}` +
     (r.matched === null ? ", сопоставление оплат — в следующий запуск" : `, оплат сопоставлено: ${r.matched}`) +
+    (r.failedLists?.length ? `; не ответили списки: ${r.failedLists.map((k) => SALES_LIST_RU[k]).join(", ")}` : "") +
     (r.stoppedByTime ? `; ${STOPPED_BY_TIME_RU}` : "")
   );
 }
@@ -134,6 +143,7 @@ export async function runEfacturaSalesJob(deps: JobBudgetDeps = {}): Promise<Job
       enrichRemaining,
       matched: match ? match.applied : null,
       stoppedByTime,
+      failedLists: sync.failedLists,
     }),
   };
 }

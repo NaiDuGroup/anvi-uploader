@@ -297,6 +297,122 @@ describe("edit: the files of several stored lines on one cut line (#12559)", () 
     const plain = [{ ...merged[0]!, contourCut: null }, { ...merged[0]!, orderLineId: undefined }];
     expect(() => assertCutLinesNotStarted(orderOf(2, () => "PRINTING"), plain)).not.toThrow();
   });
+
+  it("a new file on a cut line whose work started meanwhile is refused too", () => {
+    const withNew = (own: number[], added: number, over: Record<string, unknown> = {}) =>
+      [
+        {
+          ...cutLine("l-1", own),
+          files: [
+            ...own.map((n) => ({ fileId: `f-${n}`, copies: 1 })),
+            ...Array.from({ length: added }, (_, k) => ({ fileName: `n${k}.png`, fileUrl: `x/n${k}.png`, copies: 1 })),
+          ],
+          ...over,
+        },
+      ] as unknown as UpdateAdminOrderInput["lines"];
+    const at = (status: string) => orderOf(1, () => status);
+    expect(() => assertCutLinesNotStarted(at("WAITING"), withNew([1], 1))).not.toThrow();
+    for (const status of ["PRINTING", "DONE"]) {
+      expect(() => assertCutLinesNotStarted(at(status), withNew([1], 1)), status).toThrow("lf_cut_lines_started");
+      // The old file may be printed already: a new one in its place is a new piece.
+      expect(() => assertCutLinesNotStarted(at(status), withNew([], 1)), status).toThrow("lf_cut_lines_started");
+      // Not a cut line any more, or a line of its own: nothing is hidden from the workshop.
+      expect(() => assertCutLinesNotStarted(at(status), withNew([1], 1, { contourCut: null }))).not.toThrow();
+      expect(() => assertCutLinesNotStarted(at(status), withNew([], 1, { orderLineId: undefined }))).not.toThrow();
+    }
+    // «Нужен макет»: a new file in place of the wrong one is the fix it waits for, one more is not.
+    expect(() => assertCutLinesNotStarted(at("NEEDS_LAYOUT"), withNew([], 1))).not.toThrow();
+    expect(() => assertCutLinesNotStarted(at("NEEDS_LAYOUT"), withNew([1], 1))).toThrow("lf_cut_lines_started");
+    expect(() => assertCutLinesNotStarted(at("NEEDS_LAYOUT"), withNew([], 2))).toThrow("lf_cut_lines_started");
+  });
+});
+
+describe("dealer edit: the cut the form sends is the cut that is saved", () => {
+  const stored = { printWidthCm: 30, printHeightCm: 30, materialSnapshot: {} };
+  /** A stored cut line l-1 of A × 2, B × 1, C × 1 and a stored uncut pack l-2 of 3 files. */
+  const order = {
+    id: "o-1",
+    files: [],
+    orderLines: [
+      {
+        id: "l-1",
+        productType: "large_format_print",
+        largeFormatLineData: { ...stored, quantity: 4, contourCut: { enabled: true, shape: "rounded", radiusMm: 3, outline: false } },
+        files: [
+          { id: "a", copies: 2 },
+          { id: "b", copies: 1 },
+          { id: "c", copies: 1 },
+        ],
+      },
+      {
+        id: "l-2",
+        productType: "large_format_print",
+        largeFormatLineData: { ...stored, quantity: 3 },
+        files: ["p", "q", "r"].map((id) => ({ id, copies: 1 })),
+      },
+    ],
+  } as never;
+  const sent = (over: Record<string, unknown>, files: [string, number?][]) => ({
+    productType: "large_format_print",
+    materialFamilyKey: "ORACAL MATT",
+    printWidthCm: 30,
+    printHeightCm: 30,
+    quantity: files.reduce((n, [, c]) => n + (c ?? 1), 0),
+    files: files.map(([fileId, copies]) => ({ fileId, ...(copies != null ? { copies } : {}) })),
+    ...over,
+  });
+  /** Every saved line: its id, the shape of its cut, its files and copies; the pieces always add up. */
+  const saved = (lines: unknown[]) =>
+    dealerEditStructureLines(order, lines as never).map((l) => {
+      const files = l.files as { fileId: string; copies?: number }[];
+      expect(l.quantity, JSON.stringify(l)).toBe(files.reduce((n, f) => n + (f.copies ?? 0), 0));
+      return [l.orderLineId ?? "new", l.contourCut ? l.contourCut.shape : null, files.map((f) => `${f.fileId}${f.copies}`).join(" ")];
+    });
+  const circle = { enabled: true, shape: "circle", outline: false };
+
+  it("null: the cut is off, every file a line of its own with its pieces", () => {
+    expect(saved([sent({ orderLineId: "l-1", contourCut: null }, [["a", 2], ["b", 1], ["c", 1]])])).toEqual([
+      ["l-1", null, "a2"],
+      ["new", null, "b1"],
+      ["new", null, "c1"],
+    ]);
+    // The wizard: a row, a line. Files that name no copies are the stored ones.
+    expect(saved([sent({ orderLineId: "l-1", contourCut: null, quantity: 4 }, [["a"], ["b"], ["c"]])]).map((l) => l[2])).toEqual(["a2", "b1", "c1"]);
+  });
+
+  it("a row split off the line has the cut its own fields say: none, another shape, the same", () => {
+    expect(
+      saved([
+        sent({ orderLineId: "l-1", contourCut: { ...circle, shape: "rounded" } }, [["a", 2]]),
+        sent({ contourCut: null }, [["b", 1]]),
+        sent({ contourCut: circle }, [["c", 1]]),
+      ]),
+    ).toEqual([
+      ["l-1", "rounded", "a2"],
+      ["new", null, "b1"],
+      ["new", "circle", "c1"],
+    ]);
+  });
+
+  it("another shape for the whole line stays one line", () => {
+    expect(saved([sent({ orderLineId: "l-1", contourCut: circle }, [["a", 2], ["b", 1], ["c", 1]])])).toEqual([["l-1", "circle", "a2 b1 c1"]]);
+  });
+
+  it("no cut field (a client that does not know it): the stored cut stays, also on a row split off", () => {
+    expect(saved([sent({ orderLineId: "l-1" }, [["a", 2], ["b", 1]]), sent({}, [["c", 1]])])).toEqual([
+      ["l-1", "rounded", "a2 b1"],
+      ["new", "rounded", "c1"],
+    ]);
+    expect(saved([sent({ orderLineId: "l-1", quantity: 1 }, [["a"], ["b"], ["c"]])])).toEqual([["l-1", "rounded", "a2 b1 c1"]]);
+  });
+
+  it("a studio «Пакет файлов» saved as it is stays one line; with other copies it is a line per file", () => {
+    expect(saved([sent({ orderLineId: "l-2", contourCut: null }, [["p", 1], ["q", 1], ["r", 1]])])).toEqual([["l-2", null, "p1 q1 r1"]]);
+    expect(saved([sent({ orderLineId: "l-2", contourCut: null }, [["p", 2], ["q", 1]])])).toEqual([
+      ["l-2", null, "p2"],
+      ["new", null, "q1"],
+    ]);
+  });
 });
 
 describe("dealer edit: resizing one artwork of a merged cut line", () => {

@@ -9,11 +9,13 @@ import {
   layerBounds,
   panCrop,
   updateLayer,
+  type Rect as BoxMm,
   type StudioDoc,
   type StudioImageLayer,
   type StudioLayer,
   type StudioSurface,
 } from "@/lib/studio/document";
+import { addToSelection, dropFromSelection, groupIds, idsInBox, moveLayers, replaceLayers, reshaped, selectionBounds, turnLayers } from "@/lib/studio/group";
 import { orientedSize } from "@/lib/studio/photoEdit";
 import { readableInk } from "@/lib/studio/contrast";
 import { printedSurface, samplesNotPrinted } from "@/lib/studio/walkInPrint";
@@ -59,8 +61,11 @@ export interface StudioCanvasProps {
   assets: StudioRenderAssets;
   /** Changes when photos / fonts finished loading: redraw. */
   redrawKey: number;
-  selectedId: string | null;
-  onSelect: (id: string | null) => void;
+  /** What is picked, bottom first: none, one layer, or several (a group is all of its layers). */
+  selectedIds: readonly string[];
+  onSelect: (ids: string[]) => void;
+  /** Touch screens have no Shift: every tap adds to what is picked, or takes it out. */
+  adding?: boolean;
   /** A finished edit (`tag` coalesces steps of one gesture). */
   onChange: (doc: StudioDoc, tag?: string) => void;
   /** Product surface colour shown under a transparent design (not exported). */
@@ -119,6 +124,9 @@ function clampZoom(z: number): number {
   return Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, z));
 }
 
+/** Shift, Ctrl or ⌘: add to what is picked. */
+const holdsKey = (e: MouseEvent): boolean => e.shiftKey || e.ctrlKey || e.metaKey;
+
 type NativeCtx = CanvasRenderingContext2D;
 const nativeOf = (ctx: Konva.Context): NativeCtx => (ctx as unknown as { _context: NativeCtx })._context;
 
@@ -130,7 +138,9 @@ function touchAngle(a: Touch, b: Touch): number {
 }
 
 export function StudioCanvas(props: StudioCanvasProps) {
-  const { doc, spec, assets, redrawKey, selectedId, onSelect, onChange, productColor, zoom, onZoomChange, cropMode, labels, touch, backdrop = null } = props;
+  const { doc, spec, assets, redrawKey, selectedIds, adding = false, onSelect, onChange, productColor, zoom, onZoomChange, cropMode, labels, touch, backdrop = null } = props;
+  const selectedId: string | null = selectedIds.length === 1 ? selectedIds[0]! : null;
+  const several: boolean = selectedIds.length > 1;
   /** The heart puzzle: its cut line and the dimmed corners instead of the rectangles. */
   const heart: boolean = spec.shape === "heart";
   const surface: StudioSurface = doc.surfaces.find((s) => s.id === spec.id) ?? doc.surfaces[0]!;
@@ -200,18 +210,24 @@ export function StudioCanvas(props: StudioCanvasProps) {
   const nodes = useRef(new Map<string, Konva.Shape>());
   const trRef = useRef<Konva.Transformer>(null);
   const selected: StudioLayer | null = surface.layers.find((l) => l.id === selectedId) ?? null;
+  const pickedLayers: StudioLayer[] = useMemo(() => surface.layers.filter((l) => selectedIds.includes(l.id)), [surface, selectedIds]);
+  /** One locked layer holds all that is picked with it. */
+  const fixed: boolean = pickedLayers.some((l) => l.locked);
   useEffect(() => {
     const tr = trRef.current;
     if (!tr) return;
-    const node = selected && !selected.hidden ? nodes.current.get(selected.id) : undefined;
-    tr.nodes(node && !selected?.locked && !cropMode ? [node] : []);
+    const on = fixed || cropMode ? [] : pickedLayers.flatMap((l) => (l.hidden ? [] : (nodes.current.get(l.id) ?? [])));
+    tr.nodes(on);
+    // Several: the one under the finger leads and takes the others along (`onDragMove`), so that they stick to the guides
+    // as one. Konva's own way starts a drag of each.
+    if (on.length > 1) for (const n of on) n.off(`dragstart.tr-konva${tr._id}`);
     tr.getLayer()?.batchDraw();
-  }, [selected, cropMode, doc, scale, redrawKey]);
+  }, [pickedLayers, fixed, cropMode, doc, scale, redrawKey]);
 
   // ─── Arrow keys nudge the selection: 1 px of the screen, Shift 10 px (one undo step per run) ──
-  const nudgeRef = useRef({ doc, selected, scale, onChange });
+  const nudgeRef = useRef({ doc, surfaceId: surface.id, picked: pickedLayers, fixed, scale, onChange });
   useEffect(() => {
-    nudgeRef.current = { doc, selected, scale, onChange };
+    nudgeRef.current = { doc, surfaceId: surface.id, picked: pickedLayers, fixed, scale, onChange };
   });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -222,11 +238,12 @@ export function StudioCanvas(props: StudioCanvasProps) {
       if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable || el.closest('[role="slider"],[role="radiogroup"],[role="tablist"],[role="listbox"],[role="menu"],[role="dialog"]'))) return;
       // Not under an open dialog (the 3D preview, the quality list).
       if (document.querySelector('[aria-modal="true"]')) return;
-      const { doc: d, selected: l, scale: sc, onChange: change } = nudgeRef.current;
-      if (!l || l.locked || l.hidden || sc <= 0) return;
+      const { doc: d, surfaceId, picked: ls, fixed: held, scale: sc, onChange: change } = nudgeRef.current;
+      if (held || sc <= 0 || !ls.some((l) => !l.hidden)) return;
       e.preventDefault();
       const step: number = (e.shiftKey ? 10 : 1) / sc;
-      change(updateLayer(d, l.id, { x: l.x + dir[0]! * step, y: l.y + dir[1]! * step }), `nudge:${l.id}`);
+      const ids: string[] = ls.map((l) => l.id);
+      change(moveLayers(d, surfaceId, ids, dir[0]! * step, dir[1]! * step), `nudge:${ids.join()}`);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -235,11 +252,13 @@ export function StudioCanvas(props: StudioCanvasProps) {
   // ─── Snapping guides while dragging ────────────────────────────────────
   const [guides, setGuides] = useState<{ x: SnapLine[]; y: SnapLine[] }>({ x: [], y: [] });
   const wasCentered = useRef(false);
+  /** The picked layers are being dragged, turned or resized: their outlines wait. */
+  const [busy, setBusy] = useState(false);
   const targetsFor = useCallback(
-    (id: string) =>
+    (ids: readonly string[]) =>
       snapTargets(
         surface,
-        surface.layers.filter((l) => l.id !== id && !l.hidden).map((l) => layerBounds(l)),
+        surface.layers.filter((l) => !ids.includes(l.id) && !l.hidden).map((l) => layerBounds(l)),
       ),
     [surface],
   );
@@ -248,9 +267,16 @@ export function StudioCanvas(props: StudioCanvasProps) {
     const node = e.target;
     const x: number = node.x() - l.w / 2;
     const y: number = node.y() - l.h / 2;
-    const s = snapBox(layerBounds({ x, y, w: l.w, h: l.h, rotation: node.rotation() }), targetsFor(l.id), SNAP_PX / scale);
+    const along: boolean = several && selectedIds.includes(l.id);
+    const all: BoxMm | null = along ? selectionBounds(pickedLayers) : null;
+    const bounds: BoxMm = all ? { ...all, x: all.x + x - l.x, y: all.y + y - l.y } : layerBounds({ x, y, w: l.w, h: l.h, rotation: node.rotation() });
+    const s = snapBox(bounds, targetsFor(along ? selectedIds : [l.id]), SNAP_PX / scale);
     node.x(node.x() + s.dx);
     node.y(node.y() + s.dy);
+    if (along) {
+      const [dx, dy]: [number, number] = [node.x() - l.w / 2 - l.x, node.y() - l.h / 2 - l.y];
+      for (const o of pickedLayers) if (o.id !== l.id) nodes.current.get(o.id)?.position({ x: o.x + o.w / 2 + dx, y: o.y + o.h / 2 + dy });
+    }
     setGuides(s.guides);
     if (s.centered && !wasCentered.current && touch) navigator.vibrate?.(10);
     wasCentered.current = s.centered;
@@ -259,33 +285,23 @@ export function StudioCanvas(props: StudioCanvasProps) {
     const node = e.target;
     setGuides({ x: [], y: [] });
     wasCentered.current = false;
-    onChange(updateLayer(doc, l.id, { x: node.x() - l.w / 2, y: node.y() - l.h / 2 }), `move:${l.id}`);
+    setBusy(false);
+    const ids: readonly string[] = selectedIds.includes(l.id) ? selectedIds : [l.id];
+    onChange(moveLayers(doc, surface.id, ids, node.x() - l.w / 2 - l.x, node.y() - l.h / 2 - l.y), `move:${ids.join()}`);
   };
 
-  const onTransformEnd = (l: StudioLayer, e: Konva.KonvaEventObject<Event>) => {
-    const node = e.target as Konva.Shape;
-    const sx: number = Math.abs(node.scaleX());
-    const sy: number = Math.abs(node.scaleY());
+  /** The layer as the handles left its node (whose scale goes into the size). */
+  const fromNode = (l: StudioLayer): StudioLayer => {
+    const node = nodes.current.get(l.id);
+    if (!node) return l;
+    const [sx, sy]: [number, number] = [Math.abs(node.scaleX()), Math.abs(node.scaleY())];
     node.scaleX(1);
     node.scaleY(1);
-    const cx: number = node.x();
-    const cy: number = node.y();
-    const rotation: number = Math.round(node.rotation() * 100) / 100;
-    if (l.kind === "text") {
-      const k: number = (sx + sy) / 2;
-      const next = fitTextBox({
-        ...l,
-        rotation,
-        sizePt: Math.max(2, Math.round(l.sizePt * k * 10) / 10),
-        ...(l.stroke ? { stroke: { ...l.stroke, widthMm: Math.max(0.05, l.stroke.widthMm * k) } } : {}),
-        ...(l.shadow ? { shadow: { ...l.shadow, blurMm: l.shadow.blurMm * k, dxMm: l.shadow.dxMm * k, dyMm: l.shadow.dyMm * k } } : {}),
-      });
-      onChange(updateLayer(doc, l.id, { ...next, x: cx - next.w / 2, y: cy - next.h / 2 }), `transform:${l.id}`);
-      return;
-    }
-    const w: number = Math.max(0.5, l.w * sx);
-    const h: number = Math.max(0.5, l.h * sy);
-    onChange(updateLayer(doc, l.id, { x: cx - w / 2, y: cy - h / 2, w, h, rotation }), `transform:${l.id}`);
+    return reshaped(l, { cx: node.x(), cy: node.y(), rotation: Math.round(node.rotation() * 100) / 100, sx, sy }, fitTextBox);
+  };
+  const onTransformEnd = () => {
+    setBusy(false);
+    onChange(replaceLayers(doc, surface.id, pickedLayers.filter((l) => !l.hidden).map(fromNode)), `transform:${selectedIds.join()}`);
   };
 
   // ─── Crop mode: drag pans the photo inside its mask, wheel / pinch zooms it ──
@@ -304,8 +320,53 @@ export function StudioCanvas(props: StudioCanvasProps) {
     onChange(updateLayer(doc, layer.id, { crop: { ...layer.crop, zoom: zoomV } }), `cropzoom:${layer.id}`);
   };
 
+  // ─── A press on a layer: its group is picked, or added to what is ───────
+  /** The press adds, and whether the layer was picked before it: decided on release, a drag in between moves all. */
+  const pressed = useRef({ more: false, was: false });
+  const press = (l: StudioLayer, more: boolean) => {
+    const was: boolean = selectedIds.includes(l.id);
+    pressed.current = { more, was };
+    if (was) return;
+    onSelect(more ? addToSelection(surface.layers, selectedIds, l.id) : groupIds(surface.layers, l.id));
+  };
+  const release = (l: StudioLayer) => {
+    const { more, was } = pressed.current;
+    if (more) {
+      if (was) onSelect(dropFromSelection(surface.layers, selectedIds, l.id));
+      return;
+    }
+    if (several && was) onSelect(groupIds(surface.layers, l.id));
+    if (l.kind === "image" && !l.src && !l.locked) props.onRequestPhoto(l.id);
+  };
+  /** Twice on a layer: a text is written, a layer of a group is picked on its own. */
+  const openLayer = (l: StudioLayer) => {
+    if (l.kind === "text") props.onEditText(l.id);
+    else if (l.group) onSelect([l.id]);
+  };
+
   // ─── Pointer on the stage: pan the view, crop drag ─────────────────────
   const panDrag = useRef<{ x: number; y: number; px: number; py: number } | null>(null);
+  const [marquee, setMarquee] = useState<{ from: { x: number; y: number }; to: { x: number; y: number }; base: readonly string[] } | null>(null);
+  const marqueeBox: BoxMm | null = marquee
+    ? { x: Math.min(marquee.from.x, marquee.to.x), y: Math.min(marquee.from.y, marquee.to.y), w: Math.abs(marquee.to.x - marquee.from.x), h: Math.abs(marquee.to.y - marquee.from.y) }
+    : null;
+  const marqueeEnd = useRef<() => void>(() => {});
+  useEffect(() => {
+    marqueeEnd.current = () => {
+      setMarquee(null);
+      if (!marquee || !marqueeBox || Math.max(marqueeBox.w, marqueeBox.h) * scale < 4) return;
+      const ids: string[] = idsInBox(surface, marqueeBox);
+      onSelect(ids.reduce<string[]>((all, id) => addToSelection(surface.layers, all, id), [...marquee.base]));
+    };
+  });
+  const drawing: boolean = marquee != null;
+  useEffect(() => {
+    if (!drawing) return;
+    // Let go outside the canvas counts too.
+    const up = () => marqueeEnd.current();
+    window.addEventListener("mouseup", up);
+    return () => window.removeEventListener("mouseup", up);
+  }, [drawing]);
   const onStageDown = (e: Konva.KonvaEventObject<MouseEvent | TouchEvent>) => {
     const t = e.target;
     const isEmpty: boolean = t === t.getStage() || t.name() === "bg";
@@ -316,7 +377,18 @@ export function StudioCanvas(props: StudioCanvasProps) {
       return;
     }
     if (isEmpty) {
-      onSelect(null);
+      const evt = e.evt;
+      const mouse: boolean = !("touches" in evt);
+      const more: boolean = !("touches" in evt) && holdsKey(evt);
+      if (!("touches" in evt) && evt.button !== 0) return;
+      // The mouse draws a box round what is to be picked; where dragging moves the view, with Shift.
+      if (mouse && (more || !canPan)) {
+        if (!more) onSelect([]);
+        const at = { x: (pos.x - ox) / scale, y: (pos.y - oy) / scale };
+        setMarquee({ from: at, to: at, base: more ? selectedIds : [] });
+        return;
+      }
+      onSelect([]);
       if (canPan) panDrag.current = { x: pos.x, y: pos.y, px: pan.x, py: pan.y };
     }
   };
@@ -328,6 +400,10 @@ export function StudioCanvas(props: StudioCanvasProps) {
       const cur = surface.layers.find((l) => l.id === c.layer.id);
       if (cur?.kind === "image") cropBy(cur, pos.x - c.x, pos.y - c.y);
       cropDrag.current = { ...c, x: pos.x, y: pos.y };
+      return;
+    }
+    if (marquee) {
+      setMarquee({ ...marquee, to: { x: (pos.x - ox) / scale, y: (pos.y - oy) / scale } });
       return;
     }
     if (panDrag.current) {
@@ -356,7 +432,7 @@ export function StudioCanvas(props: StudioCanvasProps) {
   };
 
   // ─── Two fingers: pinch + rotate the selected layer (or the view) ──────
-  const pinch = useRef<{ d: number; a: number; layer: StudioLayer | null; zoom: number } | null>(null);
+  const pinch = useRef<{ d: number; a: number; layers: StudioLayer[]; zoom: number } | null>(null);
   const onTouchStart = (e: Konva.KonvaEventObject<TouchEvent>) => {
     const ts = e.evt.touches;
     if (ts.length !== 2) return;
@@ -364,8 +440,8 @@ export function StudioCanvas(props: StudioCanvasProps) {
     nodes.current.forEach((n) => n.isDragging() && n.stopDrag());
     cropDrag.current = null;
     panDrag.current = null;
-    const usable: StudioLayer | null = selected && !selected.locked ? selected : null;
-    pinch.current = { d: touchDist(ts[0]!, ts[1]!), a: touchAngle(ts[0]!, ts[1]!), layer: usable, zoom };
+    const usable: StudioLayer[] = fixed ? [] : pickedLayers.filter((l) => !l.hidden);
+    pinch.current = { d: touchDist(ts[0]!, ts[1]!), a: touchAngle(ts[0]!, ts[1]!), layers: usable, zoom };
   };
   const onTouchMove = (e: Konva.KonvaEventObject<TouchEvent>) => {
     const ts = e.evt.touches;
@@ -374,9 +450,13 @@ export function StudioCanvas(props: StudioCanvasProps) {
     e.evt.preventDefault();
     const k: number = touchDist(ts[0]!, ts[1]!) / Math.max(1, p.d);
     const da: number = touchAngle(ts[0]!, ts[1]!) - p.a;
-    const l = p.layer;
+    const l: StudioLayer | undefined = p.layers[0];
     if (!l) {
       onZoomChange(clampZoom(p.zoom * k));
+      return;
+    }
+    if (p.layers.length > 1) {
+      onChange(replaceLayers(doc, surface.id, turnLayers(p.layers, k, Math.abs(da) < 4 ? 0 : da, fitTextBox)), `pinch:${p.layers.map((x) => x.id).join()}`);
       return;
     }
     if (cropMode && l.kind === "image") {
@@ -533,14 +613,14 @@ export function StudioCanvas(props: StudioCanvasProps) {
                     rotation={l.rotation}
                     // A locked drawing is the ground of the design: a tap goes to what lies on or under it (the layer list still has it).
                     listening={!(l.kind === "shape" && l.shape === "art" && l.locked)}
-                    draggable={!l.locked && !(cropMode && l.id === selectedId)}
+                    draggable={!l.locked && !(fixed && selectedIds.includes(l.id)) && !(cropMode && l.id === selectedId)}
                     data-redraw={redrawKey}
                     sceneFunc={(ctx, shape) => {
                       const c = nativeOf(ctx);
                       const abs = shape.getAbsoluteScale();
                       c.save();
                       // Walk-in: an untouched sample (and the band of no caption) is a hint here, it is not printed.
-                      if (unprinted.has(l.id)) c.globalAlpha *= l.id === selectedId || overPhoto(l) ? 0.8 : 0.35;
+                      if (unprinted.has(l.id)) c.globalAlpha *= selectedIds.includes(l.id) || overPhoto(l) ? 0.8 : 0.35;
                       if (Math.abs(abs.x - abs.y) < 1e-3 && abs.x > 0) {
                         c.scale(1 / abs.x, 1 / abs.y);
                         drawLayerLocal(c, l, assets, { pxPerMm: abs.x, placeholders: true, placeholderLabel, whiteInk: spec.whiteInk });
@@ -560,25 +640,23 @@ export function StudioCanvas(props: StudioCanvasProps) {
                       ctx.closePath();
                       ctx.fillStrokeShape(shape);
                     }}
-                    onMouseDown={() => onSelect(l.id)}
-                    onTouchStart={() => onSelect(l.id)}
-                    onClick={() => {
-                      if (l.kind === "image" && !l.src && !l.locked) props.onRequestPhoto(l.id);
+                    onMouseDown={(e) => press(l, adding || holdsKey(e.evt))}
+                    onTouchStart={() => press(l, adding)}
+                    onClick={() => release(l)}
+                    onTap={() => release(l)}
+                    onDblClick={(e) => !adding && !holdsKey(e.evt) && openLayer(l)}
+                    onDblTap={() => !adding && openLayer(l)}
+                    onDragStart={() => {
+                      setBusy(true);
+                      if (!selectedIds.includes(l.id)) onSelect(groupIds(surface.layers, l.id));
                     }}
-                    onTap={() => {
-                      if (l.kind === "image" && !l.src && !l.locked) props.onRequestPhoto(l.id);
-                    }}
-                    onDblClick={() => l.kind === "text" && props.onEditText(l.id)}
-                    onDblTap={() => l.kind === "text" && props.onEditText(l.id)}
-                    onDragStart={() => onSelect(l.id)}
                     onDragMove={(e) => onDragMove(l, e)}
                     onDragEnd={(e) => onDragEnd(l, e)}
-                    onTransformEnd={(e) => onTransformEnd(l, e)}
                   />
                 ),
               )}
             </Group>
-            {backdrop?.overlay && !selectedId ? (
+            {backdrop?.overlay && selectedIds.length === 0 ? (
               <Group x={ox} y={oy} scaleX={scale} scaleY={scale} listening={false}>
                 <KonvaImage image={backdrop.overlay} x={backdrop.x} y={backdrop.y} width={backdrop.w} height={backdrop.h} listening={false} />
               </Group>
@@ -588,9 +666,11 @@ export function StudioCanvas(props: StudioCanvasProps) {
               rotateEnabled
               rotationSnaps={[0, 45, 90, 135, 180, 225, 270, 315]}
               rotationSnapTolerance={4}
+              onTransformStart={() => setBusy(true)}
+              onTransformEnd={onTransformEnd}
               keepRatio={selected?.kind !== "shape"}
               enabledAnchors={
-                selected?.kind === "text" || selected?.kind === "qr" || selected?.kind === "art"
+                several || selected?.kind === "text" || selected?.kind === "qr" || selected?.kind === "art"
                   ? ["top-left", "top-right", "bottom-left", "bottom-right"]
                   : ["top-left", "top-center", "top-right", "middle-left", "middle-right", "bottom-left", "bottom-center", "bottom-right"]
               }
@@ -767,6 +847,12 @@ export function StudioCanvas(props: StudioCanvasProps) {
                 fontStyle="700"
                 fill="#1d4fbf"
               />}
+              {several && !busy
+                ? pickedLayers.map((l) =>
+                    l.hidden ? null : <Rect key={`o${l.id}`} x={l.x + l.w / 2} y={l.y + l.h / 2} offsetX={l.w / 2} offsetY={l.h / 2} width={l.w} height={l.h} rotation={l.rotation} stroke={BLUE} strokeWidth={px(1)} dash={fixed ? [px(3), px(3)] : undefined} />,
+                  )
+                : null}
+              {marqueeBox ? <Rect x={marqueeBox.x} y={marqueeBox.y} width={marqueeBox.w} height={marqueeBox.h} fill="rgba(47,111,237,0.1)" stroke={BLUE} strokeWidth={px(1)} /> : null}
               {guides.x.map((g, i) => (
                 <Line key={`gx${i}`} points={[g.at, -px(14), g.at, H + px(14)]} stroke={MAGENTA} strokeWidth={px(1.5)} dash={g.kind === "center" ? undefined : [px(4), px(3)]} />
               ))}

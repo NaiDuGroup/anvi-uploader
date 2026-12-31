@@ -131,6 +131,11 @@ export interface PostcardPackDictionary {
   fileSmall: (size: string, dpi: number) => string;
   checkingFiles: (done: number, total: number) => string;
   blockFiles: (n: number) => string;
+  /** One front, every back a card of its own. */
+  oneFront: (backs: number) => string;
+  /** Most files are backs no card uses. */
+  unusedMost: (n: number, total: number) => string;
+  blockUnused: (n: number, total: number) => string;
   /** Codes the server refuses a pack with. */
   errors: Record<
     | "postcard_pack_quantity"

@@ -129,6 +129,9 @@ export const postcardPackRo: PostcardPackDictionary = {
   fileSmall: (size, dpi) => `prea mic pentru tipar: la ${size} cm ies ${dpi} dpi, trebuie 300`,
   checkingFiles: (done, total) => `verificăm fișierele: ${done} din ${total}`,
   blockFiles: (n) => `${n1(n, "fișier nu se potrivește", "fișiere nu se potrivesc")} — lista e sub rând`,
+  oneFront: (n) => `O singură față pentru toate, ${n1(n, "verso", "versouri")}: fiecare verso e un cartonaș separat. Verificați`,
+  unusedMost: (n, total) => `${n} din ${total} fișiere nu intră în comandă: sunt versouri pe care nu le are nicio machetă`,
+  blockUnused: (n, total) => `${n} din ${total} fișiere nu intră în comandă — rezolvați sub rând`,
   errors: {
     postcard_pack_quantity: "Cantitatea poziției nu corespunde pachetului. Reîncărcați pagina și încercați din nou",
     postcard_pack_sides: "Fețele tipărite nu corespund pachetului. Reîncărcați pagina și încercați din nou",

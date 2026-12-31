@@ -333,6 +333,15 @@ const SEARCH_DISCOVER_STATUSES = [
   EFACTURA_STATUS.TRANSPORTED,
 ] as const;
 
+/** e-Factura lists read by a sales sync; `failedLists` names the ones that did not answer. */
+export type SalesListKey = "accepted" | "search" | "archive";
+
+/** Short reason of a failed list call (a fetch timeout comes as «This operation was aborted»). */
+function listFailureReason(err: unknown): string {
+  const text = err instanceof Error ? err.message || err.name : String(err);
+  return /operation was aborted|aborterror/i.test(text) ? "нет ответа вовремя" : text;
+}
+
 /**
  * Discovers Sent/Completed identities via `SearchInvoices` (status filter).
  * SOAP still returns no buyer/amounts — enrich fills those later.
@@ -342,10 +351,17 @@ async function syncIssuedViaSearch(shouldStop?: ShouldStop): Promise<{
   upserted: number;
   keys: Set<string>;
   stoppedByTime: boolean;
+  /** Status searches that answered / failed. */
+  answered: number;
+  failed: number;
+  lastError: unknown;
 }> {
   const client = getEFacturaClient();
   const keys = new Set<string>();
-  if (!client.searchInvoices) return { listed: 0, upserted: 0, keys, stoppedByTime: false };
+  let answered = 0;
+  let failed = 0;
+  let lastError: unknown = null;
+  if (!client.searchInvoices) return { listed: 0, upserted: 0, keys, stoppedByTime: false, answered, failed, lastError };
 
   // Prefer a StartDate so the service does not try to return unbounded history.
   const issuedFrom = new Date();
@@ -365,7 +381,10 @@ async function syncIssuedViaSearch(shouldStop?: ShouldStop): Promise<{
         invoiceStatus: status,
         issuedFrom,
       });
+      answered++;
     } catch (err) {
+      failed++;
+      lastError = err;
       console.warn(
         `SearchInvoices status=${status} failed:`,
         err instanceof Error ? err.message : err,
@@ -380,7 +399,7 @@ async function syncIssuedViaSearch(shouldStop?: ShouldStop): Promise<{
       upserted++;
     }
   }
-  return { listed, upserted, keys, stoppedByTime };
+  return { listed, upserted, keys, stoppedByTime, answered, failed, lastError };
 }
 
 /**
@@ -396,6 +415,12 @@ async function syncIssuedViaSearch(shouldStop?: ShouldStop): Promise<{
  * new SOAP call starts once it returns true: the result has partial counts and
  * `stoppedByTime`, and the status refresh (4) is skipped because an unfinished
  * discovery would make every unseen invoice look «missing».
+ *
+ * A list that does not answer does not stop the others: it is named in
+ * `failedLists`. The accepted queue is normally empty, so its failure alone
+ * changes nothing; a failed search or archive also skips the status refresh.
+ * New sales come from the searches: when every search failed, the sync throws
+ * (after saving what the other lists gave) instead of looking fresh.
  */
 export async function syncFiscalInvoices(options?: { shouldStop?: ShouldStop }): Promise<
   FiscalSyncResult & {
@@ -407,12 +432,22 @@ export async function syncFiscalInvoices(options?: { shouldStop?: ShouldStop }):
     statusUpdated: number;
     markedDead: number;
     stoppedByTime: boolean;
+    failedLists: SalesListKey[];
   }
 > {
   const shouldStop = options?.shouldStop;
   const client = getEFacturaClient();
   const acceptedSkipped = !!shouldStop?.();
-  const invoices = acceptedSkipped ? [] : await client.listSupplierInvoices();
+  const failedLists: SalesListKey[] = [];
+  let invoices: EFacturaInvoice[] = [];
+  if (!acceptedSkipped) {
+    try {
+      invoices = await client.listSupplierInvoices();
+    } catch (err) {
+      failedLists.push("accepted");
+      console.warn("GetAcceptedInvoices failed:", err instanceof Error ? err.message : err);
+    }
+  }
   const seenKeys = new Set<string>();
 
   let upserted = 0;
@@ -430,13 +465,30 @@ export async function syncFiscalInvoices(options?: { shouldStop?: ShouldStop }):
 
   const searched = await syncIssuedViaSearch(shouldStop);
   for (const key of searched.keys) seenKeys.add(key);
+  if (searched.failed > 0) failedLists.push("search");
 
-  const archived = await syncArchivedInvoices({ shouldStop });
+  let archived: Awaited<ReturnType<typeof syncArchivedInvoices>> = {
+    listed: 0,
+    created: 0,
+    keys: new Set<string>(),
+    stoppedByTime: false,
+  };
+  try {
+    archived = await syncArchivedInvoices({ shouldStop });
+  } catch (err) {
+    failedLists.push("archive");
+    console.warn("GetArchivedInvoices failed:", err instanceof Error ? err.message : err);
+  }
   for (const key of archived.keys) seenKeys.add(key);
 
+  if (searched.failed > 0 && searched.answered === 0) {
+    throw new Error(`e-Factura не отдала списки продаж: ${listFailureReason(searched.lastError)}`);
+  }
+
   const discoveryStopped = acceptedSkipped || searched.stoppedByTime || archived.stoppedByTime;
-  const statusRefresh = discoveryStopped
-    ? { checked: 0, updated: 0, dead: 0, stoppedByTime: true }
+  const discoveryIncomplete = discoveryStopped || failedLists.includes("search") || failedLists.includes("archive");
+  const statusRefresh = discoveryIncomplete
+    ? { checked: 0, updated: 0, dead: 0, stoppedByTime: discoveryStopped }
     : await refreshMissingInvoiceStatuses(seenKeys, { shouldStop });
 
   return {
@@ -452,6 +504,7 @@ export async function syncFiscalInvoices(options?: { shouldStop?: ShouldStop }):
     statusUpdated: statusRefresh.updated,
     markedDead: statusRefresh.dead,
     stoppedByTime: discoveryStopped || statusRefresh.stoppedByTime,
+    failedLists,
   };
 }
 

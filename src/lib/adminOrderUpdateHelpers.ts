@@ -1,6 +1,7 @@
 import { settleOrderPlacesInTx } from "@/lib/photoLab/orderPlaces";
 import { randomUUID } from "node:crypto";
-import { storedLinePriceStillApplies, type LineSpecSource } from "@/lib/orderLines/lineSpecKey";
+import { storedLinePriceStillApplies } from "@/lib/orderLines/lineSpecKey";
+import type { PositionLine } from "@/lib/orderCreate/samePositions";
 import { renameGeneratedLayoutsInTx } from "@/lib/files/generatedLayoutName";
 import {
   isManualUnitPriceType,
@@ -12,6 +13,7 @@ import type { Prisma } from "@prisma/client";
 import { LF_CUT_LINES_STARTED_CODE, lineLfContourCut, storedLfContourCutInput } from "@/lib/largeFormat/lfContourCut";
 import { Prisma as PrismaNs } from "@prisma/client";
 import { newLineProductionFields } from "@/lib/orderLineStatusSync";
+import { ORDER_FILES_CHANGED_CODE } from "@/lib/orderEditCodes";
 import { isWorkshopPhaseStatus } from "@/lib/orderStatusFromLines";
 import { rederiveOrderStatusInTx } from "@/lib/orderLineStatusUpdate";
 import { markLayoutFixedLinesInTx } from "@/lib/orderLineLayoutIssue";
@@ -194,7 +196,7 @@ export function buildAdminOrderUpdateLineInputs(
       if ("fileId" in spec) {
         const dbf = filesById.get(spec.fileId);
         if (!dbf || dbf.orderId !== order.id) {
-          throw new AdminOrderUpdateError(`Unknown file: ${spec.fileId}`);
+          throw new AdminOrderUpdateError(ORDER_FILES_CHANGED_CODE);
         }
         mergedFiles.push(mergeExistingOrderFile(dbf, spec, magnets.get(dbf.id)));
       } else {
@@ -394,7 +396,7 @@ export function buildAdminOrderUpdateLineInputs(
   return lineInputs;
 }
 
-function resolvedLineSpecSource(r: ResolvedAdminOrderLine): LineSpecSource {
+export function resolvedLineSpecSource(r: ResolvedAdminOrderLine): PositionLine {
   return {
     productType: r.input.productType,
     files: r.input.files,
@@ -404,10 +406,12 @@ function resolvedLineSpecSource(r: ResolvedAdminOrderLine): LineSpecSource {
     dtfLineData: r.dtfExtras?.dtfLineData,
     uvLineData: r.uvExtras?.uvLineData,
     sublimationLineData: r.sublimationExtras?.sublimationLineData,
+    businessCardLineData: r.businessCardExtras?.businessCardLineData,
+    setData: r.giftSetExtras?.setData,
   };
 }
 
-function dbLineSpecSource(l: OrderWithLinesAndFiles["orderLines"][number]): LineSpecSource {
+export function dbLineSpecSource(l: OrderWithLinesAndFiles["orderLines"][number]): PositionLine {
   return {
     productType: l.productType,
     files:
@@ -420,6 +424,8 @@ function dbLineSpecSource(l: OrderWithLinesAndFiles["orderLines"][number]): Line
     dtfLineData: l.dtfLineData,
     uvLineData: l.uvLineData,
     sublimationLineData: l.sublimationLineData,
+    businessCardLineData: l.businessCardLineData,
+    setData: l.setData,
   };
 }
 
@@ -712,10 +718,12 @@ export function stickerPackResolvedCopies(r: ResolvedAdminOrderLine | undefined,
 
 /**
  * Lines given «Резка по контуру» in one edit are saved as one line: it takes the
- * files of the others, which are then removed (`lfCutMergeRows.ts`). The wizard
- * never does that to a line whose work started; one started while the form was
- * open would vanish from the board (or the waiting pieces would count as
- * printed), so the save is refused. `order`: read under the order lock.
+ * files of the others, which are then removed (`lfCutMergeRows.ts`); new files
+ * join it too. The wizard never does that to a line whose work started; one
+ * started while the form was open would vanish from the board (or the pieces
+ * put on it would count as printed), so the save is refused. A line that waits
+ * for a layout may get a new file in place of a removed one: the fix it waits
+ * for. `order`: read under the order lock.
  */
 export function assertCutLinesNotStarted(
   order: Pick<OrderWithLinesAndFiles, "orderLines">,
@@ -726,12 +734,19 @@ export function assertCutLinesNotStarted(
   for (const pl of lines) {
     const target = pl.orderLineId ? lineById.get(pl.orderLineId) : undefined;
     if (!target || pl.productType !== "large_format_print" || pl.contourCut == null) continue;
-    const sources = pl.files
-      .map((f) => ("fileId" in f ? lineByFileId.get(f.fileId) : undefined))
-      .filter((l) => l != null && l.id !== target.id);
-    if (sources.length > 0 && [target, ...sources].some((l) => l!.productionStatus !== "WAITING")) {
-      throw new AdminOrderUpdateError(LF_CUT_LINES_STARTED_CODE);
-    }
+    const lineOf = pl.files.map((f) => ("fileId" in f ? lineByFileId.get(f.fileId) : undefined));
+    const sources = lineOf.filter((l) => l != null && l.id !== target.id);
+    const movedIntoStarted: boolean = sources.length > 0 && [target, ...sources].some((l) => l!.productionStatus !== "WAITING");
+    const added: number = pl.files.filter((f) => !("fileId" in f)).length;
+    const kept: number = lineOf.filter((l) => l?.id === target.id).length;
+    // A stored line without files (they were deleted) gets its artwork back.
+    const room: number =
+      target.productionStatus === "WAITING" || target.files.length === 0
+        ? Infinity
+        : target.productionStatus === "NEEDS_LAYOUT"
+          ? target.files.length - kept
+          : 0;
+    if (movedIntoStarted || added > room) throw new AdminOrderUpdateError(LF_CUT_LINES_STARTED_CODE);
   }
 }
 
@@ -889,7 +904,7 @@ export async function syncAdminOrderStructureInTx(
       if ("fileId" in spec) {
         const dbf = filesById.get(spec.fileId);
         if (!dbf || dbf.orderId !== order.id) {
-          throw new AdminOrderUpdateError(`Unknown file: ${spec.fileId}`);
+          throw new AdminOrderUpdateError(ORDER_FILES_CHANGED_CODE);
         }
         desiredFileIds.add(spec.fileId);
         const merged = mergeExistingOrderFile(dbf, spec, magnets.get(dbf.id));

@@ -96,6 +96,26 @@ describe("PostcardPackEditor", () => {
     for (const n of ["001", "002", "003", "004"]) expect(out).toContain(`>Набор ${n}<`);
   });
 
+  it("#12560: one front, many backs — every back a card, nothing left out", () => {
+    const names = ["fata .jpg", "Back.jpg", ...Array.from({ length: 29 }, (_, i) => `Back (${i + 2}).jpg`)];
+    const out = html(packOf("carduri_pe_ambele_parti_5,5x8_cm_300_gr.rar", names));
+    expect(out).toContain("30 макетов · 30 шт · ");
+    expect(out).toContain("Лицо одно на всех, оборотов 30: каждый оборот — отдельная карточка");
+    expect(out).toContain("Количество в названиях не найдено или неясно (30 макетов)");
+    expect(out).not.toContain("card-pack-unused");
+    expect(out).not.toContain("не попадёт");
+  });
+
+  it("most files left out: a red box with the ways to settle it", () => {
+    const names = ["1.jpg", "2.jpg", ...Array.from({ length: 9 }, (_, i) => `back ${i + 11}.jpg`)];
+    for (const [t, text] of [[ru, "9 из 11 файлов не попадут в заказ"], [ro, "9 din 11 fișiere nu intră în comandă"], [en, "9 of 11 files will not be in the order"]] as const) {
+      const out = html(packOf("5,5x8cm.zip", names), t);
+      expect(out).toContain("card-pack-unused");
+      expect(out).toContain(text);
+    }
+    expect(html(model())).not.toContain("card-pack-unused");
+  });
+
   it("no checkbox for one set; two sides without backs offer the split", () => {
     const out = html(packOf("9x5cm, pe ambele parti - 10 buc.7z", ["001.jpg", "002.jpg"]));
     expect(out).not.toContain("card-pack-mix");

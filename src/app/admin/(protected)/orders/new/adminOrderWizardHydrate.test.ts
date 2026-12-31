@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { isLfFileBatchLine, wizardLineZoneIds, wizardRowFilesForLine } from "./adminOrderWizardHydrate";
+import {
+  isLfFileBatchLine,
+  LF_CUT_ROWS_MAX_FILES,
+  lfPackLineIds,
+  wizardLineZoneIds,
+  wizardRowFilesForLine,
+  type LfPackLine,
+} from "./adminOrderWizardHydrate";
 import { UV_LINE_DATA_VERSION } from "@/lib/uv/types";
 import { buildStickerSheetLineData, stickerFileSizeColumns, stickerPerSheetOf } from "@/lib/stickerSheet/stickerSheet";
 import { stickerDraftFromLineData, stickerDraftLineInput, stickerDraftSizeMm } from "@/lib/stickerSheet/stickerSheetDraft";
@@ -204,6 +211,55 @@ describe("large-format «Пакет файлов» lines", () => {
     expect(out.lfBatchFiles?.map((f) => f.id)).toEqual(["s1.png", "s2.png", "s10.png"]);
     // Without the flag: one row per file, as before.
     expect(wizardRowFilesForLine("large_format_print", files).rowFiles).toHaveLength(3);
+  });
+});
+
+describe("lfPackLineIds: which large-format lines open as one «Пакет файлов» row", () => {
+  const lf = (id: string, copies: number[], over: Partial<LfPackLine> = {}): LfPackLine => ({
+    id,
+    productType: "large_format_print",
+    quantity: copies.reduce((a, b) => a + b, 0),
+    files: copies.map((c) => ({ copies: c })),
+    cut: true,
+    keepWhole: false,
+    rows: copies.length,
+    ...over,
+  });
+  const ones = (n: number): number[] => Array.from({ length: n }, () => 1);
+  const packs = (lines: LfPackLine[], maxRows = 50): string[] => [...lfPackLineIds(lines, maxRows)];
+
+  it("a cut line of up to 10 files opens as one row per file, also with 1 copy each; a larger one stays a pack", () => {
+    expect(LF_CUT_ROWS_MAX_FILES).toBe(10);
+    expect(packs([lf("L", ones(3))])).toEqual([]);
+    expect(packs([lf("L", ones(10))])).toEqual([]);
+    expect(packs([lf("L", ones(11))])).toEqual(["L"]);
+    // Files with their own copies have always been rows of their own.
+    expect(packs([lf("L", [60, 40])])).toEqual([]);
+    expect(packs([lf("L", [2, ...ones(11)])])).toEqual([]);
+    expect(packs([lf("L", [7])])).toEqual([]);
+  });
+
+  it("without the cut: a stored pack stays a pack, whatever its size", () => {
+    expect(packs([lf("L", ones(3), { cut: false })])).toEqual(["L"]);
+    expect(packs([lf("L", ones(30), { cut: false })])).toEqual(["L"]);
+    // An old line with other copies keeps a row per file.
+    expect(packs([lf("L", [2, 3], { cut: false })])).toEqual([]);
+    expect(packs([lf("P", ones(3), { productType: "paper_print", cut: false })])).toEqual([]);
+  });
+
+  it("a cut line whose rows would not be one line again (its own price) stays a pack", () => {
+    expect(packs([lf("L", ones(3), { keepWhole: true }), lf("M", ones(3))])).toEqual(["L"]);
+    expect(packs([lf("L", [2, 3], { keepWhole: true })])).toEqual(["L"]);
+  });
+
+  it("rows never take the order over the limit: the lines there is no room for stay packs", () => {
+    const paper = (n: number): LfPackLine => lf("P", ones(n), { productType: "paper_print", cut: false });
+    expect(packs([paper(40), lf("A", ones(10))])).toEqual([]);
+    expect(packs([paper(41), lf("A", ones(10))])).toEqual(["A"]);
+    // The packs count too; a smaller line after a large one may still fit.
+    expect(packs([paper(40), lf("U", ones(3), { cut: false }), lf("A", ones(9)), lf("B", ones(2))])).toEqual(["U", "A"]);
+    expect(packs([paper(45), lf("A", [2, 3, 4, 5, 6, 7])])).toEqual(["A"]);
+    expect(packs([paper(60), lf("A", ones(3))])).toEqual(["A"]);
   });
 });
 

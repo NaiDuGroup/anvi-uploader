@@ -1342,6 +1342,8 @@ export const updateAdminOrderSchema = z
     priceTyped: z.boolean().optional(),
     /** Line ids the form was opened with (`assertEditKnowsMergedLinesInTx`). */
     baseLineIds: z.array(z.string().uuid()).max(1000).optional(),
+    /** Version of the order the form was opened with (`orderEditGuard.ts`); absent: a page opened before the check. */
+    baseVersion: z.string().max(200).optional(),
     lines: z.array(adminOrderUpdateLineSchema).min(1),
   })
   .superRefine((data, ctx) => {
@@ -1389,6 +1391,8 @@ export const dealerOrderUpdateSchema = z
     urgent: z.boolean().optional(),
     /** Line ids the form was opened with (`assertEditKnowsMergedLinesInTx`). */
     baseLineIds: z.array(z.string().uuid()).max(1000).optional(),
+    /** Version of the order the form was opened with (`orderEditGuard.ts`); a dry run ignores it. */
+    baseVersion: z.string().max(200).optional(),
     lines: z
       // «Резка по контуру» open to dealers like on create; `null` turns a stored cut off.
       .array(adminOrderUpdateLineSchema.omit({ customerType: true, designId: true, manualLineTotalMdl: true, manualUnitPriceMdl: true, shopTotalMdl: true, lfFileBatch: true }))

@@ -222,6 +222,28 @@ export function cardPackBackFiles(d: CardPackDraft): CardPackFile[] {
   return d.files.filter((f) => !fronts.has(f.key));
 }
 
+/** Backs no card uses: they are not sent with the order. */
+export function cardPackUnusedFiles(d: CardPackDraft): CardPackFile[] {
+  const used = new Set(d.cards.map((c) => c.back));
+  return cardPackBackFiles(d).filter((f) => !used.has(f.key));
+}
+
+/**
+ * More than half of the files would be left out of the order: the names were
+ * misread (prod #12543: 1 card of 201 files), so the row is not let through.
+ * 0 = fine, else how many files.
+ */
+export function cardPackMostlyUnused(d: CardPackDraft): number {
+  const n = cardPackUnusedFiles(d).length;
+  return n * 2 > d.files.length ? n : 0;
+}
+
+/** «Убрать неиспользуемые»: the backs no card uses leave the row. */
+export function removeUnusedCardPackFiles(d: CardPackDraft): CardPackDraft {
+  const unused = new Set(cardPackUnusedFiles(d).map((f) => f.key));
+  return unused.size === 0 ? d : { ...d, files: d.files.filter((f) => !unused.has(f.key)), beforeAllFronts: undefined };
+}
+
 /** Every set can be split into front, back, front, back… */
 export function canSplitCardPack(d: CardPackDraft): boolean {
   if (d.cards.length < 2 || d.cards.some((c) => c.back != null)) return false;
@@ -232,6 +254,22 @@ export function canSplitCardPack(d: CardPackDraft): boolean {
 
 function mapCards(d: CardPackDraft, fn: (c: CardPackCard, i: number) => CardPackCard): CardPackDraft {
   return { ...d, cards: d.cards.map(fn) };
+}
+
+/**
+ * Cards whose back is in `keys` lose it. Where one front is on several cards
+ * the back IS the design (numbered cards): such a card goes with its back, and
+ * one of them stays with a blank back only when nothing else has that front.
+ */
+function cardsWithoutBacks(cards: readonly CardPackCard[], keys: ReadonlySet<string>): CardPackCard[] {
+  const loses = (c: CardPackCard): boolean => c.back != null && keys.has(c.back);
+  const kept = new Set(cards.filter((c) => !loses(c)).map((c) => c.front));
+  return cards.flatMap((c) => {
+    if (!loses(c)) return [c];
+    if (kept.has(c.front)) return [];
+    kept.add(c.front);
+    return [{ ...c, back: null, backGuessed: undefined }];
+  });
 }
 
 /** Which cards an action is for: one by index, a whole set, or all. */
@@ -305,10 +343,13 @@ export function cardPackFrontToBack(d: CardPackDraft, index: number): CardPackDr
 export function cardPackBackToFront(d: CardPackDraft, key: string): CardPackDraft {
   const file = cardPackBackFiles(d).find((f) => f.key === key);
   if (!file) return d;
-  const cards = d.cards.map((c) => (c.back === key ? { ...c, back: null, backGuessed: undefined } : c));
+  const cards = cardsWithoutBacks(d.cards, new Set([key]));
   const at = new Map(d.files.map((f, i) => [f.key, i]));
   const mates = cards.filter((c) => c.group === file.group);
-  const copies = (d.assembly ? cards : mates)[0]?.copies ?? 1;
+  // The back of one card of a common front is that design: its own copies.
+  const own = d.cards.filter((c) => c.back === key);
+  const design = own.length === 1 && d.cards.some((c) => c !== own[0] && c.front === own[0]!.front) ? own[0] : undefined;
+  const copies = (d.assembly ? cards[0] : (design ?? mates[0]))?.copies ?? 1;
   const card: CardPackCard = { front: key, back: null, copies, group: file.group, copiesGuessed: true };
   // In the set, before the first card of a later file.
   let pos = cards.findIndex((c) => c.group === file.group && at.get(c.front)! > at.get(key)!);
@@ -342,8 +383,12 @@ export function restoreCardPackBacks(d: CardPackDraft): CardPackDraft {
   const before = d.beforeAllFronts;
   if (!before) return d;
   const now = new Map(d.cards.map((c) => [c.front, c]));
+  const times = new Map<string, number>();
+  for (const c of before.cards) times.set(c.front, (times.get(c.front) ?? 0) + 1);
   const cards = before.cards.flatMap((c): CardPackCard[] => {
-    const same = now.get(c.front);
+    // One front on several cards: the back is the design, its copies were typed on it.
+    const design = times.get(c.front)! > 1 && c.back != null;
+    const same = now.has(c.front) ? now.get(design ? c.back! : c.front) : undefined;
     if (!same) return [];
     return [{ ...c, back: c.back != null && now.has(c.back) ? c.back : null, copies: same.copies, copiesGuessed: same.copiesGuessed }];
   });
@@ -351,13 +396,15 @@ export function restoreCardPackBacks(d: CardPackDraft): CardPackDraft {
   return { ...d, cards, backsFrom: before.backsFrom, beforeAllFronts: undefined };
 }
 
-/** The design leaves the row; its back stays in the list of backs. */
+/** The design leaves the row; its back stays in the list of backs (goes too when the front is common: there the back is the design). */
 export function removeCardPackCard(d: CardPackDraft, index: number): CardPackDraft {
   const card = d.cards[index];
   if (!card || d.cards.length < 2) return d;
   const cards = d.cards.filter((_, i) => i !== index);
   const stillUsed = cards.some((c) => c.front === card.front || c.back === card.front);
-  return { ...d, cards, files: stillUsed ? d.files : d.files.filter((f) => f.key !== card.front) };
+  const commonFront = cards.some((c) => c.front === card.front);
+  const gone = !stillUsed ? card.front : commonFront && !cards.some((c) => c.back === card.back || c.front === card.back) ? card.back : null;
+  return { ...d, cards, files: gone == null ? d.files : d.files.filter((f) => f.key !== gone) };
 }
 
 /**
@@ -366,9 +413,7 @@ export function removeCardPackCard(d: CardPackDraft, index: number): CardPackDra
  * design would be left.
  */
 export function removeCardPackFiles(d: CardPackDraft, keys: ReadonlySet<string>): CardPackDraft {
-  const cards = d.cards
-    .filter((c) => !keys.has(c.front))
-    .map((c) => (c.back != null && keys.has(c.back) ? { ...c, back: null, backGuessed: undefined } : c));
+  const cards = cardsWithoutBacks(d.cards.filter((c) => !keys.has(c.front)), keys);
   if (cards.length === 0) return d;
   const had = new Set(d.cards.flatMap((c) => (c.back == null ? [] : [c.back])));
   const kept = new Set(cards.flatMap((c) => (c.back == null ? [c.front] : [c.front, c.back])));
@@ -381,7 +426,7 @@ export function removeCardPackBack(d: CardPackDraft, key: string): CardPackDraft
   return {
     ...d,
     files: d.files.filter((f) => f.key !== key),
-    cards: d.cards.map((c) => (c.back === key ? { ...c, back: null, backGuessed: undefined } : c)),
+    cards: cardsWithoutBacks(d.cards, new Set([key])),
   };
 }
 

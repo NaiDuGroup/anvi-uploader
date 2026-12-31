@@ -302,6 +302,15 @@ describe("toDealerEditLine: sheet lines (cards, postcards, stickers)", () => {
     expect(postcardLineInputSchema.safeParse(draft).success).toBe(true);
   });
 
+  it("a flyer reopens with its lamination, also one a storefront buyer paid for, without the rate", () => {
+    for (const lam of [{ flyerLamination: { finish: "gloss", perSheetMdl: 15, laminationMdl: 135 } }, { shopPrint: { product: "flyers", format: "a6", lamination: "gloss", finishingRu: "" } }]) {
+      const line = toDealerEditLine(source({ productType: "flyer", businessCardLineData: { ...bcFull, ...lam } }));
+      expect(parseBusinessCardLineData(line.businessCardLineData)!.flyerLamination).toEqual({ finish: "gloss" });
+      expect(leakedPaths(line)).toEqual([]);
+    }
+    expect(toDealerEditLine(source({ productType: "flyer", businessCardLineData: bcFull })).businessCardLineData).not.toHaveProperty("flyerLamination");
+  });
+
   it("stickers reopen with the same options and run", () => {
     const data = parseBusinessCardLineData(st.businessCardLineData)!;
     const full = parseBusinessCardLineData(stFull)!;

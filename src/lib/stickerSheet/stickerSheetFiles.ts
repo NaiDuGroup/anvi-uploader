@@ -25,6 +25,16 @@ export function stickerNaturalCompare(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
+/**
+ * The same by the names without their extension: «Back.jpg» before
+ * «Back (2).jpg», as Windows numbers copies (with the extension the dot sorts
+ * after the bracket). Not for pooled stickers: their stored order must stay.
+ */
+export function fileNameNaturalCompare(a: string, b: string): number {
+  const stem = (s: string): string => s.replace(/\.[a-z0-9]{2,4}$/i, "");
+  return stickerNaturalCompare(stem(a), stem(b)) || stickerNaturalCompare(a, b);
+}
+
 /** Files of a pooled line in print order: natural name order, then id. */
 export function stickerPooledFileOrder<F extends { id: string; fileName: string }>(files: readonly F[]): F[] {
   return [...files].sort((a, b) => stickerNaturalCompare(a.fileName, b.fileName) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));

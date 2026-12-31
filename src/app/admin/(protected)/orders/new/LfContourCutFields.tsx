@@ -139,12 +139,15 @@ export function LfBulkSlotNote({
   missingCount,
   notLargeFormat,
   pooledSticker = false,
+  ownCopiesPieces = null,
 }: {
   names: readonly string[];
   missingCount: number;
   notLargeFormat: boolean;
   /** Sticker «Пакет файлов»: copies per file are in the row's table, not «1 шт. each». */
   pooledSticker?: boolean;
+  /** Pack of a stored cut line whose files have their own copies: the pieces of all of them. */
+  ownCopiesPieces?: number | null;
 }) {
   const c = useLanguageStore((s) => s.t.admin.newOrderPage.lfBulk);
   const shown =
@@ -154,7 +157,9 @@ export function LfBulkSlotNote({
       <p className="truncate text-gray-500" title={names.join("\n")}>
         {shown}
       </p>
-      {pooledSticker ? null : <p className="text-gray-500">{c.eachFileNote}</p>}
+      {pooledSticker ? null : (
+        <p className="text-gray-500">{ownCopiesPieces != null ? c.ownCopiesNote(ownCopiesPieces) : c.eachFileNote}</p>
+      )}
       {missingCount > 0 ? (
         <p className="font-medium text-amber-700">{c.missing(missingCount)}</p>
       ) : null}

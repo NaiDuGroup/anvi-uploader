@@ -10,12 +10,14 @@ import {
   cardPackFromPicks,
   cardPackFromStored,
   cardPackLine,
+  cardPackMostlyUnused,
   cardPackPieces,
   cardPackSides,
   cardPackUploads,
   removeCardPackBack,
   removeCardPackCard,
   removeCardPackFiles,
+  removeUnusedCardPackFiles,
   restoreCardPackBacks,
   setCardPackBack,
   setCardPackCopies,
@@ -45,6 +47,61 @@ const uploadedAll = (d: CardPackDraft) => new Map(cardPackUploads(d).map((u) => 
 /** The line's files as the server sees them. */
 const refs = (files: ReturnType<typeof cardPackLine>["files"], urls: Record<string, string> = {}) =>
   files.map((f) => ({ fileUrl: "fileId" in f ? urls[f.fileId]! : f.fileUrl, copies: f.copies, paperType: f.paperType }));
+
+describe("one front, many backs (#12560)", () => {
+  const numbered = (n = 4) =>
+    cardPackFromPicks([pick("fata .jpg"), ...Array.from({ length: n }, (_, i) => pick(i === 0 ? "Back.jpg" : `Back (${i + 1}).jpg`))]).draft;
+  const key = (d: CardPackDraft, name: string) => d.files.find((f) => f.name === name)!.key;
+
+  it("the line: the front once with all the copies, every back once; edit gives the same row", () => {
+    const d = numbered(200);
+    expect([d.cards.length, cardPackPieces(d), cardPackSides(d), cardPackUploads(d).length, cardPackMostlyUnused(d)]).toEqual([200, 200, "two", 201, 0]);
+    expect(d.cards.every((c) => c.copiesGuessed && c.backGuessed)).toBe(true);
+    const line = cardPackLine(d, uploadedAll(d));
+    expect(line.files).toHaveLength(201);
+    expect(line.files[0]).toMatchObject({ fileName: "fata .jpg", copies: 200, paperType: "business_card_front" });
+    expect(line.files.slice(1).every((f) => f.copies === 1 && f.paperType === "business_card_back")).toBe(true);
+    expect(postcardPackIssue(line.pack, { quantity: 200, cardSides: "two", files: refs(line.files) })).toBeNull();
+    const stored = line.files.map((f, i) => ({ id: `id${i}`, fileName: "fileName" in f ? f.fileName : "", fileUrl: "fileUrl" in f ? f.fileUrl : "" }));
+    expect(show(cardPackFromStored(line.pack, stored))).toEqual(show(d));
+  });
+
+  it("«все файлы — лица» leaves the common front once, and the way back brings every pair with its copies", () => {
+    const d = setCardPackCopies(numbered(), { index: 2 }, 7);
+    const fronts = cardPackAllFronts(d);
+    expect(show(fronts).sort()).toEqual(["|Back (2).jpg>-x1", "|Back (3).jpg>-x7", "|Back (4).jpg>-x1", "|Back.jpg>-x1", "|fata .jpg>-x1"]);
+    expect(show(restoreCardPackBacks(fronts))).toEqual(show(d));
+  });
+
+  it("a back that leaves takes its card along: no blank copy of the front", () => {
+    const d = numbered();
+    const left = ["|fata .jpg>Back.jpgx1", "|fata .jpg>Back (3).jpgx1", "|fata .jpg>Back (4).jpgx1"];
+    const without = [removeCardPackBack(d, key(d, "Back (2).jpg")), removeCardPackFiles(d, new Set([key(d, "Back (2).jpg")])), removeCardPackCard(d, 1)];
+    for (const next of without) {
+      expect(show(next)).toEqual(left);
+      expect(next.files.map((f) => f.name)).toEqual(["Back.jpg", "Back (3).jpg", "Back (4).jpg", "fata .jpg"]);
+    }
+    const one = cardPackBackToFront(d, key(d, "Back (2).jpg"));
+    expect(show(one).sort()).toEqual([...left, "|Back (2).jpg>-x1"].sort());
+    // All backs bad: the front is still a design.
+    expect(show(removeCardPackFiles(d, new Set(cardPackBackFiles(d).map((f) => f.key))))).toEqual(["|fata .jpg>-x1"]);
+  });
+});
+
+describe("files left out", () => {
+  it("most of them unused: said with the number; a few are not", () => {
+    const d = cardPackFromPicks([pick("1.jpg"), pick("2.jpg"), pick("back 5.jpg"), pick("back 6.jpg"), pick("back 7.jpg")]).draft;
+    expect(cardPackMostlyUnused(d)).toBe(3);
+    const clean = removeUnusedCardPackFiles(d);
+    expect([cardPackMostlyUnused(clean), clean.files.length, clean.cards.length]).toEqual([0, 2, 2]);
+    expect(cardPackMostlyUnused(cardPackAllFronts(d))).toBe(0);
+    expect(cardPackMostlyUnused(setCardPackBack(numberedAll(), "all", null))).toBe(4);
+    expect(cardPackMostlyUnused(model())).toBe(0);
+    expect(removeUnusedCardPackFiles(model()).files).toHaveLength(36);
+    expect(cardPackMostlyUnused(cardPackFromPicks([pick("1.jpg"), pick("2.jpg"), pick("back 5.jpg"), pick("back 6.jpg")]).draft)).toBe(0);
+  });
+  const numberedAll = () => cardPackFromPicks([pick("fata.jpg"), pick("back 1.jpg"), pick("back 2.jpg"), pick("back 3.jpg"), pick("back 4.jpg")]).draft;
+});
 
 describe("order line", () => {
   it("#11956: every file once, copies of the shared back = its cards, names carry the set", () => {

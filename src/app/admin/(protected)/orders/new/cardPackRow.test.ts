@@ -11,7 +11,7 @@ import {
   setCardPackCopies,
 } from "@/lib/postcard/postcardPackDraft";
 import { createAdminOrderSchema, updateAdminOrderSchema } from "@/lib/validations";
-import { cardPackLineInput, cardPackRowSettings, packRowLineId, readCardPack, rowArchiveName, rowPdfName, storedLineRun } from "./cardPackRow";
+import { cardPackLineInput, cardPackRowSettings, packRowLineId, readCardPack, rowArchiveName, rowPdfName, sameLineFields, storedLineRun } from "./cardPackRow";
 
 const zip = (name: string, paths: string[]): File =>
   new File([zipSync(Object.fromEntries(paths.map((p) => [p, strToU8(p)])))], name, { type: "application/zip" });
@@ -218,6 +218,32 @@ describe("a pack row and the stored lines", () => {
     expect(ids(0, "a")).toEqual(["a"]);
     expect(ids(0, "b")).toEqual(["a"]);
     expect(ids(3)).toEqual(["d"]);
+  });
+  it("rows of one stored line stay together only while they say the same of it", () => {
+    const line = (id: string, over: Record<string, unknown> = {}) => ({
+      id,
+      sourceOrderLineId: "L1",
+      fields: { productType: "large_format_print", printWidthCm: 30, materialFamilyKey: "ORACAL MATT", manualLineTotalMdl: null, ...over },
+    });
+    const saved = (list: ReturnType<typeof line>[]): string[] => {
+      const sent = new Set<string>();
+      return list.flatMap((r, i) => {
+        if (sent.has(r.id)) return [];
+        const run = storedLineRun(list, i, (x) => sent.has(x.id), (x, y) => sameLineFields(x.fields, y.fields));
+        run.forEach((x) => sent.add(x.id));
+        return [run.map((x) => x.id).join(" ")];
+      });
+    };
+    expect(saved([line("a"), line("b"), line("c")])).toEqual(["a b c"]);
+    // Another size, material or price: a line of its own; the rows around it stay together.
+    expect(saved([line("a"), line("b", { printWidthCm: 50 }), line("c")])).toEqual(["a c", "b"]);
+    expect(saved([line("a"), line("b", { materialFamilyKey: "ORACAL GLOSS" })])).toEqual(["a", "b"]);
+    expect(saved([line("a"), line("b", { manualLineTotalMdl: 382 })])).toEqual(["a", "b"]);
+    // The line's own price stands on its first row.
+    expect(saved([line("a", { manualLineTotalMdl: 300 }), line("b")])).toEqual(["a b"]);
+    expect(saved([line("a", { sticker: { w: 1 } }), line("b", { sticker: { w: 1 } }), line("c", { sticker: { w: 2 } })])).toEqual(["a b", "c"]);
+    expect(sameLineFields({ manualUnitPriceMdl: 8 }, { manualUnitPriceMdl: 15 }, ["manualUnitPriceMdl"])).toBe(true);
+    expect(sameLineFields({ a: undefined }, { b: null })).toBe(true);
   });
 });
 

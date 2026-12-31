@@ -5,12 +5,15 @@
  * settings (material, size, cut, price tier) are sent as one line: the files
  * keep their own copies (A × 60, B × 40), the line quantity is the total
  * (100) and the cut fee / minimum is charged once — the workshop prints them
- * on the same frames anyway. Non-cut large-format rows stay one line per file.
+ * on the same frames anyway. A «Пакет файлов» row is one of those rows, with
+ * the pieces of all its files. Non-cut large-format rows stay one line per file
+ * (or per pack).
  *
  * Edit: a stored line that had no cut when the order was loaded and gets it now
  * is priced like a new row — six stored rows ticked in an edit are one line of
  * six, as in a new order (#12559 paid six minimums instead of one). Lines that
- * were already cut stay as the order has them.
+ * were already cut stay as the order has them; a line whose work started gets
+ * no new pieces — the workshop would not see them.
  */
 import type { LfContourCutInput } from "@/lib/largeFormat/lfContourCutTypes";
 import { lfContourCutGeometry, storedLfContourCutInput } from "@/lib/largeFormat/lfContourCut";
@@ -33,34 +36,47 @@ export interface LfCutMergeAssign {
   giftSet?: unknown;
 }
 
-/** What a stored line was when the order was opened for editing. */
+/** What a stored line was when the order was opened (or last refused a save, `LF_CUT_LINES_STARTED_CODE`). */
 export interface LfCutSourceLine {
   /** It already had «Резка по контуру». */
   cut: boolean;
   /** Its work started, or it waits for a layout: its files never move to another line, nor others' to it. */
   started: boolean;
+  /** Storefront order: a cart line of the buyer, its rows never move to another line. */
+  shop?: true;
+  /**
+   * «Нужен макет»: how many files the line had. A new file may take the place
+   * of one removed from it — the fix the line waits for, not an extra piece.
+   */
+  layoutFiles?: number;
 }
 
 export interface LfCutMergeRow {
   id: string;
   /** Edit: the stored line the row was loaded from (null / absent = a new row). */
   sourceOrderLineId?: string | null;
-  /** That line as loaded; absent = its rows never leave it (storefront orders). */
+  /** That line as loaded; absent = nothing is known about it: its rows never leave it. */
   sourceLine?: LfCutSourceLine;
-  /** «Пакет файлов» row: already one line of its own, never merged. */
-  bulk: boolean;
+  /** Files on the row («Пакет файлов»); absent = one. Its pieces are `assign.copiesStr`, as on any row. */
+  files?: number;
   assign: LfCutMergeAssign | undefined;
 }
 
 /** {@link LfCutSourceLine} of a loaded line. An unknown status counts as started. */
-export function lfCutSourceLine(line: {
-  productionStatus?: string | null;
-  layoutIssueReason?: string | null;
-  largeFormatLineData?: unknown;
-}): LfCutSourceLine {
+export function lfCutSourceLine(
+  line: {
+    productionStatus?: string | null;
+    layoutIssueReason?: string | null;
+    largeFormatLineData?: unknown;
+    files?: readonly unknown[];
+  },
+  opts: { shop?: boolean } = {},
+): LfCutSourceLine {
   return {
     cut: storedLfContourCutInput(parseLargeFormatLineData(line.largeFormatLineData)?.contourCut) != null,
     started: line.productionStatus !== "WAITING" || line.layoutIssueReason != null,
+    ...(opts.shop ? { shop: true as const } : {}),
+    ...(line.productionStatus === "NEEDS_LAYOUT" && line.files ? { layoutFiles: line.files.length } : {}),
   };
 }
 
@@ -88,12 +104,12 @@ function stableCutKey(cut: LfContourCutInput): string {
 
 /**
  * Line settings two cut rows must share to be one line; null = the row is not
- * merged (not a cut row, a «Пакет файлов» row, a manual price, a size preset,
- * storefront extras, a set, or size / copies not filled in yet).
+ * merged (not a cut row, a manual price, a size preset, storefront extras, a
+ * set, or size / copies not filled in yet).
  */
 export function lfCutMergeKey(row: LfCutMergeRow): string | null {
   const a = row.assign;
-  if (!a || row.bulk) return null;
+  if (!a) return null;
   if (a.productType !== "large_format_print" || !a.lfContourCut) return null;
   // A dealer's preset id does not price the line (billed per metre, `lfSizePresetIdForPricing`):
   // merged like a custom size.
@@ -113,11 +129,12 @@ export function lfCutMergeKey(row: LfCutMergeRow): string | null {
  * - rows of one stored line with the same settings stay one line;
  * - stored lines that were already cut never merge with each other (an unchanged
  *   edit keeps the lines and the price); neither does a line whose work started;
- * - a new row joins the first such line with the same settings (add file D to
- *   a cut line), else new rows with the same settings form one new line;
+ * - a new row joins the first such line whose work has not started (add file D
+ *   to a cut line), or takes the place of a file removed from a line that waits
+ *   for a layout; else new rows with the same settings form one new line;
  * - a stored row given the cut in this edit does the same, together with the new
- *   rows — but it never joins a line whose work started: its pieces would be
- *   taken for printed ones.
+ *   rows — but it only joins a waiting line: its pieces would be taken for
+ *   printed ones.
  * Which stored line the merged line keeps: {@link lfCutGroupLineId}.
  */
 export function lfCutMergeGroups(rows: readonly LfCutMergeRow[]): Map<string, string[]> {
@@ -128,25 +145,45 @@ export function lfCutMergeGroups(rows: readonly LfCutMergeRow[]): Map<string, st
     if (ids) ids.push(id);
     else byGroup.set(groupKey, [id]);
   };
-  /** Settings key → the first stored group with these settings / the first one whose work has not started. */
-  const firstStoredByKey = new Map<string, string>();
-  const firstWaitingByKey = new Map<string, string>();
-  const looseRows: { id: string; key: string; targets: ReadonlyMap<string, string> }[] = [];
+  const filesOf = (r: LfCutMergeRow): number => r.files ?? 1;
+  /** Files each stored line still has on its rows, whatever their settings are now. */
+  const filesLeft = new Map<string, number>();
+  for (const r of rows) {
+    if (r.sourceOrderLineId != null) filesLeft.set(r.sourceOrderLineId, (filesLeft.get(r.sourceOrderLineId) ?? 0) + filesOf(r));
+  }
+  /** Settings key → the first stored group with these settings whose work has not started. */
+  const waitingByKey = new Map<string, string>();
+  /** Settings key → «Нужен макет» groups with files removed from them in this edit, and how many. */
+  const layoutByKey = new Map<string, { groupKey: string; room: number }[]>();
+  const looseRows: { row: LfCutMergeRow; key: string }[] = [];
   for (const r of rows) {
     const key = lfCutMergeKey(r);
     if (key == null) continue;
     const lineId = r.sourceOrderLineId ?? null;
     const source = r.sourceLine;
-    if (lineId == null || (source && !source.cut && !source.started)) {
-      looseRows.push({ id: r.id, key, targets: lineId == null ? firstStoredByKey : firstWaitingByKey });
+    if (lineId == null || (source && !source.cut && !source.started && !source.shop)) {
+      looseRows.push({ row: r, key });
       continue;
     }
     const gk = `stored:${lineId}|${key}`;
+    const known: boolean = byGroup.has(gk);
     push(gk, r.id);
-    if (!firstStoredByKey.has(key)) firstStoredByKey.set(key, gk);
-    if (source && !source.started && !firstWaitingByKey.has(key)) firstWaitingByKey.set(key, gk);
+    if (known) continue;
+    if (!source?.started) {
+      if (!waitingByKey.has(key)) waitingByKey.set(key, gk);
+    } else if (source.layoutFiles != null) {
+      const room = source.layoutFiles - filesLeft.get(lineId)!;
+      if (room > 0) layoutByKey.set(key, [...(layoutByKey.get(key) ?? []), { groupKey: gk, room }]);
+    }
   }
-  for (const r of looseRows) push(r.targets.get(r.key) ?? `new|${r.key}`, r.id);
+  for (const { row, key } of looseRows) {
+    const replaces =
+      row.sourceOrderLineId == null && !waitingByKey.has(key)
+        ? layoutByKey.get(key)?.find((l) => l.room >= filesOf(row))
+        : undefined;
+    if (replaces) replaces.room -= filesOf(row);
+    push(waitingByKey.get(key) ?? replaces?.groupKey ?? `new|${key}`, row.id);
+  }
   const order = new Map(rows.map((r, i) => [r.id, i]));
   const out = new Map<string, string[]>();
   for (const ids of byGroup.values()) {

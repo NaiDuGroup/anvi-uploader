@@ -6,11 +6,17 @@ import {
   syncFiscalInvoices,
 } from "@/lib/efactura/sync";
 import { isEFacturaLive } from "@/lib/efactura";
+import { salesSummary } from "@/lib/jobs/cronJobs";
+import { trackJob } from "@/lib/jobs/jobRun";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
 
-/** Manual e-Factura pull triggered from the admin UI. */
+/**
+ * Manual e-Factura pull triggered from the admin UI. Recorded as a «manual»
+ * `job_run`, so the «Данные обновлены» strip counts it. The person sees a
+ * failure on screen, so no Telegram alert is sent.
+ */
 export async function POST() {
   const user = await getSessionUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -18,15 +24,32 @@ export async function POST() {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  try {
-    const result = await syncFiscalInvoices();
-    // Larger chunk after Search discover — amounts come from XML enrich.
-    const enrichment = await runPostIngestEnrichment({ enrichLimit: 80 });
-    return NextResponse.json({ live: isEFacturaLive(), result, enrichment });
-  } catch (error) {
-    console.error("POST /api/admin/fiscal-invoices/sync:", error);
-    const message =
-      error instanceof Error ? error.message : "e-Factura sync failed";
-    return NextResponse.json({ error: message }, { status: 500 });
-  }
+  const live = isEFacturaLive();
+  const run = await trackJob(
+    "efactura_sales",
+    async () => {
+      const result = await syncFiscalInvoices();
+      // Larger chunk after Search discover — amounts come from XML enrich.
+      const enrichment = await runPostIngestEnrichment({ enrichLimit: 80 });
+      return {
+        value: { live, result, enrichment },
+        summary: salesSummary({
+          fetched: result.fetched,
+          searchedListed: result.searchedListed,
+          archivedListed: result.archivedListed,
+          archivedCreated: result.archivedCreated,
+          statusUpdated: result.statusUpdated,
+          enrichProcessed: enrichment.enrichProcessed,
+          enrichRemaining: enrichment.enrichRemaining,
+          matched: null,
+          stoppedByTime: result.stoppedByTime,
+          failedLists: result.failedLists,
+        }),
+        skipped: live ? null : "efactura_mock",
+      };
+    },
+    { slot: "manual", notify: async () => undefined },
+  );
+  if (!run.ok) return NextResponse.json({ error: run.error }, { status: 500 });
+  return NextResponse.json(run.value);
 }

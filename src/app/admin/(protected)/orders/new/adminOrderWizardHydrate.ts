@@ -52,9 +52,8 @@ export function wizardLineZoneIds(line: {
  *   the one tagged to the first zone (else the first file). Extra files of a
  *   zone that already has one — or untagged files once every zone has a file —
  *   stay separate rows;
- * - a large-format «Пакет файлов» line (several files, one print each — new
- *   orders never store a multi-file large-format line otherwise): one row
- *   holding every file (`lfBatchFiles`, natural name order);
+ * - a large-format line that opens as a «Пакет файлов» ({@link lfPackLineIds}):
+ *   one row holding every file (`lfBatchFiles`, natural name order);
  * - a pooled sticker line («Наклейки на листе» · «Пакет файлов», even with
  *   one file): one row holding every file with its copies (`lfBatchFiles`,
  *   print order).
@@ -66,7 +65,7 @@ export function wizardRowFilesForLine<
   files: readonly T[],
   opts: {
     zoneIds?: readonly string[];
-    /** Large format: the line is a «Пакет файлов» (all files one row); see {@link isLfFileBatchLine}. */
+    /** Large format: the line opens as a «Пакет файлов» (all files one row); see {@link lfPackLineIds}. */
     lfFileBatch?: boolean;
     /** Sticker sheet: the line is pooled (`stickerSheet.pooled`). */
     stickerPooled?: boolean;
@@ -201,6 +200,60 @@ export function isLfFileBatchLine(
     quantity === files.length &&
     files.every((f) => f.copies === 1)
   );
+}
+
+/** «Резка по контуру»: a stored line of up to this many files opens as one row per file, also when each has 1 copy. */
+export const LF_CUT_ROWS_MAX_FILES = 10;
+
+/** What {@link lfPackLineIds} needs to know of a line of the opened order. */
+export interface LfPackLine {
+  id: string;
+  productType: string;
+  quantity: number | null | undefined;
+  files: readonly { copies: number }[];
+  /** «Резка по контуру». */
+  cut: boolean;
+  /**
+   * Cut line: its rows would not be one line again (a «ручная цена» of the
+   * whole line, a size preset, the buyer's price of a storefront line).
+   */
+  keepWhole: boolean;
+  /** Rows the line takes when it is not a pack. */
+  rows: number;
+}
+
+/**
+ * The large-format lines of an opened order that come back as ONE «Пакет
+ * файлов» row, the others as one row per file:
+ * - not cut: a stored pack ({@link isLfFileBatchLine}), as it was made;
+ * - «Резка по контуру»: up to {@link LF_CUT_ROWS_MAX_FILES} files are rows of
+ *   one line (`lfCutMergeRows.ts`), so a file can be removed, get its own
+ *   copies, and a new one joins them; more files of one copy each stay a pack.
+ *   So does a line that has to be kept whole, and one whose rows would take the
+ *   order over `maxRows`.
+ */
+export function lfPackLineIds(lines: readonly LfPackLine[], maxRows: number): Set<string> {
+  const packs = new Set<string>();
+  /** Cut lines that may open as rows, while there is room for them. */
+  const splittable: LfPackLine[] = [];
+  let rows = 0;
+  for (const l of lines) {
+    const several: boolean = l.productType === "large_format_print" && l.files.length > 1;
+    if (!several || (!l.cut && !isLfFileBatchLine(l.productType, l.quantity, l.files))) {
+      rows += l.rows;
+      continue;
+    }
+    packs.add(l.id);
+    rows += 1;
+    const large: boolean = l.files.length > LF_CUT_ROWS_MAX_FILES && l.files.every((f) => f.copies === 1);
+    if (l.cut && !l.keepWhole && !large) splittable.push(l);
+  }
+  for (const l of splittable) {
+    if (rows - 1 + l.files.length > maxRows) continue;
+    packs.delete(l.id);
+    rows += l.files.length - 1;
+  }
+  return packs;
 }
 
 /**
