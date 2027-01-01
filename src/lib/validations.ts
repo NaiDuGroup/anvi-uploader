@@ -1087,6 +1087,8 @@ export const adminOrderLineSchema = z.object({
   canvasEdge: z.enum(LF_CANVAS_EDGES).optional(),
   /** «Пакет файлов»: every file of this large-format line is one print (not split into lines; staff only). */
   lfFileBatch: z.boolean().optional(),
+  /** A repeated long line of photos: its files stay one paper position (not split into lines; staff only). */
+  photoPack: z.boolean().optional(),
   sheetPaperId: z.string().uuid().optional(),
   cardSides: z.enum(BUSINESS_CARD_SIDES).optional(),
   cardPresetId: z.enum(SHEET_PRODUCT_PRESET_IDS).optional(),
@@ -1251,7 +1253,7 @@ export const dealerWizardOrderSchema = z
     lines: z
       // «Резка по контуру» is open to dealers (same options and dealer rates as staff ordering for a
       // dealer); «Пакет файлов» (`lfFileBatch`) stays staff-only.
-      .array(adminOrderLineSchema.omit({ customerType: true, designId: true, manualLineTotalMdl: true, manualUnitPriceMdl: true, lfFileBatch: true }))
+      .array(adminOrderLineSchema.omit({ customerType: true, designId: true, manualLineTotalMdl: true, manualUnitPriceMdl: true, lfFileBatch: true, photoPack: true }))
       .min(1)
       .max(50),
   })

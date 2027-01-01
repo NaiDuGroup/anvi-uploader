@@ -157,13 +157,16 @@ describe("the order", () => {
     expect([total, lines.every((l) => l.record === null)]).toEqual([null, true]);
     expect(note).toBe("Двусторонняя печать: b.docx\nФото · 10×15 · матовая: https://x.md/p");
   });
-  it("the record follows a staff edit at the staff's price, and goes when the list has no such print", () => {
+  it("the record follows a staff edit at the staff's price, and a size off the list keeps only what was ordered", () => {
     const { lines } = walkInOrderPrice([file("a.jpg", photo("10x15", { finish: "matte" })), file("b.pdf", doc("two"), { pageCount: 4, color: "bw" })]);
     const after = (i: number, patch: object, unit: number | null) =>
       photoRecordAfterEdit({ stored: lines[i]!.record, isPaper: true, files: [{ ...lines[i]!.files[0]!, ...patch }], site: false, manualUnitPriceMdl: unit });
     expect(after(0, { copies: 5, paperType: "other:13x18" }, 9)).toMatchObject({ total: 45, walkIn: true, quote: { items: [{ size: "13x18", finish: "matte", copies: 5 }] } });
     expect(after(1, { copies: 2, color: "color" }, null)).toMatchObject({ total: 40, walkIn: true, quote: { items: [{ sides: "two", color: "color", copies: 2, pages: 4 }] } });
-    expect([after(0, { paperType: "A4" }, 6), after(1, { paperType: "A5" }, 6)]).toEqual([null, null]);
+    expect([after(0, { paperType: "A4" }, 6), after(1, { paperType: "A5" }, 6)]).toEqual([
+      { kind: "print_off_list", walkIn: true, total: 0, parked: [{ fileName: "a.jpg", fileKey: expect.any(String), item: expect.objectContaining({ size: "10x15", finish: "matte" }) }] },
+      null,
+    ]);
     expect(isWalkInPrintRecord(lines[0]!.record)).toBe(true);
   });
   it("a document made a photo magnet has the magnet's record; a magnet put on paper stays a photo", () => {

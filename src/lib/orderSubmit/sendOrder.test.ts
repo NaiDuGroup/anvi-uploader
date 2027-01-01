@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { en } from "@/lib/i18n/en";
 import { ro } from "@/lib/i18n/ro";
 import { ru } from "@/lib/i18n/ru";
-import { OrderSendError, orderSendFailure, orderSendText, sendOrder } from "./sendOrder";
+import { ORDER_ANSWER_MS, OrderSendError, orderSendFailure, orderSendText, sendOrder } from "./sendOrder";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -25,6 +25,29 @@ describe("sending an order", () => {
     ]) {
       answer(make);
       expect(await kindOf()).toBe("lost");
+    }
+  });
+
+  it("no answer in time is a lost one, also when it stops halfway; an answer in time stops the clock", async () => {
+    vi.useFakeTimers();
+    try {
+      const whenAborted = (signal: AbortSignal) => new Promise<never>((_, reject) => signal.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError"))));
+      const silent = async (_: string, init: RequestInit) => whenAborted(init.signal!);
+      const halfway = async (_: string, init: RequestInit) => ({ ok: false, status: 500, json: () => whenAborted(init.signal!) });
+      for (const fetch of [silent, halfway]) {
+        vi.stubGlobal("fetch", fetch);
+        let kind: unknown = "waiting";
+        void sendOrder("/api/orders", {}, ORDER_ANSWER_MS).catch((e) => (kind = orderSendFailure(e)));
+        await vi.advanceTimersByTimeAsync(ORDER_ANSWER_MS - 1);
+        expect(kind).toBe("waiting");
+        await vi.advanceTimersByTimeAsync(1);
+        expect(kind).toBe("lost");
+      }
+      answer(json(201, { id: "1" }));
+      expect(await sendOrder("/api/orders", {}, ORDER_ANSWER_MS)).toEqual({ id: "1" });
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
     }
   });
 

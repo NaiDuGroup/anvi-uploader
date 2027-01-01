@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { Prisma } from "@prisma/client";
 import { NextRequest } from "next/server";
 import { unzipSync } from "fflate";
 import sharp from "sharp";
@@ -38,6 +39,7 @@ import { createSession, hashPassword } from "@/lib/auth";
 import { saveLocalFile } from "@/lib/local-storage";
 import { normalizedPhoneForDb } from "@/lib/studioClient";
 import { POST } from "@/app/api/orders/route";
+import { POST as createStaff } from "@/app/api/admin/orders/route";
 import { PATCH as patchStaff } from "@/app/api/admin/orders/[id]/route";
 import { PATCH as patchOrder } from "@/app/api/orders/[id]/route";
 import { POST as flagRoute } from "@/app/api/orders/[id]/lines/[lineId]/layout-issue/route";
@@ -289,6 +291,133 @@ describe.skipIf(!isLocalDb)("walk-in photos in one position", () => {
     const keys = after[0]!.files.map((f) => f.fileUrl);
     expect([keys.includes(l.files[5]!.fileUrl), after[0]!.files.find((f) => f.fileName === "new.jpg")?.copies]).toEqual([false, 3]);
     expectInStep(after[0]!);
+  });
+
+  it.each([
+    [20, null],
+    [51, null],
+    [51, 4.5],
+    [120, null],
+  ])("%i photos given sizes off the list (typed price: %s) stay one position, save after save; the list size brings all back", async (n, typed) => {
+    const matte = { print: { ...photo, finish: "matte" } };
+    let row = await order(pics(n, matte));
+    const id: string = row.orderLines[0]!.id;
+    const save = async (paperType: string | null, unit: number | null, price: number | null) => {
+      const l = row.orderLines[0]!;
+      row = await staffSave(row, [{ orderLineId: l.id, productType: "paper_print", manualUnitPriceMdl: unit, files: l.files.map((f) => wizardFile(f, paperType ? { paperType } : {})) }], price);
+      return [row.orderLines.length, row.orderLines[0]!.id, row.orderLines[0]!.files.length, row.orderLines[0]!.manualUnitPriceMdl, row.price === null ? null : Number(row.price)];
+    };
+    const sum = typed === null ? null : typed * n;
+    for (const size of ["other:11x15", null, "other:12x15", "A4", null]) expect(await save(size, typed, sum), String(size)).toEqual([1, id, n, typed, sum]);
+    expect([row.orderLines[0]!.workPlace, row.orderLines[0]!.shopLineData]).toMatchObject(["workshop", { kind: "print_off_list", walkIn: true }]);
+    expect(row.notes?.match(/матовая/g)?.length ?? 0, row.notes ?? "").toBe(1);
+    // Nothing typed: the list prices the photos again, and the order with them.
+    expect(await save("other:10x15", null, sum)).toEqual([1, id, n, 6, 6 * n]);
+    expectInStep(row.orderLines[0]!);
+    expect(new Set(record(row.orderLines[0]!).quote.items.map((q) => q.finish))).toEqual(new Set(["matte"]));
+    expect(row.orderLines[0]!.workPlace).toBe("lab");
+  });
+
+  it("60 paper files with no record at all stay one position on a staff save, and after one file is taken out", async () => {
+    let row = await order(pics(60));
+    await prisma.orderLine.update({ where: { id: row.orderLines[0]!.id }, data: { shopLineData: Prisma.DbNull } });
+    for (const left of [60, 59]) {
+      const l = row.orderLines[0]!;
+      row = await staffSave(row, [{ orderLineId: l.id, productType: "paper_print", manualUnitPriceMdl: 5, files: l.files.slice(0, left).map((f) => wizardFile(f)) }], 5 * left);
+      expect(row.orderLines.map((x) => x.files.length)).toEqual([left]);
+    }
+  });
+
+  it("a dealer's photos off the list and back: one position, never a price", async () => {
+    const dealer = await order(pics(51), { phone: DEALER_PHONE });
+    const off = async (row: Row) => staffSave(row, [{ orderLineId: row.orderLines[0]!.id, productType: "paper_print", files: row.orderLines[0]!.files.map((f) => wizardFile(f, { paperType: "other:11x15" })) }]);
+    let row = await off(await off(dealer));
+    expect([row.orderLines.length, row.orderLines[0]!.files.length, row.price]).toEqual([1, 51, null]);
+    row = await staffSave(row, [{ orderLineId: row.orderLines[0]!.id, productType: "paper_print", files: row.orderLines[0]!.files.map((f) => wizardFile(f, { paperType: "other:10x15" })) }]);
+    expect([row.orderLines.length, row.price, record(row.orderLines[0]!).total]).toEqual([1, null, null]);
+    expectInStep(row.orderLines[0]!, null);
+  });
+
+  it("the order page's file changes: the order price follows the copies and the deleted photos, a typed one stays", async () => {
+    let row = await order([...pics(20), pic("x.jpg", { print: { ...photo, size: "polaroid" } })]);
+    const other = 8;
+    const change = async (body: object) => {
+      const res = await patchOrder(req(`/api/orders/${row.id}`, "PATCH", body), ctx({ id: row.id }));
+      expect(res.status, JSON.stringify(await res.clone().json())).toBe(200);
+      row = await stored(row.id);
+      return Number(row.price);
+    };
+    const line = () => row.orderLines.find((l) => l.files.length > 1)!;
+    expect(await change({ updateFiles: [{ id: line().files[0]!.id, copies: 4 }] })).toBe(23 * 6 + other);
+    expect(await change({ removeFileIds: [line().files[1]!.id] })).toBe((line().files.reduce((n, f) => n + f.copies, 0)) * 6 + other);
+    expectInStep(line());
+    await prisma.order.update({ where: { id: row.id }, data: { price: 99 } });
+    expect(await change({ updateFiles: [{ id: line().files[0]!.id, copies: 9 }] })).toBe(99);
+    expectInStep(line());
+  });
+
+  it("the same when another position has only a typed price", async () => {
+    let row = await order([...pics(20), word(1)]);
+    const doc = row.orderLines.find((l) => l.files.length === 1)!;
+    await prisma.orderLine.update({ where: { id: doc.id }, data: { manualUnitPriceMdl: 15, shopLineData: Prisma.DbNull } });
+    await prisma.order.update({ where: { id: row.id }, data: { price: 135 } });
+    const photos = row.orderLines.find((l) => l.files.length > 1)!;
+    const res = await patchOrder(req("/x", "PATCH", { updateFiles: [{ id: photos.files[0]!.id, copies: 3 }], removeFileIds: [photos.files[1]!.id] }), ctx({ id: row.id }));
+    expect(res.status).toBe(200);
+    row = await stored(row.id);
+    expect(Number(row.price)).toBe(21 * 6 + 15);
+  });
+
+  it("the wizard's list of photos: deleted ones and new copies are saved with the order, which costs the sum of its lines", async () => {
+    const row = await order(pics(120, { print: { ...photo, finish: "matte" } }));
+    const l = row.orderLines[0]!;
+    const files = l.files.slice(3).map((f, i) => wizardFile(f, i === 0 ? { copies: 5 } : {}));
+    const after = await staffSave(row, [{ ...list, orderLineId: l.id, files }], 121 * 6);
+    expect(prices(after)).toEqual([726, [117, "other:10x15", 6]]);
+    expect([after.orderLines[0]!.id, after.orderLines[0]!.workPlace]).toEqual([l.id, "lab"]);
+    expectInStep(after.orderLines[0]!);
+  });
+
+  it.each([50, 120, 300])("a repeated order of %i photos: one position with its finish, list price and the lab", async (n) => {
+    const files = pics(n).map(({ print, ...f }) => ({ ...f, photoFinish: print.finish }));
+    const create = async (line: object) => {
+      const res = await createStaff(req("/api/admin/orders", "POST", { phone: PHONE, clientName: "x", lines: [{ productType: "paper_print", customerType: "retail", files, ...line }] }));
+      return { status: res.status, body: (await res.json()) as { id: string; code?: string } };
+    };
+    const made = await create({ photoPack: true });
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    const row = await stored(made.body.id);
+    expect(row.orderLines.map((l) => [l.files.length, l.manualUnitPriceMdl, l.workPlace])).toEqual([[n, 6, "lab"]]);
+    expectInStep(row.orderLines[0]!);
+    // Files picked one by one are positions of their own, as before.
+    if (n > 50) expect(await create({})).toMatchObject({ status: 400, body: { code: "too_many_order_lines" } });
+  });
+
+  it("off the list: a replaced photo keeps its finish, the place stays, and a merged order keeps both", async () => {
+    const made = async () => {
+      const row = await order(pics(60, { print: { ...photo, finish: "matte" } }));
+      return staffSave(row, [{ ...list, orderLineId: row.orderLines[0]!.id, files: row.orderLines[0]!.files.map((f) => wizardFile(f, { paperType: "other:11x15" })) }]);
+    };
+    const [one, two] = [await made(), await made()];
+    const l = one.orderLines[0]!;
+    for (const o of [one, two]) expect((await startWork(req("/x", "POST"), ctx({ id: o.id }))).status).toBe(200);
+    expect((await flagRoute(req("/x", "POST", { reason: "lowQuality" }), ctx({ id: one.id, lineId: l.id }))).status).toBe(200);
+    const fresh = { fileName: "new.jpg", fileUrl: key("new.jpg") };
+    await saveLocalFile(fresh.fileUrl, await sharp({ create: { width: 1320, height: 1800, channels: 3, background: "#456" } }).jpeg().toBuffer());
+    const res = await replaceRoute(req("/x", "POST", { fileId: l.files[5]!.id, files: [fresh] }), ctx({ id: one.id, lineId: l.id }));
+    expect(res.status, await res.clone().text()).toBe(200);
+    const replaced = await stored(one.id);
+    const parked = (x: Line) => (x.shopLineData as { parked: { fileKey: string; item: { finish: string } }[] }).parked;
+    expect(parked(replaced.orderLines[0]!).find((p) => p.fileKey === fresh.fileUrl)?.item.finish).toBe("matte");
+    const ids = [one.id, two.id];
+    const preview = (await (await previewMerge(req("/x", "POST", { orderIds: ids }))).json()) as { orders: { id: string; fingerprint: string }[] };
+    const done = await merge(req("/x", "POST", { keepId: ids[0], orders: preview.orders.map((o) => ({ id: o.id, fingerprint: o.fingerprint })) }));
+    expect(done.status, await done.clone().text()).toBe(200);
+    let kept = await stored(one.id);
+    expect(kept.orderLines.map((x) => [x.files.length, parked(x).length])).toEqual([[60, 60], [60, 60]]);
+    kept = await staffSave(kept, kept.orderLines.map((x) => ({ ...list, orderLineId: x.id, files: x.files.map((f) => wizardFile(f, { paperType: "other:10x15" })) })));
+    expect(prices(kept)).toEqual([720, [60, "other:10x15", 6], [60, "other:10x15", 6]]);
+    for (const x of kept.orderLines) expect(new Set(record(x).quote.items.map((i) => i.finish))).toEqual(new Set(["matte"]));
   });
 
   it("merged orders keep their positions, files and records", async () => {

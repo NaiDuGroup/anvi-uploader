@@ -43,7 +43,20 @@ export const photoCropEn: PhotoCropDictionary = {
   reading: "Opening your photos. Please wait a few seconds.",
   prepareFailed: (name) => `Could not prepare “${name}” for printing. Send again or replace the photo.`,
   staff: {
-    photoPack: "Many photos in one position. Size, colour and price change here for all of them. Copies and single photos are changed on the order page.",
+    photoPack: {
+      note: "Many photos in one position. Size, colour and price change here for all of them. Copies and deleting are in the “Single photos” list.",
+      open: "Single photos",
+      title: "Single photos",
+      total: (photos, pieces) => `Photos: ${photos} · copies in all: ${pieces}`,
+      copiesOf: (name) => `Copies: ${name}`,
+      remove: "Delete photo",
+      restore: "Put the photo back",
+      lastOne: "One photo has to stay. To remove them all, delete the order row.",
+      badCopies: "Enter how many copies are needed: at least 1.",
+      savedWithOrder: "Changes are saved with the order.",
+      done: "Done",
+      missing: (n) => `Photos no longer stored: ${n}. They will not be in the new order.`,
+    },
     asIs: {
       label: "As it is",
       note: "File unchanged",

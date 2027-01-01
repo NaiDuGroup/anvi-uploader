@@ -2081,6 +2081,8 @@ export interface TranslationDictionary {
     signedOut: string;
     conflict: string;
     staffConflict: string;
+    /** More positions than an order can hold (`too_many_order_lines`). */
+    tooManyLines: (max: number) => string;
   };
   approve: {
     title: string;

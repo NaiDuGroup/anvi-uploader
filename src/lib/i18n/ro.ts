@@ -1878,6 +1878,7 @@ export const ro: TranslationDictionary = {
     signedOut: "Sesiunea din cabinet s-a încheiat. Intrați din nou și verificați lista comenzilor: comanda poate fi deja creată.",
     conflict: "Comanda poate fi deja creată. Dacă erați în cabinetul personal, intrați din nou și verificați lista comenzilor. Dacă nu aveți cabinet, sunați la studio.",
     staffConflict: "Comanda poate fi deja creată din alt cont. Verificați lista comenzilor.",
+    tooManyLines: (max) => `O comandă poate avea cel mult ${max} de poziții. Împărțiți-o în două comenzi.`,
   },
   approve: {
     title: "Aprobați designul cănii",

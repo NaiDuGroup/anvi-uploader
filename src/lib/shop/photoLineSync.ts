@@ -1,7 +1,13 @@
 import { Prisma } from "@prisma/client";
 import { lostChoiceNote, notesWith } from "@/lib/walkIn/printRecord";
 import { isAtListPrice, listUnitPrice } from "@/lib/walkIn/listPrice";
-import { hasPhotoMagnets, isWalkInPrintRecord, photoRecordAfterEdit, photoRecordQuote } from "./photoLineRecord";
+import { hasPhotoMagnets, isWalkInPrintRecord, OFF_LIST_RECORD_KIND, parkedPhotos, photoRecordAfterEdit, photoRecordQuote } from "./photoLineRecord";
+
+/** Copies a print record was written for. */
+function recordCopies(record: Record<string, unknown>): number {
+  const quote = record.quote as { items?: { copies: number }[] } | undefined;
+  return [...(quote?.items ?? []), ...parkedPhotos(record).map((p) => p.item)].reduce((n, i) => n + i.copies, 0);
+}
 
 /**
  * Photo magnets and walk-in prints of an order after its `File` rows were changed outside the
@@ -17,7 +23,7 @@ export async function syncPhotoRecordsInTx(
   renamed?: ReadonlyMap<string, string>,
 ): Promise<void> {
   const lines = await tx.orderLine.findMany({
-    where: { orderId, productType: "paper_print", shopLineData: { path: ["kind"], equals: "print" } },
+    where: { orderId, productType: "paper_print", OR: ["print", OFF_LIST_RECORD_KIND].map((equals) => ({ shopLineData: { path: ["kind"], equals } })) },
     select: {
       id: true,
       shopLineData: true,
@@ -27,8 +33,9 @@ export async function syncPhotoRecordsInTx(
     },
   });
   const lost: (string | null)[] = [];
-  let repriced = false;
+  let changed = false;
   const totals: { before: number | null; after: number | null }[] = [];
+  const round2 = (n: number): number => Math.round(n * 100) / 100;
   for (const line of lines) {
     // Photos of a site order keep their record; a replaced file must stay findable in it (finish, for the lab).
     const sitePhotos: boolean = renamed !== undefined && line.order.source === "shop" && photoRecordQuote(line.shopLineData) !== null;
@@ -40,13 +47,18 @@ export async function syncPhotoRecordsInTx(
     const places = new Map(order.map((url, i) => [url, i]));
     const rank = (url: string): number => places.get(url) ?? order.length;
     const files = [...line.files].sort((a, b) => rank(a.fileUrl) - rank(b.fileUrl));
-    const matched = { ...stored, printItems: items.map((r, i) => ({ ...r, fileKey: order[i] })) };
+    const parked = parkedPhotos(stored).map((r) => ({ ...r, fileKey: renamed?.get(r.fileKey) ?? r.fileKey }));
+    const matched = { ...stored, printItems: items.map((r, i) => ({ ...r, fileKey: order[i] })), ...(parked.length > 0 ? { parked } : {}) };
     const atList: boolean = !renamed && line.order.source !== "shop" && line.order.studioClient?.isDealer !== true && isAtListPrice(stored, line.manualUnitPriceMdl);
-    const listed = atList ? listUnitPrice(matched, files) : undefined;
+    const listed = atList && files.length > 0 ? listUnitPrice(matched, files) : undefined;
     const unit: number | null = listed === undefined ? line.manualUnitPriceMdl : listed;
-    repriced ||= unit !== line.manualUnitPriceMdl;
     const copies: number = files.reduce((n, f) => n + f.copies, 0);
-    totals.push({ before: typeof stored.total === "number" ? stored.total : null, after: unit === null ? null : Math.round(unit * copies * 100) / 100 });
+    const wasCopies: number = recordCopies(stored);
+    const wasUnit: number | null = line.manualUnitPriceMdl;
+    const before: number | null = parked.length > 0 || typeof stored.total !== "number" ? (wasUnit === null ? null : round2(wasUnit * wasCopies)) : stored.total;
+    const same: boolean = unit === wasUnit && copies === wasCopies;
+    changed ||= !same;
+    totals.push({ before, after: same ? before : files.length === 0 ? 0 : unit === null ? null : round2(unit * copies) });
     const next = photoRecordAfterEdit({
       stored: matched,
       isPaper: true,
@@ -58,7 +70,7 @@ export async function syncPhotoRecordsInTx(
     if (next === undefined) {
       const nameOf = new Map(files.map((f) => [f.fileUrl, f.fileName]));
       const printItems = matched.printItems.map((r) => (nameOf.has(r.fileKey) ? { ...r, fileName: nameOf.get(r.fileKey) } : r));
-      if (sitePhotos) await tx.orderLine.update({ where: { id: line.id }, data: { shopLineData: { ...matched, printItems } as Prisma.InputJsonValue } });
+      if (sitePhotos) await tx.orderLine.update({ where: { id: line.id }, data: { shopLineData: { ...matched, printItems } as unknown as Prisma.InputJsonValue } });
       continue;
     }
     lost.push(lostChoiceNote(stored, files, next));
@@ -69,7 +81,16 @@ export async function syncPhotoRecordsInTx(
     });
   }
   // An order price that was the sum of its lines follows them, one set apart stays (`walkIn/listOrderPrice.ts`).
-  if (repriced && totals.length === (await tx.orderLine.count({ where: { orderId } }))) {
+  if (changed && lines[0]!.order.source !== "shop") {
+    const others = await tx.orderLine.findMany({
+      where: { orderId, id: { notIn: lines.map((l) => l.id) } },
+      select: { productType: true, manualUnitPriceMdl: true, files: { select: { copies: true } } },
+    });
+    // Paper without a record (a typed price) counts at its price; an order with anything else is priced by the staff.
+    for (const l of others) {
+      const total: number | null = l.productType === "paper_print" && l.manualUnitPriceMdl !== null ? round2(l.manualUnitPriceMdl * l.files.reduce((n, f) => n + f.copies, 0)) : null;
+      totals.push({ before: total, after: total });
+    }
     const sum = (of: (number | null)[]): number | null => (of.includes(null) ? null : of.reduce<number>((n, v) => n + v!, 0));
     const was: number | null = sum(totals.map((x) => x.before));
     const price = lines[0]!.order.price;

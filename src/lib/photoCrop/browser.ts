@@ -3,6 +3,7 @@
 import { drawKeepsDpi, nativeCut, placeOnSheet, printedRect, readySize, startChoice, type CropChoice, type CropRect, type PhotoPx, type ReadySize } from "./geometry";
 import { withJpegDensity } from "./jfif";
 import { fileReader, hasMoreFrames, isTiff } from "./multiFrame";
+import { fileEnd } from "./wholeFile";
 import { defaultCropMode, paperOfType, readyFileName } from "./paper";
 
 /**
@@ -177,6 +178,35 @@ export function isBrokenPicture(file: File): Promise<boolean> {
     } catch {
       // The browser did not give the bytes: not the picture's fault.
       return false;
+    }
+  });
+}
+
+/** Two rows of the largest blocks of a JPEG, and a little. */
+const LAST_BLOCKS_PX = 40;
+
+/**
+ * Of a picture `readPhoto` opened: a part of it is missing (`cut`), or may be missing (`maybe`): the file
+ * has no end, but the browser drew something everywhere. Null = nothing wrong.
+ */
+export function missingPart(file: File): Promise<"cut" | "maybe" | null> {
+  return inTurn(async () => {
+    try {
+      const end = await fileEnd(fileReader(file), file.size);
+      if (end === "whole") return null;
+      if (end === "cut") return "cut";
+      if (!isJpeg(new Uint8Array(await file.slice(0, 2).arrayBuffer()))) return "maybe";
+      // A JPEG has no transparency: where the sheet stays empty, there was nothing to draw (Chrome leaves it so).
+      // Without the end mark alone it does not draw the last blocks either: a thin strip proves nothing.
+      return await withImage(file, (img) => {
+        const s = sheet(8, 256);
+        s.ctx.drawImage(img, 0, 0, 8, 256);
+        const alpha = s.ctx.getImageData(0, 0, 1, 256).data.filter((_, i) => i % 4 === 3);
+        s.free();
+        return (alpha.filter((v) => v === 0).length / 256) * img.naturalHeight > LAST_BLOCKS_PX ? "cut" : "maybe";
+      });
+    } catch {
+      return null;
     }
   });
 }

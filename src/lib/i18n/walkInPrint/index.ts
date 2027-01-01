@@ -39,6 +39,8 @@ export interface WalkInPrintStrings {
   locked: string;
   lockedFiles: (names: string) => string;
   broken: string;
+  /** The file ends too early; the picture may be whole all the same. */
+  maybeCut: string;
   brokenFiles: (n: number, names: string) => string;
   /** A document (a TIFF scan) without a picture of it. */
   docNotShown: string;
@@ -81,6 +83,8 @@ export interface WalkInPrintStrings {
     offline: string;
     limit: string;
     notLoaded: (n: number, total: number) => string;
+    /** Some of the files are stored. */
+    othersStored: string;
     notLoadedHint: string;
     /** After the first names. */
     more: (n: number) => string;
@@ -126,6 +130,7 @@ export const WALK_IN_PRINT_STRINGS: Record<Locale, WalkInPrintStrings> = {
     locked: "Файл закрыт паролем",
     lockedFiles: (names) => `Не можем открыть, нужен пароль: ${names}. Пришлите файл без пароля или напишите пароль в заметках на следующем шаге.`,
     broken: "Файл пустой или повреждён",
+    maybeCut: "Файл мог скачаться не полностью. Проверьте, вся ли картинка видна.",
     brokenFiles: (n, names) => (n === 1 ? `Не открывается: ${names}. Файл пустой или повреждён. Уберите его или выберите другой.` : `Не открываются: ${names}. Файлы пустые или повреждены. Уберите их или выберите другие.`),
     docNotShown: "Браузер не показывает этот файл. Напечатаем как есть.",
     finish: "Поверхность",
@@ -169,7 +174,8 @@ export const WALK_IN_PRINT_STRINGS: Record<Locale, WalkInPrintStrings> = {
       offline: "Нет интернета. Продолжим сами, как только появится связь.",
       limit: "Сейчас слишком много загрузок. Подождём и продолжим сами, страницу не закрывайте.",
       notLoaded: (n, total) => `Не загрузились: ${ruFiles(n)} из ${total}`,
-      notLoadedHint: "Остальные уже у нас. Проверьте интернет и нажмите «Повторить».",
+      othersStored: "Остальные уже у нас.",
+      notLoadedHint: "Проверьте интернет и нажмите «Повторить».",
       more: (n) => `и ещё ${n}`,
       retry: "Повторить",
     },
@@ -201,6 +207,7 @@ export const WALK_IN_PRINT_STRINGS: Record<Locale, WalkInPrintStrings> = {
     locked: "Fișier protejat cu parolă",
     lockedFiles: (names) => `Nu putem deschide, este nevoie de parolă: ${names}. Trimiteți fișierul fără parolă sau scrieți parola în note, la pasul următor.`,
     broken: "Fișier gol sau deteriorat",
+    maybeCut: "Poate că fișierul nu s-a descărcat complet. Verificați dacă se vede toată imaginea.",
     brokenFiles: (n, names) => (n === 1 ? `Nu se deschide: ${names}. Fișierul este gol sau deteriorat. Scoateți-l sau alegeți altul.` : `Nu se deschid: ${names}. Fișierele sunt goale sau deteriorate. Scoateți-le sau alegeți altele.`),
     docNotShown: "Browserul nu poate arăta acest fișier. Îl imprimăm așa cum este.",
     finish: "Suprafața",
@@ -244,7 +251,8 @@ export const WALK_IN_PRINT_STRINGS: Record<Locale, WalkInPrintStrings> = {
       offline: "Nu este internet. Continuăm singuri când revine conexiunea.",
       limit: "Acum sunt prea multe încărcări. Așteptăm și continuăm singuri, nu închideți pagina.",
       notLoaded: (n, total) => `Nu s-au încărcat: ${roCount(n, "fișier", "fișiere")} din ${total}`,
-      notLoadedHint: "Celelalte sunt deja la noi. Verificați internetul și apăsați „Repetați”.",
+      othersStored: "Celelalte sunt deja la noi.",
+      notLoadedHint: "Verificați internetul și apăsați „Repetați”.",
       more: (n) => `și încă ${n}`,
       retry: "Repetați",
     },
@@ -276,6 +284,7 @@ export const WALK_IN_PRINT_STRINGS: Record<Locale, WalkInPrintStrings> = {
     locked: "The file has a password",
     lockedFiles: (names) => `We cannot open this, it asks for a password: ${names}. Send the file without the password, or write the password in the notes on the next step.`,
     broken: "The file is empty or damaged",
+    maybeCut: "The file may not have downloaded completely. Check that the whole picture is there.",
     brokenFiles: (n, names) => `Cannot be opened: ${names}. ${n === 1 ? "The file is empty or damaged. Remove it or choose another one." : "The files are empty or damaged. Remove them or choose others."}`,
     docNotShown: "Your browser cannot show this file. We print it as it is.",
     finish: "Finish",
@@ -319,7 +328,8 @@ export const WALK_IN_PRINT_STRINGS: Record<Locale, WalkInPrintStrings> = {
       offline: "No internet. We will go on by ourselves once the connection is back.",
       limit: "Too many uploads right now. We will wait and go on by ourselves, please keep the page open.",
       notLoaded: (n, total) => `Not uploaded: ${enCount(n, "file", "files")} of ${total}`,
-      notLoadedHint: "We already have the others. Check your internet and press “Try again”.",
+      othersStored: "We already have the others.",
+      notLoadedHint: "Check your internet and press “Try again”.",
       more: (n) => `and ${n} more`,
       retry: "Try again",
     },

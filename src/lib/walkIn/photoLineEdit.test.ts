@@ -30,7 +30,12 @@ describe("walk-in photos in an order edit", () => {
       const { lines, whole } = walkInPhotoEditLines([l], [stored]);
       expect([lines[0] === l, whole.size]).toEqual([true, 0]);
     }
-    expect(walkInPhotoEditLines([line(sizes([undefined, undefined]))], [{ ...stored, shopLineData: null }]).whole.size).toBe(0);
+  });
+  it("a position of many files without a record stays one", () => {
+    const bare = { ...stored, shopLineData: null };
+    const sent = (papers: (string | undefined)[]) => walkInPhotoEditLines([line(sizes(papers))], [bare]);
+    expect([sent([undefined, undefined]).lines.map((l) => l.files.length), sent([undefined, undefined]).whole.size]).toEqual([[2], 1]);
+    expect(sent(["A4", "A4", "other:13x18"]).lines.map((l) => l.files.length)).toEqual([2, 1]);
   });
   it("a dealer's edit keeps them together too", () => {
     const sent = dealerEditStructureLines({ orderLines: [stored] } as never, [line(sizes(["other:10x15", "other:10x15", "other:13x18"]))] as never);

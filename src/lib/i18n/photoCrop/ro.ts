@@ -43,7 +43,20 @@ export const photoCropRo: PhotoCropDictionary = {
   reading: "Deschidem fotografiile. Așteptați câteva secunde.",
   prepareFailed: (name) => `Nu am putut pregăti „${name}” pentru tipar. Trimiteți din nou sau înlocuiți fotografia.`,
   staff: {
-    photoPack: "Multe fotografii într-o singură poziție. Aici se schimbă mărimea, culoarea și prețul pentru toate odată. Copiile și fotografiile separate se schimbă pe pagina comenzii.",
+    photoPack: {
+      note: "Multe fotografii într-o singură poziție. Mărimea, culoarea și prețul se schimbă aici pentru toate odată. Copiile și ștergerea sunt în lista „Fotografii separate”.",
+      open: "Fotografii separate",
+      title: "Fotografii separate",
+      total: (photos, pieces) => `Fotografii: ${photos} · copii în total: ${pieces}`,
+      copiesOf: (name) => `Copii: ${name}`,
+      remove: "Șterge fotografia",
+      restore: "Pune fotografia la loc",
+      lastOne: "Trebuie să rămână o fotografie. Ca să le scoateți pe toate, ștergeți rândul comenzii.",
+      badCopies: "Scrieți câte copii sunt necesare: cel puțin 1.",
+      savedWithOrder: "Modificările se salvează împreună cu comanda.",
+      done: "Gata",
+      missing: (n) => `Fotografii care nu s-au păstrat: ${n}. Nu vor intra în comanda nouă.`,
+    },
     asIs: {
       label: "Neschimbat",
       note: "Fișier fără modificări",

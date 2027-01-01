@@ -42,6 +42,7 @@ import { GiftSetItemThumb } from "@/components/orders/GiftSetItemThumb";
 import { procurementVariantIds } from "@/lib/giftSet/giftSetBoard";
 import { readySetRowLine } from "./giftSetLines";
 import { GiftSetDialog } from "@/app/admin/_components/GiftSetDialog";
+import { PhotoPackDialog } from "@/app/admin/_components/PhotoPackDialog";
 import { GiftSetPickerModal } from "@/app/admin/_components/GiftSetPickerModal";
 import { GiftSetBadge } from "@/components/orders/GiftSetBadge";
 import { GiftSetBlockFooter, GiftSetBlockHeader, GiftSetBlockItemRow } from "@/app/admin/_components/GiftSetOrderBlock";
@@ -259,7 +260,7 @@ import {
 import { readLocalFileMetaCached } from "@/lib/files/useLocalFileMeta";
 import { pickedPrintMethod, type PickedPrintMethod } from "@/lib/printClean/uploadCheck";
 import { AdminMagnetRowFields } from "@/app/admin/_components/AdminMagnetRowFields";
-import { isMagnetCopies, isWalkInPrintRecord, photoItemsOfFiles, photoMagnetsOfFiles, type PhotoMagnet } from "@/lib/shop/photoLineRecord";
+import { isMagnetCopies, isWalkInPrintRecord, orderedPhotosOfFiles, photoMagnetsOfFiles, type PhotoMagnet } from "@/lib/shop/photoLineRecord";
 import { isAtListPrice, listUnitPrice, recordOfFile } from "@/lib/walkIn/listPrice";
 import { listedPhotoSize, walkInFileKind } from "@/lib/walkIn/printPrice";
 import {
@@ -853,11 +854,14 @@ export interface AdminWizardSlot {
    */
   cardPackName?: string;
   /**
-   * Edit: all files of a long line of photos (`photoPackLineIds`), one row
-   * (`existingFile` = the first). They go back as stored, with the row's size,
-   * colour and price; single files are changed on the order page.
+   * All files of a long line of photos (`photoPackLineIds`), one row: of an
+   * edited order as stored (`existingFile` = the first), of a repeated one to
+   * reuse. They get the row's size, colour and price; copies and deleted photos
+   * come from `PhotoPackDialog`.
    */
-  photoPack?: { id: string; copies: number; pageCount: number | null }[];
+  photoPack?: { id: string; fileName: string; copies: number; pageCount: number | null; reuse?: WizardReusedFile; isLink?: boolean }[];
+  /** A repeated order: photos of the line that are no longer stored. */
+  photoPackMissing?: number;
 }
 
 /** Files of a «Пакет файлов» row (0 for a normal row). */
@@ -2139,6 +2143,7 @@ function formatLfAdminOrderSaveError(
   if (Object.hasOwn(giftSetErrors, msg)) return giftSetErrors[msg]!;
   const packErrors: Record<string, string> = useLanguageStore.getState().t.postcardPack.errors;
   if (packErrors[msg]) return packErrors[msg];
+  if (msg === "too_many_order_lines" || msg === "Too many positions") return useLanguageStore.getState().t.orderSend.tooManyLines(MAX_WIZARD_SLOTS);
   if (msg === "lf_pack_does_not_fit") return copy.lfPackDoesNotFit;
   if (msg === "lf_contour_cut_does_not_fit") {
     const max = lfContourCutMaxPieceMm();
@@ -4638,7 +4643,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
           }),
           MAX_WIZARD_SLOTS,
         );
-        const photoPacks = editOrderId && !shopInfo ? photoPackLineIds(lines, MAX_WIZARD_SLOTS) : new Set<string>();
+        // A repeated shop order becomes a studio one, so its photos open as one row too.
+        const photoPacks = repeatFiles || !shopInfo ? photoPackLineIds(lines, MAX_WIZARD_SLOTS) : new Set<string>();
         for (const line of lines) {
           // A storefront line is a cart line of the buyer: it never folds into another one.
           const sourceLine: LfCutSourceLine | undefined = editOrderId ? lfCutSourceLine(line, { shop: shopInfo != null }) : undefined;
@@ -4746,7 +4752,23 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
             },
           );
           const photoPack = photoPacks.has(line.id) ? lineRowFiles : null;
-          const rowFiles = photoPack ? photoPack.slice(0, 1) : lineRowFiles;
+          /** Files of the pack the order can have: a repeated one only those still stored. */
+          const packFiles = photoPack?.filter((x) => !repeatFiles || repeatFiles[x.id] != null) ?? [];
+          const rowFiles = photoPack ? (packFiles.length > 0 ? packFiles : photoPack).slice(0, 1) : lineRowFiles;
+          const packSlot: Pick<AdminWizardSlot, "cardPackName" | "photoPack"> =
+            packFiles.length > 0
+              ? {
+                  cardPackName: useLanguageStore.getState().t.common.filesCount(packFiles.length),
+                  photoPack: packFiles.map((x) => ({
+                    id: x.id,
+                    fileName: x.fileName,
+                    copies: x.copies,
+                    pageCount: x.pageCount,
+                    ...(repeatFiles ? { reuse: repeatFiles[x.id]! } : {}),
+                    ...(/^https?:/i.test(repeatFiles?.[x.id]?.fileUrl ?? x.fileUrl ?? "") ? { isLink: true } : {}),
+                  })),
+                }
+              : {};
           /** The other zones' files on the line's first row (a repeat reuses what is still stored). */
           const storedZoneFileEntries = (): WizardZoneFiles => {
             const zoneFiles: WizardZoneFiles = {};
@@ -4809,6 +4831,15 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                   missingFileName: kept.length > 0 ? undefined : lfBulkCopy().rowLabel(lfBatchFiles.length),
                   sourceOrderLineId: null,
                 });
+              } else if (photoPack) {
+                nextSlots.push({
+                  id: sid,
+                  ...packSlot,
+                  ...(packFiles.length > 0
+                    ? { photoPackMissing: photoPack.length - packFiles.length || undefined }
+                    : { missingFileName: useLanguageStore.getState().t.common.filesCount(photoPack.length) }),
+                  sourceOrderLineId: null,
+                });
               } else {
               const reused: WizardReusedFile | null = repeatFiles[f.id] ?? null;
               nextSlots.push({
@@ -4823,12 +4854,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
               nextSlots.push({
                 id: sid,
                 ...(counts ? { cardPackName: useLanguageStore.getState().t.postcardPack.lockedName(counts.designs, counts.pieces) } : {}),
-                ...(photoPack
-                  ? {
-                      cardPackName: useLanguageStore.getState().t.common.filesCount(photoPack.length),
-                      photoPack: photoPack.map((x) => ({ id: x.id, copies: x.copies, pageCount: x.pageCount })),
-                    }
-                  : {}),
+                ...packSlot,
                 ...(lfBatchFiles
                   ? {
                       bulkExisting: lfBatchFiles.map((bf) => ({ id: bf.id, fileName: bf.fileName, copies: bf.copies })),
@@ -4894,13 +4920,13 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
             }
             if (pt === "paper_print") {
               base.paperPrint = paperPrintFromStoredFile(f, storedFileMagnet(line, f));
-              if (photoPack) {
-                base.copiesStr = String(photoPack.reduce((n, x) => n + x.copies, 0));
+              if (packFiles.length > 0) {
+                base.copiesStr = String(packFiles.reduce((n, x) => n + x.copies, 0));
                 base.cardPackLocked = true;
               }
               if (!dealerMode && !shopInfo && isWalkInPrintRecord(line.shopLineData)) {
                 const ref = { fileUrl: f.fileUrl ?? "", fileName: f.fileName };
-                const photo = photoItemsOfFiles(line.shopLineData, line.files.map((x) => ({ ...x, fileUrl: x.fileUrl ?? "" })))?.[line.files.indexOf(f)];
+                const photo = orderedPhotosOfFiles(line.shopLineData, line.files.map((x) => ({ ...x, fileUrl: x.fileUrl ?? "" })))?.[line.files.indexOf(f)];
                 if (!base.paperPrint.magnet && photo) base.paperPrint.photo = photo.finish;
                 const atList: boolean =
                   order.studioClient?.isDealer !== true && isAtListPrice(line.shopLineData, storedManualUnitPriceMdl(line.manualUnitPriceMdl));
@@ -5557,6 +5583,9 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
   );
   /** Row whose photo is framed right in the rows. */
   const [framingId, setFramingId] = useState<string | null>(null);
+  /** Row whose photos are open one by one. */
+  const [photoPackFor, setPhotoPackFor] = useState<string | null>(null);
+  const packSlot: AdminWizardSlot | undefined = photoPackFor ? slots.find((s) => s.id === photoPackFor) : undefined;
   const photoRows = usePhotoRows(paperPhotos, step === "crop", framingId);
   const framing = photoRows.photos.find((p) => p.id === framingId && p.preview);
   /** Row whose photo could not be made to its size when the order was sent. */
@@ -6451,6 +6480,25 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       ...(fitted.uv !== row.uv ? { uv: fitted.uv } : {}),
       ...(fitted.sublimation !== row.sublimation ? { sublimation: fitted.sublimation } : {}),
     });
+  }
+
+  /** Copies and deleted photos of a long line (`PhotoPackDialog`); the row's price follows its copies. */
+  function changePhotoPack(id: string, left: readonly { id: string; copies: number }[]): void {
+    const copies = new Map(left.map((f) => [f.id, f.copies]));
+    setSlots((prev) =>
+      prev.map((s) => {
+        if (s.id !== id || !s.photoPack) return s;
+        const photoPack = s.photoPack.flatMap((f) => (copies.has(f.id) ? [{ ...f, copies: copies.get(f.id)! }] : []));
+        const first = photoPack[0]!;
+        return {
+          ...s,
+          photoPack,
+          cardPackName: t.common.filesCount(photoPack.length),
+          ...(s.existingFile ? { existingFile: { ...s.existingFile, id: first.id, fileName: first.fileName, copies: first.copies, pageCount: first.pageCount } } : {}),
+        };
+      }),
+    );
+    updateSlot(id, { copiesStr: String(left.reduce((n, f) => n + f.copies, 0)) });
   }
 
   function updateSlot(id: string, patch: Partial<SlotAssign>): void {
@@ -8426,6 +8474,29 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
             return f;
           }),
           ...manualPriceLineFields("postcard", a.linePriceStr),
+        });
+        onSlot?.(slot.id, "done");
+        continue;
+      }
+      // A repeated long line of photos: its stored files stay one position.
+      const packed = slot.photoPack?.flatMap((f) => (f.reuse ? [{ ...f.reuse, copies: f.copies, pageCount: f.pageCount }] : [])) ?? [];
+      if (packed.length > 0 && a.productType === "paper_print" && a.paperPrint) {
+        const pp = a.paperPrint;
+        lines.push({
+          productType: "paper_print",
+          photoPack: true,
+          files: packed.map((f) => ({
+            fileName: f.fileName,
+            fileUrl: f.fileUrl,
+            copies: f.copies,
+            color: pp.color,
+            paperType: resolvedPaperStorageValue(pp),
+            pageCount: f.pageCount ?? undefined,
+            ...(pp.magnet ? { photoMagnet: pp.magnet } : {}),
+            ...(pp.photo ? { photoFinish: pp.photo } : {}),
+          })),
+          ...(pp.photo ? { customerType: a.lfCustomerType } : {}),
+          ...manualPriceLineFields("paper_print", a.linePriceStr),
         });
         onSlot?.(slot.id, "done");
         continue;
@@ -11797,7 +11868,17 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                               )}
                               {a.cardPackLocked ? (
                                 <p className="rounded-md bg-gray-50 px-2 py-1.5 text-xs text-gray-700" data-testid="card-pack-locked">
-                                  {s.photoPack ? t.photoCrop.staff.photoPack : t.postcardPack.dealerLocked}
+                                  {s.photoPack ? t.photoCrop.staff.photoPack.note : t.postcardPack.dealerLocked}
+                                </p>
+                              ) : null}
+                              {s.photoPack ? (
+                                <Button type="button" variant="outline" className="h-9 self-start px-3 text-sm" onClick={() => setPhotoPackFor(s.id)} data-testid="photo-pack-open">
+                                  {t.photoCrop.staff.photoPack.open}
+                                </Button>
+                              ) : null}
+                              {s.photoPackMissing ? (
+                                <p role="status" className="text-xs font-medium text-amber-800" data-testid="photo-pack-missing">
+                                  {t.photoCrop.staff.photoPack.missing(s.photoPackMissing)}
                                 </p>
                               ) : null}
                               {isSheetProductType(a.productType) && a.productType !== "sticker_sheet" && !a.cardPackLocked && (
@@ -12559,6 +12640,22 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         ) : null}
       </div>
     </div>
+      {step === "files" && packSlot?.photoPack ? (
+        <PhotoPackDialog
+          key={packSlot.id}
+          photos={[...packSlot.photoPack].sort((x, y) => x.fileName.localeCompare(y.fileName, undefined, { numeric: true })).map((f) => ({
+            id: f.id,
+            fileName: f.fileName,
+            copies: f.copies,
+            thumb: f.isLink ? null : dealerMode ? `/api/cabinet/files/${f.id}/preview` : `/api/admin/library/order-file-thumb/${f.id}`,
+          }))}
+          onClose={() => setPhotoPackFor(null)}
+          onDone={(left) => {
+            changePhotoPack(packSlot.id, left);
+            setPhotoPackFor(null);
+          }}
+        />
+      ) : null}
       {step === "files" && framing ? (
         <PhotoCropEditor
           photos={[framing]}

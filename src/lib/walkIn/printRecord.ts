@@ -1,4 +1,4 @@
-import { isWalkInPrintRecord, photoRecordQuote, walkInPrintRecord, withoutRecordPrices, type PhotoRecordFile } from "@/lib/shop/photoLineRecord";
+import { isWalkInPrintRecord, OFF_LIST_RECORD_KIND, photoRecordQuote, walkInPrintRecord, withoutRecordPrices, type PhotoRecordFile } from "@/lib/shop/photoLineRecord";
 import { isShopPrintQuote, photoSizeText, shopPhotoSize } from "@/lib/storefront/printPrices";
 import { normalizeWalkInFile, walkInLines, walkInPrice, walkInQuoteItem, type WalkInPrintFile } from "./printPrice";
 
@@ -79,7 +79,7 @@ function choiceText({ print }: WalkInPrintFile): string | null {
  * the record (A4 duplex → A5, 10×15 matte → a typed size): for the notes.
  */
 export function lostChoiceNote(stored: unknown, files: readonly PhotoRecordFile[], next: Record<string, unknown> | null | undefined): string | null {
-  if (next !== null || files.length === 0 || !isWalkInPrintRecord(stored)) return null;
+  if ((next !== null && next?.kind !== OFF_LIST_RECORD_KIND) || files.length === 0 || !isWalkInPrintRecord(stored)) return null;
   const { quote, printItems } = stored as { quote?: unknown; printItems?: { fileName?: unknown }[] };
   if (!isShopPrintQuote(quote)) return null;
   const same: boolean = quote.items.length === files.length;

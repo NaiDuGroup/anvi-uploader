@@ -56,7 +56,7 @@ export function WalkInUploadStatus({ queue, photosOnly }: { queue: UploadQueue; 
         <div role="alert" className={box} data-testid="upload-not-loaded">
           <p className="font-medium">{u.notLoaded(notLoaded.length, total)}</p>
           <p className="mt-1">{listed(notLoaded)}</p>
-          <p className="mt-1">{u.notLoadedHint}</p>
+          <p className="mt-1" data-testid="upload-not-loaded-hint">{done > 0 ? `${u.othersStored} ${u.notLoadedHint}` : u.notLoadedHint}</p>
         </div>
       )}
       {!busy && failed.length > 0 && (

@@ -1,4 +1,4 @@
-import { isWalkInPrintRecord, magnetAtPaperSize, photoItemsOfFiles, photoMagnetsOfFiles, photoRecordQuote, type PhotoMagnet } from "@/lib/shop/photoLineRecord";
+import { isWalkInPhotoRecord, magnetAtPaperSize, orderedPhotosOfFiles, parkedPhotos, photoItemsOfFiles, photoMagnetsOfFiles, type PhotoMagnet } from "@/lib/shop/photoLineRecord";
 import type { ShopPhotoFinish } from "@/lib/storefront/printPrices";
 
 /**
@@ -29,29 +29,36 @@ interface EditLine {
 
 /** A stored position of photos from the walk-in page. */
 export function isWalkInPhotoLine(line: { productType: string; shopLineData?: unknown }): boolean {
-  return line.productType === "paper_print" && isWalkInPrintRecord(line.shopLineData) && photoRecordQuote(line.shopLineData) !== null;
+  return line.productType === "paper_print" && isWalkInPhotoRecord(line.shopLineData);
 }
 
 /**
  * The lines of an edit with the walk-in photos parted by what they are printed
  * as: those of another size or finish than before (or made magnets) are a position of
- * their own, the rest stay where they were. `whole` = the lines
+ * their own, the rest stay where they were. So does any other paper position
+ * that already holds many files (its record may be gone): files given another
+ * size together are one position, new files one each. `whole` = the lines
  * `expandToOneFilePerLine` must not take apart.
  */
 export function walkInPhotoEditLines<L extends EditLine>(lines: readonly L[], stored: readonly StoredLine[]): { lines: L[]; whole: ReadonlySet<L> } {
-  const photoLines = new Map(stored.filter(isWalkInPhotoLine).map((l) => [l.id, l]));
+  const manyFiles = new Map(stored.filter((l) => isWalkInPhotoLine(l) || (l.productType === "paper_print" && l.files.length > 1)).map((l) => [l.id, l]));
   const whole = new Set<L>();
   const out = lines.flatMap((line): L[] => {
-    const before = line.orderLineId ? photoLines.get(line.orderLineId) : undefined;
+    const before = line.orderLineId ? manyFiles.get(line.orderLineId) : undefined;
     if (!before || line.productType !== "paper_print" || line.files.length < 2) return [line];
     const magnets = photoMagnetsOfFiles(before.shopLineData, before.files);
-    const items = photoItemsOfFiles(before.shopLineData, before.files);
+    const items = orderedPhotosOfFiles(before.shopLineData, before.files);
     const byId = new Map(before.files.map((f, i) => [f.id, { paperType: f.paperType, magnet: magnets[i] ?? null, finish: items?.[i]?.finish ?? null }]));
     const groups = new Map<string, L["files"][number][]>();
-    for (const file of line.files) {
+    for (const [i, file] of line.files.entries()) {
       const f = file as EditFile;
       const was = f.fileId ? byId.get(f.fileId) : undefined;
       const paperType: string | null = f.paperType ?? was?.paperType ?? null;
+      if (!items && !f.photoMagnet && !f.photoFinish) {
+        const key: string = !was ? `new ${i}` : paperType === was.paperType ? "as stored" : `to ${paperType}`;
+        groups.set(key, [...(groups.get(key) ?? []), file]);
+        continue;
+      }
       const magnet = f.photoMagnet !== undefined ? f.photoMagnet : magnetAtPaperSize(was?.magnet, paperType);
       const finish = f.photoFinish !== undefined ? f.photoFinish : (was?.finish ?? null);
       const key: string = [paperType, magnet ? "magnet" : "paper", magnet?.finish ?? finish, magnet?.card, magnet?.whole].join("|");
@@ -81,6 +88,9 @@ export function movedPhotosRecord(fileIds: readonly (string | undefined)[], stor
   if (!from) return undefined;
   const moved = fileIds.map((id) => from.files.find((f) => f.id === id)!);
   const record = from.shopLineData as { quote: object; printItems?: unknown };
+  // Photos of a size off the list: matched by their own files, so the whole list goes along.
+  const offList = parkedPhotos(record).filter((p) => moved.some((f) => f.fileUrl === p.fileKey));
+  if (offList.length > 0) return { ...record, parked: offList };
   const all = photoItemsOfFiles(record, from.files) ?? [];
   const kept = moved.flatMap((f) => {
     const item = all[from.files.indexOf(f)];

@@ -155,6 +155,8 @@ type OneFileLine<F> = {
   quantity?: number;
   /** Large-format «Пакет файлов»: all files stay on this one line (one print each). */
   lfFileBatch?: boolean;
+  /** Paper: the photos of a repeated long line stay on this one line. */
+  photoPack?: boolean;
   /** Large-format «Резка по контуру»: all files stay on this one line (each with its own copies). */
   contourCut?: unknown;
   files: F[];
@@ -180,7 +182,8 @@ function fileCopies(file: object): number | undefined {
  * «Пакет файлов» line (`lfFileBatch`) is exempt as well: its files are the
  * unique artworks of one run (e.g. 1000 stickers, one print each). So is a
  * large-format «Резка по контуру» line: its files are the artworks of one
- * sticker run (A × 60 + B × 40 = 100 pieces, the cut fee charged once).
+ * sticker run (A × 60 + B × 40 = 100 pieces, the cut fee charged once). So are
+ * the photos of a repeated long line (`photoPack`).
  */
 export function expandToOneFilePerLine<T extends OneFileLine<F>, F>(
   lines: readonly T[],
@@ -202,6 +205,7 @@ export function expandToOneFilePerLine<T extends OneFileLine<F>, F>(
       (line.productType === "large_format_print" && (line.lfFileBatch === true || line.contourCut != null)) ||
       // «Наклейки на листе» · «Пакет файлов»: the designs of one pooled run.
       (line.productType === "sticker_sheet" && (line as { sticker?: { pooled?: boolean } | null }).sticker?.pooled === true) ||
+      (line.productType === "paper_print" && line.photoPack === true) ||
       keepWhole?.(line) === true
     ) {
       out.push(line);

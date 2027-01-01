@@ -87,6 +87,47 @@ test("an empty or damaged picture has to go; one the browser cannot show may sta
   await expect(note).toContainText("half.jpg");
 });
 
+test("a picture that came only in part has to go; one without an end, or with more behind it, may stay", async ({ page }) => {
+  const noise = Buffer.from(Array.from({ length: 1200 * 1800 * 3 }, (_, i) => (i * 7919 + (i >> 7) * 31) % 256));
+  const picture = () => sharp(noise, { raw: { width: 1800, height: 1200, channels: 3 } });
+  const [jpg, png] = [await picture().jpeg().toBuffer(), await picture().png().toBuffer()];
+  const part = (b: Buffer, share: number): Buffer => b.subarray(0, Math.floor(b.length * share));
+  await open(page, [
+    raw("half.jpg", part(jpg, 0.5)),
+    raw("zeros.jpg", Buffer.concat([part(jpg, 0.6), Buffer.alloc(50_000)])),
+    raw("half.png", part(png, 0.5)),
+    raw("no-end.jpg", jpg.subarray(0, -2)),
+    raw("motion.jpg", Buffer.concat([jpg, Buffer.from("\0\0\0\x18ftypmp42"), Buffer.alloc(90_000, 7)])),
+    raw("mpf.jpg", Buffer.concat([jpg, part(jpg, 0.3)])),
+    raw("good.png", png),
+    raw("good.jpg", jpg),
+  ]);
+  const note = page.getByTestId("upload-broken");
+  await expect(note).toContainText("Не открываются: half.jpg, zeros.jpg, half.png.", { timeout: 30_000 });
+  await expect(row(page, "no-end.jpg")).toContainText("Файл мог скачаться не полностью");
+  for (const name of ["motion.jpg", "mpf.jpg", "good.png", "good.jpg"]) {
+    await expect(row(page, name)).toContainText("6 лей");
+    await expect(row(page, name)).not.toContainText(/не полностью|повреждён/);
+  }
+  await expect(next(page)).toBeDisabled();
+  await row(page, "half.jpg").scrollIntoViewIfNeeded();
+  await shot(page, "22-cut-picture");
+  for (const name of ["half.jpg", "zeros.jpg", "half.png"]) await page.getByRole("button", { name: `Убрать файл ${name}` }).click();
+  await toPhone(page);
+});
+
+for (const lang of ["ru", "ro", "en"] as const)
+  test(`320 px: the buttons of the phone step stay on the card (${lang})`, async ({ page }) => {
+    await open(page, [await jpeg("a.jpg")], "photo", { lang, width: 320 });
+    await toPhone(page);
+    const button = page.getByTestId("upload-step2-next");
+    const edge = (sel: typeof button) => sel.evaluate((e) => e.getBoundingClientRect().right);
+    expect(await edge(button)).toBeLessThanOrEqual((await edge(page.locator("#upload-notes"))) + 0.5);
+    expect(await button.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
+    await button.scrollIntoViewIfNeeded();
+    await shot(page, `23-320-phone-step-${lang}`);
+  });
+
 test("low resolution is said, of a size of the list and a typed one, and stops nobody", async ({ page }) => {
   await open(page, [await jpeg("tiny.jpg", 300, 200), await jpeg("fine.jpg", 5400, 3600)]);
   await size(page, /^30×45/);

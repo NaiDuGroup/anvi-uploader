@@ -338,3 +338,143 @@ test("three photos of one position open as rows: the one of another size costs i
   expect(Number(after.price)).toBe(22);
   expect(after.orderLines.map((l) => [l.files.length, l.files[0]!.paperType, l.manualUnitPriceMdl, l.workPlace]).sort()).toEqual([[1, "other:13x18", 10, "lab"], [2, "other:10x15", 6, "lab"]]);
 });
+
+test("the studio takes photos out of a long position, changes copies, and repeats the order whole", async ({ page, context, baseURL }) => {
+  test.setTimeout(300_000);
+  await open(page, await photos(120));
+  await page.getByRole("button", { name: "Матовая" }).click();
+  await toPhone(page);
+  await toConfirm(page);
+  await page.getByTestId("upload-submit").click();
+  const order = await placed(page);
+  await asStaff(context, baseURL!);
+  const now = () => prisma.order.findUniqueOrThrow({ where: { id: order.id }, include: { orderLines: { include: { files: true } } } });
+  const pack = page.locator("tr").filter({ has: page.getByTestId("card-pack-locked") });
+  const dialog = page.getByTestId("photo-pack-dialog");
+  const openList = async () => {
+    await expect(page.getByTestId("card-pack-locked")).toContainText("в списке «Фото по отдельности»", { timeout: 60_000 });
+    await page.getByTestId("photo-pack-open").click();
+  };
+
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await page.goto(`/admin/orders/${order.id}/edit`);
+  await openList();
+  await expect(dialog.getByTestId("photo-pack-item")).toHaveCount(120);
+  await expect(dialog.locator("img").first()).toHaveJSProperty("complete", true);
+  const item = (name: string) => dialog.getByTestId("photo-pack-item").filter({ hasText: new RegExp(`^${name}_`) });
+  // «Отмена» changes nothing.
+  await item("foto-3").getByRole("button").click();
+  await dialog.getByRole("button", { name: "Отмена" }).click();
+  await openList();
+  await expect(page.getByTestId("photo-pack-total")).toHaveText("Фото: 120 · всего копий: 120");
+  await item("foto-1").getByRole("textbox").fill("");
+  await expect(page.getByTestId("photo-pack-done")).toBeDisabled();
+  await item("foto-1").getByRole("textbox").fill("5");
+  for (const n of [2, 7, 119]) await item(`foto-${n}`).getByRole("button", { name: /^Удалить фото/ }).click();
+  await item("foto-7").getByRole("button", { name: /^Вернуть фото/ }).click();
+  await expect(page.getByTestId("photo-pack-total")).toHaveText("Фото: 118 · всего копий: 122");
+  await shot(page, "17-studio-single-photos");
+  await page.setViewportSize({ width: 375, height: 812 });
+  await shot(page, "18-studio-single-photos-phone");
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await page.getByTestId("photo-pack-done").click();
+  await expect(page.getByText("118 файлов").first()).toBeVisible();
+  await expect(page.getByPlaceholder("напр. 150")).toHaveValue("732.00");
+  await saveWizard(page, order.id);
+  const after = await now();
+  expect(after.orderLines.map((l) => [l.id, l.files.length, l.workPlace, l.manualUnitPriceMdl])).toEqual([[order.orderLines[0]!.id, 118, "lab", 6]]);
+  expect(Number(after.price)).toBe(732);
+  expect(after.orderLines[0]!.shopLineData).toMatchObject({ total: 732 });
+  expect(after.orderLines[0]!.files.find((f) => f.fileName.startsWith("foto-1_"))!.copies).toBe(5);
+  expect(after.orderLines[0]!.files.some((f) => /^foto-(2|119)_/.test(f.fileName))).toBe(false);
+
+  // «Повторить заказ»: one position again, with the copies, the finish and the price.
+  await page.goto(`/admin/orders/new?repeat=${order.id}`);
+  await expect(page.getByText("118 файлов").first()).toBeVisible({ timeout: 60_000 });
+  await openList();
+  await item("foto-3").getByRole("button").click();
+  await page.getByTestId("photo-pack-done").click();
+  await page.getByTestId("card-pack-locked").scrollIntoViewIfNeeded();
+  await shot(page, "19-studio-repeat");
+  const create = page.getByRole("button", { name: /^Создать/ }).last();
+  await expect(async () => {
+    if (!(await create.isVisible())) await page.getByRole("button", { name: "Далее", exact: true }).click({ timeout: 2000 });
+    await expect(create).toBeVisible({ timeout: 1000 });
+  }).toPass({ timeout: 30_000 });
+  const made = page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/admin/orders", { timeout: 30_000 });
+  await create.click();
+  const answer = await made;
+  expect(answer.status(), await answer.text().catch(() => "")).toBe(201);
+  const again = await prisma.order.findFirstOrThrow({ where: { phone: PHONE, id: { not: order.id } }, orderBy: { createdAt: "desc" }, include: { orderLines: { include: { files: true } } } });
+  expect(again.orderLines.map((l) => [l.files.length, l.files.reduce((n, f) => n + f.copies, 0), l.workPlace])).toEqual([[117, 121, "lab"]]);
+  expect(Number(again.price)).toBe(726);
+  const items = (again.orderLines[0]!.shopLineData as { quote: { items: { finish: string }[] } }).quote.items;
+  expect([items.length, ...new Set(items.map((i) => i.finish))]).toEqual([117, "matte"]);
+
+  // A typed price goes along; off the list and back the position stays one.
+  await page.goto(`/admin/orders/new?repeat=${order.id}`);
+  await expect(page.getByTestId("card-pack-locked")).toBeVisible({ timeout: 60_000 });
+  await pack.getByRole("textbox", { name: /цена/i }).fill("4");
+  await pack.getByPlaceholder(/Ширина/i).fill("11");
+  await expect(async () => {
+    if (!(await create.isVisible())) await page.getByRole("button", { name: "Далее", exact: true }).click({ timeout: 2000 });
+    await expect(create).toBeVisible({ timeout: 1000 });
+  }).toPass({ timeout: 30_000 });
+  const second = page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/admin/orders", { timeout: 30_000 });
+  await create.click();
+  expect((await second).status()).toBe(201);
+  const typed = await prisma.order.findFirstOrThrow({ where: { phone: PHONE }, orderBy: { createdAt: "desc" }, include: { orderLines: { include: { files: true } } } });
+  expect([Number(typed.price), ...typed.orderLines.map((l) => [l.files.length, l.manualUnitPriceMdl, l.files[0]!.paperType])]).toEqual([488, [118, 4, "other:11x15"]]);
+  for (const width of [null, "10"]) {
+    await page.goto(`/admin/orders/${typed.id}/edit`);
+    await expect(page.getByTestId("card-pack-locked")).toBeVisible({ timeout: 60_000 });
+    if (width) await pack.getByPlaceholder(/Ширина/i).fill(width);
+    await saveWizard(page, typed.id);
+    expect(await prisma.orderLine.count({ where: { orderId: typed.id } })).toBe(1);
+  }
+});
+
+test("nothing loaded: it is not said that the studio has the others", async ({ page }) => {
+  let broken = true;
+  await onPut(page, (route) => (broken ? route.abort("connectionreset") : route.continue()));
+  await open(page, await photos(6));
+  await toPhone(page);
+  const hint = page.getByTestId("upload-not-loaded-hint");
+  await expect(page.getByTestId("upload-not-loaded")).toContainText("6 файлов из 6", { timeout: 60_000 });
+  await expect(page.getByTestId("upload-not-loaded")).not.toContainText("уже у нас");
+  await expect(hint).toHaveText("Проверьте интернет и нажмите «Повторить».");
+  await hint.scrollIntoViewIfNeeded();
+  await shot(page, "20-nothing-loaded");
+  broken = false;
+  await page.getByTestId("upload-retry").click();
+  await expect(page.getByTestId("upload-all-loaded")).toBeVisible();
+});
+
+test("the studio's answer never comes: after a while it is a lost one, and the next try is the same order", async ({ page }) => {
+  await page.clock.install();
+  await open(page, await photos(2));
+  await toPhone(page);
+  await expect(page.getByTestId("upload-all-loaded")).toBeVisible({ timeout: 30_000 });
+  await toConfirm(page);
+  const ids: string[] = [];
+  let answers = false;
+  await page.route("**/api/orders", async (route) => {
+    ids.push((route.request().postDataJSON() as { submitId: string }).submitId);
+    // The order is made; only the answer is lost.
+    const res = await route.fetch();
+    if (answers) await route.fulfill({ response: res });
+  });
+  const submit = page.getByTestId("upload-submit");
+  await submit.click();
+  await expect.poll(() => ids.length).toBe(1);
+  await page.clock.fastForward(80_000);
+  await expect(submit).toBeDisabled();
+  await page.clock.fastForward(11_000);
+  await expect(page.getByText("Связь прервалась, ответ не дошёл.")).toBeVisible();
+  await shot(page, "21-no-answer");
+  answers = true;
+  await submit.click();
+  const order = await placed(page);
+  expect([ids.length, new Set(ids).size]).toEqual([2, 1]);
+  expect(await prisma.order.count({ where: { phone: PHONE, files: { some: { fileUrl: order.orderLines[0]!.files[0]!.fileUrl } } } })).toBe(1);
+});

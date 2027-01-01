@@ -12,7 +12,7 @@ import { ThermosIcon } from "@/components/icons/ThermosIcon";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import CabinetHeaderBadge from "@/components/CabinetHeaderBadge";
 import CabinetLoginCta from "@/components/CabinetLoginCta";
-import { OrderSendError, orderSendFailure, orderSendText, sendOrder, type OrderSendFailure } from "@/lib/orderSubmit/sendOrder";
+import { ORDER_ANSWER_MS, OrderSendError, orderSendFailure, orderSendText, sendOrder, type OrderSendFailure } from "@/lib/orderSubmit/sendOrder";
 import { pickedFileId } from "@/lib/orderSubmit/submitIds";
 import { useSubmitIds } from "@/hooks/useSubmitIds";
 import { useUploadQueue } from "@/hooks/useUploadQueue";
@@ -53,7 +53,7 @@ import { orderConsentPayload, privacyPolicyUrl } from "@/lib/orderConsent";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 import { PhotoCropStep } from "@/components/upload/PhotoCropStep";
 import { LeaveWarning, WalkInUploadStatus } from "@/components/upload/WalkInUploadStatus";
-import { isBrokenPicture, makeExactPhoto, makeReadyPhoto, readPhoto } from "@/lib/photoCrop/browser";
+import { isBrokenPicture, makeExactPhoto, makeReadyPhoto, missingPart, readPhoto } from "@/lib/photoCrop/browser";
 import { pdfNeedsPassword } from "@/lib/pdf/openPassword";
 import { fileReader, tiffPageCount } from "@/lib/photoCrop/multiFrame";
 import { choiceKey, exactKey, needsLook, type PhotoDecision } from "@/lib/photoCrop/decision";
@@ -82,6 +82,8 @@ interface FileEntry {
   locked?: boolean;
   /** Empty or damaged: cannot be sent. */
   broken?: boolean;
+  /** The file ends too early, though all of the picture may be there. */
+  maybeCut?: boolean;
   /** A picture: being opened, its pixels, or null when the browser cannot open it. */
   px?: PhotoPx | "reading" | null;
   /** What is printed of it (`PhotoCropStep`). */
@@ -187,7 +189,7 @@ const FileFacts = memo(function FileFacts({ entry, onRemove, label, price, lowRe
   const { t } = useLanguageStore();
   const w = t.walkInPrint;
   // What is wrong with it, the worst first.
-  const note: string | null = entry.broken ? w.broken : entry.locked ? w.locked : entry.px === null ? (entry.section === "photo" ? t.photoCrop.notOpened : w.docNotShown) : lowRes;
+  const note: string | null = entry.broken ? w.broken : entry.locked ? w.locked : entry.maybeCut ? w.maybeCut : entry.px === null ? (entry.section === "photo" ? t.photoCrop.notOpened : w.docNotShown) : lowRes;
   return (
     <>
       {entry.linkUrl ? (
@@ -534,8 +536,9 @@ export default function HomePageClient({
     for (const e of entries) {
       if (e.px !== "reading") continue;
       void readPhoto(e.file).then(async (facts) => {
-        const broken: boolean = !facts && (await isBrokenPicture(e.file));
-        setFiles((prev) => prev.map((f) => (f.id === e.id ? { ...f, px: facts?.px ?? null, previewUrl: facts?.preview, thumbUrl: facts?.thumb, ...(broken ? { broken } : {}) } : f)));
+        const missing = facts ? await missingPart(e.file) : null;
+        const broken: boolean = facts ? missing === "cut" : await isBrokenPicture(e.file);
+        setFiles((prev) => prev.map((f) => (f.id === e.id ? { ...f, px: facts?.px ?? null, previewUrl: facts?.preview, thumbUrl: facts?.thumb, ...(broken ? { broken } : {}), ...(missing === "maybe" ? { maybeCut: true } : {}) } : f)));
       });
     }
   }, [section]);
@@ -733,7 +736,7 @@ export default function HomePageClient({
         notes: notes.trim() || undefined,
         files: fileData,
         consent: orderConsentPayload(),
-      });
+      }, ORDER_ANSWER_MS);
       submitIds.clear();
       setOrderResult({
         id: order.id,
@@ -1299,10 +1302,10 @@ export default function HomePageClient({
             <WalkInUploadStatus queue={uploads} photosOnly={photosOnly} />
 
             <div className="flex gap-3">
-              <Button variant="outline" onClick={() => setStep(docsToCrop.length ? "crop" : 1)} className="flex-1" size="lg">
+              <Button variant="outline" onClick={() => setStep(docsToCrop.length ? "crop" : 1)} className="min-w-0 flex-1 px-3" size="lg">
                 <ChevronLeft className="w-4 h-4" /> {t.upload.back}
               </Button>
-              <Button onClick={goToStep3} className="flex-1" size="lg" data-testid="upload-step2-next">
+              <Button onClick={goToStep3} className="min-w-0 flex-1 px-3" size="lg" data-testid="upload-step2-next">
                 {t.upload.next} <ChevronRight className="w-4 h-4" />
               </Button>
             </div>

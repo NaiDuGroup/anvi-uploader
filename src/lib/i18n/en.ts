@@ -1869,6 +1869,7 @@ export const en: TranslationDictionary = {
     signedOut: "Your sign-in has ended. Sign in again and check your orders: the order may already have been created.",
     conflict: "This order may already have been created. If you were signed in, sign in again and check your orders. If you have no account, call the studio.",
     staffConflict: "This order may already have been created under another account. Check the order list.",
+    tooManyLines: (max) => `An order can have at most ${max} positions. Split it into two orders.`,
   },
   approve: {
     title: "Approve Mug Design",
