@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { PDFDocument } from "pdf-lib";
 import { expect, it, vi } from "vitest";
 import { tiff } from "@/lib/photoCrop/tiffTestKit";
@@ -18,6 +20,13 @@ it("the pages are the file's own; a PDF that cannot be read has none", async () 
   const read = vi.fn(async (key: string) => (key.endsWith("long.pdf") ? await pdf(7) : key.endsWith("broken.pdf") ? { bytes: new Uint8Array([1, 2]) } : key.endsWith("big.pdf") ? { tooBig: true as const } : null));
   const out = await withCountedPages([file("long.pdf", { pageCount: 1 }), file("broken.pdf", { pageCount: 1 }), file("big.pdf", { pageCount: 1 }), file("gone.pdf", { pageCount: 1 })], read);
   expect(out.map((f) => f.pageCount)).toEqual([7, undefined, undefined, undefined]);
+});
+
+it("a PDF that asks for a password has no pages, one with the owner's restrictions only keeps them", async () => {
+  const read = async (key: string) => ({ bytes: new Uint8Array(readFileSync(path.resolve(__dirname, "../../../tests/fixtures/pdf", key.split("-abcdefgh-")[1]!))) });
+  const names = ["password-40.pdf", "password-128.pdf", "owner-only-40.pdf", "owner-only-128.pdf"];
+  const out = await withCountedPages(names.map((n) => file(n, { pageCount: 2 })), read);
+  expect(out.map((f) => f.pageCount)).toEqual([undefined, undefined, 2, 2]);
 });
 
 it("reads only what would get a price", async () => {

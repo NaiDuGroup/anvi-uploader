@@ -23,9 +23,9 @@ export function presetColor(f: ColorFile): PrintColor {
   return picture ? "color" : "bw";
 }
 
-/** `shared`: chosen by hand for all the files; null = nobody chose, every file starts as its kind does. */
+/** `shared`: chosen by hand for all the files; null = nobody chose, every file starts as its kind does. A file's own choice counts only among different ones. */
 export function fileColor(f: ColorFile, shared: PrintColor | null, mode: "same" | "perFile"): PrintColor {
-  return (mode === "same" ? (shared ?? f.color) : (f.color ?? shared)) ?? presetColor(f);
+  return (mode === "same" ? shared : (f.color ?? shared)) ?? presetColor(f);
 }
 
 export interface SummaryGroup {

@@ -14,7 +14,7 @@ describe("order file retention texts", () => {
   for (const [lang, t] of Object.entries(dicts) as [keyof typeof dicts, (typeof dicts)[keyof typeof dicts]][]) {
     it(`${lang}: guest form, banner, modal, badge and success texts say 6 months`, () => {
       const texts = [
-        t.upload.gdprBody,
+        t.walkInPrint.kept,
         t.upload.dataNotice,
         t.privacy.bannerText,
         t.privacy.modalBody,

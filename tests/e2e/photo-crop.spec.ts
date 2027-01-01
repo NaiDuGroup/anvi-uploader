@@ -153,7 +153,7 @@ test.describe("print.anvi.md", () => {
     await page.getByTestId("upload-step2-next").click();
     const summary = page.getByTestId("upload-summary");
     await expect(summary).toContainText("2 файла");
-    await expect(summary.getByRole("listitem")).toHaveText([/1 файл · Фото 10×15 · Глянцевая · по 1 копии · 6 лей\s*match\.jpg/, /1 файл · Документ A4 · чёрно-белая печать · по 1 копии · цену подтвердит студия\s*contract\.txt/]);
+    await expect(summary.getByRole("listitem")).toHaveText([/1 файл · Фото 10×15 · Глянцевая · 1 копия · 6 лей\s*match\.jpg/, /1 файл · Документ A4 · чёрно-белая печать · 1 копия · цену подтвердит студия\s*contract\.txt/]);
     await page.getByTestId("upload-gdpr-checkbox").check();
     await page.getByTestId("upload-submit").click();
     await expect(page.getByTestId("upload-success")).toBeVisible({ timeout: 60_000 });

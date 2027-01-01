@@ -147,6 +147,40 @@ export function readPhoto(file: File): Promise<PhotoFacts | null> {
   });
 }
 
+/** More pixels than this a phone may fail to open though the file is fine. */
+const SURELY_OPENS_PX = 50_000_000;
+
+/** Width × height a JPEG or PNG says it has. */
+async function declaredPixels(file: File, head: Uint8Array): Promise<number> {
+  if (isJpeg(head)) {
+    const facts = (await import("./exact")).jpegFacts(new Uint8Array(await file.arrayBuffer()));
+    return facts ? facts.px.width * facts.px.height : 0;
+  }
+  const v = new DataView(head.buffer, head.byteOffset, head.byteLength);
+  return head[0] === 0x89 && head.byteLength >= 24 ? v.getUint32(16) * v.getUint32(20) : 0;
+}
+
+/**
+ * Of a picture `readPhoto` gave nothing for: a JPEG, PNG or WebP every browser opens, and this one is
+ * damaged. Not a HEIC or a TIFF under another name, and not a picture that is only too big for the phone.
+ */
+export function isBrokenPicture(file: File): Promise<boolean> {
+  return inTurn(async () => {
+    if (file.size === 0) return true;
+    if (!/\.(jpe?g|png|webp)$/i.test(file.name)) return false;
+    try {
+      const head = new Uint8Array(await file.slice(0, 32).arrayBuffer());
+      const box: string = String.fromCharCode(...head.subarray(4, 8));
+      if (isTiff(head) || box === "ftyp" || (await hasMoreFrames(fileReader(file)).catch(() => false))) return false;
+      if (await withImage(file, () => true).catch(() => false)) return false;
+      return (await declaredPixels(file, head).catch(() => 0)) <= SURELY_OPENS_PX;
+    } catch {
+      // The browser did not give the bytes: not the picture's fault.
+      return false;
+    }
+  });
+}
+
 /** A sharper preview for the large editor; the caller revokes the URL. */
 export function editorPreview(file: File): Promise<string | null> {
   return inTurn(async () => {

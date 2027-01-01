@@ -5,7 +5,7 @@
  */
 import { randomBytes } from "node:crypto";
 import path from "node:path";
-import { expect, test, type Page, type Route } from "@playwright/test";
+import { expect, test, type BrowserContext, type Page, type Route } from "@playwright/test";
 import { PrismaClient } from "@prisma/client";
 import sharp from "sharp";
 
@@ -66,6 +66,25 @@ async function placed(page: Page) {
   const publicToken = (await page.getByTestId("upload-track-link").getAttribute("href"))!.split("/").pop()!;
   return prisma.order.findFirstOrThrow({ where: { publicToken }, include: { orderLines: { include: { files: true } } } });
 }
+let staffToken = "";
+async function asStaff(context: BrowserContext, url: string): Promise<void> {
+  if (!staffToken) {
+    staffToken = randomBytes(32).toString("hex");
+    userId = (await prisma.user.create({ data: { name: `e2e-walkin-${STAMP}@anvi.test`, role: "admin", password: "x", sessions: { create: { token: staffToken, expiresAt: new Date(Date.now() + 3_600_000) } } } })).id;
+  }
+  await context.addCookies([{ name: "admin_session", value: staffToken, url }]);
+}
+/** Saves the order open in the studio's wizard. */
+async function saveWizard(page: Page, id: string): Promise<void> {
+  const save = page.getByRole("button", { name: /^Сохранить/ }).last();
+  await expect(async () => {
+    if (!(await save.isVisible())) await page.getByRole("button", { name: "Далее", exact: true }).click({ timeout: 2000 });
+    await expect(save).toBeVisible({ timeout: 1000 });
+  }).toPass({ timeout: 30_000 });
+  const saved = page.waitForResponse((r) => r.request().method() === "PATCH" && r.url().includes(`/api/admin/orders/${id}`));
+  await save.click();
+  expect((await saved).status()).toBe(200);
+}
 const shot = async (page: Page, name: string): Promise<void> => {
   if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, `${name}.png`) });
 };
@@ -105,7 +124,7 @@ test("files go up before the order is sent; only what changed goes up again", as
   await back(page);
   await page.getByRole("combobox", { name: /^Размер/ }).click();
   await page.getByRole("option", { name: /^13×18/ }).click();
-  await page.getByTestId("upload-file-list").getByRole("button").first().click();
+  await page.getByRole("button", { name: "Убрать файл foto-1.jpg" }).click();
   await toPhone(page);
   await expect(page.getByTestId("upload-all-loaded")).toContainText("Все файлы загружены: 3");
   await expect.poll(() => up.slice(4).sort()).toEqual(["foto-2_13x18.jpg", "foto-3_13x18.jpg"]);
@@ -242,23 +261,18 @@ test("120 photos: sent early on a slow network, one position for the lab, opened
   expect(Number(order.price)).toBe(720);
 
   // The studio's wizard: one row, saved whole.
-  const token = randomBytes(32).toString("hex");
-  userId = (await prisma.user.create({ data: { name: `e2e-walkin-${STAMP}@anvi.test`, role: "admin", password: "x", sessions: { create: { token, expiresAt: new Date(Date.now() + 3_600_000) } } } })).id;
-  await context.addCookies([{ name: "admin_session", value: token, url: baseURL! }]);
+  await asStaff(context, baseURL!);
   await page.setViewportSize({ width: 1400, height: 900 });
   await page.goto(`/admin/orders/${order.id}/edit`);
   await expect(page.getByTestId("card-pack-locked")).toContainText("Много фото одной позиции", { timeout: 60_000 });
   await expect(page.getByText("120 файлов").first()).toBeVisible();
+  // At its list price: nobody typed it.
+  const note = page.getByTestId("wizard-row-list-price");
+  await expect(note).toHaveText(/По прайсу 6/);
+  await expect(page.getByText("Ручная цена за шт.")).toHaveCount(0);
   await page.getByTestId("card-pack-locked").scrollIntoViewIfNeeded();
   await shot(page, "7-studio-wizard");
-  const save = page.getByRole("button", { name: /^Сохранить/ }).last();
-  await expect(async () => {
-    if (!(await save.isVisible())) await page.getByRole("button", { name: "Далее", exact: true }).click({ timeout: 2000 });
-    await expect(save).toBeVisible({ timeout: 1000 });
-  }).toPass({ timeout: 30_000 });
-  const saved = page.waitForResponse((r) => r.request().method() === "PATCH" && r.url().includes(`/api/admin/orders/${order.id}`));
-  await save.click();
-  expect((await saved).status()).toBe(200);
+  await saveWizard(page, order.id);
   const after = await prisma.order.findUniqueOrThrow({ where: { id: order.id }, include: { orderLines: { include: { files: true } } } });
   expect(after.orderLines.map((l) => [l.id, l.files.length, l.workPlace, l.manualUnitPriceMdl])).toEqual([[order.orderLines[0]!.id, 120, "lab", 6]]);
   // The wizard lists the files by name; what the record says of each is the same.
@@ -271,4 +285,56 @@ test("120 photos: sent early on a slow network, one position for the lab, opened
   await page.goto(`/admin/orders?q=${order.orderNumber}`);
   await expect(page.getByText(`#${String(order.orderNumber).padStart(4, "0")}`).filter({ visible: true }).first()).toBeVisible({ timeout: 30_000 });
   await shot(page, "8-studio-list");
+
+  // Another size: the new list price for every photo, on the screen and on the save.
+  const edit = async () => {
+    await page.goto(`/admin/orders/${order.id}/edit`);
+    await expect(note.or(page.getByText("Ручная цена за шт."))).toBeVisible({ timeout: 60_000 });
+  };
+  const pack = page.locator("tr").filter({ has: page.getByTestId("card-pack-locked") });
+  const size = async (width: string, height: string) => {
+    await pack.getByPlaceholder(/Ширина/i).fill(width);
+    await pack.getByPlaceholder(/Высота/i).fill(height);
+  };
+  const line = async () => {
+    const o = await prisma.order.findUniqueOrThrow({ where: { id: order.id }, include: { orderLines: { include: { files: true } } } });
+    return [Number(o.price), ...o.orderLines.map((l) => [l.files.length, [...new Set(l.files.map((f) => f.paperType))].join(), l.workPlace, l.manualUnitPriceMdl])];
+  };
+  await edit();
+  await size("11", "18");
+  await expect(page.getByTestId("wizard-row-no-price")).toContainText("Нет в прайсе");
+  await size("13", "18");
+  await expect(note).toHaveText(/По прайсу 10.*было 6/);
+  await expect(page.getByPlaceholder("напр. 150")).toHaveValue("1200.00");
+  await pack.scrollIntoViewIfNeeded();
+  await shot(page, "9-studio-wizard-new-size");
+  await saveWizard(page, order.id);
+  expect(await line()).toEqual([1200, [120, "other:13x18", "lab", 10]]);
+  // A typed price stays with any size.
+  await edit();
+  await pack.getByRole("textbox", { name: /цена/i }).fill("4");
+  await size("10", "15");
+  await saveWizard(page, order.id);
+  expect(await line()).toEqual([480, [120, "other:10x15", "lab", 4]]);
+});
+
+test("three photos of one position open as rows: the one of another size costs its list price", async ({ page, context, baseURL }) => {
+  await open(page, await photos(3));
+  await toPhone(page);
+  await toConfirm(page);
+  await page.getByTestId("upload-submit").click();
+  const order = await placed(page);
+  expect(order.orderLines.map((l) => [l.files.length, l.manualUnitPriceMdl])).toEqual([[3, 6]]);
+  await asStaff(context, baseURL!);
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await page.goto(`/admin/orders/${order.id}/edit`);
+  const row = page.locator("tr").filter({ hasText: "foto-2" }).first();
+  await expect(row.getByTestId("wizard-row-list-price")).toHaveText(/По прайсу 6/, { timeout: 60_000 });
+  await row.getByPlaceholder(/Ширина/i).fill("13");
+  await row.getByPlaceholder(/Высота/i).fill("18");
+  await expect(row.getByTestId("wizard-row-list-price")).toHaveText(/По прайсу 10.*было 6/);
+  await saveWizard(page, order.id);
+  const after = await prisma.order.findUniqueOrThrow({ where: { id: order.id }, include: { orderLines: { include: { files: true } } } });
+  expect(Number(after.price)).toBe(22);
+  expect(after.orderLines.map((l) => [l.files.length, l.files[0]!.paperType, l.manualUnitPriceMdl, l.workPlace]).sort()).toEqual([[1, "other:13x18", 10, "lab"], [2, "other:10x15", 6, "lab"]]);
 });

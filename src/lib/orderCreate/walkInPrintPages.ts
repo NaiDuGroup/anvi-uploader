@@ -2,6 +2,7 @@ import "server-only";
 import { headFirstReader } from "@/lib/files/tiffHead";
 import { tiffPageCount } from "@/lib/photoCrop/multiFrame";
 import { readPrintPageFacts, SHOP_PRINT_COUNT_BUDGET_BYTES, SHOP_PRINT_COUNT_MAX_BYTES, uploadKeyFileName, type ShopFileReader } from "@/lib/shop/printPageCheck";
+import { pdfNeedsPassword } from "@/lib/pdf/openPassword";
 import { readShopFileIfSmall } from "@/lib/shop/shopFiles";
 import { walkInFileKind, walkInQuoteItem, type WalkInPrintFile } from "@/lib/walkIn/printPrice";
 
@@ -35,7 +36,12 @@ export function storedFilePages(file: { fileName: string; fileUrl: string }, rea
 }
 
 async function pdfPages(f: { fileUrl: string; fileName: string }, read: ShopFileReader, budget: { left: number }): Promise<number | null> {
-  const [fact] = await readPrintPageFacts([{ fileKey: f.fileUrl, fileName: f.fileName }], read, budget);
+  // Its pages can be counted, but nobody can open it: no price.
+  const opened: ShopFileReader = async (key, max) => {
+    const got = await read(key, max);
+    return got && "bytes" in got && (await pdfNeedsPassword(got.bytes)) ? null : got;
+  };
+  const [fact] = await readPrintPageFacts([{ fileKey: f.fileUrl, fileName: f.fileName }], opened, budget);
   return fact?.kind === "pdf" ? fact.pages : null;
 }
 

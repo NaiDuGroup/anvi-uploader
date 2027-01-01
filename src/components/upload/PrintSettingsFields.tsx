@@ -1,13 +1,13 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { Minus, Plus, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { MenuSelect } from "@/components/ui/MenuSelect";
 import { GUEST_MAX_COPIES } from "@/lib/guestOrderLimits";
 import { docUnitPrice, photoSizeText, SHOP_PHOTO_SIZES, SHOP_PRINT_MAX_COPIES, shopPhotoSize } from "@/lib/storefront/printPrices";
 import type { PrintColor } from "@/lib/walkIn/paperUpload";
-import { DOC_PAPERS, patchPhoto, typedPhotoSize, type CustomSize, type DocPaper, type DocSettings, type PhotoSettings } from "@/lib/walkIn/printForm";
+import { CUSTOM_SIZE_CM, customSizeOk, DOC_PAPERS, patchPhoto, typedPhotoSize, type CustomSize, type DocPaper, type DocSettings, type PhotoSettings } from "@/lib/walkIn/printForm";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 
 const COPY_QUICK_AMOUNTS = [10, 20, 50, 100] as const;
@@ -16,8 +16,8 @@ const MAX_COPIES = Math.min(GUEST_MAX_COPIES, SHOP_PRINT_MAX_COPIES);
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex items-center justify-between gap-3">
-      <span className="min-w-0 text-sm text-gray-700">{label}</span>
+    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
+      <span className="text-sm text-gray-700">{label}</span>
       {children}
     </div>
   );
@@ -34,7 +34,7 @@ interface Choice<V extends string> {
 /** Two or more buttons, one of them pressed; none when the files differ. */
 function Segmented<V extends string>({ value, options, onChange, label }: { value: V | null; options: readonly Choice<V>[]; onChange: (v: V) => void; label: string }) {
   return (
-    <div role="group" aria-label={label} className="flex shrink-0 overflow-hidden rounded-lg border border-gray-200">
+    <div role="group" aria-label={label} className="flex max-w-full shrink-0 overflow-hidden rounded-lg border border-gray-200">
       {options.map((o) => (
         <button
           key={o.value}
@@ -53,24 +53,34 @@ function Segmented<V extends string>({ value, options, onChange, label }: { valu
   );
 }
 
-function CustomSizeFields({ value, onChange }: { value: CustomSize; onChange: (v: CustomSize) => void }) {
+function CustomSizeFields({ value, onChange, asked }: { value: CustomSize; onChange: (v: CustomSize) => void; asked: boolean }) {
   const t = useLanguageStore((s) => s.t.upload);
+  const sizeHint = useLanguageStore((s) => s.t.walkInPrint.sizeHint);
+  const hintId = useId();
+  const bad: boolean = !customSizeOk(value) && (asked || (value.width !== "" && value.height !== ""));
   const field = (key: keyof CustomSize, placeholder: string) => (
     <Input
       type="text"
       inputMode="decimal"
       placeholder={placeholder}
       aria-label={placeholder}
+      aria-invalid={bad || undefined}
+      aria-describedby={hintId}
       value={value[key]}
       onChange={(e) => onChange({ ...value, [key]: e.target.value.replace(/[^0-9.,]/g, "") })}
-      className="min-w-0 flex-1"
+      className={`min-w-0 flex-1 ${bad ? "border-red-400" : ""}`}
     />
   );
   return (
-    <div className="flex items-center gap-2">
-      {field("width", t.widthCm)}
-      <X className="h-3.5 w-3.5 shrink-0 text-gray-400" aria-hidden />
-      {field("height", t.heightCm)}
+    <div className="space-y-1">
+      <div className="flex items-center gap-2">
+        {field("width", t.widthCm)}
+        <X className="h-3.5 w-3.5 shrink-0 text-gray-400" aria-hidden />
+        {field("height", t.heightCm)}
+      </div>
+      <p id={hintId} role={bad ? "alert" : undefined} className={`text-xs ${bad ? "text-red-700" : "text-gray-500"}`} data-testid="upload-size-hint">
+        {sizeHint(CUSTOM_SIZE_CM.min, CUSTOM_SIZE_CM.width, CUSTOM_SIZE_CM.length)}
+      </p>
     </div>
   );
 }
@@ -111,7 +121,22 @@ function CopiesField({ value, onChange }: { value: number; onChange: (n: number)
 
 const SELECT_BUTTON = "h-10 min-h-10 justify-between px-2.5 text-sm font-medium text-gray-700 shadow-none";
 
-export function PhotoFields({ value, copies, onChange, onCopies, showPrices }: { value: PhotoSettings; copies: number; onChange: (v: PhotoSettings) => void; onCopies: (n: number) => void; showPrices: boolean }) {
+export function PhotoFields({
+  value,
+  copies,
+  onChange,
+  onCopies,
+  showPrices,
+  sizeAsked = false,
+}: {
+  value: PhotoSettings;
+  copies: number;
+  onChange: (v: PhotoSettings) => void;
+  onCopies: (n: number) => void;
+  showPrices: boolean;
+  /** «Next» was pressed without a good typed size. */
+  sizeAsked?: boolean;
+}) {
   const { t } = useLanguageStore();
   const w = t.walkInPrint;
   const { photo } = value.choice;
@@ -133,7 +158,7 @@ export function PhotoFields({ value, copies, onChange, onCopies, showPrices }: {
           buttonClassName={SELECT_BUTTON}
         />
       </Row>
-      {value.custom && <CustomSizeFields value={value.custom} onChange={(custom) => onChange({ ...value, custom })} />}
+      {value.custom && <CustomSizeFields value={value.custom} onChange={(custom) => onChange({ ...value, custom })} asked={sizeAsked} />}
       <Row label={w.finish}>
         <Segmented
           label={w.finish}
@@ -173,6 +198,7 @@ export function DocFields({
   onChange,
   onCopies,
   showPrices,
+  sizeAsked = false,
 }: {
   value: DocSettings;
   /** Colour of the files; null = they differ. */
@@ -181,6 +207,7 @@ export function DocFields({
   onChange: (v: DocSettings) => void;
   onCopies: (n: number) => void;
   showPrices: boolean;
+  sizeAsked?: boolean;
 }) {
   const { t } = useLanguageStore();
   const w = t.walkInPrint;
@@ -202,7 +229,7 @@ export function DocFields({
           buttonClassName={SELECT_BUTTON}
         />
       </Row>
-      {value.paper === "other" && <CustomSizeFields value={value.custom} onChange={(custom) => onChange({ ...value, custom })} />}
+      {value.paper === "other" && <CustomSizeFields value={value.custom} onChange={(custom) => onChange({ ...value, custom })} asked={sizeAsked} />}
       <Row label={t.upload.colorModeLabel}>
         <Segmented<PrintColor>
           label={t.upload.colorModeLabel}

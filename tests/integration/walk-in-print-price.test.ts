@@ -124,6 +124,17 @@ describe.skipIf(!isLocalDb)("walk-in print price", () => {
     expect([gone.status, lei(gone.row), gone.row.orderLines[0]!.shopLineData]).toEqual([201, null, null]);
   });
 
+  it("a PDF that asks for a password: taken without a price, whatever the page says; the owner's restrictions change nothing", async () => {
+    const stored = async (name: string) => {
+      const fileUrl = key(name);
+      await saveLocalFile(fileUrl, readFileSync(path.resolve(__dirname, "../fixtures/pdf", name)));
+      return { fileName: name, fileUrl, copies: 1, color: "bw", paperType: "A4", pageCount: 2, print: doc };
+    };
+    const locked = await order([await stored("password-128.pdf")]);
+    expect([locked.status, lei(locked.row), locked.row.orderLines[0]!.shopLineData]).toEqual([201, null, null]);
+    expect(lei((await order([await stored("owner-only-128.pdf")])).row)).toBe(4);
+  });
+
   it("one file without a list price: no price on the order, the other keeps its record, the choice is in the notes", async () => {
     const { body, row } = await order([pic(), { ...pic({ fileName: "b.docx", fileUrl: key("b.docx"), paperType: "A4", color: "bw" }), print: { kind: "doc", sides: "two" } }], { notes: "до пятницы" });
     expect([lei(row), body.price, row.notes]).toEqual([null, null, "до пятницы\nДвусторонняя печать: b.docx"]);

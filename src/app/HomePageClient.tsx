@@ -53,14 +53,15 @@ import { orderConsentPayload, privacyPolicyUrl } from "@/lib/orderConsent";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 import { PhotoCropStep } from "@/components/upload/PhotoCropStep";
 import { LeaveWarning, WalkInUploadStatus } from "@/components/upload/WalkInUploadStatus";
-import { makeExactPhoto, makeReadyPhoto, readPhoto } from "@/lib/photoCrop/browser";
+import { isBrokenPicture, makeExactPhoto, makeReadyPhoto, readPhoto } from "@/lib/photoCrop/browser";
+import { pdfNeedsPassword } from "@/lib/pdf/openPassword";
 import { fileReader, tiffPageCount } from "@/lib/photoCrop/multiFrame";
 import { choiceKey, exactKey, needsLook, type PhotoDecision } from "@/lib/photoCrop/decision";
 import type { PhotoPx } from "@/lib/photoCrop/geometry";
 import { DocFields, PhotoFields } from "@/components/upload/PrintSettingsFields";
 import { photoSizeText, shopPhotoSize } from "@/lib/storefront/printPrices";
 import { paperText, presetColor, uploadSummary, type PrintColor, type SummaryGroup } from "@/lib/walkIn/paperUpload";
-import { canBePhoto, DEFAULT_PRINT_SETTINGS, isMisplacedPicture, isPicture, kindOf, resolveFile, settingsOf, toPhotos, uploadName, type PrintKind, type PrintSettings, type SettingsMode } from "@/lib/walkIn/printForm";
+import { canBePhoto, DEFAULT_PRINT_SETTINGS, hasBadSize, isMisplacedPicture, isPicture, kindOf, photoLowDpi, resolveFile, settingsOf, toPhotos, uploadName, type PrintKind, type PrintSettings, type SettingsMode } from "@/lib/walkIn/printForm";
 import { WALK_IN_MAX_FILES, WALK_IN_MAX_LINES, walkInLines, walkInPrice, type WalkInPrice, type WalkInPrintFile } from "@/lib/walkIn/printPrice";
 import { paperOfType } from "@/lib/photoCrop/paper";
 import { walkInCropDecision, walkInExact } from "@/lib/walkIn/photoCropFiles";
@@ -77,6 +78,10 @@ interface FileEntry {
   /** The same, small: the list. */
   thumbUrl?: string;
   linkUrl?: string;
+  /** A PDF that asks for a password: its pages are no reason for a price. */
+  locked?: boolean;
+  /** Empty or damaged: cannot be sent. */
+  broken?: boolean;
   /** A picture: being opened, its pixels, or null when the browser cannot open it. */
   px?: PhotoPx | "reading" | null;
   /** What is printed of it (`PhotoCropStep`). */
@@ -87,6 +92,12 @@ interface FileEntry {
 type Step = 1 | "crop" | "cropPhotos" | 2 | 3;
 
 const newFileId = (): string => Math.random().toString(36).slice(2, 10);
+
+/** File pickers stay in the Tab order; what is seen of them is the label around. */
+const PICKER = "relative cursor-pointer has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-gold";
+/** Names in a message: the first ones. */
+const someNames = (files: readonly { file: File }[], more: (n: number) => string): string =>
+  files.slice(0, 5).map((f) => f.file.name).join(", ") + (files.length > 5 ? ` ${more(files.length - 5)}` : "");
 
 /** Rows off the screen are not laid out: a list of 300 photos scrolls like one of ten. */
 const ROW_OFF_SCREEN = "[content-visibility:auto] [contain-intrinsic-size:auto_60px]";
@@ -172,8 +183,11 @@ function StepIndicator({ current, labels }: { current: number; labels: string[] 
 }
 
 /** A picked file's picture, name and facts, with the button that takes it off the list. */
-const FileFacts = memo(function FileFacts({ entry, onRemove, label, price }: { entry: FileEntry; onRemove: (id: string) => void; label: string; price: string | null }) {
+const FileFacts = memo(function FileFacts({ entry, onRemove, label, price, lowRes }: { entry: FileEntry; onRemove: (id: string) => void; label: string; price: string | null; lowRes: string | null }) {
   const { t } = useLanguageStore();
+  const w = t.walkInPrint;
+  // What is wrong with it, the worst first.
+  const note: string | null = entry.broken ? w.broken : entry.locked ? w.locked : entry.px === null ? (entry.section === "photo" ? t.photoCrop.notOpened : w.docNotShown) : lowRes;
   return (
     <>
       {entry.linkUrl ? (
@@ -205,12 +219,16 @@ const FileFacts = memo(function FileFacts({ entry, onRemove, label, price }: { e
               {(entry.file.size / 1024).toFixed(1)} KB
               {entry.pageCount !== undefined && ` · ${t.walkInPrint.pages(entry.pageCount)}`}
             </p>
-            {entry.px === null && <p className="text-xs leading-snug text-amber-700">{t.photoCrop.notOpened}</p>}
+            {note && (
+              <p className={`text-xs leading-snug ${entry.broken ? "font-medium text-red-700" : "text-amber-700"}`} data-testid="upload-file-note">
+                {note}
+              </p>
+            )}
           </>
         )}
         <p className="text-xs leading-snug text-gray-600" data-testid="upload-file-price">
           {label}
-          {price && (
+          {price && !entry.broken && (
             <>
               {" · "}
               <span className="font-semibold text-gray-900">{price}</span>
@@ -221,6 +239,7 @@ const FileFacts = memo(function FileFacts({ entry, onRemove, label, price }: { e
       <button
         type="button"
         onClick={() => onRemove(entry.id)}
+        aria-label={w.remove(entry.linkUrl ?? entry.file.name)}
         className="p-1 rounded text-gray-400 hover:text-red-500 hover:bg-red-50 transition-colors flex-shrink-0"
       >
         <Trash2 className="w-3.5 h-3.5" />
@@ -266,7 +285,7 @@ function OrderSummary({ groups, price }: { groups: readonly SummaryGroup[]; pric
         {groups.map((g) => (
           <li key={`${g.label}|${g.copies}|${g.total === null}`} className="text-gray-700">
             <span className="font-medium text-gray-900">{t.common.filesCount(g.names.length)}</span>
-            {` · ${g.label} · ${t.upload.summaryCopies(g.copies)}`}
+            {` · ${g.label} · ${t.walkInPrint.copies(g.copies, g.names.length)}`}
             {price && <span className="font-semibold text-gray-900">{` · ${g.total === null ? t.walkInPrint.studioPrice : t.walkInPrint.lei(g.total)}`}</span>}
             {groups.length > 1 && <span className="block truncate text-xs text-gray-500">{g.names.join(", ")}</span>}
           </li>
@@ -459,6 +478,9 @@ export default function HomePageClient({
   const sending = useRef(false);
   /** «Next» was pressed while pictures were still being opened. */
   const [triedNext, setTriedNext] = useState(false);
+  /** «Next» was pressed while a size was missing. */
+  const [sizeAsked, setSizeAsked] = useState(false);
+  const phoneRef = useRef<HTMLInputElement>(null);
   const [orderResult, setOrderResult] = useState<OrderResult | null>(null);
   const [copied, setCopied] = useState(false);
   const [dragActive, setDragActive] = useState(false);
@@ -474,14 +496,14 @@ export default function HomePageClient({
     [t],
   );
 
-  const addFiles = useCallback(async (newFiles: FileList | null) => {
-    if (!newFiles) return;
+  const addFiles = useCallback(async (newFiles: readonly File[]) => {
     // Documents are opened one by one: many at once can run a phone out of memory.
     const entries: FileEntry[] = [];
-    for (const picked of Array.from(newFiles)) {
+    for (const picked of newFiles) {
       const name: string = uploadName(picked);
       const file: File = name === picked.name ? picked : new File([picked], name, { type: picked.type, lastModified: picked.lastModified });
       let pageCount: number | undefined;
+      let locked = false;
       if (/\.tiff?$/i.test(name)) pageCount = (await tiffPageCount(fileReader(file)).catch(() => null)) ?? undefined;
       else if (/\.pdf$/i.test(name)) {
         try {
@@ -490,6 +512,8 @@ export default function HomePageClient({
           const doc = await PDFDocument.load(buf, { ignoreEncryption: true });
           pageCount = doc.getPageCount();
         } catch { /* non-countable PDF */ }
+        locked = await file.arrayBuffer().then(pdfNeedsPassword, () => false);
+        if (locked) pageCount = undefined;
       }
       // Pictures are opened below, one by one too.
       const photo = isPicture(name);
@@ -500,6 +524,8 @@ export default function HomePageClient({
         section: section === "photo" && canBePhoto({ file, section }) ? ("photo" as const) : ("doc" as const),
         pageCount,
         previewUrl,
+        ...(locked ? { locked } : {}),
+        ...(file.size === 0 && !photo ? { broken: true } : {}),
         ...(photo ? { px: "reading" as const } : {}),
       });
     }
@@ -507,9 +533,10 @@ export default function HomePageClient({
     setFiles((prev) => [...prev, ...entries]);
     for (const e of entries) {
       if (e.px !== "reading") continue;
-      void readPhoto(e.file).then((facts) =>
-        setFiles((prev) => prev.map((f) => (f.id === e.id ? { ...f, px: facts?.px ?? null, previewUrl: facts?.preview, thumbUrl: facts?.thumb } : f))),
-      );
+      void readPhoto(e.file).then(async (facts) => {
+        const broken: boolean = !facts && (await isBrokenPicture(e.file));
+        setFiles((prev) => prev.map((f) => (f.id === e.id ? { ...f, px: facts?.px ?? null, previewUrl: facts?.preview, thumbUrl: facts?.thumb, ...(broken ? { broken } : {}) } : f)));
+      });
     }
   }, [section]);
 
@@ -546,6 +573,13 @@ export default function HomePageClient({
     setFiles((prev) => prev.map((f, i) => (i === index ? { ...f, own: change(settingsOf(f, shared, "perFile")) } : f)));
   };
 
+  const onPicked = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const picked: File[] = Array.from(e.target.files ?? []);
+    // Left as it is, the browser says nothing when the same file is chosen again.
+    e.target.value = "";
+    void addFiles(picked);
+  };
+
   const handleDrag = (e: React.DragEvent) => {
     e.preventDefault();
     e.stopPropagation();
@@ -560,7 +594,7 @@ export default function HomePageClient({
     e.preventDefault();
     e.stopPropagation();
     setDragActive(false);
-    addFiles(e.dataTransfer.files);
+    void addFiles(Array.from(e.dataTransfer.files));
   };
 
   const pictures = files.filter((f) => f.px !== undefined);
@@ -581,15 +615,28 @@ export default function HomePageClient({
   const overLimit: number = files.length - maxFiles;
   const overLines: number = showPrices ? walkInLines(resolved).length - WALK_IN_MAX_LINES : 0;
   const tooMany: string | null = overLimit > 0 ? t.walkInPrint.tooMany(maxFiles, overLimit) : overLines > 0 ? t.walkInPrint.tooManyLines(WALK_IN_MAX_LINES, overLines) : null;
+  const broken = files.filter((f) => f.broken);
+  const locked = files.filter((f) => f.locked);
+  const lowRes: number = resolved.filter((f) => !f.broken && photoLowDpi(f) !== null).length;
+  const badSize = resolved.find(hasBadSize);
+  /** Why the first step cannot be left. */
+  const blocked: string | null = broken.length ? t.walkInPrint.brokenFiles(broken.length, someNames(broken, t.walkInPrint.uploading.more)) : tooMany;
+  const paperWords = (paperType: string): string => (paperType === "other" ? t.walkInPrint.noSize : paperLabel(paperType));
+  const lowResText = (f: (typeof resolved)[number]): string | null => {
+    const dpi = photoLowDpi(f);
+    if (dpi === null) return null;
+    const size = f.print?.kind === "photo" && f.print.size ? shopPhotoSize(f.print.size) : null;
+    return t.walkInPrint.lowRes(size ? photoSizeText(size) : paperLabel(f.paperType), dpi);
+  };
   /** «Фото 10×15 · Глянцевая», «Документ A4 · чёрно-белая печать · С двух». */
   const printLabel = (f: WalkInPrintFile): string => {
     const w = t.walkInPrint;
     const print = f.print!;
     if (print.kind === "doc") {
-      return [`${w.doc} ${paperLabel(f.paperType!)}`, f.color === "color" ? t.upload.summaryColor : t.upload.summaryBw, print.sides === "two" ? w.twoSidedLong : null].filter(Boolean).join(" · ");
+      return [`${w.doc} ${paperWords(f.paperType!)}`, f.color === "color" ? t.upload.summaryColor : t.upload.summaryBw, print.sides === "two" ? w.twoSidedLong : null].filter(Boolean).join(" · ");
     }
     const size = print.size ? shopPhotoSize(print.size) : null;
-    return [`${w.photo} ${size ? photoSizeText(size) : paperLabel(f.paperType!)}`, print.finish === "matte" ? w.matte : w.glossy].join(" · ");
+    return [`${w.photo} ${size ? photoSizeText(size) : paperWords(f.paperType!)}`, print.finish === "matte" ? w.matte : w.glossy].join(" · ");
   };
   const priceText = (i: number): string | null => (!showPrices ? null : price.items[i] == null ? t.walkInPrint.studioPrice : t.walkInPrint.lei(price.items[i]!));
   const toCrop = resolved.flatMap((f) => {
@@ -621,9 +668,16 @@ export default function HomePageClient({
   const photosOnly: boolean = resolved.every((f) => f.print?.kind === "photo");
 
   const goToStep2 = () => {
-    if (files.length === 0 || tooMany) return;
+    if (files.length === 0 || blocked) return;
     setTriedNext(reading);
     if (reading) return;
+    setSizeAsked(!!badSize);
+    if (badSize) {
+      openSection(badSize.print!.kind);
+      // The fields are marked by then.
+      setTimeout(() => document.querySelector('[data-testid="upload-size-hint"][role="alert"]')?.scrollIntoView({ block: "center" }));
+      return;
+    }
     setStep(docsToCrop.some((f) => !f.decision.confirmed) ? "crop" : 2);
   };
 
@@ -631,6 +685,7 @@ export default function HomePageClient({
     // A cabinet session's phone is locked and replaced server-side by the session one.
     if (cabinetSession.status === "authenticated" ? phone.length < 8 : !isValidOrderPhone(phone)) {
       setPhoneError(true);
+      phoneRef.current?.focus();
       return;
     }
     setPhoneError(false);
@@ -638,7 +693,7 @@ export default function HomePageClient({
   };
 
   const handleSubmit = async () => {
-    if (!gdprAccepted || files.length === 0 || tooMany) return;
+    if (!gdprAccepted || files.length === 0 || blocked || badSize) return;
     if (docsToCrop.some((f) => !f.decision.confirmed)) {
       setStep("crop");
       return;
@@ -903,31 +958,31 @@ export default function HomePageClient({
               <div className="hidden sm:block p-8">
                 <Upload className="w-10 h-10 text-gray-400 mx-auto mb-2" />
                 <p className="text-gray-600 mb-2">{t.upload.dragDrop}</p>
-                <label className="cursor-pointer">
+                <label className={`${PICKER} rounded`}>
                   <span className="text-gold hover:underline font-medium">
-                    {section === "photo" ? t.walkInPrint.addPhotos : t.upload.browseFiles}
+                    {section === "photo" ? t.walkInPrint.addPhotos : t.walkInPrint.addFiles}
                   </span>
                   <input
                     type="file"
                     accept={section === "photo" ? "image/*,.heic,.heif" : undefined}
                     multiple
-                    className="hidden"
+                    className="sr-only"
                     data-testid="upload-file-input"
-                    onChange={(e) => addFiles(e.target.files)}
+                    onChange={onPicked}
                   />
                 </label>
               </div>
               {/* Mobile: compact tap area */}
-              <label className="sm:hidden flex items-center justify-center gap-2 px-4 py-3 cursor-pointer">
+              <label className={`${PICKER} flex items-center justify-center gap-2 rounded-xl px-4 py-3 sm:hidden`}>
                 <Upload className="w-5 h-5 text-gray-400" />
-                <span className="text-sm font-medium text-gray-600">{section === "photo" ? t.walkInPrint.addPhotos : t.upload.browseFiles}</span>
+                <span className="text-sm font-medium text-gray-600">{section === "photo" ? t.walkInPrint.addPhotos : t.walkInPrint.addFiles}</span>
                 <input
                   type="file"
                   accept={section === "photo" ? "image/*,.heic,.heif" : undefined}
                   multiple
-                  className="hidden"
+                  className="sr-only"
                   data-testid="upload-file-input-mobile"
-                  onChange={(e) => addFiles(e.target.files)}
+                  onChange={onPicked}
                 />
               </label>
             </div>
@@ -960,7 +1015,7 @@ export default function HomePageClient({
                   disabled={!linkInput.trim()}
                   className="shrink-0 h-9"
                 >
-                  {t.upload.addLink}
+                  {t.walkInPrint.addLink}
                 </Button>
               </div>
               {linkError && (
@@ -992,14 +1047,14 @@ export default function HomePageClient({
                   <p className="text-sm text-gray-600">
                     {t.common.filesCount(shown.length)}
                   </p>
-                  <label className="cursor-pointer flex items-center gap-1.5 text-sm text-gold hover:text-gold-text font-medium">
+                  <label className={`${PICKER} flex items-center gap-1.5 rounded text-sm font-medium text-gold hover:text-gold-text`}>
                     <Plus className="w-4 h-4" /> {t.upload.addMore}
                     <input
                       type="file"
                       accept={section === "photo" ? "image/*,.heic,.heif" : undefined}
                       multiple
-                      className="hidden"
-                      onChange={(e) => addFiles(e.target.files)}
+                      className="sr-only"
+                      onChange={onPicked}
                     />
                   </label>
                 </div>
@@ -1041,6 +1096,7 @@ export default function HomePageClient({
                         onChange={(photo) => setShared((s) => ({ ...s, photo }))}
                         onCopies={(photoCopies) => setShared((s) => ({ ...s, photoCopies }))}
                         showPrices={showPrices}
+                        sizeAsked={sizeAsked}
                       />
                     ) : (
                       <div className="space-y-3">
@@ -1051,6 +1107,7 @@ export default function HomePageClient({
                           onChange={(doc) => setShared((s) => ({ ...s, doc }))}
                           onCopies={(docCopies) => setShared((s) => ({ ...s, docCopies }))}
                           showPrices={showPrices}
+                          sizeAsked={sizeAsked}
                         />
                         {shared.doc.color == null && shownColor == null && docs.every((f) => f.color === presetColor(f)) && (
                           <p className="text-xs leading-relaxed text-gray-500">{t.upload.colorByKind}</p>
@@ -1069,12 +1126,18 @@ export default function HomePageClient({
                   </div>
                 )}
 
+                {section === "photo" && lowRes > 0 && (
+                  <p role="status" className="text-sm leading-snug text-amber-700" data-testid="upload-low-res">
+                    {t.walkInPrint.lowResCount(lowRes)}
+                  </p>
+                )}
+
                 {/* The files: after the shared settings, so with hundreds of them the settings are still seen at once */}
                 {settingsMode === "same" && (
                   <div className="border border-gray-200 rounded-xl divide-y divide-gray-100" data-testid="upload-file-list">
                     {shown.map(({ f, entry, index }) => (
                       <div key={entry.id} className={`flex items-center gap-3 px-3 py-2 ${ROW_OFF_SCREEN}`}>
-                        <FileFacts entry={entry} onRemove={removeFile} label={printLabel(f)} price={priceText(index)} />
+                        <FileFacts entry={entry} onRemove={removeFile} label={printLabel(f)} price={priceText(index)} lowRes={lowResText(f)} />
                       </div>
                     ))}
                   </div>
@@ -1089,7 +1152,7 @@ export default function HomePageClient({
                       return (
                         <div key={entry.id} className="space-y-3 rounded-xl border border-gray-200 p-3 [content-visibility:auto] [contain-intrinsic-size:auto_320px] sm:p-4" data-testid="upload-file-settings">
                           <div className="flex items-center gap-3">
-                            <FileFacts entry={entry} onRemove={removeFile} label={printLabel(f)} price={priceText(index)} />
+                            <FileFacts entry={entry} onRemove={removeFile} label={printLabel(f)} price={priceText(index)} lowRes={lowResText(f)} />
                           </div>
                           {isPhoto ? (
                             <PhotoFields
@@ -1098,6 +1161,7 @@ export default function HomePageClient({
                               onChange={(photo) => updateOwn(index, (s) => ({ ...s, photo }))}
                               onCopies={(photoCopies) => updateOwn(index, (s) => ({ ...s, photoCopies }))}
                               showPrices={showPrices}
+                              sizeAsked={sizeAsked}
                             />
                           ) : (
                             <DocFields
@@ -1107,6 +1171,7 @@ export default function HomePageClient({
                               onChange={(doc) => updateOwn(index, (s) => ({ ...s, doc }))}
                               onCopies={(docCopies) => updateOwn(index, (s) => ({ ...s, docCopies }))}
                               showPrices={showPrices}
+                              sizeAsked={sizeAsked}
                             />
                           )}
                         </div>
@@ -1133,6 +1198,12 @@ export default function HomePageClient({
               </p>
             </div>
 
+            {locked.length > 0 && (
+              <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm leading-snug text-amber-900 [overflow-wrap:anywhere]" data-testid="upload-locked">
+                {t.walkInPrint.lockedFiles(someNames(locked, t.walkInPrint.uploading.more))}
+              </p>
+            )}
+
             {triedNext && reading && (
               <p role="status" className="text-sm text-gray-600">
                 {t.photoCrop.reading}
@@ -1141,9 +1212,13 @@ export default function HomePageClient({
             )}
 
             <div className={files.length > 0 ? "sticky bottom-0 z-10 -mx-5 space-y-2 border-t border-gray-100 bg-white px-5 pt-3 pb-[max(12px,env(safe-area-inset-bottom))] sm:-mx-8 sm:px-8" : ""}>
-              {tooMany ? (
-                <p role="alert" className="text-sm text-red-700" data-testid="upload-too-many">
-                  {tooMany}
+              {blocked ? (
+                <p role="alert" className="text-sm text-red-700 [overflow-wrap:anywhere]" data-testid={broken.length ? "upload-broken" : "upload-too-many"}>
+                  {blocked}
+                </p>
+              ) : sizeAsked && badSize ? (
+                <p role="alert" className="text-sm text-red-700" data-testid="upload-size-missing">
+                  {t.walkInPrint.sizeMissing(badSize.print!.kind === "photo")}
                 </p>
               ) : (
                 files.length > 0 && showPrices && <PriceTotal price={price} />
@@ -1152,7 +1227,7 @@ export default function HomePageClient({
                 onClick={goToStep2}
                 className="w-full"
                 size="lg"
-                disabled={files.length === 0 || tooMany !== null}
+                disabled={files.length === 0 || blocked !== null}
                 data-testid="upload-step1-next"
               >
                 {t.upload.next} <ChevronRight className="w-4 h-4" />
@@ -1176,8 +1251,13 @@ export default function HomePageClient({
         {step === 2 && (
           <div className="space-y-4">
             <div>
-              <label className="block text-sm font-medium mb-1.5">{t.upload.phoneLabel}</label>
+              <label htmlFor="upload-phone" className="block text-sm font-medium mb-1.5">{t.upload.phoneLabel}</label>
               <Input
+                id="upload-phone"
+                ref={phoneRef}
+                autoComplete="tel"
+                aria-invalid={phoneError || undefined}
+                aria-describedby={phoneError ? "upload-phone-error" : undefined}
                 value={phone}
                 onChange={(e) => {
                   setPhone(e.target.value);
@@ -1195,16 +1275,17 @@ export default function HomePageClient({
                 }
               />
               {phoneError && (
-                <p className="text-sm text-red-500 mt-1">{t.upload.phoneError}</p>
+                <p id="upload-phone-error" role="alert" className="text-sm text-red-600 mt-1">{t.upload.phoneError}</p>
               )}
             </div>
 
             <div>
-              <label className="block text-sm font-medium mb-1.5">
+              <label htmlFor="upload-notes" className="block text-sm font-medium mb-1.5">
                 <FileText className="w-4 h-4 inline-block mr-1 -mt-0.5" />
                 {t.upload.notesLabel}
               </label>
               <textarea
+                id="upload-notes"
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 placeholder={t.upload.notesPlaceholder}
@@ -1252,7 +1333,7 @@ export default function HomePageClient({
             </div>
 
             <p className="text-sm text-gray-600 text-center leading-relaxed">
-              {t.upload.gdprBody}
+              {t.walkInPrint.check({ photos: resolved.length > docs.length, docs: docs.length > 0, crop: photosToCrop.length > 0 })} {t.walkInPrint.kept}
             </p>
 
             <OrderSummary
@@ -1289,7 +1370,7 @@ export default function HomePageClient({
                 disabled={!gdprAccepted || submitting}
                 data-testid="upload-submit"
               >
-                {submitting ? t.common.submitting : t.upload.gdprSubmit}
+                {submitting ? t.common.submitting : t.walkInPrint.send}
               </Button>
             </div>
           </div>
