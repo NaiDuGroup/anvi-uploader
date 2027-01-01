@@ -162,7 +162,7 @@ test.describe("print.anvi.md", () => {
       ["match_10x15.jpg", "color", "other:10x15"],
       ["contract.txt", "bw", "A4"],
     ]);
-    const res = await page.request.get(`/api/public/file?key=${encodeURIComponent(keys[1]!)}`);
+    const res = await page.request.get(`/api/public/file?key=${encodeURIComponent(keys.find((k) => k.endsWith("contract.txt"))!)}`);
     expect((await res.body()).toString()).toBe("contract");
   });
 
@@ -181,6 +181,8 @@ test.describe("print.anvi.md", () => {
     await page.getByRole("option", { name: /^A2/ }).click();
     await page.getByTestId("upload-step1-next").click();
     await order(page);
+    // Three go up at once: the order of the picked files says nothing of which is first.
+    keys.sort((a, b) => Number(b.endsWith(".png")) - Number(a.endsWith(".png")));
     expect(keys.map((k) => k.replace(/^.*-/, ""))).toEqual(["plan_A2.png", "foto_A2.jpg"]);
     const meta = async (key: string) => sharp(await (await page.request.get(`/api/public/file?key=${encodeURIComponent(key)}`)).body()).metadata();
     expect(await meta(keys[0]!)).toMatchObject({ width: 4961, height: 7016, density: 300, format: "png" });

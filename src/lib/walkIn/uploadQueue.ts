@@ -227,7 +227,8 @@ export class UploadQueue {
 
   private async sent(e: Entry, file: File, signal: AbortSignal): Promise<StoredUpload> {
     const pauses = this.deps.pausesMs ?? UPLOAD_PAUSES_MS;
-    let uploadsBefore: number | null = null;
+    /** Files stored by the time of this file's previous failure. */
+    let storedBefore = -1;
     for (let tries = 0; ; ) {
       await this.limitOver(signal);
       try {
@@ -249,13 +250,14 @@ export class UploadQueue {
           await this.onlineAgain(e, signal);
           continue;
         }
-        uploadsBefore ??= this.uploads;
         const pause: number | undefined = pauses[tries++];
         if (pause === undefined) {
-          // Nothing got through since the first failure: the rest would only make the customer wait as long again.
-          if (this.uploads === uploadsBefore) this.failWaiting(failure.kind);
+          // Nothing got through during the longest pause and nothing is moving: the rest would only make the customer wait as long again.
+          const moving: boolean = [...this.entries.values()].some((x) => x.state === "active" && x.part > 0);
+          if (this.uploads === storedBefore && !moving) this.failWaiting(failure.kind);
           throw failure;
         }
+        storedBefore = this.uploads;
         if (failure.kind === "limited") this.pausedUntil = Math.max(this.pausedUntil, this.deps.now() + Math.max(failure.retryAfterMs, pause));
         this.changed();
         if (failure.kind === "retry") await this.deps.sleep(pause, signal);

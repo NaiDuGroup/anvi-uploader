@@ -31,7 +31,7 @@ const isPut = (r: { method(): string; url(): string }): boolean => r.method() ==
 /** Names of the files stored, in order. */
 function stored(page: Page): string[] {
   const names: string[] = [];
-  page.on("requestfinished", (r) => void (isPut(r) && names.push(new URL(r.url()).searchParams.get("key")!.replace(/^.*?-.*?-/, ""))));
+  page.on("requestfinished", (r) => void (isPut(r) && names.push(new URL(r.url()).searchParams.get("key")!.match(/(?:foto|doc)-\d+[^-]*$/)![0])));
   return names;
 }
 const onPut = (page: Page, run: (route: Route, name: string) => Promise<void>): Promise<void> =>
@@ -90,7 +90,7 @@ test("files go up before the order is sent; only what changed goes up again", as
 
   await toPhone(page);
   await expect(page.getByTestId("upload-all-loaded")).toContainText("Все файлы загружены: 4");
-  expect([...up].sort()).toEqual(["doc-1.docx", "foto-1_10x15.jpg", "foto-2_10x15.jpg", "foto-3_10x15.jpg"]);
+  await expect.poll(() => [...up].sort()).toEqual(["doc-1.docx", "foto-1_10x15.jpg", "foto-2_10x15.jpg", "foto-3_10x15.jpg"]);
 
   // Finish and copies are printed differently, the files are the same.
   await back(page);
@@ -108,7 +108,7 @@ test("files go up before the order is sent; only what changed goes up again", as
   await page.getByTestId("upload-file-list").getByRole("button").first().click();
   await toPhone(page);
   await expect(page.getByTestId("upload-all-loaded")).toContainText("Все файлы загружены: 3");
-  expect(up.slice(4).sort()).toEqual(["foto-2_13x18.jpg", "foto-3_13x18.jpg"]);
+  await expect.poll(() => up.slice(4).sort()).toEqual(["foto-2_13x18.jpg", "foto-3_13x18.jpg"]);
 
   await toConfirm(page);
   await page.getByTestId("upload-submit").click();

@@ -179,6 +179,34 @@ describe("upload queue", () => {
     expect(q.calls.filter((c) => c === "f0").length).toBe(1);
   });
 
+  it("gives up once, though a file got through after the first failures", async () => {
+    const q = setup();
+    q.queue.want(names(10).map((n) => job(n)));
+    await q.flush();
+    await q.fail("f1");
+    await q.fail("f2");
+    await q.ok("f0");
+    for (const pause of UPLOAD_PAUSES_MS) {
+      for (const n of [...q.running.keys()]) await q.fail(n);
+      await q.pass(pause);
+    }
+    for (const n of [...q.running.keys()]) await q.fail(n);
+    expect([q.look().done, q.look().busy, q.look().failed.length]).toEqual([1, false, 9]);
+  });
+
+  it("a big file on its way keeps the others waiting, not failed", async () => {
+    const q = setup();
+    q.queue.want(names(6).map((n) => job(n)));
+    await q.flush();
+    q.running.get("f0")!.part(0.3);
+    for (const pause of [...UPLOAD_PAUSES_MS, 0]) {
+      for (const n of [...q.running.keys()].filter((x) => x !== "f0")) await q.fail(n);
+      await q.pass(pause);
+    }
+    expect([q.look().failed.map((f) => f.name), q.look().busy]).toEqual([["f1", "f2"], true]);
+    expect([...q.running.keys()]).toEqual(["f0", "f3", "f4"]);
+  });
+
   it("one bad file does not stop files that do get through", async () => {
     const q = setup();
     q.queue.want(names(12).map((n) => job(n)));
