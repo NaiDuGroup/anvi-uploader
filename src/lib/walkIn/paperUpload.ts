@@ -1,13 +1,9 @@
 import { isPhotoFile } from "@/lib/photoCrop/browser";
 import { paperNamePart } from "@/lib/photoCrop/paper";
-import { SHOP_PHOTO_SIZES } from "@/lib/storefront/printPrices";
 
 /** Rules of the walk-in paper upload (print.anvi.md). Pure. */
 
 export type PrintColor = "bw" | "color";
-
-/** Photo sizes of the format list, stored like a typed size (`other:10x15`). One that is an A format (21×30 = A4) is there already. */
-export const PHOTO_PAPERS: readonly `other:${string}`[] = SHOP_PHOTO_SIZES.filter((s) => !s.cards && !s.alias).map((s) => `other:${s.widthCm}x${s.heightCm}` as const);
 
 /** «10×15», «A4»; null for a custom size without its numbers. */
 export function paperText(paperType: string): string | null {
@@ -33,19 +29,22 @@ export function fileColor(f: ColorFile, shared: PrintColor | null, mode: "same" 
 }
 
 export interface SummaryGroup {
-  paperType: string;
-  color: PrintColor;
+  /** What is printed, in words. */
+  label: string;
   copies: number;
   names: string[];
+  /** Lei of the group; null = the studio names the price. */
+  total: number | null;
 }
 
 /** The order before it is sent: files printed the same way together, in the order they were added. */
-export function uploadSummary(files: readonly { file: { name: string }; linkUrl?: string; paperType: string; color: PrintColor; copies: number }[]): SummaryGroup[] {
+export function uploadSummary(files: readonly { name: string; label: string; copies: number; total: number | null }[]): SummaryGroup[] {
   const groups = new Map<string, SummaryGroup>();
-  for (const { file, linkUrl, paperType, color, copies } of files) {
-    const key: string = [paperType, color, copies].join("|");
-    const group = groups.get(key) ?? { paperType, color, copies, names: [] };
-    group.names.push(linkUrl ?? file.name);
+  for (const { name, label, copies, total } of files) {
+    const key: string = [label, copies, total === null].join("|");
+    const group = groups.get(key) ?? { label, copies, names: [], total: total === null ? null : 0 };
+    group.names.push(name);
+    if (total !== null) group.total = group.total! + total;
     groups.set(key, group);
   }
   return [...groups.values()];

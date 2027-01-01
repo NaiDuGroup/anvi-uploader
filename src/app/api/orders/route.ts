@@ -7,7 +7,7 @@ import { ArtworkSizeError } from "@/lib/files/lineArtwork";
 import { renameGeneratedLayoutsInTx } from "@/lib/files/generatedLayoutName";
 import { HEAVY_TX_OPTIONS, prisma } from "@/lib/prisma";
 import { newLineProductionFields } from "@/lib/orderLineStatusSync";
-import { createOrderSchema, guestOrderFieldIssues, zodIssuePaths } from "@/lib/validations";
+import { createOrderSchema, guestOrderFieldIssues, isHttpLink, zodIssuePaths } from "@/lib/validations";
 import type { OrderStatus } from "@/lib/validations";
 import { getSessionUser, getMaybeCustomerUser } from "@/lib/auth";
 import {
@@ -20,6 +20,9 @@ import { fetchOrdersData } from "@/lib/fetchOrders";
 import { orderExtraFiltersFromParams } from "@/lib/orderExtraFilterParams";
 import { normalizeOrderPageLimit } from "@/lib/orderPagination";
 import { OrderSubmission, type OrderAnswer } from "@/lib/orderCreate/orderReplay";
+import { withCountedPages } from "@/lib/orderCreate/walkInPrintPages";
+import { choiceNote, walkInOrderPrice } from "@/lib/walkIn/printRecord";
+import { settleOrderPlacesInTx } from "@/lib/photoLab/orderPlaces";
 import { findClientIdByOrderPhone } from "@/lib/findClientByOrderPhone";
 import { mugVariantToSnapshot, otherMugProductSnapshot } from "@/lib/mug/mugProductSnapshot";
 import { loadMugVariant } from "@/lib/mug/mugVariant";
@@ -50,6 +53,7 @@ import {
 } from "@/lib/orderProcurement";
 import { orderContactFromStudioCustomer } from "@/lib/studioClient";
 import {
+  serializeOrderPrice,
   serializeOrderWithPrice,
   toOrderPriceDecimal,
 } from "@/lib/orderPriceDecimal";
@@ -219,6 +223,8 @@ async function resolveOrderContact(
  */
 const publicOrder: OrderAnswer = (o) => ({ id: o.id, orderNumber: o.orderNumber, publicToken: o.publicToken });
 const staffOrder: OrderAnswer = (o) => serializeOrderWithPrice(withoutConsent(o));
+/** The photo / document form: the price the order was saved with, for the success screen. */
+const pricedPublicOrder: OrderAnswer = (o) => ({ ...publicOrder(o), price: serializeOrderPrice(o.price) });
 
 /** Products of the walk-in Studio pages (`/thermos`, `/pillow`, `/puzzle`, `/mousepad`): each checks and creates its own order. */
 interface WalkInProduct<T> {
@@ -364,7 +370,9 @@ export async function POST(request: NextRequest) {
     }
 
     const submitter = { accountId: customer?.id ?? null, phone };
-    const answer: OrderAnswer = staffUser && !customer ? staffOrder : publicOrder;
+    // Photo / document choices of the walk-in page; a cabinet order keeps its own prices, a page opened before them sends none.
+    const walkInPrint = !customer && validated.productType === "paper_print" && validated.files!.some((f) => f.print);
+    const answer: OrderAnswer = staffUser && !customer ? staffOrder : walkInPrint ? pricedPublicOrder : publicOrder;
     const earlier = await submission.earlier(validated.submitId, submitter, answer);
     if (earlier) return earlier;
 
@@ -393,6 +401,11 @@ export async function POST(request: NextRequest) {
       }
       throw err;
     }
+    // Walk-in prints are priced here from the list; what the form showed is not read.
+    const printed = walkInPrint ? walkInOrderPrice(await withCountedPages(flatFiles.map((f) => ({ ...f, link: isHttpLink(f.fileUrl) })))) : null;
+    // Finish and both sides of what has no price, or of a cabinet session that began with the form open.
+    const printNote: string | null = printed ? printed.note : choiceNote(flatFiles);
+    if (printed) flatPieces = printed.lines.map(({ file }) => ({ productType: validated.productType, files: [file] }));
 
     const isMug = validated.productType === "mug";
     const isNotebook = validated.productType === "notebook";
@@ -431,7 +444,7 @@ export async function POST(request: NextRequest) {
     /** Resolved LF lines, reused for stock deduction after the rows exist. */
     const lfResolvedLines: ResolvedAdminOrderLine[] = [];
 
-    let resolvedPrice: number | undefined;
+    let resolvedPrice: number | undefined = printed?.total ?? undefined;
 
     if (isLargeFormat) {
       // Large-format ordering from the public endpoint is logged-in only: the
@@ -693,7 +706,7 @@ export async function POST(request: NextRequest) {
       const o = await tx.order.create({
         data: {
           phone,
-          notes: validated.notes,
+          notes: [validated.notes, printNote].filter(Boolean).join("\n") || undefined,
           productType: validated.productType,
           mugLayoutData: isMug && validated.mugLayoutData
             ? (validated.mugLayoutData as unknown as import("@prisma/client").Prisma.InputJsonValue)
@@ -732,6 +745,7 @@ export async function POST(request: NextRequest) {
       for (let i = 0; i < flatPieces.length; i++) {
         const piece = flatPieces[i]!;
         const lfExtras = lfExtrasByIndex[i];
+        const print = printed?.lines[i];
         await tx.orderLine.create({
           data: {
             orderId: o.id,
@@ -771,6 +785,7 @@ export async function POST(request: NextRequest) {
                   largeFormatLineData: lfExtras.largeFormatLineData,
                 }
               : {}),
+            ...(print?.record ? { shopLineData: print.record as Prisma.InputJsonValue, manualUnitPriceMdl: print.unitPriceMdl } : {}),
             files: {
               create: piece.files.map((file) => ({
                 orderId: o.id,
@@ -898,6 +913,9 @@ export async function POST(request: NextRequest) {
         needsProcurement = lfStock.needsProcurement;
         procurementMeta = lfStock.procurementMeta;
       }
+
+      // Photos are made at the photo lab.
+      if (printed) await settleOrderPlacesInTx(tx, o.id, { userId: customer?.id ?? "client", newLineIds: "all", created: true });
 
       await renameGeneratedLayoutsInTx(tx, o.id);
 

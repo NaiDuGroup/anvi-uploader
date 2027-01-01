@@ -5,10 +5,13 @@ import {
   isShopPrintQuote,
   photoPaperType,
   polaroidLook,
+  SHOP_DOC_FORMATS,
   SHOP_PHOTO_SIZES,
   SHOP_PRINT_MAX_COPIES,
   shopPrintPrice,
   type PolaroidLook,
+  type ShopDocFormat,
+  type ShopDocItem,
   type ShopPhotoFinish,
   type ShopPhotoItem,
   type ShopPrintQuote,
@@ -43,6 +46,8 @@ export interface PhotoFileRef {
 
 export interface PhotoRecordFile extends PhotoFileRef {
   copies: number;
+  color?: string;
+  pageCount?: number | null;
   /** undefined = as stored for this file. */
   photoMagnet?: PhotoMagnet | null;
 }
@@ -151,6 +156,53 @@ export function magnetLineTotalMdl(files: readonly { copies: number; photoMagnet
 
 const round2 = (n: number): number => Math.round(n * 100) / 100;
 
+/** Texts, totals and files of a print record. */
+function recordFields(quote: ShopPrintQuote, files: readonly PhotoFileRef[], itemTotals: readonly number[], locale?: string | null) {
+  const t = shopT(parseShopLang(locale ?? undefined));
+  const quantity: number = quote.mode === "doc" ? quote.items.reduce((n, d) => n + d.pages * d.copies, 0) : quote.items.reduce((n, p) => n + p.copies, 0);
+  const total: number = round2(itemTotals.reduce((n, v) => n + v, 0));
+  return {
+    kind: "print" as const,
+    title: printLineTitle(quote, t),
+    optionsText: printOptionsText(quote, t),
+    quantity,
+    unitPrice: round2(total / quantity),
+    total,
+    quote,
+    printItems: files.map((f, i): ShopPrintItemRecord => ({ fileName: f.fileName, fileKey: f.fileUrl, total: itemTotals[i] ?? 0 })),
+  };
+}
+
+/**
+ * Record of a position ordered on print.anvi.md (`/`), with a photo or a
+ * document. `walkIn` keeps it on the line through the staff's edits, as
+ * `source = "shop"` does for the site; it is no site order.
+ */
+export function walkInPrintRecord(quote: ShopPrintQuote, files: readonly PhotoFileRef[], itemTotals: readonly number[]): Record<string, unknown> {
+  return { ...recordFields(quote, files, itemTotals), walkIn: true };
+}
+
+/** A print record of the walk-in page, of photos or of documents. */
+export function isWalkInPrintRecord(shopLineData: unknown): boolean {
+  if (shopLineData == null || typeof shopLineData !== "object") return false;
+  const d = shopLineData as { kind?: unknown; walkIn?: unknown };
+  return d.kind === "print" && d.walkIn === true;
+}
+
+/** The walk-in document after an edit: size, colour, pages and copies of its file, both sides as chosen; null when the list has no such document. */
+function walkInDocAfterEdit(stored: unknown, files: readonly PhotoRecordFile[], unit: number | null, locale?: string | null): Record<string, unknown> | null {
+  const quote = (stored as { quote?: unknown }).quote;
+  if (!isShopPrintQuote(quote) || quote.mode !== "doc" || files.length !== quote.items.length) return null;
+  const items: ShopDocItem[] = files.map((f, i) => {
+    const old = quote.items[i]!;
+    return { format: f.paperType as ShopDocFormat, color: f.color === "bw" || f.color === "color" ? f.color : old.color, sides: old.sides, pages: f.pageCount ?? old.pages, copies: f.copies };
+  });
+  if (items.some((i) => !(SHOP_DOC_FORMATS as readonly unknown[]).includes(i.format))) return null;
+  const next: ShopPrintQuote = { kind: "print", mode: "doc", items };
+  const price = shopPrintPrice(next);
+  return price ? { ...recordFields(next, files, unit != null ? items.map((i) => round2(unit * i.copies)) : price.itemTotals, locale), walkIn: true } : null;
+}
+
 function sameItem(a: ShopPhotoItem, b: ShopPhotoItem | undefined): boolean {
   return !!b && a.size === b.size && a.finish === b.finish && a.copies === b.copies && isMagnetItem(a) === isMagnetItem(b);
 }
@@ -165,6 +217,8 @@ function sameItem(a: ShopPhotoItem, b: ShopPhotoItem | undefined): boolean {
  * A line of the site keeps its own fields (title, options and total follow
  * the change, an unchanged order keeps the price it was sold at) and its
  * photos on paper. A paper file the record knows nothing about is left out.
+ * So do the records of the walk-in page ({@link walkInPrintRecord}), at the
+ * staff's price per piece.
  */
 export function photoRecordAfterEdit(params: {
   stored: unknown;
@@ -179,6 +233,8 @@ export function photoRecordAfterEdit(params: {
   locale?: string | null;
 }): Record<string, unknown> | null | undefined {
   const { stored, files } = params;
+  const walkIn: boolean = !params.site && isWalkInPrintRecord(stored);
+  if (walkIn && !photoRecordQuote(stored)) return params.isPaper ? walkInDocAfterEdit(stored, files, params.manualUnitPriceMdl ?? null, params.locale) : null;
   const hadMagnets = hasPhotoMagnets(stored);
   const before = photoItemsOfFiles(stored, files);
   const kept: { file: PhotoRecordFile; item: ShopPhotoItem }[] = [];
@@ -195,8 +251,8 @@ export function photoRecordAfterEdit(params: {
     });
   }
   const hasMagnets = kept.some((k) => isMagnetItem(k.item));
-  if (!hasMagnets && !hadMagnets) return undefined;
-  if (kept.length === 0 || (!hasMagnets && !params.site)) return null;
+  if (!hasMagnets && !hadMagnets && !walkIn) return undefined;
+  if (kept.length === 0 || (!hasMagnets && !params.site && !walkIn)) return null;
   const quote: ShopPrintQuote = { kind: "print", mode: "photo", items: kept.map((k) => k.item) };
   const price = shopPrintPrice(quote);
   if (!price) return null;
@@ -204,27 +260,19 @@ export function photoRecordAfterEdit(params: {
   const prev = photoRecordQuote(stored) ? (stored as Record<string, unknown>) : null;
   const prevItems = prev ? photoRecordQuote(stored)!.items : [];
   const unit = params.site ? null : (params.manualUnitPriceMdl ?? null);
-  const names = (totals: readonly number[]): ShopPrintItemRecord[] =>
-    kept.map((k, i) => ({ fileName: k.file.fileName, fileKey: k.file.fileUrl, total: totals[i] ?? 0 }));
+  const keptFiles = kept.map((k) => k.file);
 
   // The same goods of a site order: only the files' names and keys and the polaroid look may differ, the price stays as sold.
   if (params.site && prev && prevItems.length === kept.length && kept.every((k, i) => sameItem(k.item, prevItems[i]))) {
     const old = Array.isArray(prev.printItems) ? (prev.printItems as Partial<ShopPrintItemRecord>[]) : [];
-    return { ...prev, quote, printItems: names(kept.map((_, i) => (typeof old[i]?.total === "number" ? old[i]!.total! : price.itemTotals[i]!))) };
+    const sold = kept.map((_, i) => (typeof old[i]?.total === "number" ? old[i]!.total! : price.itemTotals[i]!));
+    return { ...prev, quote, printItems: recordFields(quote, keptFiles, sold).printItems };
   }
 
   const itemTotals = unit != null ? kept.map((k) => round2(unit * k.item.copies)) : price.itemTotals;
-  const total = unit != null ? round2(itemTotals.reduce((s, v) => s + v, 0)) : price.total;
-  const t = shopT(parseShopLang(params.locale ?? undefined));
   return {
     ...(params.site ? prev : null),
-    kind: "print",
-    title: printLineTitle(quote, t),
-    optionsText: printOptionsText(quote, t),
-    quantity: price.quantity,
-    unitPrice: round2(total / price.quantity),
-    total,
-    quote,
-    printItems: names(itemTotals),
+    ...recordFields(quote, keptFiles, itemTotals, params.locale),
+    ...(walkIn ? { walkIn: true } : null),
   };
 }

@@ -1,4 +1,5 @@
 import { PHOTO_MAGNET_STRINGS } from "./photoMagnet";
+import { WALK_IN_PRINT_STRINGS } from "./walkInPrint";
 import type { TranslationDictionary } from "./types";
 import { enStockQty } from "./stockQty";
 import { enFilesCount } from "./filesCount";
@@ -3982,6 +3983,7 @@ export const en: TranslationDictionary = {
     },
   },
   photoMagnet: PHOTO_MAGNET_STRINGS.en,
+  walkInPrint: WALK_IN_PRINT_STRINGS.en,
   pricePending: {
     chooseType: "Choose the position type",
     notPaperHint: "Not paper? Choose «Other item» and write what it is (thermos, puzzle, pillow…)",

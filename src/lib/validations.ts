@@ -65,7 +65,7 @@ import {
   productionCostsConfigSchema,
 } from "@/lib/accounting/types";
 import { LF_CANVAS_EDGES } from "@/lib/largeFormat/canvasEdge";
-import { isMagnetSize, photoPaperType, SHOP_PHOTO_FINISHES } from "@/lib/storefront/printPrices";
+import { isMagnetSize, photoPaperType, SHOP_PHOTO_FINISHES, SHOP_PRINT_SIDES, shopPhotoSize } from "@/lib/storefront/printPrices";
 import { hasDotSegment } from "@/lib/uploads/keyPath";
 
 /**
@@ -134,6 +134,25 @@ export const fileSchema = z.object({
   /** Sticker «Пакет файлов»: this design's own size; null / absent = the line's. */
   stickerSize: stickerFileSizeSchema.nullable().optional(),
 });
+
+/**
+ * «Фото / Документ» of a file on the walk-in page (`lib/walkIn/printPrice.ts`).
+ * The server prices the file from it; absent = a page opened before the choice
+ * existed: the order is accepted without a price, as it was.
+ */
+const walkInPrintChoiceSchema = z.discriminatedUnion("kind", [
+  z
+    .object({
+      kind: z.literal("photo"),
+      size: z.string().refine((v) => shopPhotoSize(v) !== null, "photo_size_invalid").nullable(),
+      finish: z.enum(SHOP_PHOTO_FINISHES),
+      magnet: z.literal(true).optional(),
+      card: z.enum(["portrait", "landscape"]).optional(),
+      whole: z.literal(true).optional(),
+    })
+    .refine((v) => !v.magnet || (v.size !== null && isMagnetSize(v.size)), { message: "magnet_size_invalid", path: ["size"] }),
+  z.object({ kind: z.literal("doc"), sides: z.enum(SHOP_PRINT_SIDES) }),
+]);
 
 /**
  * «Фотомагнит» (staff and dealer wizard, `paper_print` files only): the photo is
@@ -785,7 +804,7 @@ export const createOrderSchema = z
     quantity: z.number().int().min(1).max(LF_CONTOUR_CUT_MAX_QUANTITY).optional(),
     lfSizePresetId: z.string().uuid().nullable().optional(),
     /** Legacy single-position body. Exclusive with `lines`. */
-    files: z.array(fileSchema).optional(),
+    files: z.array(fileSchema.extend({ print: walkInPrintChoiceSchema.optional() })).optional(),
     /**
      * Multi-position cabinet orders: one entry per product block. Requires a
      * logged-in customer session (enforced in the route). Exclusive with the

@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { paperOfType } from "@/lib/photoCrop/paper";
-import { fileColor, paperText, PHOTO_PAPERS, uploadSummary } from "./paperUpload";
+import { fileColor, paperText, uploadSummary } from "./paperUpload";
 import { walkInExact } from "./photoCropFiles";
 
 const photo = { file: { name: "a.jpg", type: "image/jpeg" } };
@@ -8,14 +7,7 @@ const heic = { file: { name: "IMG_1.HEIC", type: "" } };
 const pdf = { file: { name: "a.pdf", type: "application/pdf" } };
 const link = { file: { name: "https://x.md/a.jpg", type: "" }, linkUrl: "https://x.md/a.jpg" };
 
-describe("format list", () => {
-  it("has the photo sizes, stored like typed ones, without the polaroid and what is A4 already", () => {
-    expect(PHOTO_PAPERS).toContain("other:10x15");
-    expect(PHOTO_PAPERS).not.toContain("other:21x30");
-    expect(PHOTO_PAPERS).not.toContain("other:7.5x10");
-    expect(new Set(PHOTO_PAPERS).size).toBe(PHOTO_PAPERS.length);
-    for (const p of PHOTO_PAPERS) expect(paperOfType(p)).not.toBeNull();
-  });
+describe("format", () => {
   it("names a size", () => {
     expect(["A4", "other:10x15", "other"].map(paperText)).toEqual(["A4", "10×15", null]);
   });
@@ -34,12 +26,13 @@ describe("colour", () => {
   });
 });
 
-it("the summary puts files printed the same way together", () => {
-  const f = (name: string, paperType: string, copies = 1, color: "bw" | "color" = "color") => ({ file: { name }, paperType, copies, color });
-  expect(uploadSummary([f("1.jpg", "other:10x15"), f("a.pdf", "A4", 1, "bw"), f("2.jpg", "other:10x15"), f("3.jpg", "other:10x15", 2)])).toEqual([
-    { paperType: "other:10x15", color: "color", copies: 1, names: ["1.jpg", "2.jpg"] },
-    { paperType: "A4", color: "bw", copies: 1, names: ["a.pdf"] },
-    { paperType: "other:10x15", color: "color", copies: 2, names: ["3.jpg"] },
+it("the summary puts files printed the same way together and adds up their price", () => {
+  const f = (name: string, label: string, total: number | null, copies = 1) => ({ name, label, copies, total });
+  expect(uploadSummary([f("1.jpg", "10×15", 6), f("a.pdf", "A4", null), f("2.jpg", "10×15", 6), f("3.jpg", "10×15", 12, 2), f("b.pdf", "A4", 4)])).toEqual([
+    { label: "10×15", copies: 1, names: ["1.jpg", "2.jpg"], total: 12 },
+    { label: "A4", copies: 1, names: ["a.pdf"], total: null },
+    { label: "10×15", copies: 2, names: ["3.jpg"], total: 12 },
+    { label: "A4", copies: 1, names: ["b.pdf"], total: 4 },
   ]);
 });
 

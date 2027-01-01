@@ -1,4 +1,5 @@
 import { PHOTO_MAGNET_STRINGS } from "./photoMagnet";
+import { WALK_IN_PRINT_STRINGS } from "./walkInPrint";
 import type { TranslationDictionary } from "./types";
 import { ruStockQty } from "./stockQty";
 import { ruFilesCount } from "./filesCount";
@@ -4226,6 +4227,7 @@ export const ru: TranslationDictionary = {
     },
   },
   photoMagnet: PHOTO_MAGNET_STRINGS.ru,
+  walkInPrint: WALK_IN_PRINT_STRINGS.ru,
   pricePending: {
     chooseType: "Выберите тип позиции",
     notPaperHint: "Это не бумага? Выберите «Другое изделие» и напишите, что это (термос, пазл, подушка…)",

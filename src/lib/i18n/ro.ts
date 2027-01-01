@@ -1,4 +1,5 @@
 import { PHOTO_MAGNET_STRINGS } from "./photoMagnet";
+import { WALK_IN_PRINT_STRINGS } from "./walkInPrint";
 import type { TranslationDictionary } from "./types";
 import { roStockQty } from "./stockQty";
 import { roFilesCount } from "./filesCount";
@@ -4013,6 +4014,7 @@ export const ro: TranslationDictionary = {
     },
   },
   photoMagnet: PHOTO_MAGNET_STRINGS.ro,
+  walkInPrint: WALK_IN_PRINT_STRINGS.ro,
   pricePending: {
     chooseType: "Alegeți tipul poziției",
     notPaperHint: "Nu e hârtie? Alegeți «Alt produs» și scrieți ce este (termos, puzzle, pernă…)",

@@ -55,15 +55,23 @@ function magnetLineLabelRu(format: string, shopLineData: unknown): string | null
   return `${format} + ${printStaffSummaryRu({ ...d.quote, items: d.quote.items.filter(isMagnetItem) })}`;
 }
 
+/** «двусторонняя» of a document line: a `File` row has no column for it. Some of the files only: how many. */
+function duplexLabelRu(shopLineData: unknown): string | null {
+  const d = shopLineData as { kind?: unknown; quote?: unknown } | null | undefined;
+  if (d?.kind !== "print" || !isShopPrintQuote(d.quote) || d.quote.mode !== "doc") return null;
+  const two: number = d.quote.items.filter((i) => i.sides === "two").length;
+  return two === 0 ? null : two === d.quote.items.length ? "двусторонняя" : `двусторонних файлов: ${two}`;
+}
+
 /**
  * Board label of a paper-print line: the storefront product name with the
  * format («Календарь настольный на пружине · 21×14,8 см»), photo magnets
- * named, or the format alone.
+ * named, a duplex document («A4 · двусторонняя»), or the format alone.
  */
 export function paperLineLabelRu(paperType: string, shopLineData?: unknown): string {
   const format = paperFormatLabelRu(paperType);
   const magnets = magnetLineLabelRu(format, shopLineData);
   if (magnets) return magnets;
   const product = shopPaperProductNameRu(shopLineData);
-  return product ? `${product} · ${format}` : format;
+  return [product, format, duplexLabelRu(shopLineData)].filter(Boolean).join(" · ");
 }

@@ -1,12 +1,12 @@
 import { Prisma } from "@prisma/client";
-import { hasPhotoMagnets, photoRecordAfterEdit } from "./photoLineRecord";
+import { hasPhotoMagnets, isWalkInPrintRecord, photoRecordAfterEdit } from "./photoLineRecord";
 
 /**
- * Photo magnets of an order after its `File` rows were changed outside the
+ * Photo magnets and walk-in prints of an order after its `File` rows were changed outside the
  * order edit (a file replaced, removed, its size or copies set): the print
  * record of each line is rebuilt from the rows. `renamed` = storage key of a
  * replaced file → the key of its replacement, which keeps size and finish.
- * Orders without magnets cost one query and nothing is written.
+ * Orders without them cost one query and nothing is written.
  */
 export async function syncPhotoRecordsInTx(
   tx: Prisma.TransactionClient,
@@ -20,11 +20,11 @@ export async function syncPhotoRecordsInTx(
       shopLineData: true,
       manualUnitPriceMdl: true,
       order: { select: { source: true, shopLocale: true } },
-      files: { select: { fileName: true, fileUrl: true, copies: true, paperType: true } },
+      files: { select: { fileName: true, fileUrl: true, copies: true, color: true, pageCount: true, paperType: true } },
     },
   });
   for (const line of lines) {
-    if (!hasPhotoMagnets(line.shopLineData)) continue;
+    if (!hasPhotoMagnets(line.shopLineData) && !isWalkInPrintRecord(line.shopLineData)) continue;
     const stored = line.shopLineData as Record<string, unknown>;
     const items = Array.isArray(stored.printItems) ? (stored.printItems as { fileKey?: unknown }[]) : [];
     // Rows come in no order: the record keeps its own.
