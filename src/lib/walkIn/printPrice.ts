@@ -44,28 +44,37 @@ export type WalkInPrintChoice =
 export interface WalkInPrintFile {
   /** Name of the file, or the address of a link. */
   fileName: string;
+  /** Name in the storage key, where the file is stored: it decides what the file is, whatever `fileName` says. */
+  storedName?: string;
   /** An external link: nobody knows what is behind it. */
   link?: boolean;
-  /** Size in bytes where it is known (the browser): over the server's reading limit a PDF has no price. */
+  /** Size in bytes where it is known (the browser): over the server's reading limit a PDF or a TIFF has no price. */
   bytes?: number;
   copies: number;
   color: "bw" | "color";
   paperType?: string;
-  /** Pages of a PDF; absent = not counted. */
+  /** Pages of a PDF or a TIFF; absent = not counted. */
   pageCount?: number;
   print?: WalkInPrintChoice;
 }
 
-export type WalkInFileKind = "picture" | "pdf" | "other";
+/** A TIFF is a picture that may have several pages. */
+export type WalkInFileKind = "picture" | "tiff" | "pdf" | "other";
 
 /** The pictures of `isPhotoFile` by name (that module runs in the browser only). */
-const PICTURE_NAME = /\.(jpe?g|png|webp|heic|heif|tiff?|gif|bmp|avif)$/i;
+const PICTURE_NAME = /\.(jpe?g|png|webp|heic|heif|gif|bmp|avif)$/i;
 
-/** By the name, as the server sees it too. */
-export function walkInFileKind(f: Pick<WalkInPrintFile, "fileName" | "link">): WalkInFileKind {
+function kindOfName(name: string): WalkInFileKind {
+  if (/\.pdf$/i.test(name)) return "pdf";
+  if (/\.tiff?$/i.test(name)) return "tiff";
+  return PICTURE_NAME.test(name) ? "picture" : "other";
+}
+
+/** By the name, as the server sees it too; the stored key's name wins. */
+export function walkInFileKind(f: Pick<WalkInPrintFile, "fileName" | "link" | "storedName">): WalkInFileKind {
   if (f.link) return "other";
-  if (/\.pdf$/i.test(f.fileName)) return "pdf";
-  return PICTURE_NAME.test(f.fileName) ? "picture" : "other";
+  const shown = kindOfName(f.fileName);
+  return shown === "other" || f.storedName === undefined ? shown : kindOfName(f.storedName);
 }
 
 /** Photo size of a typed size, either way round («15×10» = 10×15); null when the list has none. The polaroid is a card, not a size to type. */
@@ -95,13 +104,15 @@ export function walkInQuoteItem(file: WalkInPrintFile): WalkInQuoteItem | null {
   const print = f.print;
   const kind = walkInFileKind(f);
   if (!print || !Number.isInteger(f.copies) || f.copies < 1 || f.copies > SHOP_PRINT_MAX_COPIES) return null;
+  const tooBig: boolean = (f.bytes ?? 0) > SHOP_PRINT_COUNT_MAX_BYTES;
   if (print.kind === "photo") {
-    if (kind !== "picture" || !print.size || photoSizeOfPaperType(f.paperType) !== print.size) return null;
+    // One print of one picture: what to do with more pages the studio asks.
+    if (!(kind === "picture" || (kind === "tiff" && f.pageCount === 1 && !tooBig)) || !print.size || photoSizeOfPaperType(f.paperType) !== print.size) return null;
     const item: ShopPhotoItem = { size: print.size, finish: print.finish, copies: f.copies, ...(print.magnet ? { magnet: true as const } : {}), ...polaroidLook(print.size, print) };
     return { mode: "photo", item };
   }
   if (kind === "other" || !(SHOP_DOC_FORMATS as readonly unknown[]).includes(f.paperType)) return null;
-  if (kind === "pdf" && (f.bytes ?? 0) > SHOP_PRINT_COUNT_MAX_BYTES) return null;
+  if (kind !== "picture" && tooBig) return null;
   const pages: number | undefined = kind === "picture" ? 1 : f.pageCount;
   if (!pages || !Number.isInteger(pages) || pages > SHOP_PRINT_MAX_PAGES) return null;
   // One page has no second side.

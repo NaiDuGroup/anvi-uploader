@@ -2,7 +2,7 @@ import { isPhotoFile } from "@/lib/photoCrop/browser";
 import { patchPhotoChoice, type PhotoChoice, type PhotoChoicePatch } from "@/lib/storefront/printForm";
 import { photoPaperType, SHOP_PHOTO_DEFAULT_FINISH, SHOP_PHOTO_DEFAULT_SIZE, shopPhotoSize, type ShopPrintSides } from "@/lib/storefront/printPrices";
 import { fileColor, type PrintColor } from "./paperUpload";
-import { normalizeWalkInFile, type WalkInPrintFile } from "./printPrice";
+import { normalizeWalkInFile, walkInFileKind, type WalkInPrintFile } from "./printPrice";
 
 /** The settings of the walk-in upload (`/`) and what each file ends up printed as. Pure. */
 
@@ -58,6 +58,36 @@ export interface FormFile {
   own?: PrintSettings;
 }
 
+const EXT_BY_TYPE: Readonly<Record<string, string>> = {
+  "image/jpeg": "jpg",
+  "image/jpg": "jpg",
+  "image/pjpeg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+  "image/heic": "heic",
+  "image/heif": "heif",
+  "image/tiff": "tif",
+  "image/gif": "gif",
+  "image/bmp": "bmp",
+  "image/avif": "avif",
+  "application/pdf": "pdf",
+};
+
+/**
+ * The name a picked file is sent under. The server, the workshop and the lab go
+ * by the extension, and phones give names without one («1000012345»): it is
+ * added from the file's type; a «.jfif» is a JPEG.
+ */
+export function uploadName({ name, type = "" }: { name: string; type?: string }): string {
+  if (walkInFileKind({ fileName: name }) !== "other") return name;
+  if (/\.(jfif|jif|jpe|pjpe?g|pjp)$/i.test(name)) return name.replace(/\.[^.]+$/, ".jpg");
+  const ext: string | undefined = EXT_BY_TYPE[type.toLowerCase()];
+  return ext ? `${name}.${ext}` : name;
+}
+
+/** A picture the page opens and frames: one the server knows as a picture too. */
+export const isPicture = (name: string): boolean => ["picture", "tiff"].includes(walkInFileKind({ fileName: name }));
+
 /** A link may hold photos; a PDF or a Word file is never a photo. */
 export const canBePhoto = (f: FormFile): boolean => !!f.linkUrl || isPhotoFile(f.file);
 
@@ -68,6 +98,12 @@ export function kindOf(f: FormFile, shared: PrintSettings, mode: SettingsMode): 
   const chosen: PrintKind | null = mode === "same" ? (shared.kind ?? f.own?.kind ?? null) : f.own ? f.own.kind : shared.kind;
   if (chosen === "photo" && !canBePhoto(f)) return "doc";
   return chosen ?? presetKind(f);
+}
+
+/** Another kind for everything that was `from`: the copies stay as typed; null = some files were one, some the other. */
+export function switchKind(s: PrintSettings, from: PrintKind | null, to: PrintKind): PrintSettings {
+  if (!from || from === to) return { ...s, kind: to };
+  return { ...s, kind: to, ...(to === "photo" ? { photoCopies: s.docCopies } : { docCopies: s.photoCopies }) };
 }
 
 export const settingsOf = (f: FormFile, shared: PrintSettings, mode: SettingsMode): PrintSettings => (mode === "perFile" ? (f.own ?? shared) : shared);

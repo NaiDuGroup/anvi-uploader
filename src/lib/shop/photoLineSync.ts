@@ -1,4 +1,5 @@
 import { Prisma } from "@prisma/client";
+import { lostChoiceNote, notesWith } from "@/lib/walkIn/printRecord";
 import { hasPhotoMagnets, isWalkInPrintRecord, photoRecordAfterEdit } from "./photoLineRecord";
 
 /**
@@ -19,10 +20,11 @@ export async function syncPhotoRecordsInTx(
       id: true,
       shopLineData: true,
       manualUnitPriceMdl: true,
-      order: { select: { source: true, shopLocale: true } },
+      order: { select: { source: true, shopLocale: true, notes: true } },
       files: { select: { fileName: true, fileUrl: true, copies: true, color: true, pageCount: true, paperType: true } },
     },
   });
+  const lost: (string | null)[] = [];
   for (const line of lines) {
     if (!hasPhotoMagnets(line.shopLineData) && !isWalkInPrintRecord(line.shopLineData)) continue;
     const stored = line.shopLineData as Record<string, unknown>;
@@ -40,10 +42,14 @@ export async function syncPhotoRecordsInTx(
       locale: line.order.shopLocale,
     });
     if (next === undefined) continue;
+    lost.push(lostChoiceNote(stored, files, next));
     // Nothing left to print: the size of a file is no longer a magnet's, or the files are gone.
     await tx.orderLine.update({
       where: { id: line.id },
       data: { shopLineData: next === null ? Prisma.DbNull : (next as Prisma.InputJsonValue) },
     });
   }
+  const before: string | null = lines[0]?.order.notes ?? null;
+  const notes: string | null = notesWith(before, lost);
+  if (notes !== before) await tx.order.update({ where: { id: orderId }, data: { notes } });
 }

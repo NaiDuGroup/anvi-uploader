@@ -182,6 +182,12 @@ export function walkInPrintRecord(quote: ShopPrintQuote, files: readonly PhotoFi
   return { ...recordFields(quote, files, itemTotals), walkIn: true };
 }
 
+/** The record with what is printed and no lei: a dealer's upload, whose price the studio names. */
+export function withoutRecordPrices(record: Record<string, unknown>): Record<string, unknown> {
+  const items = Array.isArray(record.printItems) ? (record.printItems as object[]) : [];
+  return { ...record, unitPrice: null, total: null, printItems: items.map((r) => ({ ...r, total: null })) };
+}
+
 /** A print record of the walk-in page, of photos or of documents. */
 export function isWalkInPrintRecord(shopLineData: unknown): boolean {
   if (shopLineData == null || typeof shopLineData !== "object") return false;
@@ -234,7 +240,13 @@ export function photoRecordAfterEdit(params: {
 }): Record<string, unknown> | null | undefined {
   const { stored, files } = params;
   const walkIn: boolean = !params.site && isWalkInPrintRecord(stored);
-  if (walkIn && !photoRecordQuote(stored)) return params.isPaper ? walkInDocAfterEdit(stored, files, params.manualUnitPriceMdl ?? null, params.locale) : null;
+  // A dealer's upload gets lei on its record only with the studio's price.
+  const noPrices: boolean = walkIn && params.manualUnitPriceMdl == null && (stored as { total?: unknown }).total == null;
+  const priced = (record: Record<string, unknown> | null) => (record && noPrices ? withoutRecordPrices(record) : record);
+  // A document made a magnet is a photo from here on, as a line without a record is.
+  if (walkIn && !photoRecordQuote(stored) && !(params.isPaper && files.some((f) => f.photoMagnet))) {
+    return params.isPaper ? priced(walkInDocAfterEdit(stored, files, params.manualUnitPriceMdl ?? null, params.locale)) : null;
+  }
   const hadMagnets = hasPhotoMagnets(stored);
   const before = photoItemsOfFiles(stored, files);
   const kept: { file: PhotoRecordFile; item: ShopPhotoItem }[] = [];
@@ -270,9 +282,9 @@ export function photoRecordAfterEdit(params: {
   }
 
   const itemTotals = unit != null ? kept.map((k) => round2(unit * k.item.copies)) : price.itemTotals;
-  return {
+  return priced({
     ...(params.site ? prev : null),
     ...recordFields(quote, keptFiles, itemTotals, params.locale),
     ...(walkIn ? { walkIn: true } : null),
-  };
+  });
 }

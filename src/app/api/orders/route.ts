@@ -21,7 +21,7 @@ import { orderExtraFiltersFromParams } from "@/lib/orderExtraFilterParams";
 import { normalizeOrderPageLimit } from "@/lib/orderPagination";
 import { OrderSubmission, type OrderAnswer } from "@/lib/orderCreate/orderReplay";
 import { withCountedPages } from "@/lib/orderCreate/walkInPrintPages";
-import { choiceNote, walkInOrderPrice } from "@/lib/walkIn/printRecord";
+import { walkInOrderPrice } from "@/lib/walkIn/printRecord";
 import { settleOrderPlacesInTx } from "@/lib/photoLab/orderPlaces";
 import { findClientIdByOrderPhone } from "@/lib/findClientByOrderPhone";
 import { mugVariantToSnapshot, otherMugProductSnapshot } from "@/lib/mug/mugProductSnapshot";
@@ -402,9 +402,9 @@ export async function POST(request: NextRequest) {
       throw err;
     }
     // Walk-in prints are priced here from the list; what the form showed is not read.
-    const printed = walkInPrint ? walkInOrderPrice(await withCountedPages(flatFiles.map((f) => ({ ...f, link: isHttpLink(f.fileUrl) })))) : null;
-    // Finish and both sides of what has no price, or of a cabinet session that began with the form open.
-    const printNote: string | null = printed ? printed.note : choiceNote(flatFiles);
+    // A phone of a dealer: the list is the retail one, the studio prices the order («Без цены») as before.
+    const studioPrices: boolean = walkInPrint && !!clientId && (await prisma.studioCustomer.count({ where: { id: clientId, isDealer: true } })) > 0;
+    const printed = walkInPrint ? walkInOrderPrice(await withCountedPages(flatFiles.map((f) => ({ ...f, link: isHttpLink(f.fileUrl) }))), { studioPrices }) : null;
     if (printed) flatPieces = printed.lines.map(({ file }) => ({ productType: validated.productType, files: [file] }));
 
     const isMug = validated.productType === "mug";
@@ -706,7 +706,8 @@ export async function POST(request: NextRequest) {
       const o = await tx.order.create({
         data: {
           phone,
-          notes: [validated.notes, printNote].filter(Boolean).join("\n") || undefined,
+          // Finish and both sides of what has no price.
+          notes: printed?.note ? [validated.notes, printed.note].filter(Boolean).join("\n") : validated.notes,
           productType: validated.productType,
           mugLayoutData: isMug && validated.mugLayoutData
             ? (validated.mugLayoutData as unknown as import("@prisma/client").Prisma.InputJsonValue)

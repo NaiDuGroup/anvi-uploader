@@ -48,13 +48,14 @@ import { OrderConsentCheckbox } from "@/components/upload/OrderConsentCheckbox";
 import { orderConsentPayload, privacyPolicyUrl } from "@/lib/orderConsent";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 import { PhotoCropStep } from "@/components/upload/PhotoCropStep";
-import { isPhotoFile, makeExactPhoto, makeReadyPhoto, readPhoto } from "@/lib/photoCrop/browser";
+import { makeExactPhoto, makeReadyPhoto, readPhoto } from "@/lib/photoCrop/browser";
+import { fileReader, tiffPageCount } from "@/lib/photoCrop/multiFrame";
 import { choiceKey, type PhotoDecision } from "@/lib/photoCrop/decision";
 import type { PhotoPx } from "@/lib/photoCrop/geometry";
 import { DocFields, KindSwitch, PhotoFields } from "@/components/upload/PrintSettingsFields";
 import { photoSizeText, shopPhotoSize } from "@/lib/storefront/printPrices";
 import { paperText, presetColor, uploadSummary, type PrintColor, type SummaryGroup } from "@/lib/walkIn/paperUpload";
-import { canBePhoto, DEFAULT_PRINT_SETTINGS, kindOf, resolveFile, settingsOf, type PrintSettings, type SettingsMode } from "@/lib/walkIn/printForm";
+import { canBePhoto, DEFAULT_PRINT_SETTINGS, isPicture, kindOf, resolveFile, settingsOf, switchKind, uploadName, type PrintSettings, type SettingsMode } from "@/lib/walkIn/printForm";
 import { WALK_IN_MAX_FILES, walkInPrice, type WalkInPrice, type WalkInPrintFile } from "@/lib/walkIn/printPrice";
 import { walkInCropDecision, walkInExact } from "@/lib/walkIn/photoCropFiles";
 
@@ -432,9 +433,12 @@ export default function HomePageClient({
   const addFiles = useCallback(async (newFiles: FileList | null) => {
     if (!newFiles) return;
     const entries: FileEntry[] = await Promise.all(
-      Array.from(newFiles).map(async (file) => {
+      Array.from(newFiles).map(async (picked) => {
+        const name: string = uploadName(picked);
+        const file: File = name === picked.name ? picked : new File([picked], name, { type: picked.type, lastModified: picked.lastModified });
         let pageCount: number | undefined;
-        if (file.type === "application/pdf") {
+        if (/\.tiff?$/i.test(name)) pageCount = (await tiffPageCount(fileReader(file)).catch(() => null)) ?? undefined;
+        else if (/\.pdf$/i.test(name)) {
           try {
             const { PDFDocument } = await import("pdf-lib");
             const buf = await file.arrayBuffer();
@@ -443,7 +447,7 @@ export default function HomePageClient({
           } catch { /* non-countable PDF */ }
         }
         // Pictures are opened one by one below: many at once can run a phone out of memory.
-        const photo = isPhotoFile(file);
+        const photo = isPicture(name);
         const previewUrl = photo ? undefined : await generatePreview(file);
         return {
           id: newFileId(),
@@ -768,7 +772,7 @@ export default function HomePageClient({
     <div className="min-h-dvh bg-gray-50 flex flex-col items-center justify-center gap-4 px-4 py-4">
       <div ref={cardRef} className="bg-white rounded-2xl shadow-lg p-5 sm:p-8 max-w-lg w-full text-gray-900">
         <div className="flex items-center justify-between gap-2 mb-1">
-          <h1 className="text-2xl font-bold text-gray-900 truncate min-w-0">{t.upload.title}</h1>
+          <h1 className="text-xl sm:text-2xl font-bold leading-tight text-gray-900 min-w-0 break-words">{t.upload.title}</h1>
           <div className="flex min-w-0 items-center gap-2">
             <CabinetHeaderBadge />
             <LanguageSwitcher />
@@ -987,7 +991,7 @@ export default function HomePageClient({
                 {/* "Same" mode: one set of controls for the photos, one for the documents */}
                 {settingsMode === "same" && (
                   <div className="space-y-3">
-                    <KindSwitch value={sharedKind} onChange={(kind) => setShared((s) => ({ ...s, kind }))} photoDisabled={!files.some(canBePhoto)} />
+                    <KindSwitch value={sharedKind} onChange={(kind) => setShared((s) => switchKind(s, sharedKind, kind))} photoDisabled={!files.some(canBePhoto)} />
                     {sharedKind === null && (
                       <p className="text-xs leading-relaxed text-gray-500">
                         {shared.kind === "photo" ? t.walkInPrint.onlyPictures(docs.length) : t.walkInPrint.mixed(photos.length, docs.length)}
@@ -1047,7 +1051,7 @@ export default function HomePageClient({
                           <div className="flex items-center gap-3">
                             <FileFacts entry={entry} onRemove={() => removeFile(index)} label={printLabel(f)} price={priceText(index)} />
                           </div>
-                          <KindSwitch value={isPhoto ? "photo" : "doc"} onChange={(kind) => updateOwn(index, (s) => ({ ...s, kind }))} photoDisabled={!canBePhoto(entry)} />
+                          <KindSwitch value={isPhoto ? "photo" : "doc"} onChange={(kind) => updateOwn(index, (s) => switchKind(s, isPhoto ? "photo" : "doc", kind))} photoDisabled={!canBePhoto(entry)} />
                           {isPhoto ? (
                             <PhotoFields
                               value={own.photo}

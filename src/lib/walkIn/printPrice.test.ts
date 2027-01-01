@@ -6,9 +6,9 @@ import { isWalkInPrintRecord, photoRecordAfterEdit } from "@/lib/shop/photoLineR
 import { createOrderSchema } from "@/lib/validations";
 import { paperLineLabelRu } from "@/lib/workshopBoard/paperLineLabel";
 import { walkInCropDecision, walkInExact } from "./photoCropFiles";
-import { DEFAULT_PRINT_SETTINGS, kindOf, patchPhoto, resolveFile, typedPhotoSize, type FormFile, type PrintSettings } from "./printForm";
-import { listedPhotoSize, normalizeWalkInFile, WALK_IN_MAX_FILES, walkInPrice, type WalkInPrintChoice, type WalkInPrintFile } from "./printPrice";
-import { walkInOrderPrice } from "./printRecord";
+import { canBePhoto, DEFAULT_PRINT_SETTINGS, isPicture, kindOf, patchPhoto, resolveFile, switchKind, typedPhotoSize, uploadName, type FormFile, type PrintSettings } from "./printForm";
+import { listedPhotoSize, normalizeWalkInFile, WALK_IN_MAX_FILES, walkInFileKind, walkInPrice, type WalkInPrintChoice, type WalkInPrintFile } from "./printPrice";
+import { lostChoiceNote, notesWith, walkInOrderPrice } from "./printRecord";
 
 const photo = (size: string | null, more: Partial<Extract<WalkInPrintChoice, { kind: "photo" }>> = {}): WalkInPrintChoice => ({ kind: "photo", size, finish: "glossy", ...more });
 const doc = (sides: "one" | "two" = "one"): WalkInPrintChoice => ({ kind: "doc", sides });
@@ -45,6 +45,16 @@ describe("price of a file", () => {
     expect(priceOf(file("a.jpg", photo("10x15"), { copies: 1.5 }))).toBeNull();
     expect(priceOf(file("a.jpg", photo(null), { paperType: "other:50x70" }))).toBeNull();
   });
+  it("a TIFF document costs its pages; as a photo only one page has a price", () => {
+    const tif = (print: WalkInPrintChoice, pageCount?: number, more = {}) => priceOf(file("a.TIF", print, { pageCount, ...more }));
+    expect([tif(doc(), 3), tif(doc("two"), 4), tif(doc()), tif(photo("10x15"), 1), tif(photo("10x15"), 3), tif(photo("10x15"))]).toEqual([15, 20, null, 6, null, null]);
+    expect(tif(doc(), 1, { bytes: 200 * 1024 * 1024 })).toBeNull();
+  });
+  it("the stored key says what the file is, not the name next to it", () => {
+    const f = file("scan.jpg", doc(), { storedName: "scan.pdf", color: "bw" });
+    expect([walkInFileKind(f), priceOf(f), priceOf({ ...f, pageCount: 100 }), priceOf({ ...f, print: photo("10x15"), paperType: "other:10x15" })]).toEqual(["pdf", null, 200, null]);
+    expect(walkInFileKind({ fileName: "a.jpg", storedName: "a" })).toBe("other");
+  });
   it("a typed size of the list is that size, whichever way round", () => {
     expect([listedPhotoSize("other:15x10"), listedPhotoSize("other:7,5x10"), listedPhotoSize("A4")]).toEqual(["10x15", null, null]);
     expect(normalizeWalkInFile(file("a.jpg", photo(null), { paperType: "other:15x10", color: "bw" }))).toMatchObject({ paperType: "other:10x15", color: "color", print: { size: "10x15" } });
@@ -80,6 +90,22 @@ describe("the form", () => {
     expect(typed.choice.photo.magnet).toBeUndefined();
     expect(patchPhoto(typed, { size: "13x18" }).custom).toBeNull();
   });
+  it("a picture without a known extension is sent under one the server knows", () => {
+    const named = (name: string, type?: string) => uploadName({ name, type });
+    expect([named("foto.jfif", "image/jpeg"), named("foto.JFIF"), named("1000012345", "image/jpeg"), named("IMG.1", "image/heic"), named("1000012346", "application/pdf")]).toEqual(["foto.jpg", "foto.jpg", "1000012345.jpg", "IMG.1.heic", "1000012346.pdf"]);
+    expect([named("a.PNG", "image/png"), named("a.pdf", "image/jpeg"), named("a.docx"), named("a.jp2", "image/jp2"), named("a.svg", "image/svg+xml")]).toEqual(["a.PNG", "a.pdf", "a.docx", "a.jp2", "a.svg"]);
+    // A picture of a kind the server does not know: a photo, never framed here, without a price on both sides.
+    const jp2: FormFile = { file: { name: "a.jp2", type: "image/jp2" } };
+    expect([isPicture("a.jp2"), isPicture("a.tif"), canBePhoto(jp2), priceOf(resolveFile(jp2, shared(), "same"))]).toEqual([false, true, true, null]);
+    expect(priceOf(resolveFile({ file: { name: named("foto.jfif", "image/jpeg"), type: "image/jpeg" } }, shared(), "same"))).toBe(6);
+  });
+  it("another kind for all keeps the copies", () => {
+    const s = switchKind(shared({ photoCopies: 3, docCopies: 10 }), "photo", "doc");
+    expect([s.kind, s.docCopies, s.photoCopies]).toEqual(["doc", 3, 3]);
+    expect(switchKind({ ...s, docCopies: 5 }, "doc", "photo").photoCopies).toBe(5);
+    // Of both kinds: each keeps its own.
+    expect(switchKind(shared({ photoCopies: 3, docCopies: 10 }), null, "doc")).toMatchObject({ photoCopies: 3, docCopies: 10 });
+  });
   it("a polaroid is not framed here", () => {
     const px = { width: 3000, height: 1000 };
     const f = resolveFile(jpg, shared({ photo: patchPhoto(shared().photo, { size: "polaroid" }) }), "same");
@@ -114,6 +140,34 @@ describe("the order", () => {
     expect(after(1, { copies: 2, color: "color" }, null)).toMatchObject({ total: 40, walkIn: true, quote: { items: [{ sides: "two", color: "color", copies: 2, pages: 4 }] } });
     expect([after(0, { paperType: "A4" }, 6), after(1, { paperType: "A5" }, 6)]).toEqual([null, null]);
     expect(isWalkInPrintRecord(lines[0]!.record)).toBe(true);
+  });
+  it("a document made a photo magnet has the magnet's record; a magnet put on paper stays a photo", () => {
+    const { lines } = walkInOrderPrice([file("b.jpg", doc("two"), { color: "bw" }), file("m.jpg", photo("10x15", { magnet: true, finish: "matte" }))]);
+    const edit = (i: number, patch: object) => photoRecordAfterEdit({ stored: lines[i]!.record, isPaper: true, files: [{ ...lines[i]!.file, paperType: "other:10x15", ...patch }], site: false, manualUnitPriceMdl: 35 });
+    const made = edit(0, { photoMagnet: { size: "10x15", finish: "matte" }, copies: 2 });
+    expect(made).toMatchObject({ walkIn: true, total: 70, quote: { mode: "photo", items: [{ size: "10x15", finish: "matte", copies: 2, magnet: true }] } });
+    expect(defaultLinePlace({ productType: "paper_print", shopLineData: made, files: [{ paperType: "other:10x15" }] })).toBe("lab");
+    // A plain photo size says nothing of the finish: no record, as for any staff line.
+    expect(edit(0, {})).toBeNull();
+    const paper = edit(1, { photoMagnet: null }) as { quote: { items: object[] } };
+    expect(paper.quote.items).toEqual([{ size: "10x15", finish: "matte", copies: 1 }]);
+  });
+  it("a dealer's order: the records without lei, until the studio names a price", () => {
+    const { lines, total } = walkInOrderPrice([file("a.jpg", photo("10x15")), file("b.pdf", doc(), { pageCount: 2 })], { studioPrices: true });
+    expect([total, ...lines.map((l) => l.unitPriceMdl)]).toEqual([null, null, null]);
+    expect(lines[0]!.record).toMatchObject({ walkIn: true, total: null, unitPrice: null, printItems: [{ total: null }], quote: { mode: "photo" } });
+    for (const l of lines) {
+      const edit = (unit: number | null) => photoRecordAfterEdit({ stored: l.record, isPaper: true, files: [{ ...l.file, copies: 2 }], site: false, manualUnitPriceMdl: unit });
+      expect(edit(null)).toMatchObject({ total: null, quote: { items: [{ copies: 2 }] } });
+      expect(edit(4)).toMatchObject({ total: 8 });
+    }
+  });
+  it("both sides and the finish go to the notes with the record, once", () => {
+    const { lines } = walkInOrderPrice([file("b.pdf", doc("two"), { pageCount: 4 }), file("a.jpg", photo("10x15", { finish: "matte" })), file("c.pdf", doc(), { pageCount: 4 })]);
+    const lost = (i: number, paperType: string, next: null | undefined | Record<string, unknown> = null) => lostChoiceNote(lines[i]!.record, [{ ...lines[i]!.file, paperType }], next);
+    expect([lost(0, "A5"), lost(1, "other:12x17"), lost(1, "A4"), lost(2, "A5"), lost(0, "A4", {})]).toEqual(["Двусторонняя печать: b.pdf", "Фото · матовая: a.jpg", null, null, null]);
+    expect(notesWith("до пятницы", [lost(0, "A5"), null])).toBe("до пятницы\nДвусторонняя печать: b.pdf");
+    expect([notesWith("Двусторонняя печать: b.pdf", [lost(0, "A5")]), notesWith(null, [null])]).toEqual(["Двусторонняя печать: b.pdf", null]);
   });
 });
 

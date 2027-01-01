@@ -12,9 +12,14 @@ import { NextRequest } from "next/server";
 import { PDFDocument } from "pdf-lib";
 
 vi.mock("server-only", () => ({}));
-const jar = vi.hoisted(() => ({ admin: null as string | null }));
+const jar = vi.hoisted(() => ({ admin: null as string | null, customer: null as string | null }));
 vi.mock("next/headers", () => ({
-  cookies: async () => ({ get: (name: string) => (name === "admin_session" && jar.admin ? { name, value: jar.admin } : undefined) }),
+  cookies: async () => ({
+    get: (name: string) => {
+      const value = name === "admin_session" ? jar.admin : name === "customer_session" ? jar.customer : null;
+      return value ? { name, value } : undefined;
+    },
+  }),
   headers: async () => new Headers(),
 }));
 
@@ -31,13 +36,17 @@ const isLocalDb = /@(localhost|127\.0\.0\.1)[:/]/.test(databaseUrl());
 import { prisma } from "@/lib/prisma";
 import { createSession, hashPassword } from "@/lib/auth";
 import { saveLocalFile } from "@/lib/local-storage";
+import { tiff } from "@/lib/photoCrop/tiffTestKit";
+import { normalizedPhoneForDb } from "@/lib/studioClient";
 import { POST } from "@/app/api/orders/route";
 import { PATCH as patchStaff } from "@/app/api/admin/orders/[id]/route";
 import { PATCH as patchOrder } from "@/app/api/orders/[id]/route";
 
 const STAMP = `${Date.now()}`.slice(-7);
 const PHONE = `+3736${STAMP}`;
+const DEALER_PHONE = `+3737${STAMP}`;
 let adminId = "";
+let dealerId = "";
 let ip = 0;
 
 const req = (url: string, method: string, body: unknown) =>
@@ -70,10 +79,12 @@ const quoteOf = (line: { shopLineData: unknown }) => (line.shopLineData as { quo
 describe.skipIf(!isLocalDb)("walk-in print price", () => {
   beforeAll(async () => {
     adminId = (await prisma.user.create({ data: { name: `walkin-price-${STAMP}@anvi.test`, password: await hashPassword("x"), role: "admin" } })).id;
+    dealerId = (await prisma.studioCustomer.create({ data: { kind: "INDIVIDUAL", phone: DEALER_PHONE, phoneNormalized: normalizedPhoneForDb(DEALER_PHONE), personName: `walkin dealer ${STAMP}`, isDealer: true } })).id;
   });
   afterAll(async () => {
-    await prisma.order.deleteMany({ where: { phone: PHONE } });
-    await prisma.user.deleteMany({ where: { id: adminId } });
+    await prisma.order.deleteMany({ where: { phone: { in: [PHONE, DEALER_PHONE] } } });
+    await prisma.user.deleteMany({ where: { OR: [{ id: adminId }, { studioCustomerId: dealerId }] } });
+    await prisma.studioCustomer.deleteMany({ where: { id: dealerId } });
   });
 
   it("photos and a document: price, records, places; a total in the body means nothing", async () => {
@@ -164,5 +175,92 @@ describe.skipIf(!isLocalDb)("walk-in print price", () => {
     await patchOrder(req(`/api/orders/${row.id}`, "PATCH", { status: "SENT_TO_WORKSHOP" }), { params: Promise.resolve({ id: row.id }) });
     expect((await stored(row.id)).orderLines.map((l) => l.labStatus)).toEqual(["QUEUED", null]);
     jar.admin = null;
+  });
+
+  /** The wizard's save of one line. */
+  async function staffSave(row: Awaited<ReturnType<typeof stored>>, file: object, line: object = {}, more: object = {}) {
+    jar.admin = await createSession(adminId);
+    const l = row.orderLines[0]!;
+    const body = { phone: row.phone, notes: row.notes, price: lei(row), status: "NEW", lines: [{ orderLineId: l.id, productType: "paper_print", ...line, files: [{ fileId: l.files[0]!.id, ...file }] }], ...more };
+    const res = await patchStaff(req(`/api/admin/orders/${row.id}`, "PATCH", body), { params: Promise.resolve({ id: row.id }) });
+    jar.admin = null;
+    expect(res.status, JSON.stringify(await res.clone().json())).toBe(200);
+    return stored(row.id);
+  }
+  const shape = (row: Awaited<ReturnType<typeof stored>>) => {
+    const l = row.orderLines[0]!;
+    return [l.workPlace, quoteOf(l)?.items[0] ?? null];
+  };
+
+  it("staff turn a document into a magnet, the magnet into a photo on paper, that into a document", async () => {
+    const { row } = await order([pic({ paperType: "A4", print: doc })]);
+    expect(shape(row)[0]).toBe("workshop");
+    const magnet = await staffSave(row, { paperType: "other:10x15", photoMagnet: { size: "10x15", finish: "matte" } }, { manualUnitPriceMdl: 35 }, { price: 35 });
+    expect([lei(magnet), ...shape(magnet)]).toEqual([35, "lab", { size: "10x15", finish: "matte", copies: 1, magnet: true }]);
+    const paper = await staffSave(magnet, { photoMagnet: null });
+    expect(shape(paper)).toEqual(["lab", { size: "10x15", finish: "matte", copies: 1 }]);
+    const a4 = await staffSave(paper, { paperType: "A4" });
+    expect(shape(a4)).toEqual(["workshop", null]);
+    // A plain photo size on a document says no finish: a workshop line, as any staff line of that size.
+    const { row: second } = await order([pic({ paperType: "A4", print: doc })]);
+    expect(shape(await staffSave(second, { paperType: "other:10x15" }))).toEqual(["workshop", null]);
+  });
+
+  it("a TIFF of three pages: three pages as a document, no price as a photo", async () => {
+    const fileUrl = key("scan.tif");
+    await saveLocalFile(fileUrl, Buffer.from(tiff([0, 0, 0])));
+    const scan = (more: object) => ({ ...pic({ fileName: "scan.tif", fileUrl, paperType: "A4", print: doc }), ...more });
+    const counted = await order([scan({ pageCount: 1 })]);
+    expect([lei(counted.row), counted.row.orderLines[0]!.files[0]!.pageCount]).toEqual([15, 3]);
+    expect(lei((await order([scan({})])).row)).toBeNull();
+    const asPhoto = await order([scan({ pageCount: 1, paperType: "other:10x15", print: photo })]);
+    expect([lei(asPhoto.row), ...shape(asPhoto.row), asPhoto.row.notes]).toEqual([null, "workshop", null, "Фото · 10×15 · глянцевая: scan.tif"]);
+  });
+
+  it("a picture is priced by a name with its extension, and not without one", async () => {
+    expect(lei((await order([pic({ fileName: "1000012345.jpg", fileUrl: key("1000012345.jpg") })])).row)).toBe(6);
+    expect(lei((await order([pic({ fileName: "1000012345", fileUrl: key("1000012345") })])).row)).toBeNull();
+  });
+
+  it("the phone of a dealer: no price, the record for the lab without lei, and an answer like any other", async () => {
+    const files = [pic(), await pdfOf(2)];
+    const { status, body, row } = await order(files, { phone: DEALER_PHONE });
+    expect([status, body.price, lei(row), row.clientId]).toEqual([201, null, null, dealerId]);
+    expect(Object.keys(body).sort()).toEqual(["id", "orderNumber", "price", "publicToken"]);
+    expect(row.orderLines.map((l) => [l.workPlace, l.manualUnitPriceMdl, (l.shopLineData as { total: null }).total])).toEqual([["lab", null, null], ["workshop", null, null]]);
+    // «Без цены» holds the order back until the studio prices it.
+    jar.admin = await createSession(adminId);
+    const ready = () => patchOrder(req(`/api/orders/${row.id}`, "PATCH", { status: "WORKSHOP_PRINTING" }), { params: Promise.resolve({ id: row.id }) });
+    const refused = await ready();
+    expect([refused.status, ((await refused.json()) as { code?: string }).code]).toEqual([409, "price_required"]);
+    jar.admin = null;
+  });
+
+  it("a PDF stored as such and named as a picture is priced by its pages", async () => {
+    const long = await pdfOf(100);
+    const { row } = await order([{ ...long, fileName: "scan.jpg", pageCount: 1 }]);
+    expect([lei(row), row.orderLines[0]!.files[0]!.pageCount]).toEqual([200, 100]);
+  });
+
+  it("duplex A4 made A5 by staff: both sides stay in the notes, once", async () => {
+    const { row } = await order([{ ...(await pdfOf(4)), print: { kind: "doc", sides: "two" } }], { notes: "до пятницы" });
+    const a5 = await staffSave(row, { paperType: "A5" });
+    expect([a5.notes, ...shape(a5)]).toEqual(["до пятницы\nДвусторонняя печать: a.pdf", "workshop", null]);
+    expect((await staffSave(a5, { copies: 2 })).notes).toBe(a5.notes);
+    // The quick size change in the orders list does the same.
+    const { row: quick } = await order([{ ...(await pdfOf(4)), print: { kind: "doc", sides: "two" } }]);
+    jar.admin = await createSession(adminId);
+    const res = await patchOrder(req(`/api/orders/${quick.id}`, "PATCH", { updateFiles: [{ id: quick.orderLines[0]!.files[0]!.id, paperType: "A5" }] }), { params: Promise.resolve({ id: quick.id }) });
+    jar.admin = null;
+    expect([res.status, (await stored(quick.id)).notes]).toEqual([200, "Двусторонняя печать: a.pdf"]);
+  });
+
+  it("a cabinet order keeps its notes as they were typed", async () => {
+    const user = await prisma.user.create({ data: { name: `walkin-dealer-${STAMP}@anvi.test`, role: "customer", password: await hashPassword("x"), studioCustomerId: dealerId } });
+    jar.customer = await createSession(user.id);
+    const plain = await order([pic()]);
+    const typed = await order([pic()], { notes: "мои пожелания" });
+    jar.customer = null;
+    expect([plain.status, plain.row.notes, lei(plain.row), typed.row.notes]).toEqual([201, null, null, "мои пожелания"]);
   });
 });

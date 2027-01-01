@@ -21,7 +21,7 @@ export function isTiff(head: Uint8Array): boolean {
 
 export async function hasMoreFrames(read: ByteReader): Promise<boolean> {
   const head = await read(0, 32);
-  if (isTiff(head)) return tiffPages(read, head);
+  if (isTiff(head)) return (await tiffPageCount(read)) !== 1;
   if (text(head, 0, 4) === "GIF8") return gifFrames(read);
   if (text(head, 0, 4) === "RIFF" && text(head, 8, 4) === "WEBP") return text(head, 12, 4) === "VP8X" && (head[20]! & 2) !== 0;
   if (text(head, 1, 3) === "PNG") return pngFrames(read);
@@ -33,32 +33,34 @@ export async function hasMoreFrames(read: ByteReader): Promise<boolean> {
   return false;
 }
 
-/** More than one page; the small previews some programs add are not pages. An unreadable list counts as more. */
-async function tiffPages(read: ByteReader, head: Uint8Array): Promise<boolean> {
+/** Pages of a TIFF; the small previews some programs add are not pages. Null: no TIFF, or its list of pages cannot be read. */
+export async function tiffPageCount(read: ByteReader): Promise<number | null> {
+  const head = await read(0, 32);
+  if (!isTiff(head)) return null;
   const le: boolean = head[0] === 0x49;
   const big: boolean = (le ? head[2] : head[3]) === 43;
   const offset = (v: DataView, at: number): number => (big ? Number(v.getBigUint64(at, le)) : v.getUint32(at, le));
   const [countSize, entrySize, offsetSize] = big ? [8, 20, 8] : [2, 12, 4];
-  if (head.length < (big ? 16 : 8)) return true;
+  if (head.length < (big ? 16 : 8)) return null;
   let at: number = offset(view(head), big ? 8 : 4);
   let pages = 0;
   for (let n = 0; at > 0; n++) {
-    if (n >= 1000) return true;
+    if (n >= 1000) return null;
     const c = await read(at, countSize);
-    if (c.length < countSize) return true;
+    if (c.length < countSize) return null;
     const count: number = big ? offset(view(c), 0) : view(c).getUint16(0, le);
-    if (count > 0xffff) return true;
+    if (count > 0xffff) return null;
     const ifd = await read(at + countSize, count * entrySize + offsetSize);
-    if (ifd.length < count * entrySize + offsetSize) return true;
+    if (ifd.length < count * entrySize + offsetSize) return null;
     const v = view(ifd);
     let preview = false;
     for (let e = 0; e < count * entrySize; e += entrySize) {
       if (v.getUint16(e, le) === 254) preview = (v.getUint32(e + (big ? 12 : 8), le) & 1) === 1;
     }
-    if (!preview && ++pages > 1) return true;
+    if (!preview) pages++;
     at = offset(v, count * entrySize);
   }
-  return false;
+  return Math.max(1, pages);
 }
 
 /** An animated PNG announces its frames before the first picture data. */

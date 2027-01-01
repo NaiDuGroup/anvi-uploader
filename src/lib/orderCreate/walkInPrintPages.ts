@@ -1,25 +1,47 @@
 import "server-only";
-import { readPrintPageFacts, SHOP_PRINT_COUNT_BUDGET_BYTES, type ShopFileReader } from "@/lib/shop/printPageCheck";
+import { headFirstReader } from "@/lib/files/tiffHead";
+import { tiffPageCount } from "@/lib/photoCrop/multiFrame";
+import { readPrintPageFacts, SHOP_PRINT_COUNT_BUDGET_BYTES, SHOP_PRINT_COUNT_MAX_BYTES, uploadKeyFileName, type ShopFileReader } from "@/lib/shop/printPageCheck";
 import { readShopFileIfSmall } from "@/lib/shop/shopFiles";
 import { walkInFileKind, walkInQuoteItem, type WalkInPrintFile } from "@/lib/walkIn/printPrice";
 
 /**
  * The page count the browser sent is never what an order is priced by: every
- * PDF that would get a price is read from storage and its own count is used
- * and stored. One that cannot be read here (missing, broken, too big) loses
- * its price: the studio names it.
+ * PDF and TIFF that would get a price is read from storage and its own count
+ * is used and stored. One that cannot be read here (missing, broken, too big)
+ * loses its price: the studio names it. What a file is the stored key says,
+ * not the name sent next to it.
  */
 export async function withCountedPages<F extends WalkInPrintFile & { fileUrl: string }>(files: readonly F[], read: ShopFileReader = readShopFileIfSmall): Promise<F[]> {
   const budget = { left: SHOP_PRINT_COUNT_BUDGET_BYTES };
   const out: F[] = [];
-  for (const f of files) {
-    if (walkInFileKind(f) !== "pdf" || !walkInQuoteItem(f)) {
+  for (const sent of files) {
+    const f: F = sent.link ? sent : { ...sent, storedName: uploadKeyFileName(sent.fileUrl) };
+    const kind = walkInFileKind(f);
+    if ((kind !== "pdf" && kind !== "tiff") || !walkInQuoteItem(f)) {
       out.push(f);
       continue;
     }
-    const [fact] = await readPrintPageFacts([{ fileKey: f.fileUrl, fileName: f.fileName }], read, budget);
-    const pages: number | null = fact?.kind === "pdf" ? fact.pages : null;
-    out.push({ ...f, pageCount: pages ?? undefined });
+    out.push({ ...f, pageCount: (await (kind === "pdf" ? pdfPages(f, read, budget) : tiffPages(f, read, budget))) ?? undefined });
   }
   return out;
+}
+
+async function pdfPages(f: { fileUrl: string; fileName: string }, read: ShopFileReader, budget: { left: number }): Promise<number | null> {
+  const [fact] = await readPrintPageFacts([{ fileKey: f.fileUrl, fileName: f.fileName }], read, budget);
+  return fact?.kind === "pdf" ? fact.pages : null;
+}
+
+async function tiffPages(f: { fileUrl: string }, read: ShopFileReader, budget: { left: number }): Promise<number | null> {
+  const max: number = Math.min(SHOP_PRINT_COUNT_MAX_BYTES, budget.left);
+  if (max <= 0) return null;
+  try {
+    const got = await read(f.fileUrl, max);
+    if (!got || !("bytes" in got)) return null;
+    budget.left -= got.bytes.byteLength;
+    return await tiffPageCount(headFirstReader(got.bytes));
+  } catch (e) {
+    console.error("[walk-in print] page count read failed:", f.fileUrl, e);
+    return null;
+  }
 }

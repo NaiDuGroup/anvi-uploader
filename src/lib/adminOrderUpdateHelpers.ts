@@ -30,6 +30,7 @@ import type { MugLayoutData, NotebookLayoutData, PenLayoutData } from "@/lib/val
 import { returnMugStockForOrder } from "@/lib/mug/mugOrderStock";
 import { carryShopSheetFields, shopPackRunToKeep } from "@/lib/shop/shopOrderEdit";
 import { magnetAtPaperSize, photoMagnetsOfFiles, photoRecordAfterEdit, type PhotoMagnet, type PhotoRecordFile } from "@/lib/shop/photoLineRecord";
+import { lostChoiceNote, notesWith } from "@/lib/walkIn/printRecord";
 import { returnMaterialStockForOrder } from "@/lib/stock/unified/materialOrderStock";
 import { applyGiftSetsToResolved } from "@/lib/giftSet/giftSetServer";
 import { storedGiftSetPrices, storedReadySets } from "@/lib/giftSet/giftSet";
@@ -888,6 +889,8 @@ export async function syncAdminOrderStructureInTx(
   const newFiles: Prisma.FileCreateManyInput[] = [];
   /** Kept files already handled (one named twice in the request is written again, the last one wins). */
   const written = new Set<string>();
+  /** Both sides / finish of walk-in prints whose record goes with this edit. */
+  const lostChoices: (string | null)[] = [];
 
   for (let li = 0; li < validated.lines.length; li++) {
     const prismaLineId = targetLineIds[li]!;
@@ -953,6 +956,7 @@ export async function syncAdminOrderStructureInTx(
       manualUnitPriceMdl: resolved[li]!.manualUnitPriceMdl,
       locale: order.shopLocale,
     });
+    if (validated.lines[li]!.productType === "paper_print") lostChoices.push(lostChoiceNote(storedLines.get(prismaLineId)?.shopLineData, recordFiles, record));
     if (record !== undefined) {
       await tx.orderLine.update({
         where: { id: prismaLineId },
@@ -961,6 +965,7 @@ export async function syncAdminOrderStructureInTx(
     }
   }
   if (newFiles.length > 0) await tx.file.createMany({ data: newFiles });
+  const notes: string | null = notesWith(scalarPatch.notes, lostChoices);
 
   // «Нужен макет» lines whose file set changed: the new file is the fix (step 3).
   const layoutFixedLineIds = order.orderLines
@@ -1037,7 +1042,7 @@ export async function syncAdminOrderStructureInTx(
       phone: scalarPatch.phone,
       clientName: scalarPatch.clientName,
       clientId: scalarPatch.clientId,
-      notes: scalarPatch.notes,
+      notes,
       price: toOrderPriceDecimal(scalarPatch.price),
       needsProcurement: stockRes.needsProcurement,
       procurementMeta:
@@ -1062,7 +1067,7 @@ export async function syncAdminOrderStructureInTx(
     phone: scalarPatch.phone,
     clientId: scalarPatch.clientId,
     clientName: scalarPatch.clientName,
-    notes: scalarPatch.notes,
+    notes,
   });
   if (changes.length > 0 && !opts?.skipChangeLog) {
     await tx.orderLog.create({
@@ -1082,7 +1087,7 @@ export async function syncAdminOrderStructureInTx(
     orderId: order.id,
     userId,
     before: order,
-    after: { notes: scalarPatch.notes, orderLines: afterLines },
+    after: { notes, orderLines: afterLines },
   });
 
   // Flagged lines with a new file go back to WAITING (+ layoutFixedAt, logs).
