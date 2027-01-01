@@ -127,6 +127,25 @@ describe("buildLabArchive", () => {
     for (const n of sheets) expect(Buffer.from(zip[n]!).equals(jpeg)).toBe(false);
   }, 30_000);
 
+  it("polaroids of one order share sheets across its lines; another order, paper or finish never does", async () => {
+    const jpeg = await picture(900, 600).jpeg().toBuffer();
+    const one = (id: string, order: number, more: object = {}) => line(id, order, [{ key: id, copies: 1, size: "polaroid", finish: "glossy", ...more }]);
+    const lines = [one("a", 101), one("b", 101), one("m", 101, { finish: "matte" }), one("c", 101), one("d", 102), one("e", 103)];
+    const { names } = await build(lines, Object.fromEntries(lines.map((l) => [l.id, jpeg])));
+    const count = (part: string): number => names.filter((n) => n.includes(part)).length;
+    // Three glossy of order 101 → 2 sheets, its matte one → 1; the two others have their own.
+    expect([count("gleanet/101/"), count("mat/101/"), count("/102/"), count("/103/"), names.length]).toEqual([2, 1, 1, 1, 5]);
+  }, 30_000);
+
+  it("polaroids inside one line of many files are paired, and its odd one with the next line of the order", async () => {
+    const jpeg = await picture(900, 600).jpeg().toBuffer();
+    const p = (key: string, copies = 1) => ({ key, copies, size: "polaroid", finish: "glossy" as const });
+    const lines = [line("a", 101, [p("a1"), p("a2", 2), p("a3", 2)]), line("b", 101, [p("b1"), p("b2"), p("b3")])];
+    const { names } = await build(lines, Object.fromEntries(["a1", "a2", "a3", "b1", "b2", "b3"].map((k) => [k, jpeg])));
+    // 5 + 3 cards, two on a sheet.
+    expect([names.length, names.every((n) => n.includes("gleanet/101/"))]).toEqual([4, true]);
+  }, 30_000);
+
   it("a bad file stops the archive and every bad file of every line is named", async () => {
     const jpeg = await picture().jpeg().toBuffer();
     const { result } = await build(

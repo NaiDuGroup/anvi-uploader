@@ -38,4 +38,8 @@ export const orderEditEn: OrderEditDictionary = {
 
   dealerPriceNow: (price) => `The price of the items in the order now: ${price}. It stays if you do not change them.`,
   dealerPriceKept: "The items have not changed, their price stays the same.",
+  listPrice: (price, was) => (was ? `List price ${price}, was ${was}` : `List price ${price}`),
+  photoPrint: "Photo on photo paper",
+  notPhoto: "Not a photo",
+  notOnList: "Not on the price list. Enter a price.",
 };

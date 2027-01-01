@@ -199,6 +199,61 @@ describe.skipIf(!isLocalDb)("walk-in photos in one position", () => {
     expect(split.orderLines.map((x) => [x.files.length, x.workPlace, record(x).quote.items[0]!.finish])).toEqual([[2, "lab", "matte"], [1, "lab", "matte"]]);
   });
 
+  const list = { productType: "paper_print", manualUnitPriceMdl: null };
+  const prices = (row: Row) => [row.price === null ? null : Number(row.price), ...row.orderLines.map((l) => [l.files.length, l.files[0]!.paperType, l.manualUnitPriceMdl])];
+
+  it("the list price of a position of 120 follows its size; a typed one stays; off the list there is none", async () => {
+    const row = await order(pics(120, { copies: 10 }));
+    const l = row.orderLines[0]!;
+    const all = (paperType: string) => l.files.map((f) => wizardFile(f, { paperType }));
+    const bigger = await staffSave(row, [{ ...list, orderLineId: l.id, files: all("other:13x18") }], 7200);
+    expect(prices(bigger)).toEqual([12000, [120, "other:13x18", 10]]);
+    expectInStep(bigger.orderLines[0]!);
+    const typed = await staffSave(bigger, [{ ...list, orderLineId: l.id, manualUnitPriceMdl: 5, files: all("other:15x21") }], 6000);
+    expect(prices(typed)).toEqual([6000, [120, "other:15x21", 5]]);
+    const silent = await staffSave(typed, [{ orderLineId: l.id, productType: "paper_print", files: all("other:10x15") }], 6000);
+    expect(prices(silent)).toEqual([6000, [120, "other:10x15", 5]]);
+    const off = await staffSave(silent, [{ ...list, orderLineId: l.id, files: all("other:31x41") }], 6000);
+    expect(prices(off)).toEqual([null, [120, "other:31x41", null]]);
+  });
+
+  it("photos given another size or finish out of a position: each part at its list price, a typed price goes along", async () => {
+    const edit = (row: Row, change: object, more: object) => {
+      const l = row.orderLines[0]!;
+      return staffSave(row, [{ ...list, orderLineId: l.id, files: l.files.map((f) => wizardFile(f, f.fileName < "p3" ? change : {})), ...more }], Number(row.price));
+    };
+    const sorted = (row: Row) => [prices(row)[0], ...prices(row).slice(1).sort()];
+    const split = await edit(await order(pics(8)), { paperType: "other:13x18" }, {});
+    expect(sorted(split)).toEqual([60, [3, "other:13x18", 10], [5, "other:10x15", 6]]);
+    split.orderLines.forEach((l) => expectInStep(l));
+    const matte = await edit(await order(pics(8)), { photoFinish: "matte" }, {});
+    expect(matte.orderLines.map((l) => [l.files.length, [...new Set(record(l).quote.items.map((i) => i.finish))]]).sort()).toEqual([[3, ["matte"]], [5, ["glossy"]]]);
+    expect(Number(matte.price)).toBe(48);
+    const typedRow = await edit(await order(pics(8)), {}, { manualUnitPriceMdl: 7 });
+    const typed = await edit(typedRow, { paperType: "other:13x18" }, { manualUnitPriceMdl: undefined });
+    expect(typed.orderLines.map((l) => [l.files.length, l.manualUnitPriceMdl]).sort()).toEqual([[3, 7], [5, 7]]);
+  });
+
+  it("one photo of a position in the lab's queue gets another file: the rest, the price and the queue stay", async () => {
+    const row = await order(pics(12, { copies: 2, print: { ...photo, finish: "matte" } }));
+    expect((await startWork(req("/x", "POST"), ctx({ id: row.id }))).status).toBe(200);
+    const l = row.orderLines[0]!;
+    const fresh = { fileName: "new.jpg", fileUrl: key("new.jpg") };
+    await saveLocalFile(fresh.fileUrl, await sharp({ create: { width: 1800, height: 1200, channels: 3, background: "#456" } }).jpeg().toBuffer());
+    const target = l.files[5]!;
+    const noId = await replaceRoute(req("/x", "POST", { files: [fresh] }), ctx({ id: row.id, lineId: l.id }));
+    expect([noId.status, ((await noId.json()) as { error: string }).error]).toEqual([400, "file_id_required"]);
+    const res = await replaceRoute(req("/x", "POST", { fileId: target.id, files: [fresh] }), ctx({ id: row.id, lineId: l.id }));
+    expect(res.status, await res.clone().text()).toBe(200);
+    const after = await stored(row.id);
+    const line = after.orderLines[0]!;
+    expect([after.orderLines.length, line.files.length, line.labStatus, line.manualUnitPriceMdl, Number(after.price)]).toEqual([1, 12, "QUEUED", 6, 144]);
+    expect(line.files.find((f) => f.fileName === "new.jpg")).toMatchObject({ copies: 2, paperType: "other:10x15" });
+    expect(new Set(record(line).quote.items.map((i) => i.finish))).toEqual(new Set(["matte"]));
+    expect(line.files.some((f) => f.fileUrl === target.fileUrl)).toBe(false);
+    expectInStep(line);
+  });
+
   it("copies of one file, a deleted file, a new one: the record follows", async () => {
     const row = await order(pics(12));
     const l = row.orderLines[0]!;

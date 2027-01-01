@@ -171,8 +171,11 @@ function withMagnetPaper<F extends { photoMagnet?: { size: string } | null; pape
   return file.photoMagnet ? { ...file, paperType: photoPaperType(file.photoMagnet.size), color: "color" as const } : file;
 }
 
+/** «Фото» on paper in the staff wizard: glossy or matte; null = no photo; absent on an edit = as stored. */
+const photoFinishSchema = z.enum(SHOP_PHOTO_FINISHES).nullable().optional();
+
 /** A new file in the staff / dealer order wizard; the public upload takes {@link fileSchema}. */
-export const wizardFileSchema = fileSchema.extend({ photoMagnet: photoMagnetSchema.nullable().optional() }).transform(withMagnetPaper);
+export const wizardFileSchema = fileSchema.extend({ photoMagnet: photoMagnetSchema.nullable().optional(), photoFinish: photoFinishSchema }).transform(withMagnetPaper);
 
 /**
  * Product types a guest upload / retail cabinet order may have: every
@@ -1280,6 +1283,7 @@ export const existingAdminOrderFilePatchSchema = z.object({
   /** Sticker «Пакет файлов»: the design's own size; null = the line's, absent = as stored. */
   stickerSize: stickerFileSizeSchema.nullable().optional(),
   photoMagnet: photoMagnetSchema.nullable().optional(),
+  photoFinish: photoFinishSchema,
 }).transform(withMagnetPaper);
 
 export const adminOrderUpdateLineSchema = z.object({

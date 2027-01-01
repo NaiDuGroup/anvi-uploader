@@ -41,6 +41,8 @@ import { normalizedPhoneForDb } from "@/lib/studioClient";
 import { POST } from "@/app/api/orders/route";
 import { PATCH as patchStaff } from "@/app/api/admin/orders/[id]/route";
 import { PATCH as patchOrder } from "@/app/api/orders/[id]/route";
+import { POST as createStaff } from "@/app/api/admin/orders/route";
+import { POST as replaceFile } from "@/app/api/orders/[id]/lines/[lineId]/replace-file/route";
 
 const STAMP = `${Date.now()}`.slice(-7);
 const PHONE = `+3736${STAMP}`;
@@ -261,5 +263,100 @@ describe.skipIf(!isLocalDb)("walk-in print price", () => {
     const typed = await order([pic()], { notes: "мои пожелания" });
     jar.customer = null;
     expect([plain.status, plain.row.notes, lei(plain.row), typed.row.notes]).toEqual([201, null, null, "мои пожелания"]);
+  });
+
+  const prices = (row: Awaited<ReturnType<typeof stored>>) => [lei(row), ...row.orderLines.map((l) => l.manualUnitPriceMdl)];
+
+  it("a line at the list price follows its size, sides and pages, and the order price with it", async () => {
+    const { row } = await order([pic({ copies: 2 })]);
+    const big = await staffSave(row, { paperType: "other:30x40", copies: 2 }, { manualUnitPriceMdl: null });
+    expect([...prices(big), ...shape(big)]).toEqual([140, 70, "lab", { size: "30x40", finish: "glossy", copies: 2 }]);
+    // Nothing said of the price: the same.
+    const a4 = await staffSave(big, { paperType: "other:20x30" });
+    expect(prices(a4)).toEqual([60, 30]);
+    // Off the list: no price on the line or the order.
+    expect(prices(await staffSave(a4, { paperType: "other:31x41" }, { manualUnitPriceMdl: null }))).toEqual([null, null]);
+    const { row: d } = await order([{ ...(await pdfOf(3)) }]);
+    expect(prices(d)).toEqual([6, 6]);
+    const a3 = await staffSave(d, { paperType: "A3" }, { manualUnitPriceMdl: null });
+    expect(prices(a3)).toEqual([12, 12]);
+    expect(prices(await staffSave(a3, { color: "color" }, { manualUnitPriceMdl: null }))[1]).toBeGreaterThan(12);
+  });
+
+  it("a typed line price, a typed order price and an order price set apart stay", async () => {
+    const { row } = await order([pic()]);
+    expect(prices(await staffSave(row, { paperType: "other:30x40" }, { manualUnitPriceMdl: 6 }))).toEqual([6, 6]);
+    const { row: typed } = await order([pic()]);
+    const seven = await staffSave(typed, {}, { manualUnitPriceMdl: 7 }, { price: 7 });
+    expect(prices(await staffSave(seven, { paperType: "other:30x40" }))).toEqual([7, 7]);
+    const { row: own } = await order([pic()]);
+    expect(prices(await staffSave(own, { paperType: "other:30x40" }, { manualUnitPriceMdl: null }, { price: 6, priceTyped: true }))).toEqual([6, 70]);
+    const { row: apart } = await order([pic()]);
+    await prisma.order.update({ where: { id: apart.id }, data: { price: 50 } });
+    expect(prices(await staffSave(await stored(apart.id), { paperType: "other:30x40" }, { manualUnitPriceMdl: null }))).toEqual([50, 70]);
+  });
+
+  it("the size change outside the wizard follows the list too; a dealer's order never gets its prices", async () => {
+    const quick = async (row: Awaited<ReturnType<typeof stored>>, paperType: string) => {
+      jar.admin = await createSession(adminId);
+      const res = await patchOrder(req(`/api/orders/${row.id}`, "PATCH", { updateFiles: [{ id: row.orderLines[0]!.files[0]!.id, paperType }] }), { params: Promise.resolve({ id: row.id }) });
+      jar.admin = null;
+      expect(res.status).toBe(200);
+      return stored(row.id);
+    };
+    expect(prices(await quick((await order([pic()])).row, "other:30x40"))).toEqual([70, 70]);
+    const { row } = await order([pic()], { phone: DEALER_PHONE });
+    expect(prices(await quick(row, "other:30x40"))).toEqual([null, null]);
+    expect(prices(await staffSave(await stored(row.id), { paperType: "other:20x30" }, { manualUnitPriceMdl: null }, { clientId: dealerId }))).toEqual([null, null]);
+  });
+
+  it("the dealer's phone typed the local way is the dealer's", async () => {
+    const { row } = await order([pic()], { phone: DEALER_PHONE.replace("+373", "0") });
+    await prisma.order.update({ where: { id: row.id }, data: { phone: DEALER_PHONE } });
+    expect([row.clientId, lei(row)]).toEqual([dealerId, null]);
+  });
+
+  it("staff add a photo of their own: list price, paper, the lab", async () => {
+    jar.admin = await createSession(adminId);
+    const res = await createStaff(
+      req("/api/admin/orders", "POST", { phone: PHONE, price: 12, lines: [{ productType: "paper_print", manualUnitPriceMdl: null, files: [pic({ print: undefined, copies: 2, photoFinish: "matte" })] }] }),
+    );
+    const { id } = (await res.json()) as { id: string };
+    const row = await stored(id);
+    expect([...prices(row), ...shape(row)]).toEqual([12, 6, "lab", { size: "10x15", finish: "matte", copies: 2 }]);
+    // Added to an order from the page, and taken back.
+    const { row: mine } = await order([await pdfOf(1)]);
+    const photo = await staffSave(mine, { paperType: "other:10x15", color: "color", photoFinish: "glossy" }, { manualUnitPriceMdl: null });
+    expect([...prices(photo), ...shape(photo)]).toEqual([6, 6, "lab", { size: "10x15", finish: "glossy", copies: 1 }]);
+    expect([...prices(await staffSave(photo, { photoFinish: null }, { manualUnitPriceMdl: null }))]).toEqual([null, null]);
+  });
+
+  it("a replaced document has its own pages: the price stays and the staff are told", async () => {
+    const replaced = async (row: Awaited<ReturnType<typeof stored>>, file: { fileName: string; fileUrl: string }) => {
+      const l = row.orderLines[0]!;
+      await prisma.order.update({ where: { id: row.id }, data: { status: "SENT_TO_WORKSHOP" } });
+      await prisma.orderLine.update({ where: { id: l.id }, data: { productionStatus: "NEEDS_LAYOUT", layoutIssueReason: "other", layoutIssueAt: new Date() } });
+      jar.admin = await createSession(adminId);
+      const res = await replaceFile(req("/x", "POST", { fileId: l.files[0]!.id, files: [file] }), { params: Promise.resolve({ id: row.id, lineId: l.id }) });
+      jar.admin = null;
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as { replaced: { pages?: object } };
+      const after = await stored(row.id);
+      return { pages: body.replaced.pages, row: after, file: after.orderLines[0]!.files[0]! };
+    };
+    const { row } = await order([await pdfOf(3)]);
+    const { fileName, fileUrl } = await pdfOf(10);
+    const ten = await replaced(row, { fileName, fileUrl });
+    expect([ten.pages, ten.file.pageCount, prices(ten.row), quoteOf(ten.row.orderLines[0]!)!.items[0]]).toEqual([
+      { from: 3, to: 10 }, 10, [6, 6], { format: "A4", color: "bw", sides: "one", pages: 10, copies: 1 },
+    ]);
+    const log = await prisma.orderLog.findFirstOrThrow({ where: { orderId: row.id, action: "line_layout_fixed" } });
+    expect(log.metadata).toMatchObject({ pages: { from: 3, to: 10 } });
+    // Not in storage: nobody knows, and nobody is told the old number.
+    const gone = await replaced(ten.row, { fileName: "b.pdf", fileUrl: key("b.pdf") });
+    expect([gone.pages, gone.file.pageCount, prices(gone.row)]).toEqual([{ from: 10, to: null }, null, [6, 6]]);
+    const same = await pdfOf(2);
+    const two = await replaced((await order([await pdfOf(2)])).row, { fileName: same.fileName, fileUrl: same.fileUrl });
+    expect([two.pages, two.file.pageCount]).toEqual([undefined, 2]);
   });
 });

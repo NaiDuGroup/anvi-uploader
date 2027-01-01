@@ -113,6 +113,7 @@ import {
 } from "@/app/admin/_components/CatalogSkuPickModal";
 import {
   AdminPaperRowFields,
+  withPhotoColor,
   type SlotPaperPrint,
 } from "@/app/admin/_components/AdminPaperRowFields";
 import { getPdfPageCount } from "@/app/admin/_lib/pdfPageCount";
@@ -258,9 +259,12 @@ import {
 import { readLocalFileMetaCached } from "@/lib/files/useLocalFileMeta";
 import { pickedPrintMethod, type PickedPrintMethod } from "@/lib/printClean/uploadCheck";
 import { AdminMagnetRowFields } from "@/app/admin/_components/AdminMagnetRowFields";
-import { isMagnetCopies, photoMagnetsOfFiles, type PhotoMagnet } from "@/lib/shop/photoLineRecord";
+import { isMagnetCopies, isWalkInPrintRecord, photoItemsOfFiles, photoMagnetsOfFiles, type PhotoMagnet } from "@/lib/shop/photoLineRecord";
+import { isAtListPrice, listUnitPrice, recordOfFile } from "@/lib/walkIn/listPrice";
+import { listedPhotoSize, walkInFileKind } from "@/lib/walkIn/printPrice";
 import {
   magnetUnitPrice,
+  photoPaperType,
   photoSizeText,
   SHOP_MAGNET_DEFAULT_FINISH,
   SHOP_PHOTO_DEFAULT_SIZE,
@@ -1260,6 +1264,8 @@ interface SlotAssign {
   penPick: PenPick;
   /** Mug/notebook/pen: MDL per unit (× copies). Large format: optional full line total; empty = auto total. */
   linePriceStr: string;
+  /** Edit: what the row's stored file was ordered as at the price list (`walkIn/listPrice.ts`), and the price it has. */
+  walkIn?: { record: unknown; fileUrl: string; fileName: string; unitMdl: number | null };
   /** Set when `productType === "paper_print"`; cleared for every other row */
   paperPrint: SlotPaperPrint | null;
   /** «Другое изделие» (`custom_item`): free name + comment; the quantity is `copiesStr`. */
@@ -1900,6 +1906,20 @@ function withNotebookSides(a: SlotAssign, uvCatalog: UvCatalogJson): SlotAssign 
   };
 }
 
+/** Photos and documents of the price list: the list price of what the row is now; null = none (a dealer's the studio names). */
+function paperListUnitMdl(a: SlotAssign): number | null {
+  const pp = a.paperPrint;
+  if (!pp || a.lfCustomerType === "dealer" || (!a.walkIn && !pp.photo)) return null;
+  const file = { fileUrl: a.walkIn?.fileUrl ?? "", fileName: a.walkIn?.fileName ?? "" };
+  // A long line of photos is one row with the copies of all of them, over the limit of one file.
+  const copies: number = a.cardPackLocked ? 1 : (parseAdminCopiesInput(a.copiesStr) ?? 1);
+  return (
+    listUnitPrice(a.walkIn?.record, [
+      { ...file, copies, color: pp.color, paperType: resolvedPaperStorageValue(pp), pageCount: pp.pageCount, photoFinish: pp.photo, photoMagnet: null },
+    ]) ?? null
+  );
+}
+
 /** Catalog price per piece: notebooks / pens by run size and customer type (UV catalog), else the dealer price for dealers or the retail sell price. */
 function catalogUnitMdl(
   a: SlotAssign,
@@ -1910,6 +1930,7 @@ function catalogUnitMdl(
 ): number | null {
   // «Фотомагнит»: the price list, one price for retail and dealers.
   if (a.productType === "paper_print" && a.paperPrint?.magnet) return magnetUnitPrice(a.paperPrint.magnet.size);
+  if (a.productType === "paper_print") return paperListUnitMdl(a);
   const uvLine: UvLineData | null = designerUvLine(a, uvCatalog);
   // A dealer's back cover without a dealer price: the studio prices the row.
   if (uvLine) return uvLine.pricing.priceNotSet ? null : round2(uvLine.pricing.unitItemPriceMdl);
@@ -3122,11 +3143,20 @@ function effectiveLineTotalMdl(
 }
 
 function resolvedPaperStorageValue(pp: SlotPaperPrint): string {
+  // A photo of a listed size, either way round, is that size of the list.
+  const listed: string | null = pp.photo ? listedPhotoSize(`${pp.paperType}:${pp.customWidth.trim()}x${pp.customHeight.trim()}`) : null;
+  if (listed) return photoPaperType(listed);
   return pp.paperType === "other" &&
     pp.customWidth.trim() &&
     pp.customHeight.trim()
     ? `other:${pp.customWidth.trim()}x${pp.customHeight.trim()}`
     : pp.paperType;
+}
+
+/** «Фото» is offered for one picture: not for a link, a PDF or a pack. */
+function slotMayBePhoto(s: AdminWizardSlot): boolean {
+  const name: string | null = s.linkUrl || isBulkSlot(s) || s.cardPackName ? null : slotArtworkName(s);
+  return name !== null && ["picture", "tiff"].includes(walkInFileKind({ fileName: name }));
 }
 
 function parseLayoutJson<T>(raw: unknown): T | undefined {
@@ -3363,7 +3393,8 @@ async function buildAdminOrderUpdateLines(
         baseAssign.productType === "dtf_apparel" ||
         baseAssign.productType === "uv_print" ||
         baseAssign.productType === "sublimation_print" ||
-        isSheetProductType(baseAssign.productType)
+        isSheetProductType(baseAssign.productType) ||
+        (baseAssign.productType === "paper_print" && (baseAssign.walkIn || baseAssign.paperPrint?.photo))
           ? baseAssign.lfCustomerType
           : undefined,
       dtf: baseAssign.productType === "dtf_apparel" ? requireDtfInput(baseAssign) : undefined,
@@ -3647,6 +3678,7 @@ async function buildAdminOrderUpdateLines(
             paperType: resolvedPaperStorageValue(pp),
             pageCount: pp.pageCount,
             photoMagnet: pp.magnet ?? null,
+            photoFinish: pp.photo,
           });
         } else if (a.productType === "large_format_print") {
           const lfCopies = parseAdminCopiesInput(a.copiesStr);
@@ -3758,6 +3790,7 @@ async function buildAdminOrderUpdateLines(
             paperType: resolvedPaperStorageValue(a.paperPrint),
             pageCount: a.paperPrint.pageCount,
             photoMagnet: a.paperPrint.magnet ?? null,
+            photoFinish: a.paperPrint.photo,
           });
         } else if (a.productType === "large_format_print") {
           files.push({
@@ -4864,6 +4897,16 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
               if (photoPack) {
                 base.copiesStr = String(photoPack.reduce((n, x) => n + x.copies, 0));
                 base.cardPackLocked = true;
+              }
+              if (!dealerMode && !shopInfo && isWalkInPrintRecord(line.shopLineData)) {
+                const ref = { fileUrl: f.fileUrl ?? "", fileName: f.fileName };
+                const photo = photoItemsOfFiles(line.shopLineData, line.files.map((x) => ({ ...x, fileUrl: x.fileUrl ?? "" })))?.[line.files.indexOf(f)];
+                if (!base.paperPrint.magnet && photo) base.paperPrint.photo = photo.finish;
+                const atList: boolean =
+                  order.studioClient?.isDealer !== true && isAtListPrice(line.shopLineData, storedManualUnitPriceMdl(line.manualUnitPriceMdl));
+                // The price of the list follows the row; a typed one stays in the field. A repeat is a new order: only a photo says all of itself.
+                if (!repeatFiles) base.walkIn = { record: recordOfFile(line.shopLineData, ref), ...ref, unitMdl: storedManualUnitPriceMdl(line.manualUnitPriceMdl) };
+                if (atList && (!repeatFiles || photo)) base.linePriceStr = "";
               }
             } else {
               base.paperPrint = null;
@@ -6166,7 +6209,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       // A dealer row without a type is not filled in yet.
       if (untypedSlotIds.has(slotId)) return false;
       if (a.productType === CUSTOM_ITEM_PRODUCT_TYPE) return true;
-      if (a.productType === "paper_print") return !a.paperPrint?.magnet;
+      if (a.productType === "paper_print") return catalogUnitMdl(a, mugById, nbById, penById, uvCatalog) === null;
       if (isSheetProductType(a.productType)) {
         const pricing = bcSlotPricing(a, bcPaperById);
         return pricing != null && !(pricing.pricePerSheetMdl > 0);
@@ -6212,9 +6255,11 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     !shopEdit &&
     (!editOrderId || editCreatedByStaff) &&
     hasStaffGoodsLine(slots.map((s) => assignBySlot[s.id]?.productType));
-  const unpricedWaits: boolean = dealerTier || staffGoodsOrder;
+  /** Photos and documents at the price list: the order has a price when each of them has, as on the upload page. */
+  const listOrder: boolean = !dealerMode && !shopEdit && slots.some((s) => assignBySlot[s.id]?.productType === "paper_print" && (assignBySlot[s.id]?.walkIn || assignBySlot[s.id]?.paperPrint?.photo));
+  const unpricedWaits: boolean = dealerTier || staffGoodsOrder || listOrder;
   /** Staff wizard: an unpriced line makes the order «Без цены» — warn on the line and the total. */
-  const staffNoPriceGuard: boolean = !dealerMode && unpricedWaits && anySlotHasNoPrice;
+  const staffNoPriceGuard: boolean = !dealerMode && (dealerTier || staffGoodsOrder) && anySlotHasNoPrice;
   /** The line sum leaves unpriced lines out: say so (staff: guarded orders and edits). */
   const partialLineSum: boolean = anySlotHasNoPrice && (unpricedWaits || Boolean(editOrderId));
 
@@ -8431,8 +8476,10 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
               paperType: resolvedPaperStorageValue(pp),
               pageCount: pp.pageCount,
               ...(pp.magnet ? { photoMagnet: pp.magnet } : {}),
+              ...(pp.photo ? { photoFinish: pp.photo } : {}),
             },
           ],
+          ...(pp.photo ? { customerType: a.lfCustomerType } : {}),
         });
       } else if (isDesignerProductType(a.productType)) {
         // Mug / notebook / pen — also when reached via UV or sublimation.
@@ -9415,7 +9462,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
   function applyBulkSize(size: PaperSizeFields): void {
     for (const id of bulkSizeTargetIds()) {
       const pp = assignBySlot[id]!.paperPrint!;
-      const next: SlotPaperPrint = { ...pp, ...(size.paperType === "other" ? size : { paperType: size.paperType }) };
+      const next: SlotPaperPrint = withPhotoColor(pp, { ...pp, ...(size.paperType === "other" ? size : { paperType: size.paperType }) });
       if (resolvedPaperStorageValue(next) !== resolvedPaperStorageValue(pp)) updateSlot(id, { paperPrint: next });
     }
   }
@@ -11971,6 +12018,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                     onChange={(pp) =>
                                       updateSlot(s.id, { paperPrint: pp })
                                     }
+                                    offerPhoto={!dealerMode && !shopEdit && slotMayBePhoto(s)}
                                     t={t}
                                   />
                                 )}
@@ -12056,9 +12104,21 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                     data-testid="wizard-row-no-price"
                                     className="max-w-[8rem] text-[10px] font-medium leading-tight text-amber-800"
                                   >
-                                    {t.pricePending.staffNoPrice}
+                                    {dealerTier || staffGoodsOrder ? t.pricePending.staffNoPrice : t.orderEdit.notOnList}
                                   </span>
                                 )}
+                                {!dealerMode &&
+                                  a.productType === "paper_print" &&
+                                  (a.walkIn || a.paperPrint?.photo) &&
+                                  parsedLinePriceMdl(a.linePriceStr) === null &&
+                                  suggestedUnitMdl !== null && (
+                                    <span data-testid="wizard-row-list-price" className="text-[10px] font-medium leading-tight text-gray-600">
+                                      {t.orderEdit.listPrice(
+                                        formatAmountMdl(suggestedUnitMdl, t.admin.currency),
+                                        a.walkIn?.unitMdl != null && a.walkIn.unitMdl !== suggestedUnitMdl ? formatAmountMdl(a.walkIn.unitMdl, t.admin.currency) : null,
+                                      )}
+                                    </span>
+                                  )}
                                 {shopPricedRows.has(s.id) && (
                                   <span
                                     data-testid="wizard-row-shop-price"

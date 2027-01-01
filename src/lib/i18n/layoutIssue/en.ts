@@ -3,6 +3,10 @@ import type { LayoutIssueDictionary } from "./types";
 const orders = (n: number) => (n === 1 ? "order is waiting" : "orders are waiting");
 
 export const layoutIssueEn: LayoutIssueDictionary = {
+  staffReplacePages: (from, to) =>
+    to === null
+      ? `The pages of the new file were not counted${from === null ? "" : `, there were ${from}`}. The price has not changed: check it.`
+      : `Pages in the new file: ${to}${from === null ? "" : `, were ${from}`}. The price has not changed: check it.`,
   reasons: {
     fileCorrupt: "File does not open / is damaged",
     wrongFormat: "Wrong file format",

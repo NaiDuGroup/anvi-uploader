@@ -27,6 +27,13 @@ export async function withCountedPages<F extends WalkInPrintFile & { fileUrl: st
   return out;
 }
 
+/** Pages of one stored file, read from storage; null = not counted (no PDF or TIFF, missing, broken, too big). */
+export function storedFilePages(file: { fileName: string; fileUrl: string }, read: ShopFileReader = readShopFileIfSmall): Promise<number | null> {
+  const budget = { left: SHOP_PRINT_COUNT_BUDGET_BYTES };
+  const kind = walkInFileKind({ fileName: file.fileName, storedName: uploadKeyFileName(file.fileUrl) });
+  return kind === "pdf" ? pdfPages(file, read, budget) : kind === "tiff" ? tiffPages(file, read, budget) : Promise.resolve(null);
+}
+
 async function pdfPages(f: { fileUrl: string; fileName: string }, read: ShopFileReader, budget: { left: number }): Promise<number | null> {
   const [fact] = await readPrintPageFacts([{ fileKey: f.fileUrl, fileName: f.fileName }], read, budget);
   return fact?.kind === "pdf" ? fact.pages : null;

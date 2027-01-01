@@ -20,6 +20,7 @@ const ofDesigns = (n: number) => `у ${n} ${pluralRu(n, "макета", "мак�
 const setName = (s: string | null) => (s ? `«${s}»` : "без имени");
 
 export const orderHistoryRu: OrderHistoryDictionary = {
+  pagesChanged: (from, to) => `страниц было ${from ?? "?"}, стало ${to ?? "?"}`,
   nowStatus: "сейчас:",
   today: "Сегодня",
   yesterday: "Вчера",

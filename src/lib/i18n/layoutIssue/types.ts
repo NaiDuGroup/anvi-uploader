@@ -2,6 +2,8 @@ import type { LayoutIssueReason } from "@/lib/layoutIssue";
 
 /** «Проблема с файлом» / «Ждёт файл» (NEEDS_LAYOUT) on an order line (step 3): workshop board, studio orders, cabinet. */
 export interface LayoutIssueDictionary {
+  /** After a replace: the new file has another number of pages (null = could not be counted). */
+  staffReplacePages: (from: number | null, to: number | null) => string;
   /** Reason labels (the order-level ISSUE reasons + «Неверный размер»). */
   reasons: Record<LayoutIssueReason, string>;
   /** Waiting time: «12 мин» / «3 ч» / «2 дн». */

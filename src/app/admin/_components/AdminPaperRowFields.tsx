@@ -12,6 +12,9 @@ import type { TranslationDictionary } from "@/lib/i18n/types";
 import type { PaperType } from "@/app/admin/_lib/constants";
 import type { PhotoMagnet } from "@/lib/shop/photoLineRecord";
 import { PAPER_OPTIONS } from "@/app/admin/_lib/constants";
+import { SHOP_PHOTO_FINISHES } from "@/lib/storefront/printPrices";
+import { listedPhotoSize } from "@/lib/walkIn/printPrice";
+import { Toggle } from "./AdminMagnetRowFields";
 
 export interface SlotPaperPrint {
   color: "bw" | "color";
@@ -21,11 +24,23 @@ export interface SlotPaperPrint {
   pageCount?: number;
   /** «Фотомагнит»: the size and the colour above follow it (`magnetPaperPrint`). */
   magnet?: PhotoMagnet;
+  /** «Фото» on paper: its finish (the lab prints it at the price list); null = staff said it is none. */
+  photo?: PhotoMagnet["finish"] | null;
+}
+
+const listedSizeOf = (v: SlotPaperPrint): string | null => listedPhotoSize(`${v.paperType}:${v.customWidth.trim()}x${v.customHeight.trim()}`);
+
+/** A row that gets a photo size is in colour; black and white can still be chosen after. */
+export function withPhotoColor(before: SlotPaperPrint, next: SlotPaperPrint): SlotPaperPrint {
+  const size = listedSizeOf(next);
+  return size && size !== listedSizeOf(before) ? { ...next, color: "color" } : next;
 }
 
 export interface AdminPaperRowFieldsProps {
   value: SlotPaperPrint;
   onChange: (next: SlotPaperPrint) => void;
+  /** «Фото: глянцевая / матовая» for a photo size (studio orders; the file is a picture). */
+  offerPhoto?: boolean;
   t: TranslationDictionary;
 }
 
@@ -35,6 +50,7 @@ export interface AdminPaperRowFieldsProps {
 export function AdminPaperRowFields({
   value,
   onChange,
+  offerPhoto,
   t,
 }: AdminPaperRowFieldsProps): ReactElement {
   const paperLabels = useMemo(
@@ -61,7 +77,7 @@ export function AdminPaperRowFields({
   );
 
   function patch(p: Partial<SlotPaperPrint>): void {
-    onChange({ ...value, ...p });
+    onChange(withPhotoColor(value, { ...value, ...p }));
   }
 
   return (
@@ -123,6 +139,14 @@ export function AdminPaperRowFields({
           />
         </div>
       )}
+      {offerPhoto && (value.photo || listedSizeOf(value)) ? (
+        <Toggle<PhotoMagnet["finish"] | "no">
+          label={t.orderEdit.photoPrint}
+          value={value.photo ?? "no"}
+          options={[{ value: "no", label: t.orderEdit.notPhoto }, ...SHOP_PHOTO_FINISHES.map((f) => ({ value: f, label: t.photoMagnet[f] }))]}
+          onChange={(f) => patch(f === "no" ? { photo: null } : { photo: f, color: "color" })}
+        />
+      ) : null}
       {value.pageCount !== undefined ? (
         <p className="text-[10px] text-gray-500">
           {t.admin.pagesCount(value.pageCount)}

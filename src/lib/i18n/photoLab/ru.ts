@@ -5,6 +5,10 @@ const orders = (n: number) => countRu(n, "заказ", "заказа", "зака
 const lines = (l: string[]) => l.join(", ");
 
 export const photoLabRu: PhotoLabDictionary = {
+  replaceHint: "Фото ещё не в лаборатории. Размер, бумага, количество и цена останутся. Старый файл уйдёт в архив.",
+  replaceDone: "Фото заменено. В лабораторию уйдёт новое.",
+  replaceSent: "Фото уже отправлено в лабораторию, здесь его не заменить.",
+  replacePhotoOnly: "Лаборатории нужно фото: JPG, PNG, HEIC или TIFF в одну страницу.",
   nav: "Лаборатория",
   waiting: "Ждём лабораторию",
   place: { workshop: "Цех", lab: "Лаборатория", studio: "Студия" },

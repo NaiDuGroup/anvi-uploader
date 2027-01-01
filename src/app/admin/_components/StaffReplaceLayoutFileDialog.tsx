@@ -40,6 +40,8 @@ export interface StaffReplaceTarget {
   currentFiles: readonly { id: string; fileName: string; paperType?: string | null }[];
   /** Pre-selected file to replace (e.g. a per-file button); otherwise the only file, or none until picked. */
   initialFileId?: string | null;
+  /** A photo that has not left for the lab: a picture only, the line stays where it is. */
+  lab?: boolean;
 }
 
 /** The file pre-selected in the dialog: the requested one if it is on the line, else the only file. */
@@ -76,7 +78,7 @@ export default function StaffReplaceLayoutFileDialog({
   useBodyScrollLock();
   const { t, locale } = useLanguageStore();
   const L = t.layoutIssue;
-  const linkAllowed = layoutLinkAllowed(target.productType);
+  const linkAllowed = !target.lab && layoutLinkAllowed(target.productType);
   const multiFile = target.currentFiles.length > 1;
   const [fileId, setFileId] = useState<string | null>(() => initialReplaceFileId(target));
   const [file, setFile] = useState<File | null>(null);
@@ -156,9 +158,11 @@ export default function StaffReplaceLayoutFileDialog({
 
     setPhase("saving");
     try {
-      await staffReplaceLineFile(target.orderId, target.lineId, fileId, artwork);
+      const { pages } = await staffReplaceLineFile(target.orderId, target.lineId, fileId, artwork);
       await onDone();
-      toast.success(L.staffReplaceDone);
+      toast.success(target.lab ? t.photoLab.replaceDone : L.staffReplaceDone);
+      // Stays until read: the price is for the old number of pages.
+      if (pages) toast.warning(L.staffReplacePages(pages.from, pages.to), { duration: Infinity, closeButton: true });
       onClose();
     } catch (e) {
       const code = e instanceof Error ? e.message : "";
@@ -182,6 +186,10 @@ export default function StaffReplaceLayoutFileDialog({
           ? L.replaceTooLarge
           : code === "link_not_allowed"
             ? L.staffReplaceLinkNotAllowed
+            : code === "lab_line_sent"
+            ? t.photoLab.replaceSent
+            : code === "photo_required"
+            ? t.photoLab.replacePhotoOnly
             : L.replaceFailed,
       );
     } finally {
@@ -216,7 +224,7 @@ export default function StaffReplaceLayoutFileDialog({
             <X className="h-5 w-5" />
           </button>
         </div>
-        <p className="mb-3 text-xs text-gray-500">{L.staffReplaceDialogHint}</p>
+        <p className="mb-3 text-xs text-gray-500">{target.lab ? t.photoLab.replaceHint : L.staffReplaceDialogHint}</p>
 
         {multiFile ? (
           <fieldset className="mb-3 rounded-lg border border-amber-200 bg-amber-50/60 p-2.5" data-testid="staff-replace-pick">
@@ -272,6 +280,7 @@ export default function StaffReplaceLayoutFileDialog({
         <input
           ref={inputRef}
           type="file"
+          accept={target.lab ? "image/*,.heic,.heif,.tif,.tiff" : undefined}
           data-testid="staff-replace-file-input"
           className="sr-only"
           tabIndex={-1}

@@ -50,6 +50,8 @@ export interface PhotoRecordFile extends PhotoFileRef {
   pageCount?: number | null;
   /** undefined = as stored for this file. */
   photoMagnet?: PhotoMagnet | null;
+  /** «Фото» chosen by staff: the finish of a photo on paper; null = no photo; undefined = as stored. */
+  photoFinish?: ShopPhotoFinish | null;
 }
 
 /** Polaroid files of orders before 2026-12-28 (the size on the site was a guess): the same card. */
@@ -239,12 +241,12 @@ export function photoRecordAfterEdit(params: {
   locale?: string | null;
 }): Record<string, unknown> | null | undefined {
   const { stored, files } = params;
-  const walkIn: boolean = !params.site && isWalkInPrintRecord(stored);
+  const walkIn: boolean = !params.site && (isWalkInPrintRecord(stored) || (params.isPaper && files.some((f) => f.photoFinish)));
   // A dealer's upload gets lei on its record only with the studio's price.
-  const noPrices: boolean = walkIn && params.manualUnitPriceMdl == null && (stored as { total?: unknown }).total == null;
+  const noPrices: boolean = walkIn && params.manualUnitPriceMdl == null && (stored as { total?: unknown } | null | undefined)?.total == null;
   const priced = (record: Record<string, unknown> | null) => (record && noPrices ? withoutRecordPrices(record) : record);
-  // A document made a magnet is a photo from here on, as a line without a record is.
-  if (walkIn && !photoRecordQuote(stored) && !(params.isPaper && files.some((f) => f.photoMagnet))) {
+  // A document made a magnet or a photo is a photo from here on, as a line without a record is.
+  if (walkIn && !photoRecordQuote(stored) && !(params.isPaper && files.some((f) => f.photoMagnet || f.photoFinish))) {
     return params.isPaper ? priced(walkInDocAfterEdit(stored, files, params.manualUnitPriceMdl ?? null, params.locale)) : null;
   }
   const hadMagnets = hasPhotoMagnets(stored);
@@ -259,7 +261,8 @@ export function photoRecordAfterEdit(params: {
         return;
       }
       const size = photoSizeOfPaperType(file.paperType);
-      if (old && size) kept.push({ file, item: { size, finish: old.finish, copies: file.copies, ...polaroidLook(size, old) } });
+      const finish = file.photoFinish !== undefined ? file.photoFinish : old?.finish;
+      if (finish && size) kept.push({ file, item: { size, finish, copies: file.copies, ...polaroidLook(size, old) } });
     });
   }
   const hasMagnets = kept.some((k) => isMagnetItem(k.item));

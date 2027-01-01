@@ -8,6 +8,10 @@ function plural(n: number, forms: readonly [string, string, string]): string {
 }
 
 export const layoutIssueRu: LayoutIssueDictionary = {
+  staffReplacePages: (from, to) =>
+    to === null
+      ? `Страницы нового файла не посчитаны${from === null ? "" : `, было ${from}`}. Цена не изменилась: проверьте её.`
+      : `В новом файле страниц: ${to}${from === null ? "" : `, было ${from}`}. Цена не изменилась: проверьте её.`,
   reasons: {
     fileCorrupt: "Файл не открывается / повреждён",
     wrongFormat: "Неверный формат файла",
