@@ -131,28 +131,30 @@ test.describe("print.anvi.md", () => {
     await page.getByTestId("upload-file-input").setInputFiles([await gradient("match.jpg", 1800, 1200)]);
     const color = page.getByRole("button", { name: "Цвет", exact: true });
     const bw = page.getByRole("button", { name: "Ч/Б", exact: true });
-    await expect(color).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("upload-kind-photo")).toHaveAttribute("aria-pressed", "true");
+    await expect(color).toHaveCount(0);
     await page.getByTestId("upload-file-input").setInputFiles([doc]);
-    await expect(page.getByText(/Фото напечатаем в цвете/)).toBeVisible();
-    for (const b of [color, bw]) await expect(b).toHaveAttribute("aria-pressed", "false");
+    // Each kind has its settings: a photo is always in colour, the document starts black and white.
+    await expect(page.getByText(/Картинки \(1\) напечатаем как фото/)).toBeVisible();
+    await expect(bw).toHaveAttribute("aria-pressed", "true");
     // The settings come before the files.
     const top = async (l: ReturnType<typeof page.getByTestId>) => (await l.boundingBox())!.y;
     expect(await top(color)).toBeLessThan(await top(page.getByTestId("upload-file-list")));
-    await page.getByRole("combobox", { name: /^Размер/ }).click();
-    await page.getByRole("option", { name: "10×15 см" }).click();
+    await expect(page.getByTestId("upload-total")).toContainText("6 лей");
+    await expect(page.getByTestId("upload-total")).toContainText("Ещё 1 файл: цену подтвердит студия");
     await page.getByTestId("upload-step1-next").click();
     await page.getByTestId("upload-phone").fill(`+3736${Date.now().toString().slice(-7)}`);
     await page.getByTestId("upload-step2-next").click();
     const summary = page.getByTestId("upload-summary");
     await expect(summary).toContainText("2 файла");
-    await expect(summary.getByRole("listitem")).toHaveText([/1 файл · 10×15 см · цветная печать · по 1 копии\s*match\.jpg/, /1 файл · 10×15 см · чёрно-белая печать · по 1 копии\s*contract\.txt/]);
+    await expect(summary.getByRole("listitem")).toHaveText([/1 файл · Фото 10×15 · Глянцевая · по 1 копии · 6 лей\s*match\.jpg/, /1 файл · Документ A4 · чёрно-белая печать · по 1 копии · цену подтвердит студия\s*contract\.txt/]);
     await page.getByTestId("upload-gdpr-checkbox").check();
     await page.getByTestId("upload-submit").click();
     await expect(page.getByTestId("upload-success")).toBeVisible({ timeout: 60_000 });
     const body = (await sent).postDataJSON() as { files: { fileName: string; color: string; paperType: string }[] };
     expect(body.files.map((f) => [f.fileName, f.color, f.paperType])).toEqual([
       ["match_10x15.jpg", "color", "other:10x15"],
-      ["contract.txt", "bw", "other:10x15"],
+      ["contract.txt", "bw", "A4"],
     ]);
     const res = await page.request.get(`/api/public/file?key=${encodeURIComponent(keys[1]!)}`);
     expect((await res.body()).toString()).toBe("contract");
@@ -169,8 +171,9 @@ test.describe("print.anvi.md", () => {
       { name: "foto.jpg", mimeType: "image/jpeg", buffer: await lying.withMetadata({ orientation: 6 }).jpeg().toBuffer() },
     ]);
     await expect(page.locator('img[src^="data:image"]')).toHaveCount(2, { timeout: 20_000 });
+    await page.getByTestId("upload-kind-doc").click();
     await page.getByRole("combobox", { name: /^Размер/ }).click();
-    await page.getByRole("option", { name: "A2", exact: true }).click();
+    await page.getByRole("option", { name: /^A2/ }).click();
     await page.getByTestId("upload-step1-next").click();
     await order(page);
     expect(keys.map((k) => k.replace(/^.*-/, ""))).toEqual(["plan_A2.png", "foto_A2.jpg"]);
@@ -184,6 +187,7 @@ test.describe("print.anvi.md", () => {
     await expect(page.getByTestId("upload-step1-next")).toBeVisible({ timeout: 20_000 });
     await page.getByTestId("upload-file-input").setInputFiles([await gradient("a.jpg", 600, 400)]);
     const bw = page.getByRole("button", { name: "Ч/Б", exact: true });
+    await page.getByTestId("upload-kind-doc").click();
     await bw.click();
     await page.getByTestId("upload-file-input").setInputFiles([await gradient("b.jpg", 600, 400)]);
     await expect(page.getByTestId("upload-file-list")).toContainText("b.jpg");
@@ -198,8 +202,6 @@ test.describe("print.anvi.md", () => {
     await page.goto("/");
     await expect(page.getByTestId("upload-step1-next")).toBeVisible({ timeout: 20_000 });
     await page.getByTestId("upload-file-input-mobile").setInputFiles([await gradient("square.jpg", 1200, 1200), ...(await Promise.all([1, 2, 3, 4, 5, 6].map(mild))), await wide()]);
-    await page.getByRole("combobox", { name: /^Размер/ }).click();
-    await page.getByRole("option", { name: "10×15 см" }).click();
     await expect(page.locator('img[src^="data:image"]')).toHaveCount(8);
     await page.getByTestId("upload-step1-next").click();
 

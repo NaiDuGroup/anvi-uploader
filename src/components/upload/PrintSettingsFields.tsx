@@ -22,7 +22,7 @@ const sizeName = (id: string): string => {
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex items-center justify-between gap-3">
-      <span className="text-sm text-gray-700">{label}</span>
+      <span className="min-w-0 text-sm text-gray-700">{label}</span>
       {children}
     </div>
   );
@@ -46,7 +46,7 @@ function Segmented<V extends string>({ value, options, onChange, label }: { valu
           type="button"
           aria-pressed={value === o.value}
           onClick={() => onChange(o.value)}
-          className={`flex min-h-10 items-center gap-1.5 px-3 py-2 text-sm font-medium transition-colors ${
+          className={`flex min-h-10 items-center gap-1.5 whitespace-nowrap px-2.5 py-2 text-sm sm:px-3 font-medium transition-colors ${
             value === o.value ? (o.activeClass ?? "bg-gold text-white") : "bg-white text-gray-600 hover:bg-gray-50"
           }`}
         >

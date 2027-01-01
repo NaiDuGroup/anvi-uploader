@@ -994,7 +994,7 @@ export default function HomePageClient({
                       </p>
                     )}
                     {photos.length > 0 && (
-                      <div className="space-y-3 rounded-xl border border-gray-200 p-4">
+                      <div className="space-y-3 rounded-xl border border-gray-200 p-3 sm:p-4">
                         {sharedKind === null && <h2 className="text-sm font-semibold text-gray-900">{`${t.walkInPrint.photo}: ${t.common.filesCount(photos.length)}`}</h2>}
                         <PhotoFields
                           value={shared.photo}
@@ -1006,7 +1006,7 @@ export default function HomePageClient({
                       </div>
                     )}
                     {docs.length > 0 && (
-                      <div className="space-y-3 rounded-xl border border-gray-200 p-4">
+                      <div className="space-y-3 rounded-xl border border-gray-200 p-3 sm:p-4">
                         {sharedKind === null && <h2 className="text-sm font-semibold text-gray-900">{`${t.walkInPrint.doc}: ${t.common.filesCount(docs.length)}`}</h2>}
                         <DocFields
                           value={shared.doc}
@@ -1043,7 +1043,7 @@ export default function HomePageClient({
                       const own = settingsOf(entry, shared, "perFile");
                       const isPhoto: boolean = kindOf(entry, shared, "perFile") === "photo";
                       return (
-                        <div key={entry.id} className="space-y-3 rounded-xl border border-gray-200 p-4" data-testid="upload-file-settings">
+                        <div key={entry.id} className="space-y-3 rounded-xl border border-gray-200 p-3 sm:p-4" data-testid="upload-file-settings">
                           <div className="flex items-center gap-3">
                             <FileFacts entry={entry} onRemove={() => removeFile(index)} label={printLabel(f)} price={priceText(index)} />
                           </div>
@@ -1245,12 +1245,12 @@ export default function HomePageClient({
             )}
 
             <div className="flex gap-3">
-              <Button variant="outline" onClick={() => setStep(2)} className="flex-1" size="lg" disabled={submitting}>
+              <Button variant="outline" onClick={() => setStep(2)} className="min-w-0 flex-1 px-3" size="lg" disabled={submitting}>
                 <ChevronLeft className="w-4 h-4" /> {t.upload.back}
               </Button>
               <Button
                 onClick={handleSubmit}
-                className="flex-1"
+                className="min-w-0 flex-[1.4] px-3"
                 size="lg"
                 disabled={!gdprAccepted || submitting}
                 data-testid="upload-submit"
