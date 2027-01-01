@@ -38,6 +38,7 @@ export type ArchiveResult =
 
 export async function buildLabArchive(params: {
   root: string;
+  /** Lines of one order next to each other. */
   lines: readonly ArchiveLine[];
   read: ReadPhoto;
   store: StoreArchive;
@@ -109,7 +110,7 @@ export async function buildLabArchive(params: {
   };
 
   try {
-    /** Polaroid sheets of the current line, one set per folder. */
+    /** Polaroid sheets of the current order, one set per folder. */
     let sheets = new Map<string, PolaroidSheets>();
     let sheetQueue: { paths: string[]; jpeg: Buffer }[] = [];
     const flush = async (): Promise<void> => {
@@ -143,8 +144,8 @@ export async function buildLabArchive(params: {
         await set.add(got.jpeg, plan.polaroid, plan.file.copies);
         await flush();
       }
-      // The odd polaroid of a line gets its own sheet: two customers never share one.
-      if (jobs[i + 1]?.line.id !== line.id) {
+      // The odd polaroid of an order gets its own sheet: two customers never share one.
+      if (jobs[i + 1]?.line.orderNumber !== line.orderNumber) {
         for (const set of sheets.values()) await set.finish();
         sheets = new Map();
         await flush();

@@ -206,6 +206,8 @@ describe("describeHistoryEntry", () => {
         (action) => ({ action }),
       ),
     ];
+    const replaced = { action: "line_file_replaced", metadata: { lineCode: "#1.1/1", replacedFileName: "a.pdf", newFileName: "b.pdf", pages: { from: 3, to: 10 } } };
+    expect(describeHistoryEntry(e(replaced), ru).text).toContain("a.pdf → b.pdf · страниц было 3, стало 10");
     for (const dict of [ro, ru, en]) {
       for (const r of rows) {
         const text = describeHistoryEntry(e(r), dict).text;

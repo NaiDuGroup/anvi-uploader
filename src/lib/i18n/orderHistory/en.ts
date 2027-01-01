@@ -11,6 +11,7 @@ const designs = (n: number) => countEn(n, "design", "designs");
 const setName = (s: string | null) => (s ? `«${s}»` : "without a name");
 
 export const orderHistoryEn: OrderHistoryDictionary = {
+  pagesChanged: (from, to) => `pages: were ${from ?? "?"}, now ${to ?? "?"}`,
   nowStatus: "now:",
   today: "Today",
   yesterday: "Yesterday",

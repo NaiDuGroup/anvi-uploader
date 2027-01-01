@@ -16,9 +16,10 @@ import { LayoutIssueError, staffReplaceLayoutFile } from "@/lib/orderLineLayoutI
  * («или вставьте ссылку»; not for sheet products / DTF). `fileId` is the
  * `File.id` being replaced: optional only on a one-file line (several files →
  * 400 `file_id_required`; not on this line → 404 `file_not_in_line`). Only
- * NEEDS_LAYOUT lines (else 409 `line_not_flagged`); the order row is locked,
+ * NEEDS_LAYOUT lines (else 409 `line_not_flagged`) and photos that have not
+ * left for the lab (else 409 `lab_line_sent`; they keep their place); the order row is locked,
  * only the old file is archived, the new one keeps its copies / colour / paper
- * / pages, the other files stay, the line returns to WAITING with
+ * (pages are its own: `replaced.pages` when they changed), the other files stay, the line returns to WAITING with
  * `layoutFixedAt` (one replaced file is enough), the order status is
  * re-derived. No price, quantity or stock changes.
  */

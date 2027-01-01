@@ -7,6 +7,7 @@ import { isStaffOrderFileUrl, orderFileUrlIssues } from "@/lib/library/libraryKe
 import { chargedUrgencyFeeMdl, staffPriceToStored } from "@/lib/dealerUrgency";
 import { round2 } from "@/lib/money";
 import { fillDealerOrderPrice, keepOrClearDealerPrice } from "@/lib/orderCreate/dealerPriceFill";
+import { followListPrice } from "@/lib/walkIn/listOrderPrice";
 import { notifyDealerPriceSetInTx } from "@/lib/dealerPriceSetNotice";
 import { HEAVY_TX_OPTIONS, prisma } from "@/lib/prisma";
 import { assertEditKnowsMergedLinesInTx, OrderEditStaleError } from "@/lib/orderMerge/orderMergeServer";
@@ -219,6 +220,7 @@ export async function PATCH(
         ? validated.clientName
         : oldOrder.clientName;
 
+    const linkedByPhone: boolean = !nextClientId;
     if (nextClientId) {
       const c = await prisma.studioCustomer.findUnique({
         where: { id: nextClientId },
@@ -296,7 +298,11 @@ export async function PATCH(
         { status: 400 },
       );
     }
-    const resolved = await resolveLinesForAdminOrderUpdate(oldOrder, structure);
+    const isDealer = async (clientId: string | null): Promise<boolean> =>
+      !isShop && clientId !== null && (await prisma.studioCustomer.findUnique({ where: { id: clientId }, select: { isDealer: true } }))?.isDealer === true;
+    // A dealer found by the phone only now was shown retail prices: they stay for this save.
+    const listPrices: boolean = !isShop && !(await isDealer(linkedByPhone ? null : nextClientId));
+    const resolved = await resolveLinesForAdminOrderUpdate(oldOrder, structure, { listPrices });
     await assertArtworkOfEdit(oldOrder, structure.lines, resolved);
     const scalarPatch = scalarPatchFromValidated(
       validated,
@@ -306,12 +312,15 @@ export async function PATCH(
       nextClientId,
     );
     // A storefront order is a retail sale: the dealer price rules do not apply.
-    const isDealerClient = isShop
-      ? false
-      : nextClientId
-      ? (await prisma.studioCustomer.findUnique({ where: { id: nextClientId }, select: { isDealer: true } }))
-          ?.isDealer === true
-      : false;
+    const isDealerClient = await isDealer(nextClientId);
+    if (listPrices) {
+      scalarPatch.price = followListPrice({
+        price: scalarPatch.price,
+        typed: validated.priceTyped === true,
+        resolved,
+        stored: { price: serializeOrderPrice(oldOrder.price), lines: oldOrder.orderLines },
+      });
+    }
     // An edit that leaves a dealer line without a price: the old line sum is not its price.
     const feeMdl: number = chargedUrgencyFeeMdl(oldOrder);
     const goods = (p: number | null): number | null => (p == null ? null : round2(p - feeMdl));

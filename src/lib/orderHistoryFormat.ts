@@ -92,6 +92,12 @@ export function replacedFileNames(entry: Pick<HistoryEntry, "metadata">): { oldN
   return oldName && newName ? { oldName, newName } : null;
 }
 
+/** « · было 3 стр., стало 10»: the replaced file had another number of pages. */
+function pagesNote(entry: Pick<HistoryEntry, "metadata">, t: T): string {
+  const p = entry.metadata?.pages as { from?: unknown; to?: unknown } | undefined;
+  return p ? ` · ${t.orderHistory.pagesChanged(num(p.from), num(p.to))}` : "";
+}
+
 /** «Vera», «Clientul»: the actor shown first. */
 export function actorName(entry: Pick<HistoryEntry, "userName" | "userRole">, t: T): string {
   if (entry.userRole === "client" && entry.userName === "Client") return capitalize(t.orderHistory.roles.client);
@@ -227,14 +233,14 @@ export function describeHistoryEntry(entry: HistoryEntry, t: T): DescribedHistor
       const names = replacedFileNames(entry);
       return plain(
         "file_replaced",
-        names ? h.fileReplaced(lineCode(entry), names.oldName, names.newName) : h.layoutFixed(lineCode(entry)),
+        names ? h.fileReplaced(lineCode(entry), names.oldName, names.newName) + pagesNote(entry, t) : h.layoutFixed(lineCode(entry)),
       );
     }
     case "line_file_replaced": {
       const names = replacedFileNames(entry);
       return plain(
         "file_replaced",
-        names ? h.fileReplaced(lineCode(entry), names.oldName, names.newName) : h.fileReplacedShort(lineCode(entry)),
+        names ? h.fileReplaced(lineCode(entry), names.oldName, names.newName) + pagesNote(entry, t) : h.fileReplacedShort(lineCode(entry)),
       );
     }
     case "field_updated":

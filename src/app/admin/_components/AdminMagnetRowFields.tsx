@@ -67,7 +67,7 @@ export function AdminMagnetRowFields({
   );
 }
 
-function Toggle<T extends string>({
+export function Toggle<T extends string>({
   label,
   value,
   options,

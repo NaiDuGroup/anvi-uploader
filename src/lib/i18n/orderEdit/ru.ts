@@ -38,4 +38,8 @@ export const orderEditRu: OrderEditDictionary = {
 
   dealerPriceNow: (price) => `Цена позиций в заказе сейчас: ${price}. Она останется, если их не менять.`,
   dealerPriceKept: "Позиции не изменились, их цена прежняя.",
+  listPrice: (price, was) => (was ? `По прайсу ${price}, было ${was}` : `По прайсу ${price}`),
+  photoPrint: "Фото на фотобумаге",
+  notPhoto: "Не фото",
+  notOnList: "Нет в прайсе. Укажите цену.",
 };
