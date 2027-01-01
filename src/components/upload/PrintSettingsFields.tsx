@@ -5,19 +5,14 @@ import { Minus, Plus, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { MenuSelect } from "@/components/ui/MenuSelect";
 import { GUEST_MAX_COPIES } from "@/lib/guestOrderLimits";
-import { docUnitPrice, isMagnetSize, magnetUnitPrice, photoSizeText, SHOP_PHOTO_SIZES, SHOP_PRINT_MAX_COPIES, shopPhotoSize } from "@/lib/storefront/printPrices";
+import { docUnitPrice, photoSizeText, SHOP_PHOTO_SIZES, SHOP_PRINT_MAX_COPIES, shopPhotoSize } from "@/lib/storefront/printPrices";
 import type { PrintColor } from "@/lib/walkIn/paperUpload";
-import { DOC_PAPERS, patchPhoto, typedPhotoSize, type CustomSize, type DocPaper, type DocSettings, type PhotoSettings, type PrintKind } from "@/lib/walkIn/printForm";
+import { DOC_PAPERS, patchPhoto, typedPhotoSize, type CustomSize, type DocPaper, type DocSettings, type PhotoSettings } from "@/lib/walkIn/printForm";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 
 const COPY_QUICK_AMOUNTS = [10, 20, 50, 100] as const;
 /** The price list stops there; nobody orders more on this page. */
 const MAX_COPIES = Math.min(GUEST_MAX_COPIES, SHOP_PRINT_MAX_COPIES);
-
-const sizeName = (id: string): string => {
-  const s = shopPhotoSize(id);
-  return s ? photoSizeText(s) : id;
-};
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -52,31 +47,6 @@ function Segmented<V extends string>({ value, options, onChange, label }: { valu
         >
           {o.icon}
           {o.label}
-        </button>
-      ))}
-    </div>
-  );
-}
-
-/** «Фото / Документ»: two wide buttons, always there. `value` null = some files are one, some the other. */
-export function KindSwitch({ value, onChange, photoDisabled = false }: { value: PrintKind | null; onChange: (k: PrintKind) => void; photoDisabled?: boolean }) {
-  const t = useLanguageStore((s) => s.t.walkInPrint);
-  return (
-    <div role="group" aria-label={t.kind} className="grid grid-cols-2 gap-2" data-testid="upload-kind">
-      {(["photo", "doc"] as const).map((k) => (
-        <button
-          key={k}
-          type="button"
-          aria-pressed={value === k}
-          disabled={k === "photo" && photoDisabled}
-          onClick={() => onChange(k)}
-          data-testid={`upload-kind-${k}`}
-          className={`flex min-h-14 flex-col items-center justify-center rounded-xl border-2 px-2 py-2 transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
-            value === k ? "border-gold bg-gold-light text-gold-text" : "border-gray-200 bg-white text-gray-700 hover:border-gray-300"
-          }`}
-        >
-          <span className="text-sm font-semibold">{t[k]}</span>
-          <span className={`text-xs ${value === k ? "text-gold-text" : "text-gray-500"}`}>{k === "photo" ? t.photoHint : t.docHint}</span>
         </button>
       ))}
     </div>
@@ -144,13 +114,12 @@ const SELECT_BUTTON = "h-10 min-h-10 justify-between px-2.5 text-sm font-medium 
 export function PhotoFields({ value, copies, onChange, onCopies, showPrices }: { value: PhotoSettings; copies: number; onChange: (v: PhotoSettings) => void; onCopies: (n: number) => void; showPrices: boolean }) {
   const { t } = useLanguageStore();
   const w = t.walkInPrint;
-  const { photo, resizedFrom } = value.choice;
-  const magnet: boolean = photo.magnet === true;
+  const { photo } = value.choice;
   const polaroid: boolean = !value.custom && !!shopPhotoSize(photo.size)?.cards;
-  const options = SHOP_PHOTO_SIZES.filter((s) => !magnet || isMagnetSize(s.id)).map((s) => ({
+  const options = SHOP_PHOTO_SIZES.map((s) => ({
     value: s.id,
     label: photoSizeText(s),
-    ...(showPrices ? { description: w.lei(magnet ? magnetUnitPrice(s.id)! : s.tiers[0]!.priceMdl) } : {}),
+    ...(showPrices ? { description: w.lei(s.tiers[0]!.priceMdl) } : {}),
   }));
   return (
     <div className="space-y-4" data-testid="upload-photo-fields">
@@ -158,18 +127,13 @@ export function PhotoFields({ value, copies, onChange, onCopies, showPrices }: {
         <MenuSelect<string>
           className="w-44"
           value={value.custom ? "other" : photo.size}
-          options={[...options, ...(magnet ? [] : [{ value: "other", label: w.otherSize }])]}
+          options={[...options, { value: "other", label: w.otherSize }]}
           onChange={(size) => onChange(size === "other" ? typedPhotoSize(value, value.custom ?? { width: "", height: "" }) : patchPhoto(value, { size }))}
           ariaLabel={w.size}
           buttonClassName={SELECT_BUTTON}
         />
       </Row>
       {value.custom && <CustomSizeFields value={value.custom} onChange={(custom) => onChange({ ...value, custom })} />}
-      {resizedFrom && !value.custom && (
-        <p role="alert" className="text-xs font-medium text-amber-700">
-          {w.resized(sizeName(resizedFrom), sizeName(photo.size))}
-        </p>
-      )}
       <Row label={w.finish}>
         <Segmented
           label={w.finish}
@@ -179,17 +143,6 @@ export function PhotoFields({ value, copies, onChange, onCopies, showPrices }: {
             { value: "matte", label: w.matte },
           ]}
           onChange={(finish) => onChange(patchPhoto(value, { finish }))}
-        />
-      </Row>
-      <Row label={w.material}>
-        <Segmented
-          label={w.material}
-          value={magnet ? "magnet" : "paper"}
-          options={[
-            { value: "paper", label: w.paper },
-            { value: "magnet", label: w.magnet },
-          ]}
-          onChange={(v) => onChange(patchPhoto(value, { magnet: v === "magnet" }))}
         />
       </Row>
       {polaroid && (

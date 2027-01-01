@@ -37,6 +37,8 @@ import {
   Loader2,
   Puzzle,
   Mouse,
+  Crop,
+  Images,
 } from "lucide-react";
 
 type ProductRoute = "/mug" | "/notebook" | "/pen" | "/thermos" | "/pillow" | "/puzzle" | "/mousepad";
@@ -50,16 +52,18 @@ import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 import { PhotoCropStep } from "@/components/upload/PhotoCropStep";
 import { makeExactPhoto, makeReadyPhoto, readPhoto } from "@/lib/photoCrop/browser";
 import { fileReader, tiffPageCount } from "@/lib/photoCrop/multiFrame";
-import { choiceKey, type PhotoDecision } from "@/lib/photoCrop/decision";
+import { choiceKey, needsLook, type PhotoDecision } from "@/lib/photoCrop/decision";
 import type { PhotoPx } from "@/lib/photoCrop/geometry";
-import { DocFields, KindSwitch, PhotoFields } from "@/components/upload/PrintSettingsFields";
+import { DocFields, PhotoFields } from "@/components/upload/PrintSettingsFields";
 import { photoSizeText, shopPhotoSize } from "@/lib/storefront/printPrices";
 import { paperText, presetColor, uploadSummary, type PrintColor, type SummaryGroup } from "@/lib/walkIn/paperUpload";
-import { canBePhoto, DEFAULT_PRINT_SETTINGS, isPicture, kindOf, resolveFile, settingsOf, switchKind, uploadName, type PrintSettings, type SettingsMode } from "@/lib/walkIn/printForm";
+import { canBePhoto, DEFAULT_PRINT_SETTINGS, isMisplacedPicture, isPicture, kindOf, resolveFile, settingsOf, toPhotos, uploadName, type PrintKind, type PrintSettings, type SettingsMode } from "@/lib/walkIn/printForm";
 import { WALK_IN_MAX_FILES, walkInPrice, type WalkInPrice, type WalkInPrintFile } from "@/lib/walkIn/printPrice";
+import { paperOfType } from "@/lib/photoCrop/paper";
 import { walkInCropDecision, walkInExact } from "@/lib/walkIn/photoCropFiles";
 
 interface FileEntry {
+  section: PrintKind;
   id: string;
   file: File;
   /** Settings of this file («Разные параметры»); absent = the shared ones. */
@@ -73,7 +77,8 @@ interface FileEntry {
   crop?: PhotoDecision;
 }
 
-type Step = 1 | "crop" | 2 | 3;
+/** «crop»: pictures on documents' paper, on the way to the phone; «cropPhotos»: photos, by the button, and back. */
+type Step = 1 | "crop" | "cropPhotos" | 2 | 3;
 
 const newFileId = (): string => Math.random().toString(36).slice(2, 10);
 
@@ -389,6 +394,10 @@ export default function HomePageClient({
   }, [step]);
 
   const [files, setFiles] = useState<FileEntry[]>([]);
+  /** The part of the page that is open; the order has the files of both. */
+  const [section, setSection] = useState<PrintKind>("doc");
+  /** Files picked in «Фотопечать» that went to the documents. */
+  const [notPictures, setNotPictures] = useState(0);
   const [settingsMode, setSettingsMode] = useState<SettingsMode>("same");
   const [shared, setShared] = useState<PrintSettings>(DEFAULT_PRINT_SETTINGS);
   const [phone, setPhone] = useState("");
@@ -452,12 +461,14 @@ export default function HomePageClient({
         return {
           id: newFileId(),
           file,
+          section: section === "photo" && canBePhoto({ file, section }) ? ("photo" as const) : ("doc" as const),
           pageCount,
           previewUrl,
           ...(photo ? { px: "reading" as const } : {}),
         };
       }),
     );
+    setNotPictures(section === "photo" ? entries.filter((e) => e.section === "doc").length : 0);
     setFiles((prev) => [...prev, ...entries]);
     for (const e of entries) {
       if (e.px !== "reading") continue;
@@ -465,7 +476,7 @@ export default function HomePageClient({
         setFiles((prev) => prev.map((f) => (f.id === e.id ? { ...f, px: facts?.px ?? null, previewUrl: facts?.preview } : f))),
       );
     }
-  }, []);
+  }, [section]);
 
   const addLink = useCallback(() => {
     if (!linkInput.trim()) return;
@@ -479,10 +490,11 @@ export default function HomePageClient({
       id: newFileId(),
       file: new File([], url),
       linkUrl: url,
+      section,
     };
     setFiles((prev) => [...prev, entry]);
     setLinkInput("");
-  }, [linkInput]);
+  }, [linkInput, section]);
 
   const removeFile = (index: number) => {
     setFiles((prev) => {
@@ -521,9 +533,11 @@ export default function HomePageClient({
   const price = walkInPrice(resolved);
   // A cabinet has its own prices (and its own page: a session may start while this one is open).
   const showPrices: boolean = cabinetSession.status !== "authenticated";
-  const photos = resolved.filter((f) => f.print?.kind === "photo");
   const docs = resolved.filter((f) => f.print?.kind === "doc");
-  const sharedKind = photos.length === 0 ? "doc" : docs.length === 0 ? "photo" : null;
+  /** The files of the open part, with their places in the order. */
+  const shown = resolved.flatMap((f, index) => (f.print?.kind === section ? [{ f, index, entry: files[index]! }] : []));
+  const elsewhere: number = files.length - shown.length;
+  const misplaced: number = files.filter(isMisplacedPicture).length;
   // What the shared switch shows: the colour of every document, or neither when they differ.
   const shownColor: PrintColor | null = docs.every((f) => f.color === docs[0]?.color) ? (docs[0]?.color ?? null) : null;
   const overLimit: number = files.length - WALK_IN_MAX_FILES;
@@ -535,19 +549,34 @@ export default function HomePageClient({
       return [`${w.doc} ${paperLabel(f.paperType!)}`, f.color === "color" ? t.upload.summaryColor : t.upload.summaryBw, print.sides === "two" ? w.twoSidedLong : null].filter(Boolean).join(" · ");
     }
     const size = print.size ? shopPhotoSize(print.size) : null;
-    return [`${print.magnet ? w.magnet : w.photo} ${size ? photoSizeText(size) : paperLabel(f.paperType!)}`, print.finish === "matte" ? w.matte : w.glossy].join(" · ");
+    return [`${w.photo} ${size ? photoSizeText(size) : paperLabel(f.paperType!)}`, print.finish === "matte" ? w.matte : w.glossy].join(" · ");
   };
   const priceText = (i: number): string | null => (!showPrices ? null : price.items[i] == null ? t.walkInPrint.studioPrice : t.walkInPrint.lei(price.items[i]!));
   const toCrop = resolved.flatMap((f) => {
     const decision = walkInCropDecision(f);
     return decision ? [{ ...f, decision }] : [];
   });
+  // A photo is framed if the customer wants to; a picture on a document's paper is asked about.
+  const photosToCrop = toCrop.filter((f) => f.print?.kind === "photo");
+  const docsToCrop = toCrop.filter((f) => f.print?.kind === "doc");
+  const toLook: number = photosToCrop.filter((f) => needsLook(f.px as PhotoPx, paperOfType(f.paperType)!, f.decision)).length;
+  const changeCrops = (changes: ReadonlyMap<string, PhotoDecision>) => setFiles((prev) => prev.map((f) => (changes.has(f.id) ? { ...f, crop: changes.get(f.id) } : f)));
+  const openSection = (to: PrintKind) => {
+    setSection(to);
+    setNotPictures(0);
+  };
+  const movePictures = () => {
+    const moved = toPhotos(files, shared);
+    setFiles(moved.files);
+    setShared(moved.shared);
+    openSection("photo");
+  };
 
   const goToStep2 = () => {
     if (files.length === 0 || overLimit > 0) return;
     setTriedNext(reading);
     if (reading) return;
-    setStep(toCrop.some((f) => !f.decision.confirmed) ? "crop" : 2);
+    setStep(docsToCrop.some((f) => !f.decision.confirmed) ? "crop" : 2);
   };
 
   const goToStep3 = () => {
@@ -562,7 +591,7 @@ export default function HomePageClient({
 
   const handleSubmit = async () => {
     if (!gdprAccepted || files.length === 0 || overLimit > 0) return;
-    if (toCrop.some((f) => !f.decision.confirmed)) {
+    if (docsToCrop.some((f) => !f.decision.confirmed)) {
       setStep("crop");
       return;
     }
@@ -766,7 +795,7 @@ export default function HomePageClient({
     );
   }
 
-  const stepLabels = [t.upload.stepFiles, ...(toCrop.length ? [t.photoCrop.step] : []), t.upload.stepDetails, t.upload.stepConfirm];
+  const stepLabels = [t.upload.stepFiles, ...(docsToCrop.length ? [t.photoCrop.step] : []), t.upload.stepDetails, t.upload.stepConfirm];
 
   return (
     <div className="min-h-dvh bg-gray-50 flex flex-col items-center justify-center gap-4 px-4 py-4">
@@ -788,14 +817,29 @@ export default function HomePageClient({
         {step === 1 && (
           <div className="space-y-4">
             {/* Product type picker */}
-            {/* Full rows on every width: paper print (this page) across, then the six products 3 + 3; with the mouse pad
-                the paper print takes two columns and the seven products fill the rest. */}
-            <div className="grid grid-cols-3 gap-2 sm:gap-3">
-              <div className={`${mousePad ? "col-span-2" : "col-span-3"} flex min-w-0 flex-row items-center justify-center gap-2 rounded-xl border-2 border-gold bg-gold-light px-1.5 py-2.5 sm:px-2 sm:py-3 cursor-default`}>
-                <Printer className="w-6 h-6 sm:w-7 sm:h-7 text-gold" />
-                <span className="text-xs sm:text-sm font-semibold text-gold-text text-center">{t.mug.productPaperPrint}</span>
-              </div>
+            {/* Full rows on every width: documents and photos (this page) across, then the six products 3 + 3;
+                with the mouse pad the nine tiles are 3 × 3. */}
+            <div className="grid grid-cols-6 gap-2 sm:gap-3">
+              {(["doc", "photo"] as const).map((k) => {
+                const Icon = k === "doc" ? Printer : Images;
+                const on: boolean = section === k;
+                return (
+                  <button
+                    key={k}
+                    type="button"
+                    aria-pressed={on}
+                    disabled={isNavPending}
+                    onClick={() => openSection(k)}
+                    data-testid={`upload-section-${k}`}
+                    className={`${mousePad ? "col-span-2" : "col-span-3"} flex min-w-0 flex-col items-center gap-2 rounded-xl border-2 px-1.5 py-3 transition-colors sm:px-2 sm:py-4 ${on ? "border-gold bg-gold-light" : "border-gray-200 hover:border-gold hover:bg-gold-light/30"}`}
+                  >
+                    <Icon className={`h-6 w-6 sm:h-7 sm:w-7 ${on ? "text-gold" : "text-gray-400"}`} />
+                    <span className={`text-center text-xs font-semibold sm:text-sm ${on ? "text-gold-text" : "text-gray-600"}`}>{k === "doc" ? t.walkInPrint.docTile : t.walkInPrint.photoTile}</span>
+                  </button>
+                );
+              })}
               <ProductNavCard
+                className="col-span-2"
                 target="/mug"
                 icon={Coffee}
                 label={t.mug.productMug}
@@ -805,6 +849,7 @@ export default function HomePageClient({
                 onSelect={navigateToProduct}
               />
               <ProductNavCard
+                className="col-span-2"
                 target="/notebook"
                 icon={BookOpen}
                 label={walkInText(t, locale).notebook.productNotebook}
@@ -814,6 +859,7 @@ export default function HomePageClient({
                 onSelect={navigateToProduct}
               />
               <ProductNavCard
+                className="col-span-2"
                 target="/pen"
                 icon={Pencil}
                 label={t.pen.productPen}
@@ -823,6 +869,7 @@ export default function HomePageClient({
                 onSelect={navigateToProduct}
               />
               <ProductNavCard
+                className="col-span-2"
                 target="/thermos"
                 icon={ThermosIcon}
                 label={t.thermos.productThermos}
@@ -832,6 +879,7 @@ export default function HomePageClient({
                 onSelect={navigateToProduct}
               />
               <ProductNavCard
+                className="col-span-2"
                 target="/pillow"
                 icon={PillowIcon}
                 label={t.pillow.productPillow}
@@ -841,6 +889,7 @@ export default function HomePageClient({
                 onSelect={navigateToProduct}
               />
               <ProductNavCard
+                className="col-span-2"
                 target="/puzzle"
                 icon={Puzzle}
                 label={t.puzzle.productPuzzle}
@@ -851,7 +900,8 @@ export default function HomePageClient({
               />
               {mousePad ? (
                 <ProductNavCard
-                  target="/mousepad"
+                  className="col-span-2"
+                target="/mousepad"
                   icon={Mouse}
                   label={t.mousepad.productMousepad}
                   loadingLabel={t.common.loading}
@@ -879,10 +929,11 @@ export default function HomePageClient({
                 <p className="text-gray-600 mb-2">{t.upload.dragDrop}</p>
                 <label className="cursor-pointer">
                   <span className="text-gold hover:underline font-medium">
-                    {t.upload.browseFiles}
+                    {section === "photo" ? t.walkInPrint.addPhotos : t.upload.browseFiles}
                   </span>
                   <input
                     type="file"
+                    accept={section === "photo" ? "image/*,.heic,.heif" : undefined}
                     multiple
                     className="hidden"
                     data-testid="upload-file-input"
@@ -893,9 +944,10 @@ export default function HomePageClient({
               {/* Mobile: compact tap area */}
               <label className="sm:hidden flex items-center justify-center gap-2 px-4 py-3 cursor-pointer">
                 <Upload className="w-5 h-5 text-gray-400" />
-                <span className="text-sm font-medium text-gray-600">{t.upload.browseFiles}</span>
+                <span className="text-sm font-medium text-gray-600">{section === "photo" ? t.walkInPrint.addPhotos : t.upload.browseFiles}</span>
                 <input
                   type="file"
+                  accept={section === "photo" ? "image/*,.heic,.heif" : undefined}
                   multiple
                   className="hidden"
                   data-testid="upload-file-input-mobile"
@@ -942,17 +994,33 @@ export default function HomePageClient({
               )}
             </div>
 
-            {files.length > 0 && (
+            {notPictures > 0 && (
+              <p role="status" className="text-sm text-amber-700" data-testid="upload-not-pictures">
+                {t.walkInPrint.notPictures(notPictures)}
+              </p>
+            )}
+
+            {section === "doc" && misplaced > 0 && (
+              <div className="space-y-2 rounded-xl border border-gold bg-gold-light p-3" data-testid="upload-are-photos">
+                <p className="text-sm text-gold-text">{t.walkInPrint.arePhotos(misplaced)}</p>
+                <Button type="button" variant="outline" size="sm" className="h-10 w-full" onClick={movePictures}>
+                  <Images className="h-4 w-4" /> {t.walkInPrint.printAsPhotos}
+                </Button>
+              </div>
+            )}
+
+            {shown.length > 0 && (
               <>
                 {/* File summary + add more */}
                 <div className="flex items-center justify-between">
                   <p className="text-sm text-gray-600">
-                    {t.common.filesCount(files.length)}
+                    {t.common.filesCount(shown.length)}
                   </p>
                   <label className="cursor-pointer flex items-center gap-1.5 text-sm text-gold hover:text-gold-text font-medium">
                     <Plus className="w-4 h-4" /> {t.upload.addMore}
                     <input
                       type="file"
+                      accept={section === "photo" ? "image/*,.heic,.heif" : undefined}
                       multiple
                       className="hidden"
                       onChange={(e) => addFiles(e.target.files)}
@@ -988,30 +1056,18 @@ export default function HomePageClient({
                   </button>
                 </div>
 
-                {/* "Same" mode: one set of controls for the photos, one for the documents */}
                 {settingsMode === "same" && (
-                  <div className="space-y-3">
-                    <KindSwitch value={sharedKind} onChange={(kind) => setShared((s) => switchKind(s, sharedKind, kind))} photoDisabled={!files.some(canBePhoto)} />
-                    {sharedKind === null && (
-                      <p className="text-xs leading-relaxed text-gray-500">
-                        {shared.kind === "photo" ? t.walkInPrint.onlyPictures(docs.length) : t.walkInPrint.mixed(photos.length, docs.length)}
-                      </p>
-                    )}
-                    {photos.length > 0 && (
-                      <div className="space-y-3 rounded-xl border border-gray-200 p-3 sm:p-4">
-                        {sharedKind === null && <h2 className="text-sm font-semibold text-gray-900">{`${t.walkInPrint.photo}: ${t.common.filesCount(photos.length)}`}</h2>}
-                        <PhotoFields
-                          value={shared.photo}
-                          copies={shared.photoCopies}
-                          onChange={(photo) => setShared((s) => ({ ...s, photo }))}
-                          onCopies={(photoCopies) => setShared((s) => ({ ...s, photoCopies }))}
-                          showPrices={showPrices}
-                        />
-                      </div>
-                    )}
-                    {docs.length > 0 && (
-                      <div className="space-y-3 rounded-xl border border-gray-200 p-3 sm:p-4">
-                        {sharedKind === null && <h2 className="text-sm font-semibold text-gray-900">{`${t.walkInPrint.doc}: ${t.common.filesCount(docs.length)}`}</h2>}
+                  <div className="rounded-xl border border-gray-200 p-3 sm:p-4">
+                    {section === "photo" ? (
+                      <PhotoFields
+                        value={shared.photo}
+                        copies={shared.photoCopies}
+                        onChange={(photo) => setShared((s) => ({ ...s, photo }))}
+                        onCopies={(photoCopies) => setShared((s) => ({ ...s, photoCopies }))}
+                        showPrices={showPrices}
+                      />
+                    ) : (
+                      <div className="space-y-3">
                         <DocFields
                           value={shared.doc}
                           shownColor={shownColor}
@@ -1028,12 +1084,21 @@ export default function HomePageClient({
                   </div>
                 )}
 
+                {section === "photo" && photosToCrop.length > 0 && (
+                  <div className="space-y-1.5">
+                    <Button type="button" variant="outline" className="h-10 w-full" onClick={() => setStep("cropPhotos")} data-testid="upload-crop-photos">
+                      <Crop className="h-4 w-4" /> {t.walkInPrint.crop}
+                    </Button>
+                    <p className={`text-xs leading-relaxed ${toLook ? "text-amber-700" : "text-gray-500"}`}>{toLook ? t.walkInPrint.cropLook(toLook) : t.walkInPrint.cropHint}</p>
+                  </div>
+                )}
+
                 {/* The files: after the shared settings, so with fifty of them the settings are still seen at once */}
                 {settingsMode === "same" && (
                   <div className="border border-gray-200 rounded-xl divide-y divide-gray-100" data-testid="upload-file-list">
-                    {files.map((entry, index) => (
+                    {shown.map(({ f, entry, index }) => (
                       <div key={entry.id} className="flex items-center gap-3 px-3 py-2">
-                        <FileFacts entry={entry} onRemove={() => removeFile(index)} label={printLabel(resolved[index]!)} price={priceText(index)} />
+                        <FileFacts entry={entry} onRemove={() => removeFile(index)} label={printLabel(f)} price={priceText(index)} />
                       </div>
                     ))}
                   </div>
@@ -1042,16 +1107,14 @@ export default function HomePageClient({
                 {/* "Per file" mode: individual controls per file */}
                 {settingsMode === "perFile" && (
                   <div className="space-y-3">
-                    {resolved.map((f, index) => {
-                      const entry = files[index]!;
+                    {shown.map(({ f, entry, index }) => {
                       const own = settingsOf(entry, shared, "perFile");
-                      const isPhoto: boolean = kindOf(entry, shared, "perFile") === "photo";
+                      const isPhoto: boolean = kindOf(entry) === "photo";
                       return (
                         <div key={entry.id} className="space-y-3 rounded-xl border border-gray-200 p-3 sm:p-4" data-testid="upload-file-settings">
                           <div className="flex items-center gap-3">
                             <FileFacts entry={entry} onRemove={() => removeFile(index)} label={printLabel(f)} price={priceText(index)} />
                           </div>
-                          <KindSwitch value={isPhoto ? "photo" : "doc"} onChange={(kind) => updateOwn(index, (s) => switchKind(s, isPhoto ? "photo" : "doc", kind))} photoDisabled={!canBePhoto(entry)} />
                           {isPhoto ? (
                             <PhotoFields
                               value={own.photo}
@@ -1076,6 +1139,15 @@ export default function HomePageClient({
                   </div>
                 )}
               </>
+            )}
+
+            {elsewhere > 0 && (
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-gray-200 px-3 py-2" data-testid="upload-elsewhere">
+                <p className="min-w-0 text-sm text-gray-600">{section === "doc" ? t.walkInPrint.alsoPhotos(elsewhere) : t.walkInPrint.alsoDocs(elsewhere)}</p>
+                <button type="button" onClick={() => openSection(section === "doc" ? "photo" : "doc")} className="min-h-10 shrink-0 text-sm font-medium text-gold hover:text-gold-text">
+                  {t.walkInPrint.show}
+                </button>
+              </div>
             )}
 
             <div className="flex items-center gap-3 bg-gray-50 rounded-lg p-3">
@@ -1114,12 +1186,14 @@ export default function HomePageClient({
 
         {step === "crop" && (
           <PhotoCropStep
-            files={toCrop}
-            onChange={(changes) => setFiles((prev) => prev.map((f) => (changes.has(f.id) ? { ...f, crop: changes.get(f.id) } : f)))}
+            files={docsToCrop}
+            onChange={changeCrops}
             onBack={() => setStep(1)}
             onConfirm={() => setStep(2)}
           />
         )}
+
+        {step === "cropPhotos" && <PhotoCropStep files={photosToCrop} onChange={changeCrops} onBack={() => setStep(1)} onConfirm={() => setStep(1)} />}
 
         {/* Step 2: Contact & Notes */}
         {step === 2 && (
@@ -1165,7 +1239,7 @@ export default function HomePageClient({
             </div>
 
             <div className="flex gap-3">
-              <Button variant="outline" onClick={() => setStep(toCrop.length ? "crop" : 1)} className="flex-1" size="lg">
+              <Button variant="outline" onClick={() => setStep(docsToCrop.length ? "crop" : 1)} className="flex-1" size="lg">
                 <ChevronLeft className="w-4 h-4" /> {t.upload.back}
               </Button>
               <Button onClick={goToStep3} className="flex-1" size="lg" data-testid="upload-step2-next">

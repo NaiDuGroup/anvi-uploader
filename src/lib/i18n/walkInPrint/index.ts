@@ -1,25 +1,32 @@
 import type { Locale } from "@/lib/i18n";
 
-/** «Фото / Документ» and the price in the walk-in upload (print.anvi.md, `/`). */
+/** «Фотопечать», «Печать документов» and the price in the walk-in upload (print.anvi.md, `/`). */
 export interface WalkInPrintStrings {
-  kind: string;
+  /** The two parts of the page, and what each is for. */
+  photoTile: string;
+  docTile: string;
+  /** Of a file: «Фото 10×15», «Документ A4». */
   photo: string;
   doc: string;
-  photoHint: string;
-  docHint: string;
-  /** Pictures and documents in one upload, nobody chose: what each is printed as. */
-  mixed: (photos: number, docs: number) => string;
-  /** «Фото» was chosen for all, but these files are not pictures. */
-  onlyPictures: (docs: number) => string;
+  addPhotos: string;
+  /** Pictures among the documents. */
+  arePhotos: (n: number) => string;
+  printAsPhotos: string;
+  /** Picked in «Фотопечать», but no pictures. */
+  notPictures: (n: number) => string;
+  /** The files of the other part of the page go in the same order. */
+  alsoPhotos: (n: number) => string;
+  alsoDocs: (n: number) => string;
+  show: string;
+  crop: string;
+  /** Under the crop button: what happens without it. */
+  cropHint: string;
+  cropLook: (n: number) => string;
   size: string;
   otherSize: string;
   finish: string;
   glossy: string;
   matte: string;
-  material: string;
-  paper: string;
-  magnet: string;
-  resized: (from: string, to: string) => string;
   cardFit: string;
   cardFill: string;
   cardWhole: string;
@@ -54,22 +61,25 @@ const ruFiles = (n: number): string => `${n} ${ruForm(n, "файл", "файла
 
 export const WALK_IN_PRINT_STRINGS: Record<Locale, WalkInPrintStrings> = {
   ru: {
-    kind: "Что печатаем",
+    photoTile: "Фотопечать",
+    docTile: "Печать документов",
     photo: "Фото",
     doc: "Документ",
-    photoHint: "на фотобумаге",
-    docHint: "на обычной бумаге",
-    mixed: (p, d) => `Картинки (${p}) напечатаем как фото, остальное (${d}) – как документы. Можно выбрать одно для всех.`,
-    onlyPictures: (d) => `${ruFiles(d)} – не картинки, их напечатаем как документы.`,
+    addPhotos: "Выберите фото",
+    arePhotos: (n) => `Картинок: ${n}. Сейчас выбрана печать на обычной бумаге.`,
+    printAsPhotos: "Напечатать на фотобумаге",
+    notPictures: (n) => `Не картинки: ${ruFiles(n)}. Добавили в «Печать документов».`,
+    alsoPhotos: (n) => `В этом же заказе фото: ${ruFiles(n)}`,
+    alsoDocs: (n) => `В этом же заказе документы: ${ruFiles(n)}`,
+    show: "Показать",
+    crop: "Кадрировать фото",
+    cropHint: "Необязательно. Если пропорции не совпадают, лишнее обрежем по центру, а квадратные фото напечатаем целиком, с белыми полями.",
+    cropLook: (n) => `Лучше проверить: ${ruFiles(n)}. Обрежется заметная часть или останутся широкие поля.`,
     size: "Размер фото",
     otherSize: "Другой размер",
     finish: "Поверхность",
     glossy: "Глянцевая",
     matte: "Матовая",
-    material: "Вид",
-    paper: "На бумаге",
-    magnet: "Магнит",
-    resized: (from, to) => `Магниты ${from} мы не делаем. Поставили ближайший размер: ${to}.`,
     cardFit: "Фото на карточке",
     cardFill: "На всю рамку",
     cardWhole: "Целиком",
@@ -89,22 +99,25 @@ export const WALK_IN_PRINT_STRINGS: Record<Locale, WalkInPrintStrings> = {
     tooMany: (max, over) => `В одном заказе можно отправить до ${max} файлов. Уберите ${ruFiles(over)} и отправьте вторым заказом.`,
   },
   ro: {
-    kind: "Ce imprimăm",
+    photoTile: "Printare foto",
+    docTile: "Printare documente",
     photo: "Foto",
     doc: "Document",
-    photoHint: "pe hârtie foto",
-    docHint: "pe hârtie obișnuită",
-    mixed: (p, d) => `Imaginile (${p}) le imprimăm ca fotografii, restul (${d}) ca documente. Puteți alege același lucru pentru toate.`,
-    onlyPictures: (d) => `${roCount(d, "fișier nu este imagine: îl", "fișiere nu sunt imagini: le")} imprimăm ca document.`,
+    addPhotos: "Alegeți fotografiile",
+    arePhotos: (n) => `Imagini: ${n}. Acum este aleasă hârtia obișnuită.`,
+    printAsPhotos: "Imprimă pe hârtie foto",
+    notPictures: (n) => `Nu sunt imagini: ${roCount(n, "fișier", "fișiere")}. Le găsiți la „Printare documente”.`,
+    alsoPhotos: (n) => `În aceeași comandă, fotografii: ${roCount(n, "fișier", "fișiere")}`,
+    alsoDocs: (n) => `În aceeași comandă, documente: ${roCount(n, "fișier", "fișiere")}`,
+    show: "Arată",
+    crop: "Încadrează fotografiile",
+    cropHint: "Opțional. Dacă proporțiile nu se potrivesc, tăiem surplusul din margini, iar fotografiile pătrate le imprimăm întregi, cu margini albe.",
+    cropLook: (n) => `Merită verificat: ${roCount(n, "fișier", "fișiere")}. Se taie o parte vizibilă sau rămân margini late.`,
     size: "Dimensiunea foto",
     otherSize: "Altă dimensiune",
     finish: "Suprafața",
     glossy: "Lucioasă",
     matte: "Mată",
-    material: "Tipul",
-    paper: "Pe hârtie",
-    magnet: "Magnet",
-    resized: (from, to) => `Magneți de ${from} nu facem. Am ales cea mai apropiată dimensiune: ${to}.`,
     cardFit: "Fotografia pe card",
     cardFill: "Umple rama",
     cardWhole: "Întreagă",
@@ -124,22 +137,25 @@ export const WALK_IN_PRINT_STRINGS: Record<Locale, WalkInPrintStrings> = {
     tooMany: (max, over) => `Într-o comandă puteți trimite până la ${max} de fișiere. Scoateți ${roCount(over, "fișier", "fișiere")} și trimiteți în a doua comandă.`,
   },
   en: {
-    kind: "What we print",
+    photoTile: "Photo printing",
+    docTile: "Document printing",
     photo: "Photo",
     doc: "Document",
-    photoHint: "on photo paper",
-    docHint: "on plain paper",
-    mixed: (p, d) => `Pictures (${p}) are printed as photos, the rest (${d}) as documents. You can choose one for all.`,
-    onlyPictures: (d) => `${enCount(d, "file is", "files are")} not a picture and will be printed as a document.`,
+    addPhotos: "Choose photos",
+    arePhotos: (n) => `Pictures: ${n}. Plain paper is chosen now.`,
+    printAsPhotos: "Print on photo paper",
+    notPictures: (n) => `Not pictures: ${enCount(n, "file", "files")}. Added to “Document printing”.`,
+    alsoPhotos: (n) => `Photos in the same order: ${enCount(n, "file", "files")}`,
+    alsoDocs: (n) => `Documents in the same order: ${enCount(n, "file", "files")}`,
+    show: "Show",
+    crop: "Crop the photos",
+    cropHint: "Optional. If the proportions differ, we trim the excess evenly, and print square photos whole, with white margins.",
+    cropLook: (n) => `Worth a look: ${enCount(n, "file", "files")}. A visible part is cut off or wide margins stay.`,
     size: "Photo size",
     otherSize: "Another size",
     finish: "Finish",
     glossy: "Glossy",
     matte: "Matte",
-    material: "Type",
-    paper: "On paper",
-    magnet: "Magnet",
-    resized: (from, to) => `We don't make ${from} magnets. We chose the closest size: ${to}.`,
     cardFit: "Photo on the card",
     cardFill: "Fill the frame",
     cardWhole: "Whole",

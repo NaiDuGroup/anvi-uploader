@@ -32,8 +32,6 @@ export interface DocSettings {
 }
 
 export interface PrintSettings {
-  /** Null until the customer chooses: a picture is a photo, anything else a document. */
-  kind: PrintKind | null;
   photo: PhotoSettings;
   doc: DocSettings;
   photoCopies: number;
@@ -41,7 +39,6 @@ export interface PrintSettings {
 }
 
 export const DEFAULT_PRINT_SETTINGS: PrintSettings = {
-  kind: null,
   photo: { choice: { photo: { size: SHOP_PHOTO_DEFAULT_SIZE, finish: SHOP_PHOTO_DEFAULT_FINISH, copies: 1 } }, custom: null },
   doc: { paper: "A4", custom: { width: "", height: "" }, color: null, sides: "one" },
   photoCopies: 1,
@@ -54,6 +51,8 @@ export interface FormFile {
   file: { name: string; type?: string; size?: number };
   linkUrl?: string;
   pageCount?: number;
+  /** The part of the page it was added in: «Фотопечать» or «Печать документов». */
+  section: PrintKind;
   /** Its own settings; absent = the shared ones. */
   own?: PrintSettings;
 }
@@ -91,33 +90,33 @@ export const isPicture = (name: string): boolean => ["picture", "tiff"].includes
 /** A link may hold photos; a PDF or a Word file is never a photo. */
 export const canBePhoto = (f: FormFile): boolean => !!f.linkUrl || isPhotoFile(f.file);
 
-const presetKind = (f: FormFile): PrintKind => (!f.linkUrl && isPhotoFile(f.file) ? "photo" : "doc");
+/** What the file is printed as: a photo only in «Фотопечать», and only what can be one. */
+export const kindOf = (f: FormFile): PrintKind => (f.section === "photo" && canBePhoto(f) ? "photo" : "doc");
 
-/** What the file is printed as. Chosen for all wins over its own in «same», the other way round in «perFile». */
-export function kindOf(f: FormFile, shared: PrintSettings, mode: SettingsMode): PrintKind {
-  const chosen: PrintKind | null = mode === "same" ? (shared.kind ?? f.own?.kind ?? null) : f.own ? f.own.kind : shared.kind;
-  if (chosen === "photo" && !canBePhoto(f)) return "doc";
-  return chosen ?? presetKind(f);
+/** Pictures put among the documents by mistake: photos from now on, in as many copies as typed. */
+export function toPhotos<F extends FormFile>(files: readonly F[], shared: PrintSettings): { files: F[]; shared: PrintSettings } {
+  const moves = (f: F): boolean => f.section === "doc" && isMisplacedPicture(f);
+  const first: boolean = !files.some((f) => kindOf(f) === "photo");
+  return {
+    files: files.map((f) => (moves(f) ? { ...f, section: "photo", ...(f.own ? { own: { ...f.own, photoCopies: f.own.docCopies } } : {}) } : f)),
+    shared: first ? { ...shared, photoCopies: shared.docCopies } : shared,
+  };
 }
 
-/** Another kind for everything that was `from`: the copies stay as typed; null = some files were one, some the other. */
-export function switchKind(s: PrintSettings, from: PrintKind | null, to: PrintKind): PrintSettings {
-  if (!from || from === to) return { ...s, kind: to };
-  return { ...s, kind: to, ...(to === "photo" ? { photoCopies: s.docCopies } : { docCopies: s.photoCopies }) };
-}
+/** A picture among the documents: it may be a photo. A scan in TIFF is not asked about. */
+export const isMisplacedPicture = (f: FormFile): boolean => kindOf(f) === "doc" && !f.linkUrl && isPhotoFile(f.file) && !/\.tiff?$/i.test(f.file.name);
 
 export const settingsOf = (f: FormFile, shared: PrintSettings, mode: SettingsMode): PrintSettings => (mode === "perFile" ? (f.own ?? shared) : shared);
 
-/** Another size, finish, magnet or polaroid look; a size of the list replaces a typed one, and so does a magnet. */
-export function patchPhoto(prev: PhotoSettings, patch: PhotoChoicePatch): PhotoSettings {
-  const listed: boolean = patch.size !== undefined || patch.magnet === true;
-  return { choice: patchPhotoChoice(prev.choice, patch), custom: listed ? null : prev.custom };
+/** Another size, finish or polaroid look; a size of the list replaces a typed one. */
+export function patchPhoto(prev: PhotoSettings, patch: Omit<PhotoChoicePatch, "magnet">): PhotoSettings {
+  return { choice: patchPhotoChoice(prev.choice, patch), custom: patch.size !== undefined ? null : prev.custom };
 }
 
-/** A typed size: on paper only, and without a polaroid card. */
+/** A typed size: without a polaroid card. */
 export function typedPhotoSize(prev: PhotoSettings, custom: CustomSize): PhotoSettings {
   const size: string = shopPhotoSize(prev.choice.photo.size)?.cards ? SHOP_PHOTO_DEFAULT_SIZE : prev.choice.photo.size;
-  return { choice: patchPhotoChoice(prev.choice, { magnet: false, size }), custom };
+  return { choice: patchPhotoChoice(prev.choice, { size }), custom };
 }
 
 const typed = ({ width, height }: CustomSize): string => (width.trim() && height.trim() ? `other:${width.trim()}x${height.trim()}` : "other");
@@ -125,7 +124,7 @@ const typed = ({ width, height }: CustomSize): string => (width.trim() && height
 /** How a file is sent, drawn and priced with the settings as they are now. */
 export function resolveFile(f: FormFile, shared: PrintSettings, mode: SettingsMode): WalkInPrintFile & { paperType: string; polaroid: boolean } {
   const s = settingsOf(f, shared, mode);
-  const kind = kindOf(f, shared, mode);
+  const kind = kindOf(f);
   const base = {
     fileName: f.linkUrl ?? f.file.name,
     ...(f.linkUrl ? { link: true } : {}),
@@ -142,7 +141,7 @@ export function resolveFile(f: FormFile, shared: PrintSettings, mode: SettingsMo
       print: { kind, sides: s.doc.sides },
     };
   }
-  const { size, finish, magnet, card, whole } = s.photo.choice.photo;
+  const { size, finish, card, whole } = s.photo.choice.photo;
   const custom = s.photo.custom;
   const file = normalizeWalkInFile({
     ...base,
@@ -151,7 +150,7 @@ export function resolveFile(f: FormFile, shared: PrintSettings, mode: SettingsMo
     paperType: custom ? typed(custom) : photoPaperType(size),
     print: custom
       ? { kind, size: null, finish }
-      : { kind, size, finish, ...(magnet ? { magnet } : {}), ...(card ? { card } : {}), ...(whole ? { whole } : {}) },
+      : { kind, size, finish, ...(card ? { card } : {}), ...(whole ? { whole } : {}) },
   });
   return { ...file, polaroid: !custom && !!shopPhotoSize(size)?.cards };
 }

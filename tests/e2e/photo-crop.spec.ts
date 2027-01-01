@@ -73,6 +73,7 @@ test.describe("print.anvi.md", () => {
   async function toFiles(page: Page, files: Awaited<ReturnType<typeof gradient>>[], [width, height]: [string, string]) {
     await page.goto("/");
     await expect(page.getByTestId("upload-step1-next")).toBeVisible({ timeout: 20_000 });
+    await page.getByTestId("upload-section-photo").click();
     await page.getByTestId("upload-file-input").setInputFiles(files);
     // Opened: the list under the size menu does not move any more.
     await expect(page.locator('img[src^="data:image"], img[src^="blob:"]').first()).toBeVisible();
@@ -80,7 +81,6 @@ test.describe("print.anvi.md", () => {
     await page.getByRole("option", { name: /Друг/ }).click();
     await page.getByPlaceholder(/Ширина/i).fill(width);
     await page.getByPlaceholder(/Высота/i).fill(height);
-    await page.getByTestId("upload-step1-next").click();
   }
 
   async function order(page: Page) {
@@ -94,9 +94,11 @@ test.describe("print.anvi.md", () => {
   test("the moved frame is what is uploaded", async ({ page }) => {
     const keys = watchUploads(page);
     await toFiles(page, [await wide()], ["18", "24"]);
+    await page.getByTestId("upload-crop-photos").click();
     await page.locator("[data-crop-tile]").click();
     await dragToRightEnd(page);
     await page.getByTestId("upload-crop-confirm").click();
+    await page.getByTestId("upload-step1-next").click();
     await order(page);
     expect(keys).toHaveLength(1);
     expect(keys[0]).toMatch(/wide_18x24\.jpg$/);
@@ -110,6 +112,8 @@ test.describe("print.anvi.md", () => {
     const keys = watchUploads(page);
     const picture = await gradient("match.jpg", 1800, 1200);
     await toFiles(page, [picture], ["10", "15"]);
+    await expect(page.getByTestId("upload-crop-photos")).toHaveCount(0);
+    await page.getByTestId("upload-step1-next").click();
     await expect(page.getByTestId("upload-phone")).toBeVisible();
     await expect(page.locator("[data-crop-panel]")).toHaveCount(0);
     await order(page);
@@ -128,14 +132,16 @@ test.describe("print.anvi.md", () => {
     const doc = { name: "contract.txt", mimeType: "text/plain", buffer: Buffer.from("contract") };
     await page.goto("/");
     await expect(page.getByTestId("upload-step1-next")).toBeVisible({ timeout: 20_000 });
+    await page.getByTestId("upload-section-photo").click();
     await page.getByTestId("upload-file-input").setInputFiles([await gradient("match.jpg", 1800, 1200)]);
     const color = page.getByRole("button", { name: "Цвет", exact: true });
     const bw = page.getByRole("button", { name: "Ч/Б", exact: true });
-    await expect(page.getByTestId("upload-kind-photo")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("upload-file-list")).toContainText("match.jpg");
     await expect(color).toHaveCount(0);
+    await page.getByTestId("upload-section-doc").click();
     await page.getByTestId("upload-file-input").setInputFiles([doc]);
-    // Each kind has its settings: a photo is always in colour, the document starts black and white.
-    await expect(page.getByText(/Картинки \(1\) напечатаем как фото/)).toBeVisible();
+    // Each part has its settings: a photo is always in colour, the document starts black and white.
+    await expect(page.getByTestId("upload-elsewhere")).toContainText("фото: 1 файл");
     await expect(bw).toHaveAttribute("aria-pressed", "true");
     // The settings come before the files.
     const top = async (l: ReturnType<typeof page.getByTestId>) => (await l.boundingBox())!.y;
@@ -171,7 +177,6 @@ test.describe("print.anvi.md", () => {
       { name: "foto.jpg", mimeType: "image/jpeg", buffer: await lying.withMetadata({ orientation: 6 }).jpeg().toBuffer() },
     ]);
     await expect(page.locator('img[src^="data:image"]')).toHaveCount(2, { timeout: 20_000 });
-    await page.getByTestId("upload-kind-doc").click();
     await page.getByRole("combobox", { name: /^Размер/ }).click();
     await page.getByRole("option", { name: /^A2/ }).click();
     await page.getByTestId("upload-step1-next").click();
@@ -187,7 +192,6 @@ test.describe("print.anvi.md", () => {
     await expect(page.getByTestId("upload-step1-next")).toBeVisible({ timeout: 20_000 });
     await page.getByTestId("upload-file-input").setInputFiles([await gradient("a.jpg", 600, 400)]);
     const bw = page.getByRole("button", { name: "Ч/Б", exact: true });
-    await page.getByTestId("upload-kind-doc").click();
     await bw.click();
     await page.getByTestId("upload-file-input").setInputFiles([await gradient("b.jpg", 600, 400)]);
     await expect(page.getByTestId("upload-file-list")).toContainText("b.jpg");
@@ -201,9 +205,11 @@ test.describe("print.anvi.md", () => {
     const mild = (n: number) => gradient(`mild${n}.jpg`, 1600, 1200);
     await page.goto("/");
     await expect(page.getByTestId("upload-step1-next")).toBeVisible({ timeout: 20_000 });
+    await page.getByTestId("upload-section-photo").click();
     await page.getByTestId("upload-file-input-mobile").setInputFiles([await gradient("square.jpg", 1200, 1200), ...(await Promise.all([1, 2, 3, 4, 5, 6].map(mild))), await wide()]);
     await expect(page.locator('img[src^="data:image"]')).toHaveCount(8);
-    await page.getByTestId("upload-step1-next").click();
+    await expect(page.getByText("Лучше проверить: 2 файла")).toBeVisible();
+    await page.getByTestId("upload-crop-photos").click();
 
     const tiles = page.locator("[data-crop-tile]");
     await expect(tiles).toHaveCount(8);

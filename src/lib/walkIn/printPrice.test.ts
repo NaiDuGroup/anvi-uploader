@@ -6,7 +6,7 @@ import { isWalkInPrintRecord, photoRecordAfterEdit } from "@/lib/shop/photoLineR
 import { createOrderSchema } from "@/lib/validations";
 import { paperLineLabelRu } from "@/lib/workshopBoard/paperLineLabel";
 import { walkInCropDecision, walkInExact } from "./photoCropFiles";
-import { canBePhoto, DEFAULT_PRINT_SETTINGS, isPicture, kindOf, patchPhoto, resolveFile, switchKind, typedPhotoSize, uploadName, type FormFile, type PrintSettings } from "./printForm";
+import { canBePhoto, DEFAULT_PRINT_SETTINGS, isMisplacedPicture, isPicture, kindOf, patchPhoto, resolveFile, toPhotos, typedPhotoSize, uploadName, type FormFile, type PrintSettings } from "./printForm";
 import { listedPhotoSize, normalizeWalkInFile, WALK_IN_MAX_FILES, walkInFileKind, walkInPrice, type WalkInPrintChoice, type WalkInPrintFile } from "./printPrice";
 import { lostChoiceNote, notesWith, walkInOrderPrice } from "./printRecord";
 
@@ -68,26 +68,22 @@ describe("price of a file", () => {
 });
 
 describe("the form", () => {
-  const jpg: FormFile = { file: { name: "a.jpg", type: "image/jpeg" } };
-  const pdf: FormFile = { file: { name: "a.pdf", type: "application/pdf" }, pageCount: 3 };
-  const link: FormFile = { file: { name: "https://x.md" }, linkUrl: "https://x.md" };
+  const jpg: FormFile = { section: "photo", file: { name: "a.jpg", type: "image/jpeg" } };
+  const pdf: FormFile = { section: "doc", file: { name: "a.pdf", type: "application/pdf" }, pageCount: 3 };
+  const link: FormFile = { section: "doc", file: { name: "https://x.md" }, linkUrl: "https://x.md" };
   const shared = (more: Partial<PrintSettings> = {}): PrintSettings => ({ ...DEFAULT_PRINT_SETTINGS, ...more });
-  it("starts pictures as 10×15 photos, the rest as A4 documents", () => {
-    expect([jpg, pdf, link].map((f) => kindOf(f, shared(), "same"))).toEqual(["photo", "doc", "doc"]);
+  it("«Фотопечать» starts as 10×15 photos, «Печать документов» as A4", () => {
+    expect([jpg, pdf, link].map((f) => kindOf(f))).toEqual(["photo", "doc", "doc"]);
     expect(resolveFile(jpg, shared(), "same")).toMatchObject({ paperType: "other:10x15", color: "color", print: { kind: "photo", size: "10x15", finish: "glossy" } });
     expect(resolveFile(pdf, shared(), "same")).toMatchObject({ paperType: "A4", color: "bw", pageCount: 3, print: { kind: "doc", sides: "one" } });
   });
-  it("a PDF is never a photo; a file's own choice holds only among different settings", () => {
-    const s = shared({ kind: "photo" });
-    expect([jpg, pdf, link].map((f) => kindOf(f, s, "same"))).toEqual(["photo", "doc", "photo"]);
-    const own = { ...jpg, own: shared({ kind: "doc" }) };
-    expect([kindOf(own, s, "same"), kindOf(own, s, "perFile"), kindOf(own, shared(), "same")]).toEqual(["photo", "doc", "doc"]);
+  it("the part of the page decides; a PDF is never a photo", () => {
+    expect([{ ...jpg, section: "doc" as const }, { ...pdf, section: "photo" as const }, { ...link, section: "photo" as const }].map(kindOf)).toEqual(["doc", "doc", "photo"]);
   });
-  it("a typed photo size leaves the magnet and the polaroid; a listed one leaves the typed", () => {
-    const polaroid = patchPhoto(shared().photo, { size: "polaroid", magnet: true });
+  it("a typed photo size leaves the polaroid; a listed one leaves the typed", () => {
+    const polaroid = patchPhoto(shared().photo, { size: "polaroid" });
     const typed = typedPhotoSize(polaroid, { width: "50", height: "70" });
     expect(resolveFile(jpg, shared({ photo: typed }), "same")).toMatchObject({ paperType: "other:50x70", polaroid: false, print: { kind: "photo", size: null } });
-    expect(typed.choice.photo.magnet).toBeUndefined();
     expect(patchPhoto(typed, { size: "13x18" }).custom).toBeNull();
   });
   it("a picture without a known extension is sent under one the server knows", () => {
@@ -95,16 +91,20 @@ describe("the form", () => {
     expect([named("foto.jfif", "image/jpeg"), named("foto.JFIF"), named("1000012345", "image/jpeg"), named("IMG.1", "image/heic"), named("1000012346", "application/pdf")]).toEqual(["foto.jpg", "foto.jpg", "1000012345.jpg", "IMG.1.heic", "1000012346.pdf"]);
     expect([named("a.PNG", "image/png"), named("a.pdf", "image/jpeg"), named("a.docx"), named("a.jp2", "image/jp2"), named("a.svg", "image/svg+xml")]).toEqual(["a.PNG", "a.pdf", "a.docx", "a.jp2", "a.svg"]);
     // A picture of a kind the server does not know: a photo, never framed here, without a price on both sides.
-    const jp2: FormFile = { file: { name: "a.jp2", type: "image/jp2" } };
+    const jp2: FormFile = { section: "photo", file: { name: "a.jp2", type: "image/jp2" } };
     expect([isPicture("a.jp2"), isPicture("a.tif"), canBePhoto(jp2), priceOf(resolveFile(jp2, shared(), "same"))]).toEqual([false, true, true, null]);
-    expect(priceOf(resolveFile({ file: { name: named("foto.jfif", "image/jpeg"), type: "image/jpeg" } }, shared(), "same"))).toBe(6);
+    expect(priceOf(resolveFile({ section: "photo", file: { name: named("foto.jfif", "image/jpeg"), type: "image/jpeg" } }, shared(), "same"))).toBe(6);
   });
-  it("another kind for all keeps the copies", () => {
-    const s = switchKind(shared({ photoCopies: 3, docCopies: 10 }), "photo", "doc");
-    expect([s.kind, s.docCopies, s.photoCopies]).toEqual(["doc", 3, 3]);
-    expect(switchKind({ ...s, docCopies: 5 }, "doc", "photo").photoCopies).toBe(5);
-    // Of both kinds: each keeps its own.
-    expect(switchKind(shared({ photoCopies: 3, docCopies: 10 }), null, "doc")).toMatchObject({ photoCopies: 3, docCopies: 10 });
+  it("pictures among the documents become photos in as many copies; scans and documents stay", () => {
+    const stray: FormFile = { ...jpg, section: "doc" };
+    const tif: FormFile = { section: "doc", file: { name: "scan.tif", type: "image/tiff" } };
+    expect([stray, tif, pdf, link, jpg].map(isMisplacedPicture)).toEqual([true, false, false, false, false]);
+    const own = { ...stray, own: shared({ docCopies: 7 }) };
+    const moved = toPhotos([stray, own, tif, pdf], shared({ docCopies: 4 }));
+    expect(moved.files.map(kindOf)).toEqual(["photo", "photo", "doc", "doc"]);
+    expect([moved.shared.photoCopies, moved.files[1]!.own!.photoCopies]).toEqual([4, 7]);
+    // Photos are there already: their copies stay.
+    expect(toPhotos([stray, jpg], shared({ docCopies: 4, photoCopies: 2 })).shared.photoCopies).toBe(2);
   });
   it("a polaroid is not framed here", () => {
     const px = { width: 3000, height: 1000 };
