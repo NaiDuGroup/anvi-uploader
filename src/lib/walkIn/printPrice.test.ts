@@ -7,7 +7,7 @@ import { createOrderSchema } from "@/lib/validations";
 import { paperLineLabelRu } from "@/lib/workshopBoard/paperLineLabel";
 import { walkInCropDecision, walkInExact } from "./photoCropFiles";
 import { canBePhoto, DEFAULT_PRINT_SETTINGS, isMisplacedPicture, isPicture, kindOf, patchPhoto, resolveFile, toPhotos, typedPhotoSize, uploadName, type FormFile, type PrintSettings } from "./printForm";
-import { listedPhotoSize, normalizeWalkInFile, WALK_IN_MAX_FILES, walkInFileKind, walkInPrice, type WalkInPrintChoice, type WalkInPrintFile } from "./printPrice";
+import { listedPhotoSize, normalizeWalkInFile, WALK_IN_MAX_FILES, WALK_IN_MAX_LINES, walkInFileKind, walkInLines, walkInPrice, type WalkInPrintChoice, type WalkInPrintFile } from "./printPrice";
 import { lostChoiceNote, notesWith, walkInOrderPrice } from "./printRecord";
 
 const photo = (size: string | null, more: Partial<Extract<WalkInPrintChoice, { kind: "photo" }>> = {}): WalkInPrintChoice => ({ kind: "photo", size, finish: "glossy", ...more });
@@ -64,7 +64,23 @@ describe("price of a file", () => {
     expect(p).toEqual({ items: [18, null, 4], subtotal: 22, unpriced: 1, total: null });
     expect(walkInPrice([]).total).toBeNull();
   });
-  it("as many files as an order has positions", () => expect(WALK_IN_MAX_FILES).toBe(MAX_ORDER_LINES));
+  it("three hundred files, in as many positions as an order has", () => expect([WALK_IN_MAX_FILES, WALK_IN_MAX_LINES]).toEqual([300, MAX_ORDER_LINES]));
+  it("photos of one size, finish and look share a position; documents and files without a price have their own", () => {
+    const files = [
+      file("a.jpg", photo("10x15")),
+      file("d.pdf", doc(), { pageCount: 1 }),
+      file("b.jpg", photo("10x15"), { copies: 5 }),
+      file("c.jpg", photo("10x15", { finish: "matte" })),
+      file("m.jpg", photo("10x15", { magnet: true })),
+      file("d2.pdf", doc(), { pageCount: 1 }),
+      file("p.jpg", photo("polaroid")),
+      file("q.jpg", photo("polaroid", { whole: true })),
+      file("x.jpg", photo(null), { paperType: "other:50x70" }),
+      file("y.jpg", photo(null), { paperType: "other:50x70" }),
+      file("e.jpg", photo(null), { paperType: "other:15x10" }),
+    ];
+    expect(walkInLines(files)).toEqual([[0, 2, 10], [1], [3], [4], [5], [6], [7], [8], [9]]);
+  });
 });
 
 describe("the form", () => {
@@ -120,12 +136,21 @@ describe("the order", () => {
     const { lines, total, note } = walkInOrderPrice([file("a.jpg", photo("10x15", { finish: "matte" }), { copies: 3 }), file("b.pdf", doc("two"), { pageCount: 4, color: "bw" })]);
     expect([total, note]).toEqual([26, null]);
     expect(lines.map((l) => l.unitPriceMdl)).toEqual([6, 8]);
-    const place = (i: number) => defaultLinePlace({ productType: "paper_print", shopLineData: lines[i]!.record, files: [lines[i]!.file] });
+    const place = (i: number) => defaultLinePlace({ productType: "paper_print", shopLineData: lines[i]!.record, files: [lines[i]!.files[0]!] });
     expect([place(0), place(1)]).toEqual(["lab", "workshop"]);
-    const f = lines[0]!.file;
+    const f = lines[0]!.files[0]!;
     const plan = planLabLine({ shopLineData: lines[0]!.record, labFinish: null, files: [{ id: "1", fileUrl: f.fileUrl, fileName: f.fileName, copies: 3, paperType: f.paperType ?? null }] });
     expect(plan.files[0]!.folder).toBe("10x15 mat");
     expect(paperLineLabelRu("A4", lines[1]!.record)).toBe("A4 · двусторонняя");
+  });
+  it("300 photos of one kind are one position: its price per copy times all copies is the sum", () => {
+    const files = Array.from({ length: 300 }, (_, i) => file(`p${i}.jpg`, photo("10x15"), { copies: (i % 3) + 1 }));
+    const { lines, total } = walkInOrderPrice(files);
+    expect([lines.length, lines[0]!.files.length, lines[0]!.unitPriceMdl, total]).toEqual([1, 300, 6, 3600]);
+    expect(lines[0]!.record).toMatchObject({ walkIn: true, total: 3600 });
+    expect((lines[0]!.record as { printItems: { fileKey: string }[] }).printItems.map((r) => r.fileKey)).toEqual(files.map((f) => f.fileUrl));
+    const plan = planLabLine({ shopLineData: lines[0]!.record, labFinish: null, files: lines[0]!.files.map((f, i) => ({ id: String(i), fileUrl: f.fileUrl, fileName: f.fileName, copies: f.copies, paperType: f.paperType ?? null })) });
+    expect([plan.files.length, new Set(plan.files.map((f) => f.folder)).size]).toEqual([300, 1]);
   });
   it("what has no price leaves no record, and its choice goes to the note", () => {
     const { lines, total, note } = walkInOrderPrice([file("b.docx", doc("two")), file("c.docx", doc()), file("https://x.md/p", photo("10x15", { finish: "matte" }), { link: true })]);
@@ -135,7 +160,7 @@ describe("the order", () => {
   it("the record follows a staff edit at the staff's price, and goes when the list has no such print", () => {
     const { lines } = walkInOrderPrice([file("a.jpg", photo("10x15", { finish: "matte" })), file("b.pdf", doc("two"), { pageCount: 4, color: "bw" })]);
     const after = (i: number, patch: object, unit: number | null) =>
-      photoRecordAfterEdit({ stored: lines[i]!.record, isPaper: true, files: [{ ...lines[i]!.file, ...patch }], site: false, manualUnitPriceMdl: unit });
+      photoRecordAfterEdit({ stored: lines[i]!.record, isPaper: true, files: [{ ...lines[i]!.files[0]!, ...patch }], site: false, manualUnitPriceMdl: unit });
     expect(after(0, { copies: 5, paperType: "other:13x18" }, 9)).toMatchObject({ total: 45, walkIn: true, quote: { items: [{ size: "13x18", finish: "matte", copies: 5 }] } });
     expect(after(1, { copies: 2, color: "color" }, null)).toMatchObject({ total: 40, walkIn: true, quote: { items: [{ sides: "two", color: "color", copies: 2, pages: 4 }] } });
     expect([after(0, { paperType: "A4" }, 6), after(1, { paperType: "A5" }, 6)]).toEqual([null, null]);
@@ -143,7 +168,7 @@ describe("the order", () => {
   });
   it("a document made a photo magnet has the magnet's record; a magnet put on paper stays a photo", () => {
     const { lines } = walkInOrderPrice([file("b.jpg", doc("two"), { color: "bw" }), file("m.jpg", photo("10x15", { magnet: true, finish: "matte" }))]);
-    const edit = (i: number, patch: object) => photoRecordAfterEdit({ stored: lines[i]!.record, isPaper: true, files: [{ ...lines[i]!.file, paperType: "other:10x15", ...patch }], site: false, manualUnitPriceMdl: 35 });
+    const edit = (i: number, patch: object) => photoRecordAfterEdit({ stored: lines[i]!.record, isPaper: true, files: [{ ...lines[i]!.files[0]!, paperType: "other:10x15", ...patch }], site: false, manualUnitPriceMdl: 35 });
     const made = edit(0, { photoMagnet: { size: "10x15", finish: "matte" }, copies: 2 });
     expect(made).toMatchObject({ walkIn: true, total: 70, quote: { mode: "photo", items: [{ size: "10x15", finish: "matte", copies: 2, magnet: true }] } });
     expect(defaultLinePlace({ productType: "paper_print", shopLineData: made, files: [{ paperType: "other:10x15" }] })).toBe("lab");
@@ -157,14 +182,14 @@ describe("the order", () => {
     expect([total, ...lines.map((l) => l.unitPriceMdl)]).toEqual([null, null, null]);
     expect(lines[0]!.record).toMatchObject({ walkIn: true, total: null, unitPrice: null, printItems: [{ total: null }], quote: { mode: "photo" } });
     for (const l of lines) {
-      const edit = (unit: number | null) => photoRecordAfterEdit({ stored: l.record, isPaper: true, files: [{ ...l.file, copies: 2 }], site: false, manualUnitPriceMdl: unit });
+      const edit = (unit: number | null) => photoRecordAfterEdit({ stored: l.record, isPaper: true, files: [{ ...l.files[0]!, copies: 2 }], site: false, manualUnitPriceMdl: unit });
       expect(edit(null)).toMatchObject({ total: null, quote: { items: [{ copies: 2 }] } });
       expect(edit(4)).toMatchObject({ total: 8 });
     }
   });
   it("both sides and the finish go to the notes with the record, once", () => {
     const { lines } = walkInOrderPrice([file("b.pdf", doc("two"), { pageCount: 4 }), file("a.jpg", photo("10x15", { finish: "matte" })), file("c.pdf", doc(), { pageCount: 4 })]);
-    const lost = (i: number, paperType: string, next: null | undefined | Record<string, unknown> = null) => lostChoiceNote(lines[i]!.record, [{ ...lines[i]!.file, paperType }], next);
+    const lost = (i: number, paperType: string, next: null | undefined | Record<string, unknown> = null) => lostChoiceNote(lines[i]!.record, [{ ...lines[i]!.files[0]!, paperType }], next);
     expect([lost(0, "A5"), lost(1, "other:12x17"), lost(1, "A4"), lost(2, "A5"), lost(0, "A4", {})]).toEqual(["Двусторонняя печать: b.pdf", "Фото · матовая: a.jpg", null, null, null]);
     expect(notesWith("до пятницы", [lost(0, "A5"), null])).toBe("до пятницы\nДвусторонняя печать: b.pdf");
     expect([notesWith("Двусторонняя печать: b.pdf", [lost(0, "A5")]), notesWith(null, [null])]).toEqual(["Двусторонняя печать: b.pdf", null]);

@@ -29,11 +29,14 @@ function isExternalUrl(url: string): boolean {
 export function FileThumbnailStrip({
   files,
   showCopies = false,
+  foldLong = false,
   thermos = false,
 }: {
   files: WorkshopBoardFile[];
-  /** Per-file copies («A ×70 · B ×40») — wide-format lines only (DTF/UV zones print the line qty each). */
+  /** Per-file copies («A ×70 · B ×40») — wide format and paper (DTF/UV zones print the line qty each). */
   showCopies?: boolean;
+  /** Photos of a walk-in order: a list of more than ten opens with the button. */
+  foldLong?: boolean;
   /** A thermos line: its link files say which end is the lid too (stored files know it themselves). */
   thermos?: boolean;
 }) {
@@ -50,7 +53,7 @@ export function FileThumbnailStrip({
   // A run with several artworks (cut line): how many of each file to print.
   const copies = showCopies ? lineFileCopiesSummary(files) : null;
   // With different copies the printer needs every file listed, not only the ones with a thumbnail.
-  const listed = copies || allNames ? files : shown;
+  const listed = (copies && !(foldLong && files.length > 10)) || allNames ? files : shown;
   return (
     <div className="space-y-1">
       <div className="flex flex-wrap items-center gap-1">

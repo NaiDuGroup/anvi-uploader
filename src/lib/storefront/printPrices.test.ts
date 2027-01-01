@@ -25,6 +25,7 @@ import {
   SHOP_PHOTO_SIZES,
   SHOP_POLAROID,
   SHOP_PRINT_MAX_FILES,
+  PRINT_LINE_MAX_FILES,
   SHOP_PRINT_PRICE_TABLE,
   shopPrintPrice,
   type ShopDocItem,
@@ -124,7 +125,10 @@ describe("print price list (PDF pages 6 and 9)", () => {
     expect(shopPrintPrice(doc([{ pages: 0 }]))).toBeNull();
     expect(shopPrintPrice(photo([{ size: "11x11" }]))).toBeNull();
     expect(isShopPrintQuote({ kind: "print", mode: "doc", items: [] })).toBe(false);
-    expect(isShopPrintQuote(doc(Array.from({ length: SHOP_PRINT_MAX_FILES + 1 }, () => ({}))))).toBe(false);
+    // The cart of the site and a stored order line: 50 and 300 files.
+    const files = (n: number) => doc(Array.from({ length: n }, () => ({})));
+    expect([isShopPrintQuote(files(SHOP_PRINT_MAX_FILES + 1), SHOP_PRINT_MAX_FILES), isShopPrintQuote(files(SHOP_PRINT_MAX_FILES + 1))]).toEqual([false, true]);
+    expect([isShopPrintQuote(files(PRINT_LINE_MAX_FILES)), isShopPrintQuote(files(PRINT_LINE_MAX_FILES + 1))]).toEqual([true, false]);
     expect(isShopPrintQuote({ kind: "print", mode: "doc", items: [{ size: "10x15", finish: "glossy", copies: 1 }] })).toBe(false);
   });
 });

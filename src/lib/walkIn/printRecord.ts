@@ -1,15 +1,16 @@
 import { isWalkInPrintRecord, photoRecordQuote, walkInPrintRecord, withoutRecordPrices, type PhotoRecordFile } from "@/lib/shop/photoLineRecord";
 import { isShopPrintQuote, photoSizeText, shopPhotoSize } from "@/lib/storefront/printPrices";
-import { normalizeWalkInFile, walkInPrice, walkInQuoteItem, type WalkInPrintFile } from "./printPrice";
+import { normalizeWalkInFile, walkInLines, walkInPrice, walkInQuoteItem, type WalkInPrintFile } from "./printPrice";
 
 /**
- * A priced walk-in upload as the order stores it: one position per file with
- * its price per copy and its print record (`OrderLine.shopLineData`, the one
+ * A priced walk-in upload as the order stores it: photos of one size, finish
+ * and look in one position, every other file in its own (`walkInLines`), with
+ * the price per copy and the print record (`OrderLine.shopLineData`, the one
  * of anvi.md: both sides, glossy / matte, magnet, polaroid, and the photo lab
  * as the line's place). Pure.
  */
 export interface WalkInOrderLine<F> {
-  file: F;
+  files: F[];
   /** Null: the list has no price for the file. */
   record: Record<string, unknown> | null;
   /** Lei per copy (`OrderLine.manualUnitPriceMdl`): the wizard shows it and the price follows an edit. */
@@ -26,21 +27,26 @@ export interface WalkInOrderPrice<F> {
 
 /** `studioPrices`: the list is not for this customer (a dealer); the records say what is printed, and no price is set. */
 export function walkInOrderPrice<F extends WalkInPrintFile & { fileUrl: string }>(raw: readonly F[], { studioPrices = false } = {}): WalkInOrderPrice<F> {
-  const files: F[] = raw.map(normalizeWalkInFile);
-  const price = walkInPrice(files);
-  const lines = files.map((file, i): WalkInOrderLine<F> => {
-    const total: number | null = price.items[i]!;
-    const q = total === null ? null : walkInQuoteItem(file);
-    if (total === null || !q) return { file, record: null, unitPriceMdl: null };
-    const record = walkInPrintRecord(q.mode === "doc" ? { kind: "print", mode: "doc", items: [q.item] } : { kind: "print", mode: "photo", items: [q.item] }, [file], [total]);
-    if (studioPrices) return { file, record: withoutRecordPrices(record), unitPriceMdl: null };
-    return {
-      file,
-      record,
-      unitPriceMdl: Math.round((total / file.copies) * 100) / 100,
-    };
+  const all: F[] = raw.map(normalizeWalkInFile);
+  const price = walkInPrice(all);
+  const lines = walkInLines(all).map((at): WalkInOrderLine<F> => {
+    const files: F[] = at.map((i) => all[i]!);
+    const totals: (number | null)[] = at.map((i) => price.items[i]!);
+    const record = totals.includes(null) ? null : recordOf(files, totals as number[]);
+    if (!record) return { files, record: null, unitPriceMdl: null };
+    if (studioPrices) return { files, record: withoutRecordPrices(record), unitPriceMdl: null };
+    const sum = (v: readonly number[]): number => v.reduce((n, x) => n + x, 0);
+    return { files, record, unitPriceMdl: Math.round((sum(totals as number[]) / sum(files.map((f) => f.copies))) * 100) / 100 };
   });
-  return { lines, total: studioPrices ? null : price.total, note: choiceNote(lines.filter((l) => !l.record).map((l) => l.file)) };
+  return { lines, total: studioPrices ? null : price.total, note: choiceNote(lines.filter((l) => !l.record).flatMap((l) => l.files)) };
+}
+
+function recordOf<F extends WalkInPrintFile & { fileUrl: string }>(files: readonly F[], totals: readonly number[]): Record<string, unknown> | null {
+  const items = files.map(walkInQuoteItem);
+  const docs = items.flatMap((q) => (q?.mode === "doc" ? [q.item] : []));
+  const photos = items.flatMap((q) => (q?.mode === "photo" ? [q.item] : []));
+  if (docs.length === files.length) return walkInPrintRecord({ kind: "print", mode: "doc", items: docs }, files, totals);
+  return photos.length === files.length ? walkInPrintRecord({ kind: "print", mode: "photo", items: photos }, files, totals) : null;
 }
 
 /** Names in one group of the note; more are counted. */

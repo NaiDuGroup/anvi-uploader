@@ -123,6 +123,7 @@ import { MenuSelect } from "@/components/ui/MenuSelect";
 import {
   magnetPaperPrint,
   paperPrintFromStoredFile,
+  photoPackLineIds,
   lfHydratedRowCopies,
   lfPackLineIds,
   wizardLineZoneIds,
@@ -847,6 +848,12 @@ export interface AdminWizardSlot {
    * are not here but in the row's `cardPack` (they are corrected there).
    */
   cardPackName?: string;
+  /**
+   * Edit: all files of a long line of photos (`photoPackLineIds`), one row
+   * (`existingFile` = the first). They go back as stored, with the row's size,
+   * colour and price; single files are changed on the order page.
+   */
+  photoPack?: { id: string; copies: number; pageCount: number | null }[];
 }
 
 /** Files of a «Пакет файлов» row (0 for a normal row). */
@@ -1331,7 +1338,10 @@ interface SlotAssign {
    * without the files.
    */
   cardPack?: CardPackDraft | null;
-  /** Dealer edit: the line is a pack put together by the studio; the server keeps it as stored. */
+  /**
+   * The row's files, run and type stay as they are: a pack of cards put together by the studio
+   * (dealer edit; the server keeps it as stored), or a long line of photos (`AdminWizardSlot.photoPack`).
+   */
   cardPackLocked?: boolean;
   /** Flyers: lamination per printed sheet at the postcard rates (absent = none). */
   flyerLamination?: PostcardLamination;
@@ -3728,6 +3738,18 @@ async function buildAdminOrderUpdateLines(
           files.push(
             ...(await zoneUpdateFiles(slot, a, slot.existingFile.paperType, copies, uploadArtwork, onFileStatus)),
           );
+        } else if (slot.photoPack && a.productType === "paper_print" && a.paperPrint) {
+          const paper = a.paperPrint;
+          files.push(
+            ...slot.photoPack.map((f) => ({
+              fileId: f.id,
+              copies: f.copies,
+              color: paper.color,
+              paperType: resolvedPaperStorageValue(paper),
+              pageCount: f.pageCount ?? undefined,
+              photoMagnet: paper.magnet ?? null,
+            })),
+          );
         } else if (a.productType === "paper_print" && a.paperPrint) {
           files.push({
             fileId: slot.existingFile.id,
@@ -4583,6 +4605,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
           }),
           MAX_WIZARD_SLOTS,
         );
+        const photoPacks = editOrderId && !shopInfo ? photoPackLineIds(lines, MAX_WIZARD_SLOTS) : new Set<string>();
         for (const line of lines) {
           // A storefront line is a cart line of the buyer: it never folds into another one.
           const sourceLine: LfCutSourceLine | undefined = editOrderId ? lfCutSourceLine(line, { shop: shopInfo != null }) : undefined;
@@ -4669,7 +4692,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
             return k === -1 ? 99 : k;
           };
           const {
-            rowFiles,
+            rowFiles: lineRowFiles,
             businessCardBack,
             zoneFiles: storedZoneFiles,
             rowZoneId: storedRowZoneId,
@@ -4689,6 +4712,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                 parseBusinessCardLineData(line.businessCardLineData)?.stickerSheet?.pooled === true,
             },
           );
+          const photoPack = photoPacks.has(line.id) ? lineRowFiles : null;
+          const rowFiles = photoPack ? photoPack.slice(0, 1) : lineRowFiles;
           /** The other zones' files on the line's first row (a repeat reuses what is still stored). */
           const storedZoneFileEntries = (): WizardZoneFiles => {
             const zoneFiles: WizardZoneFiles = {};
@@ -4765,6 +4790,12 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
               nextSlots.push({
                 id: sid,
                 ...(counts ? { cardPackName: useLanguageStore.getState().t.postcardPack.lockedName(counts.designs, counts.pieces) } : {}),
+                ...(photoPack
+                  ? {
+                      cardPackName: useLanguageStore.getState().t.common.filesCount(photoPack.length),
+                      photoPack: photoPack.map((x) => ({ id: x.id, copies: x.copies, pageCount: x.pageCount })),
+                    }
+                  : {}),
                 ...(lfBatchFiles
                   ? {
                       bulkExisting: lfBatchFiles.map((bf) => ({ id: bf.id, fileName: bf.fileName, copies: bf.copies })),
@@ -4830,6 +4861,10 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
             }
             if (pt === "paper_print") {
               base.paperPrint = paperPrintFromStoredFile(f, storedFileMagnet(line, f));
+              if (photoPack) {
+                base.copiesStr = String(photoPack.reduce((n, x) => n + x.copies, 0));
+                base.cardPackLocked = true;
+              }
             } else {
               base.paperPrint = null;
             }
@@ -7597,7 +7632,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     const np = t.admin.newOrderPage;
     const out: string[] = [];
     if (slots.length < 1) return [np.blockNoRows];
-    if (slots.length > MAX_WIZARD_SLOTS) return [np.blockNoRows];
+    if (slots.length > MAX_WIZARD_SLOTS) return [np.fileUploadHint(MAX_WIZARD_SLOTS)];
     slots.forEach((s, index) => {
       const reason = slotAdvanceBlocker(s);
       if (reason) {
@@ -11715,7 +11750,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                               )}
                               {a.cardPackLocked ? (
                                 <p className="rounded-md bg-gray-50 px-2 py-1.5 text-xs text-gray-700" data-testid="card-pack-locked">
-                                  {t.postcardPack.dealerLocked}
+                                  {s.photoPack ? t.photoCrop.staff.photoPack : t.postcardPack.dealerLocked}
                                 </p>
                               ) : null}
                               {isSheetProductType(a.productType) && a.productType !== "sticker_sheet" && !a.cardPackLocked && (

@@ -47,6 +47,20 @@ export interface WalkInPrintStrings {
   whyUnpriced: string;
   totalUnknown: string;
   tooMany: (max: number, over: number) => string;
+  /** Too many positions: documents and files without a price are one each. */
+  tooManyLines: (max: number, over: number) => string;
+  /** The files go up while the form is filled in. */
+  uploading: {
+    progress: (done: number, total: number, photos: boolean) => string;
+    ready: (total: number, photos: boolean) => string;
+    offline: string;
+    limit: string;
+    notLoaded: (n: number, total: number) => string;
+    notLoadedHint: string;
+    /** After the first names. */
+    more: (n: number) => string;
+    retry: string;
+  };
 }
 
 const ruForm = (n: number, one: string, few: string, many: string): string => {
@@ -97,6 +111,18 @@ export const WALK_IN_PRINT_STRINGS: Record<Locale, WalkInPrintStrings> = {
     whyUnpriced: "Сразу не считаем ссылки, Word, файлы без числа страниц, фото из TIFF с несколькими страницами и размеры не из прайса.",
     totalUnknown: "Цену подтвердит студия",
     tooMany: (max, over) => `В одном заказе можно отправить до ${max} файлов. Уберите ${ruFiles(over)} и отправьте вторым заказом.`,
+    tooManyLines: (max, over) =>
+      `Документы и файлы без цены идут в заказе по одному, не больше ${max} позиций. Фото одного размера и вида считаются вместе. Уберите ${ruFiles(over)} и отправьте вторым заказом.`,
+    uploading: {
+      progress: (done, total, photos) => `Загружаем ${photos ? "фото" : "файлы"}: ${done} из ${total}`,
+      ready: (total, photos) => (photos ? `Все фото загружены: ${total}` : `Все файлы загружены: ${total}`),
+      offline: "Нет интернета. Продолжим сами, как только появится связь.",
+      limit: "Сейчас слишком много загрузок. Подождём и продолжим сами, страницу не закрывайте.",
+      notLoaded: (n, total) => `Не загрузились: ${ruFiles(n)} из ${total}`,
+      notLoadedHint: "Остальные уже у нас. Проверьте интернет и нажмите «Повторить».",
+      more: (n) => `и ещё ${n}`,
+      retry: "Повторить",
+    },
   },
   ro: {
     photoTile: "Printare foto",
@@ -135,6 +161,18 @@ export const WALK_IN_PRINT_STRINGS: Record<Locale, WalkInPrintStrings> = {
     whyUnpriced: "Nu calculăm pe loc linkurile, fișierele Word, fișierele fără număr de pagini, fotografiile din TIFF cu mai multe pagini și dimensiunile din afara listei de prețuri.",
     totalUnknown: "Prețul îl confirmă studioul",
     tooMany: (max, over) => `Într-o comandă puteți trimite până la ${max} de fișiere. Scoateți ${roCount(over, "fișier", "fișiere")} și trimiteți în a doua comandă.`,
+    tooManyLines: (max, over) =>
+      `Documentele și fișierele fără preț intră în comandă câte unul, cel mult ${max} de poziții. Fotografiile de aceeași dimensiune și același tip se numără împreună. Scoateți ${roCount(over, "fișier", "fișiere")} și trimiteți în a doua comandă.`,
+    uploading: {
+      progress: (done, total, photos) => `Încărcăm ${photos ? "fotografiile" : "fișierele"}: ${done} din ${total}`,
+      ready: (total, photos) => (photos ? `Toate fotografiile sunt încărcate: ${total}` : `Toate fișierele sunt încărcate: ${total}`),
+      offline: "Nu este internet. Continuăm singuri când revine conexiunea.",
+      limit: "Acum sunt prea multe încărcări. Așteptăm și continuăm singuri, nu închideți pagina.",
+      notLoaded: (n, total) => `Nu s-au încărcat: ${roCount(n, "fișier", "fișiere")} din ${total}`,
+      notLoadedHint: "Celelalte sunt deja la noi. Verificați internetul și apăsați „Repetă”.",
+      more: (n) => `și încă ${n}`,
+      retry: "Repetă",
+    },
   },
   en: {
     photoTile: "Photo printing",
@@ -173,5 +211,17 @@ export const WALK_IN_PRINT_STRINGS: Record<Locale, WalkInPrintStrings> = {
     whyUnpriced: "Links, Word files, files without a page count, photos from a TIFF with several pages and sizes outside the price list are not priced here.",
     totalUnknown: "The studio will confirm the price",
     tooMany: (max, over) => `One order takes up to ${max} files. Remove ${enCount(over, "file", "files")} and send them as a second order.`,
+    tooManyLines: (max, over) =>
+      `Documents and files without a price take one position each, up to ${max} per order. Photos of the same size and kind count as one. Remove ${enCount(over, "file", "files")} and send them as a second order.`,
+    uploading: {
+      progress: (done, total, photos) => `Uploading ${photos ? "photos" : "files"}: ${done} of ${total}`,
+      ready: (total, photos) => (photos ? `All photos are uploaded: ${total}` : `All files are uploaded: ${total}`),
+      offline: "No internet. We will go on by ourselves once the connection is back.",
+      limit: "Too many uploads right now. We will wait and go on by ourselves, please keep the page open.",
+      notLoaded: (n, total) => `Not uploaded: ${enCount(n, "file", "files")} of ${total}`,
+      notLoadedHint: "We already have the others. Check your internet and press “Try again”.",
+      more: (n) => `and ${n} more`,
+      retry: "Try again",
+    },
   },
 };

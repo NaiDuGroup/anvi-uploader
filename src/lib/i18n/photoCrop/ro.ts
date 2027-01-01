@@ -43,6 +43,7 @@ export const photoCropRo: PhotoCropDictionary = {
   reading: "Deschidem fotografiile. Așteptați câteva secunde.",
   prepareFailed: (name) => `Nu am putut pregăti „${name}” pentru tipar. Trimiteți din nou sau înlocuiți fotografia.`,
   staff: {
+    photoPack: "Multe fotografii într-o singură poziție. Aici se schimbă mărimea, culoarea și prețul pentru toate odată. Copiile și fotografiile separate se schimbă pe pagina comenzii.",
     asIs: {
       label: "Neschimbat",
       note: "Fișier fără modificări",

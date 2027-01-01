@@ -90,6 +90,8 @@ export async function settleOrderPlacesInTx(tx: Tx, orderId: string, opts: Settl
   const isNew = (id: string): boolean => opts.newLineIds === "all" || opts.newLineIds?.includes(id) === true;
   const lines = order.orderLines;
 
+  /** Lines that get the same place and status are written together. */
+  const moved = new Map<string, { ids: string[]; workPlace: LinePlace; productionStatus: string }>();
   for (const l of lines) {
     if (l.workPlaceManual || l.workPlace == null || l.labShipmentId) continue;
     if (!isNew(l.id) && l.productionStatus !== "WAITING") continue;
@@ -99,7 +101,13 @@ export async function settleOrderPlacesInTx(tx: Tx, orderId: string, opts: Settl
     const productionStatus =
       place === "lab" ? (order.status === "DELIVERED" ? "DONE" : "WAITING") : workshopStatusOfMovedLine(order.status);
     Object.assign(l, { workPlace: place, productionStatus, labStatus: null });
-    await tx.orderLine.update({ where: { id: l.id }, data: { workPlace: place, productionStatus, labStatus: null, labStatusAt: null } });
+    const key = `${place}|${productionStatus}`;
+    const same = moved.get(key) ?? { ids: [], workPlace: place, productionStatus };
+    same.ids.push(l.id);
+    moved.set(key, same);
+  }
+  for (const { ids, workPlace, productionStatus } of moved.values()) {
+    await tx.orderLine.updateMany({ where: { id: { in: ids } }, data: { workPlace, productionStatus, labStatus: null, labStatusAt: null } });
   }
   if (!lines.some((l) => !isWorkshopLine(l))) return same;
 

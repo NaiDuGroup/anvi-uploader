@@ -181,15 +181,24 @@ test("staff wizard: a retry is the same order, the same order placed anew is ano
 });
 
 test("the refused order and the lost connection read differently", async ({ page }) => {
+  test.setTimeout(120_000);
+  // No connection before the order went out: nothing was created, and it does not say so.
+  await page.route("**/api/upload-url", (r) => r.abort("internetdisconnected"));
+  let orders = 0;
+  page.on("request", (r) => void (r.method() === "POST" && new URL(r.url()).pathname === "/api/orders" && orders++));
   await paperToConfirm(page);
   const submit = page.getByTestId("upload-submit");
   const error = page.getByTestId("upload-submit-error");
-  // No connection before the order went out: nothing was created, and it does not say so.
-  await page.route("**/api/upload-url", (r) => r.abort("internetdisconnected"));
   await submit.click();
-  await expect(error).toContainText("Нет связи с сервером");
-  await expect(error).not.toContainText(LOST);
+  const notLoaded = page.getByTestId("upload-not-loaded");
+  await expect(notLoaded).toContainText("Проверьте интернет", { timeout: 60_000 });
+  await expect(notLoaded).toContainText("test.png");
+  await expect(page.locator("body")).not.toContainText(LOST);
+  await expect(submit).toBeEnabled();
+  expect(orders).toBe(0);
   await page.unroute("**/api/upload-url");
+  await page.getByTestId("upload-retry").click();
+  await expect(page.getByTestId("upload-all-loaded")).toBeVisible();
   for (const [status, code, text] of [[400, undefined, null], [409, "submit_conflict", "войдите снова и проверьте список заказов"]] as const) {
     await page.route("**/api/orders", (r) => r.fulfill({ status, json: { error: "x", code } }));
     await submit.click();

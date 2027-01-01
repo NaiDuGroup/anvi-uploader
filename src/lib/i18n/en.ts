@@ -137,7 +137,6 @@ export const en: TranslationDictionary = {
     errorRateLimited: "Too many attempts in a short time. Please wait a few minutes and try again.",
     errorFileTooLarge: "The file is too large (2 GB max). Send it as a link or bring it to the studio.",
     errorSubmitFailed: "The order could not be sent. Check your connection and try again.",
-    uploadingFile: "Uploading file",
     orPasteLink: "or paste a link",
     linkPlaceholder: "https://drive.google.com/...",
     addLink: "Add",

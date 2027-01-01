@@ -142,7 +142,6 @@ export const ro: TranslationDictionary = {
     errorRateLimited: "Prea multe încercări într-un timp scurt. Așteaptă câteva minute și încearcă din nou.",
     errorFileTooLarge: "Fișierul este prea mare (maxim 2 GB). Trimite-l printr-un link sau adu-l la studio.",
     errorSubmitFailed: "Comanda nu a putut fi trimisă. Verifică conexiunea și încearcă din nou.",
-    uploadingFile: "Se încarcă fișierul",
     orPasteLink: "sau adăugați un link",
     linkPlaceholder: "https://drive.google.com/...",
     addLink: "Adaugă",

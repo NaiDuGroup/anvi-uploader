@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { ZodError, type z } from "zod";
 import { penLineTotalMdl } from "@/lib/pen/penLineTotal";
@@ -21,6 +22,7 @@ import { orderExtraFiltersFromParams } from "@/lib/orderExtraFilterParams";
 import { normalizeOrderPageLimit } from "@/lib/orderPagination";
 import { OrderSubmission, type OrderAnswer } from "@/lib/orderCreate/orderReplay";
 import { withCountedPages } from "@/lib/orderCreate/walkInPrintPages";
+import { WALK_IN_MAX_FILES, WALK_IN_MAX_LINES, walkInLines } from "@/lib/walkIn/printPrice";
 import { walkInOrderPrice } from "@/lib/walkIn/printRecord";
 import { settleOrderPlacesInTx } from "@/lib/photoLab/orderPlaces";
 import { findClientIdByOrderPhone } from "@/lib/findClientByOrderPhone";
@@ -377,21 +379,35 @@ export async function POST(request: NextRequest) {
     if (earlier) return earlier;
 
     // Flat body: schema guarantees `files` is present here. Each file becomes
-    // its own order line (homepage uploads used to share one position).
+    // its own order line, except the photos of a walk-in upload (`walkInLines`).
     const flatFiles = validated.files!;
+    if (walkInPrint && flatFiles.length > WALK_IN_MAX_FILES) {
+      return NextResponse.json({ error: "Too many files", code: "too_many_order_files" }, { status: 400 });
+    }
+    // Before any file is read: counting pages can only take a price away and make more positions.
+    if (walkInPrint && walkInLines(flatFiles.map((f) => ({ ...f, link: isHttpLink(f.fileUrl) }))).length > WALK_IN_MAX_LINES) {
+      return NextResponse.json({ error: "Too many positions", code: "too_many_order_lines" }, { status: 400 });
+    }
+    // Walk-in prints are priced here from the list; what the form showed is not read.
+    // A phone of a dealer: the list is the retail one, the studio prices the order («Без цены») as before.
+    const studioPrices: boolean = walkInPrint && !!clientId && (await prisma.studioCustomer.count({ where: { id: clientId, isDealer: true } })) > 0;
+    const printed = walkInPrint ? walkInOrderPrice(await withCountedPages(flatFiles.map((f) => ({ ...f, link: isHttpLink(f.fileUrl) }))), { studioPrices }) : null;
     let flatPieces: Array<{
       productType: (typeof validated)["productType"];
       quantity?: number;
       files: typeof flatFiles;
     }>;
     try {
-      flatPieces = expandToOneFilePerLine([
-        {
-          productType: validated.productType,
-          quantity: validated.quantity,
-          files: flatFiles,
-        },
-      ]);
+      if (printed && printed.lines.length > WALK_IN_MAX_LINES) throw new OrderLineLimitError();
+      flatPieces = printed
+        ? printed.lines.map(({ files }) => ({ productType: validated.productType, files }))
+        : expandToOneFilePerLine([
+            {
+              productType: validated.productType,
+              quantity: validated.quantity,
+              files: flatFiles,
+            },
+          ]);
     } catch (err) {
       if (err instanceof OrderLineLimitError) {
         return NextResponse.json(
@@ -401,11 +417,6 @@ export async function POST(request: NextRequest) {
       }
       throw err;
     }
-    // Walk-in prints are priced here from the list; what the form showed is not read.
-    // A phone of a dealer: the list is the retail one, the studio prices the order («Без цены») as before.
-    const studioPrices: boolean = walkInPrint && !!clientId && (await prisma.studioCustomer.count({ where: { id: clientId, isDealer: true } })) > 0;
-    const printed = walkInPrint ? walkInOrderPrice(await withCountedPages(flatFiles.map((f) => ({ ...f, link: isHttpLink(f.fileUrl) }))), { studioPrices }) : null;
-    if (printed) flatPieces = printed.lines.map(({ file }) => ({ productType: validated.productType, files: [file] }));
 
     const isMug = validated.productType === "mug";
     const isNotebook = validated.productType === "notebook";
@@ -743,64 +754,70 @@ export async function POST(request: NextRequest) {
         },
       });
 
+      // Two queries whatever the number of positions and files: an upload may have hundreds.
+      const newLines: Prisma.OrderLineCreateManyInput[] = [];
+      const newFiles: Prisma.FileCreateManyInput[] = [];
       for (let i = 0; i < flatPieces.length; i++) {
         const piece = flatPieces[i]!;
+        const lineId = randomUUID();
         const lfExtras = lfExtrasByIndex[i];
         const print = printed?.lines[i];
-        await tx.orderLine.create({
-          data: {
-            orderId: o.id,
-            sortOrder: i,
-            productType: validated.productType,
-            ...newLineProductionFields(o.status),
-            ...(isMug
-              ? {
-                  mugLayoutData: validated.mugLayoutData
-                    ? (validated.mugLayoutData as unknown as import("@prisma/client").Prisma.InputJsonValue)
-                    : undefined,
-                  stockVariantId: mugExtras?.stockVariantId ?? null,
-                  mugProductSnapshot: mugExtras?.mugProductSnapshot,
-                }
-              : {}),
-            ...(isNotebook
-              ? {
-                  notebookLayoutData: validated.notebookLayoutData
-                    ? (validated.notebookLayoutData as unknown as import("@prisma/client").Prisma.InputJsonValue)
-                    : undefined,
-                  stockVariantId: notebookExtras?.stockVariantId ?? null,
-                  notebookProductSnapshot: notebookExtras?.notebookProductSnapshot,
-                }
-              : {}),
-            ...(isPen
-              ? {
-                  penLayoutData: validated.penLayoutData
-                    ? (validated.penLayoutData as unknown as import("@prisma/client").Prisma.InputJsonValue)
-                    : undefined,
-                  stockVariantId: penExtras?.stockVariantId ?? null,
-                  penProductSnapshot: penExtras?.penProductSnapshot,
-                }
-              : {}),
-            ...(lfExtras
-              ? {
-                  largeFormatMaterialId: lfExtras.largeFormatMaterialId,
-                  largeFormatLineData: lfExtras.largeFormatLineData,
-                }
-              : {}),
-            ...(print?.record ? { shopLineData: print.record as Prisma.InputJsonValue, manualUnitPriceMdl: print.unitPriceMdl } : {}),
-            files: {
-              create: piece.files.map((file) => ({
-                orderId: o.id,
-                fileName: file.fileName,
-                fileUrl: file.fileUrl,
-                copies: file.copies,
-                color: file.color,
-                paperType: file.paperType,
-                pageCount: file.pageCount,
-              })),
-            },
-          },
+        newLines.push({
+          id: lineId,
+          orderId: o.id,
+          sortOrder: i,
+          productType: validated.productType,
+          ...newLineProductionFields(o.status),
+          ...(isMug
+            ? {
+                mugLayoutData: validated.mugLayoutData
+                  ? (validated.mugLayoutData as unknown as import("@prisma/client").Prisma.InputJsonValue)
+                  : undefined,
+                stockVariantId: mugExtras?.stockVariantId ?? null,
+                mugProductSnapshot: mugExtras?.mugProductSnapshot,
+              }
+            : {}),
+          ...(isNotebook
+            ? {
+                notebookLayoutData: validated.notebookLayoutData
+                  ? (validated.notebookLayoutData as unknown as import("@prisma/client").Prisma.InputJsonValue)
+                  : undefined,
+                stockVariantId: notebookExtras?.stockVariantId ?? null,
+                notebookProductSnapshot: notebookExtras?.notebookProductSnapshot,
+              }
+            : {}),
+          ...(isPen
+            ? {
+                penLayoutData: validated.penLayoutData
+                  ? (validated.penLayoutData as unknown as import("@prisma/client").Prisma.InputJsonValue)
+                  : undefined,
+                stockVariantId: penExtras?.stockVariantId ?? null,
+                penProductSnapshot: penExtras?.penProductSnapshot,
+              }
+            : {}),
+          ...(lfExtras
+            ? {
+                largeFormatMaterialId: lfExtras.largeFormatMaterialId,
+                largeFormatLineData: lfExtras.largeFormatLineData,
+              }
+            : {}),
+          ...(print?.record ? { shopLineData: print.record as Prisma.InputJsonValue, manualUnitPriceMdl: print.unitPriceMdl } : {}),
         });
+        for (const file of piece.files) {
+          newFiles.push({
+            orderId: o.id,
+            orderLineId: lineId,
+            fileName: file.fileName,
+            fileUrl: file.fileUrl,
+            copies: file.copies,
+            color: file.color,
+            paperType: file.paperType,
+            pageCount: file.pageCount,
+          });
+        }
       }
+      await tx.orderLine.createMany({ data: newLines });
+      await tx.file.createMany({ data: newFiles });
 
       let needsProcurement = false;
       let procurementMeta: Prisma.InputJsonValue | undefined;

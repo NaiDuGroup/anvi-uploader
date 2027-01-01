@@ -23,7 +23,7 @@ const fakeUpload: TranslationDictionary["upload"] = {
   summaryColor: "",
   summaryBw: "",
   summaryCopies: () => "",
-  gdprConsentBefore: "", gdprConsentLink: "", gdprConsentAfter: "", gdprSubmit: "", dataNotice: "", uploadingFile: "",
+  gdprConsentBefore: "", gdprConsentLink: "", gdprConsentAfter: "", gdprSubmit: "", dataNotice: "",
   errorRateLimited: "", errorFileTooLarge: "", errorSubmitFailed: "",
   orPasteLink: "", linkPlaceholder: "", addLink: "", externalLink: "", invalidLink: "",
 };

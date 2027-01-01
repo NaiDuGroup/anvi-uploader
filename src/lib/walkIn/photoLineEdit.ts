@@ -1,0 +1,83 @@
+import { isWalkInPrintRecord, magnetAtPaperSize, photoItemsOfFiles, photoMagnetsOfFiles, photoRecordQuote, type PhotoMagnet } from "@/lib/shop/photoLineRecord";
+
+/**
+ * Photos of a walk-in upload (`walkInLines`) in an order edit: one position
+ * with many files stays one. Studio lines are split one file per line, and a
+ * position of 120 photos would be over the limit of an order. Pure.
+ */
+
+interface StoredLine {
+  id: string;
+  productType: string;
+  shopLineData: unknown;
+  files: readonly { id: string; fileUrl: string; fileName: string; paperType: string | null }[];
+}
+
+interface EditFile {
+  fileId?: string;
+  paperType?: string;
+  photoMagnet?: PhotoMagnet | null;
+}
+
+interface EditLine {
+  orderLineId?: string | null;
+  productType: string;
+  files: readonly object[];
+}
+
+/** A stored position of photos from the walk-in page. */
+export function isWalkInPhotoLine(line: { productType: string; shopLineData?: unknown }): boolean {
+  return line.productType === "paper_print" && isWalkInPrintRecord(line.shopLineData) && photoRecordQuote(line.shopLineData) !== null;
+}
+
+/**
+ * The lines of an edit with the walk-in photos parted by what they are printed
+ * as: those of another size than before (or made magnets) are a position of
+ * their own, the rest stay where they were. `whole` = the lines
+ * `expandToOneFilePerLine` must not take apart.
+ */
+export function walkInPhotoEditLines<L extends EditLine>(lines: readonly L[], stored: readonly StoredLine[]): { lines: L[]; whole: ReadonlySet<L> } {
+  const photoLines = new Map(stored.filter(isWalkInPhotoLine).map((l) => [l.id, l]));
+  const whole = new Set<L>();
+  const out = lines.flatMap((line): L[] => {
+    const before = line.orderLineId ? photoLines.get(line.orderLineId) : undefined;
+    if (!before || line.productType !== "paper_print" || line.files.length < 2) return [line];
+    const magnets = photoMagnetsOfFiles(before.shopLineData, before.files);
+    const byId = new Map(before.files.map((f, i) => [f.id, { paperType: f.paperType, magnet: magnets[i] ?? null }]));
+    const groups = new Map<string, L["files"][number][]>();
+    for (const file of line.files) {
+      const f = file as EditFile;
+      const was = f.fileId ? byId.get(f.fileId) : undefined;
+      const paperType: string | null = f.paperType ?? was?.paperType ?? null;
+      const magnet = f.photoMagnet !== undefined ? f.photoMagnet : magnetAtPaperSize(was?.magnet, paperType);
+      const key: string = [paperType, magnet?.finish, magnet?.card, magnet?.whole].join("|");
+      groups.set(key, [...(groups.get(key) ?? []), file]);
+    }
+    return [...groups.values()].map((files, i) => {
+      const part: L = { ...line, ...(i > 0 ? { orderLineId: undefined } : {}), files };
+      whole.add(part);
+      return part;
+    });
+  });
+  return { lines: out, whole };
+}
+
+/**
+ * The print record a new line starts from when all its files came out of one
+ * walk-in photo position (given another size there): their finish goes with them.
+ */
+export function movedPhotosRecord(fileIds: readonly (string | undefined)[], stored: readonly StoredLine[]): unknown {
+  const from = stored.find((l) => l.files.some((f) => f.id === fileIds[0]));
+  if (!from || !isWalkInPhotoLine(from)) return undefined;
+  const files = fileIds.map((id) => from.files.find((f) => f.id === id));
+  if (files.some((f) => !f)) return undefined;
+  const moved = files.map((f) => f!);
+  const record = from.shopLineData as { quote: object; printItems?: unknown };
+  const all = photoItemsOfFiles(record, from.files) ?? [];
+  const kept = moved.flatMap((f) => {
+    const item = all[from.files.indexOf(f)];
+    return item ? [{ f, item }] : [];
+  });
+  if (kept.length === 0) return undefined;
+  return { ...record, quote: { ...record.quote, items: kept.map((k) => k.item) }, printItems: kept.map((k) => ({ fileName: k.f.fileName, fileKey: k.f.fileUrl })) };
+}

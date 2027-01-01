@@ -269,3 +269,24 @@ export function lfHydratedRowCopies(
 ): number {
   return line.contourCut != null && rowCount > 1 ? fileCopies : line.quantity;
 }
+
+/** More photos of one line than this open as one row of the wizard. */
+const PHOTO_ROWS_MAX = 10;
+
+/**
+ * Paper lines of many files that are printed alike (photos of a walk-in
+ * upload) open as ONE row: with a row per file 120 photos would not fit the
+ * wizard. Every line of several files does when the order would not fit even so.
+ */
+export function photoPackLineIds(
+  lines: readonly { id: string; productType: string; files: readonly { color: string; paperType: string | null }[] }[],
+  maxRows: number,
+): ReadonlySet<string> {
+  const alike = lines.filter(
+    (l) => l.productType === "paper_print" && l.files.length > 1 && l.files.every((f) => f.paperType === l.files[0]!.paperType && f.color === l.files[0]!.color),
+  );
+  const long = alike.filter((l) => l.files.length > PHOTO_ROWS_MAX);
+  const longIds = new Set(long.map((l) => l.id));
+  const rows: number = lines.reduce((n, l) => n + (longIds.has(l.id) ? 1 : Math.max(1, l.files.length)), 0);
+  return rows > maxRows ? new Set(alike.map((l) => l.id)) : longIds;
+}

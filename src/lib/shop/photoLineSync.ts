@@ -31,7 +31,8 @@ export async function syncPhotoRecordsInTx(
     const items = Array.isArray(stored.printItems) ? (stored.printItems as { fileKey?: unknown }[]) : [];
     // Rows come in no order: the record keeps its own.
     const order = items.map((r) => (typeof r?.fileKey === "string" ? (renamed?.get(r.fileKey) ?? r.fileKey) : ""));
-    const rank = (url: string): number => (order.includes(url) ? order.indexOf(url) : order.length);
+    const places = new Map(order.map((url, i) => [url, i]));
+    const rank = (url: string): number => places.get(url) ?? order.length;
     const files = [...line.files].sort((a, b) => rank(a.fileUrl) - rank(b.fileUrl));
     const next = photoRecordAfterEdit({
       stored: { ...stored, printItems: items.map((r, i) => ({ ...r, fileKey: order[i] })) },

@@ -30,6 +30,7 @@ import type { MugLayoutData, NotebookLayoutData, PenLayoutData } from "@/lib/val
 import { returnMugStockForOrder } from "@/lib/mug/mugOrderStock";
 import { carryShopSheetFields, shopPackRunToKeep } from "@/lib/shop/shopOrderEdit";
 import { magnetAtPaperSize, photoMagnetsOfFiles, photoRecordAfterEdit, type PhotoMagnet, type PhotoRecordFile } from "@/lib/shop/photoLineRecord";
+import { movedPhotosRecord } from "@/lib/walkIn/photoLineEdit";
 import { lostChoiceNote, notesWith } from "@/lib/walkIn/printRecord";
 import { returnMaterialStockForOrder } from "@/lib/stock/unified/materialOrderStock";
 import { applyGiftSetsToResolved } from "@/lib/giftSet/giftSetServer";
@@ -889,6 +890,12 @@ export async function syncAdminOrderStructureInTx(
   const newFiles: Prisma.FileCreateManyInput[] = [];
   /** Kept files already handled (one named twice in the request is written again, the last one wins). */
   const written = new Set<string>();
+  /** Kept files that change, by what they change to: one query for all photos given another size. */
+  const changedFiles = new Map<string, { ids: string[]; data: Prisma.FileUncheckedUpdateManyInput }>();
+  const flushFiles = async (): Promise<void> => {
+    for (const { ids, data } of changedFiles.values()) await tx.file.updateMany({ where: { id: { in: ids } }, data });
+    changedFiles.clear();
+  };
   /** Both sides / finish of walk-in prints whose record goes with this edit. */
   const lostChoices: (string | null)[] = [];
 
@@ -926,7 +933,16 @@ export async function syncAdminOrderStructureInTx(
         // A card pack holds hundreds of files: a row that stays as it is costs no query.
         // (`order` is read under the row lock, and a file is named once: see `written`.)
         const same = !written.has(spec.fileId) && (Object.keys(data) as (keyof typeof data)[]).every((k) => dbf[k] === data[k]);
-        if (!same) await tx.file.update({ where: { id: spec.fileId }, data });
+        if (written.has(spec.fileId)) await flushFiles();
+        if (!same) {
+          // Name and key are the stored file's own (`mergeExistingOrderFile`): nothing to write.
+          const { fileName: _name, fileUrl: _url, ...common } = data;
+          void [_name, _url];
+          const key: string = JSON.stringify(common);
+          const group = changedFiles.get(key) ?? { ids: [] as string[], data: common };
+          group.ids.push(spec.fileId);
+          changedFiles.set(key, group);
+        }
         written.add(spec.fileId);
       } else {
         lineUrls.push(spec.fileUrl);
@@ -948,15 +964,19 @@ export async function syncAdminOrderStructureInTx(
       }
     }
     // Photo magnets: size, finish, copies and files of the print record follow the edit.
+    const isPaper: boolean = validated.lines[li]!.productType === "paper_print";
+    const before = storedLines.get(prismaLineId);
+    // Walk-in photos given another size are a new line: what they were ordered as goes with them.
+    const stored: unknown = before ? before.shopLineData : isPaper ? movedPhotosRecord(validated.lines[li]!.files.map((f) => ("fileId" in f ? f.fileId : undefined)), order.orderLines) : undefined;
     const record = photoRecordAfterEdit({
-      stored: storedLines.get(prismaLineId)?.shopLineData,
-      isPaper: validated.lines[li]!.productType === "paper_print",
+      stored,
+      isPaper,
       files: recordFiles,
       site: order.source === "shop",
       manualUnitPriceMdl: resolved[li]!.manualUnitPriceMdl,
       locale: order.shopLocale,
     });
-    if (validated.lines[li]!.productType === "paper_print") lostChoices.push(lostChoiceNote(storedLines.get(prismaLineId)?.shopLineData, recordFiles, record));
+    if (isPaper) lostChoices.push(lostChoiceNote(stored, recordFiles, record));
     if (record !== undefined) {
       await tx.orderLine.update({
         where: { id: prismaLineId },
@@ -964,6 +984,7 @@ export async function syncAdminOrderStructureInTx(
       });
     }
   }
+  await flushFiles();
   if (newFiles.length > 0) await tx.file.createMany({ data: newFiles });
   const notes: string | null = notesWith(scalarPatch.notes, lostChoices);
 

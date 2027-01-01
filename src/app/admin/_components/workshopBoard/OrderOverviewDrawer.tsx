@@ -448,7 +448,7 @@ function OverviewLine({
         </div>
       ) : null}
       {line.files.length > 0 ? (
-        <FileThumbnailStrip files={line.files} showCopies={line.productType === "large_format_print"} thermos={line.board?.facts.kind === "uv" && line.board.facts.data.thermos === true} />
+        <FileThumbnailStrip files={line.files} showCopies={line.productType === "large_format_print" || line.productType === "paper_print"} foldLong={line.productType === "paper_print"} thermos={line.board?.facts.kind === "uv" && line.board.facts.data.thermos === true} />
       ) : (
         <p className="text-[11px] text-gray-400">{p.noFiles}</p>
       )}

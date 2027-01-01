@@ -43,6 +43,7 @@ export const photoCropEn: PhotoCropDictionary = {
   reading: "Opening your photos. Please wait a few seconds.",
   prepareFailed: (name) => `Could not prepare “${name}” for printing. Send again or replace the photo.`,
   staff: {
+    photoPack: "Many photos in one position. Size, colour and price change here for all of them. Copies and single photos are changed on the order page.",
     asIs: {
       label: "As it is",
       note: "File unchanged",

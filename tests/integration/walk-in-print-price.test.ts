@@ -142,8 +142,7 @@ describe.skipIf(!isLocalDb)("walk-in print price", () => {
     expect(a.body.price).toBe(24);
   });
 
-  it("more than fifty files and a choice that is not on the list are refused", async () => {
-    expect((await order(Array.from({ length: 51 }, () => pic()))).status).toBe(400);
+  it("a choice that is not on the list is refused", async () => {
     expect((await order([pic({ print: { ...photo, size: "1x1" } })])).status).toBe(400);
   });
 

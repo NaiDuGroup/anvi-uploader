@@ -3,6 +3,7 @@ import { SHOP_PRINT_COUNT_MAX_BYTES } from "@/lib/shop/printPageCheck";
 import {
   photoPaperType,
   polaroidLook,
+  PRINT_LINE_MAX_FILES,
   SHOP_DOC_FORMATS,
   SHOP_PHOTO_SIZES,
   SHOP_PRINT_MAX_COPIES,
@@ -27,8 +28,10 @@ import {
  * an order with such a file is stored without a price.
  */
 
-/** Files of one order: each becomes a position (`MAX_ORDER_LINES`). */
-export const WALK_IN_MAX_FILES = 50;
+/** Files of one order. */
+export const WALK_IN_MAX_FILES = PRINT_LINE_MAX_FILES;
+/** Positions of one order (`MAX_ORDER_LINES`): photos of one kind share one, every other file takes its own. */
+export const WALK_IN_MAX_LINES = 50;
 
 /** What the customer chose for a file, next to its copies, paper size and colour. Absent: a page opened before the choice existed. */
 export type WalkInPrintChoice =
@@ -143,4 +146,27 @@ export function walkInPrice(files: readonly WalkInPrintFile[]): WalkInPrice {
   const subtotal: number = items.reduce<number>((s, v) => s + (v ?? 0), 0);
   const unpriced: number = items.filter((v) => v === null).length;
   return { items, subtotal, unpriced, total: files.length > 0 && unpriced === 0 ? subtotal : null };
+}
+
+/**
+ * The positions of an upload, as places in `files`: photos of the list with the
+ * same size, finish and look are one position with many files, as on anvi.md;
+ * a document and a file without a price are one each. A position stands where
+ * its first file does.
+ */
+export function walkInLines(files: readonly WalkInPrintFile[]): number[][] {
+  const lines: number[][] = [];
+  const photos = new Map<string, number[]>();
+  files.forEach((f, i) => {
+    const q = walkInQuoteItem(f);
+    if (q?.mode !== "photo") return void lines.push([i]);
+    const { size, finish, magnet, card, whole } = q.item;
+    const key: string = [size, finish, magnet, card, whole].join("|");
+    const line = photos.get(key);
+    if (line) return void line.push(i);
+    const started: number[] = [i];
+    photos.set(key, started);
+    lines.push(started);
+  });
+  return lines;
 }

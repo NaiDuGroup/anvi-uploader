@@ -34,6 +34,7 @@ import {
   expandToOneFilePerLine,
   OrderLineLimitError,
 } from "@/lib/adminOrderCreateHelpers";
+import { walkInPhotoEditLines } from "@/lib/walkIn/photoLineEdit";
 import {
   serializeOrderPrice,
   serializeOrderWithPrice,
@@ -282,9 +283,12 @@ export async function PATCH(
     // is one cart line); studio lines split one file per line as usual. So does a
     // cut line whose cut was taken off: only the cut kept its files together.
     const shopLines = new Map(oldOrder.orderLines.filter((l) => isShop && l.shopLineData != null).map((l) => [l.id, l] as const));
+    // So do the photos of a walk-in upload, apart only where a size changed.
+    const photos = walkInPhotoEditLines(validated.lines, isShop ? [] : oldOrder.orderLines);
     const structure: UpdateAdminOrderInput = {
       ...validated,
-      lines: expandToOneFilePerLine(validated.lines, (l) => {
+      lines: expandToOneFilePerLine(photos.lines, (l) => {
+        if (photos.whole.has(l)) return true;
         const stored = l.orderLineId != null ? shopLines.get(l.orderLineId) : undefined;
         return stored != null && !(l.contourCut === null && parseLargeFormatLineData(stored.largeFormatLineData)?.contourCut != null);
       }),
