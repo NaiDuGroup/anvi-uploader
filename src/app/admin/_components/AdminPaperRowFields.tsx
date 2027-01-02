@@ -12,7 +12,7 @@ import type { TranslationDictionary } from "@/lib/i18n/types";
 import type { PaperType } from "@/app/admin/_lib/constants";
 import type { PhotoMagnet } from "@/lib/shop/photoLineRecord";
 import { PAPER_OPTIONS } from "@/app/admin/_lib/constants";
-import { SHOP_PHOTO_FINISHES } from "@/lib/storefront/printPrices";
+import { SHOP_DOC_FORMATS, SHOP_PHOTO_FINISHES, type PolaroidLook } from "@/lib/storefront/printPrices";
 import { listedPhotoSize } from "@/lib/walkIn/printPrice";
 import { Toggle } from "./AdminMagnetRowFields";
 
@@ -26,6 +26,10 @@ export interface SlotPaperPrint {
   magnet?: PhotoMagnet;
   /** «Фото» on paper: its finish (the lab prints it at the price list); null = staff said it is none. */
   photo?: PhotoMagnet["finish"] | null;
+  /** Polaroid on paper of a repeated order: its card. */
+  photoLook?: PolaroidLook;
+  /** A document of a repeated order: one or both sides. */
+  sides?: "one" | "two";
 }
 
 const listedSizeOf = (v: SlotPaperPrint): string | null => listedPhotoSize(`${v.paperType}:${v.customWidth.trim()}x${v.customHeight.trim()}`);
@@ -146,6 +150,19 @@ export function AdminPaperRowFields({
           options={[{ value: "no", label: t.orderEdit.notPhoto }, ...SHOP_PHOTO_FINISHES.map((f) => ({ value: f, label: t.photoMagnet[f] }))]}
           onChange={(f) => patch(f === "no" ? { photo: null } : { photo: f, color: "color" })}
         />
+      ) : null}
+      {value.sides && !value.photo && (SHOP_DOC_FORMATS as readonly string[]).includes(value.paperType) ? (
+        <div className="flex">
+          <Toggle<"one" | "two">
+            label={t.walkInPrint.sides}
+            value={value.sides}
+            options={[
+              { value: "one", label: t.walkInPrint.oneSided },
+              { value: "two", label: t.walkInPrint.twoSided },
+            ]}
+            onChange={(sides) => patch({ sides })}
+          />
+        </div>
       ) : null}
       {value.pageCount !== undefined ? (
         <p className="text-[10px] text-gray-500">

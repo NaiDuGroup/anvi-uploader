@@ -4,10 +4,12 @@
  * the phone to the studio's wizard. SHOTS=<folder> keeps pictures of the states.
  */
 import { randomBytes } from "node:crypto";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, test, type BrowserContext, type Page, type Route } from "@playwright/test";
 import { PrismaClient } from "@prisma/client";
 import sharp from "sharp";
+import { photoPaperType } from "../../src/lib/storefront/printPrices";
 
 const prisma = new PrismaClient();
 const STAMP = Date.now().toString().slice(-7);
@@ -432,6 +434,97 @@ test("the studio takes photos out of a long position, changes copies, and repeat
     await saveWizard(page, typed.id);
     expect(await prisma.orderLine.count({ where: { orderId: typed.id } })).toBe(1);
   }
+});
+
+/** Opens «Повторить заказ» of an order and creates the new one. */
+async function repeat(page: Page, id: string, check: () => Promise<void>) {
+  await page.goto(`/admin/orders/new?repeat=${id}`);
+  await expect(page.getByTestId("repeat-order-banner")).toBeVisible({ timeout: 60_000 });
+  await check();
+  const create = page.getByRole("button", { name: /^Создать/ }).last();
+  await expect(async () => {
+    if (!(await create.isVisible())) await page.getByRole("button", { name: "Далее", exact: true }).click({ timeout: 2000 });
+    await expect(create).toBeVisible({ timeout: 1000 });
+  }).toPass({ timeout: 30_000 });
+  const made = page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/admin/orders", { timeout: 30_000 });
+  await create.click();
+  const answer = await made;
+  expect(answer.status(), await answer.text().catch(() => "")).toBe(201);
+  const order = await prisma.order.findUniqueOrThrow({ where: { id: ((await answer.json()) as { id: string }).id }, include: { orderLines: { orderBy: { sortOrder: "asc" }, include: { files: true } } } });
+  const items = order.orderLines.map((l) => (l.shopLineData as { quote?: { items: Record<string, unknown>[] } } | null)?.quote?.items ?? null);
+  return { order, items };
+}
+
+test("a repeated order keeps both sides of a document, and of anvi.md also the finish, the card and the lab", async ({ page, context, baseURL }) => {
+  test.setTimeout(240_000);
+  const key = (name: string) => `uploads/${Date.now()}-${randomBytes(4).toString("hex")}-${name}`;
+  const put = async (name: string, buffer: Buffer): Promise<string> => {
+    const k = key(name);
+    const file = path.resolve(__dirname, "../../.local-uploads", k);
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(file, buffer);
+    return k;
+  };
+  const pdf = await readFile(path.resolve(__dirname, "../fixtures/pdf/owner-only-128.pdf"));
+  const pic = (await jpeg("x")).buffer;
+  await page.addInitScript(() => localStorage.setItem("print-upload-lang", "ru"));
+  await asStaff(context, baseURL!);
+  await page.setViewportSize({ width: 1400, height: 900 });
+
+  // print.anvi.md: a priced duplex document, and one of A5 that only the notes know.
+  const doc = { copies: 1, color: "bw", pageCount: 2, print: { kind: "doc", sides: "two" } };
+  const sent = await page.request.post("/api/orders", {
+    data: {
+      phone: PHONE,
+      productType: "paper_print",
+      files: [
+        { ...doc, fileName: "raport.pdf", fileUrl: await put("raport.pdf", pdf), paperType: "A4" },
+        { ...doc, fileName: "broshura.pdf", fileUrl: await put("broshura.pdf", pdf), paperType: "A5" },
+      ],
+    },
+  });
+  expect(sent.ok(), await sent.text()).toBe(true);
+  const walkIn = await repeat(page, ((await sent.json()) as { id: string }).id, async () => {
+    const sides = page.getByRole("group", { name: "Стороны" });
+    await expect(sides).toHaveCount(1);
+    await expect(sides.getByRole("button", { name: "С двух" })).toHaveAttribute("aria-pressed", "true");
+    await sides.scrollIntoViewIfNeeded();
+    await shot(page, "24-repeat-two-sided");
+  });
+  expect(walkIn.items).toEqual([[{ format: "A4", color: "bw", sides: "two", pages: 2, copies: 1 }], null]);
+  expect(walkIn.order.orderLines.map((l) => [l.manualUnitPriceMdl, l.workPlace])).toEqual([[4, "workshop"], [null, "workshop"]]);
+  expect(walkIn.order.notes).toContain("Двусторонняя печать: broshura.pdf");
+
+  // anvi.md: many photos of two finishes in one line, polaroids and documents.
+  const photo = (i: number) => ({ size: "10x15", finish: i % 2 ? "glossy" : "matte", copies: 1 });
+  const line = async (sortOrder: number, mode: string, rows: { name: string; paperType: string; item: Record<string, unknown>; pages?: number }[]) => {
+    const files = [];
+    for (const r of rows) files.push({ ...r, key: await put(r.name, mode === "doc" ? pdf : pic) });
+    return { sortOrder, productType: "paper_print", shopLineData: { kind: "print", title: "x", optionsText: "", quantity: rows.length, unitPrice: 1, total: rows.length, quote: { kind: "print", mode, items: rows.map((r) => r.item) }, printItems: files.map((f) => ({ fileName: f.name, fileKey: f.key, total: 1 })) } as object, files: files.map((f) => ({ fileName: f.name, fileUrl: f.key, copies: 1, color: String(f.item.color ?? "color"), paperType: f.paperType, pageCount: f.pages ?? null })) };
+  };
+  const lines = [
+    await line(0, "photo", Array.from({ length: 12 }, (_, i) => ({ name: `s${i}.jpg`, paperType: "other:10x15", item: photo(i) }))),
+    await line(1, "photo", [{ name: "pol.jpg", paperType: photoPaperType("polaroid"), item: { size: "polaroid", finish: "matte", copies: 1, card: "landscape", whole: true } }]),
+    await line(2, "doc", [
+      { name: "one.pdf", paperType: "A4", pages: 2, item: { format: "A4", color: "bw", sides: "one", pages: 2, copies: 1 } },
+      { name: "two.pdf", paperType: "A4", pages: 2, item: { format: "A4", color: "bw", sides: "two", pages: 2, copies: 1 } },
+    ]),
+  ];
+  const src = await prisma.order.create({ data: { phone: PHONE, clientName: "Site", status: "NEW", source: "shop", publicToken: randomBytes(16).toString("hex"), expiresAt: new Date(Date.now() + 86_400_000) } });
+  for (const { files, ...l } of lines) await prisma.orderLine.create({ data: { ...l, orderId: src.id, files: { create: files.map((f) => ({ ...f, orderId: src.id })) } } });
+  const site = await repeat(page, src.id, async () => {
+    await expect(page.getByText("12 файлов").first()).toBeVisible();
+    await expect(page.getByRole("group", { name: "Стороны" })).toHaveCount(2);
+  });
+  expect(site.order.orderLines.map((l) => [l.files.length, l.manualUnitPriceMdl, l.workPlace])).toEqual([[12, 6, "lab"], [1, expect.any(Number), "lab"], [1, 4, "workshop"], [1, 4, "workshop"]]);
+  const finishOf = new Map(site.order.orderLines[0]!.files.map((f) => [f.fileName, f.fileUrl]));
+  const record = site.order.orderLines[0]!.shopLineData as unknown as { quote: { items: { finish: string }[] }; printItems: { fileKey: string }[] };
+  for (let i = 0; i < 12; i++) {
+    const at = record.printItems.findIndex((r) => r.fileKey === finishOf.get(`s${i}.jpg`));
+    expect(record.quote.items[at]?.finish, `s${i}.jpg`).toBe(photo(i).finish);
+  }
+  expect(site.items[1]).toEqual([{ size: "polaroid", finish: "matte", copies: 1, card: "landscape", whole: true }]);
+  expect([site.items[2]![0]!.sides, site.items[3]![0]!.sides]).toEqual(["one", "two"]);
 });
 
 test("nothing loaded: it is not said that the studio has the others", async ({ page }) => {

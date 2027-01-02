@@ -277,13 +277,15 @@ const PHOTO_ROWS_MAX = 10;
  * Paper lines of many files that are printed alike (photos of a walk-in
  * upload) open as ONE row: with a row per file 120 photos would not fit the
  * wizard. Every line of several files does when the order would not fit even so.
+ * `canBeOne`: what else the files must have in common.
  */
-export function photoPackLineIds(
-  lines: readonly { id: string; productType: string; files: readonly { color: string; paperType: string | null }[] }[],
+export function photoPackLineIds<L extends { id: string; productType: string; files: readonly { color: string; paperType: string | null }[] }>(
+  lines: readonly L[],
   maxRows: number,
+  canBeOne: (line: L) => boolean = () => true,
 ): ReadonlySet<string> {
   const alike = lines.filter(
-    (l) => l.productType === "paper_print" && l.files.length > 1 && l.files.every((f) => f.paperType === l.files[0]!.paperType && f.color === l.files[0]!.color),
+    (l) => l.productType === "paper_print" && l.files.length > 1 && l.files.every((f) => f.paperType === l.files[0]!.paperType && f.color === l.files[0]!.color) && canBeOne(l),
   );
   const long = alike.filter((l) => l.files.length > PHOTO_ROWS_MAX);
   const longIds = new Set(long.map((l) => l.id));
