@@ -170,6 +170,12 @@ export interface LargeFormatLineData {
    */
   finishing?: LfFinishingData;
   /**
+   * Banner whose finishing was asked and nothing was chosen: no eyelets, hem
+   * or pockets. Kept apart from `finishing`, so nothing reads it as something
+   * ordered. Absent together with `finishing` = never asked (older orders).
+   */
+  noFinishing?: true;
+  /**
    * Roll-up / X-banner sold with its stand: the set price × pieces is
    * `totalSellPrice` (`lfLineExtras.ts`). Omitted for plain prints.
    */

@@ -3,6 +3,7 @@ import { ru } from "@/lib/i18n/ru";
 import { computeLfFinishing } from "./lfFinishing";
 import {
   isLfBannerMaterial,
+  lfExtrasCreateFields,
   lfExtrasUpdateFields,
   lfEyeletsCountText,
   lfEyeletsMode,
@@ -99,8 +100,28 @@ describe("loaded lines, material change, save", () => {
   });
 
   it("the edit payload clears removed finishing with null", () => {
-    expect(lfExtrasUpdateFields(null)).toEqual({ lfFinishing: null, lfKit: null });
-    expect(lfExtrasUpdateFields({ finishing: { hem: true } })).toEqual({ lfFinishing: { hem: true }, lfKit: null });
+    expect(lfExtrasUpdateFields({})).toEqual({ lfFinishing: null, lfKit: null });
+    expect(lfExtrasUpdateFields({ lfExtras: { finishing: { hem: true } } })).toEqual({ lfFinishing: { hem: true }, lfKit: null });
+  });
+
+  it("nothing chosen is sent as `{}` once answered; an old line stays unknown until it is touched", () => {
+    const asked = withLfEyeletsMode({}, "none");
+    expect(lfExtrasUpdateFields(asked).lfFinishing).toEqual({});
+    expect(lfExtrasCreateFields(asked)).toEqual({ lfFinishing: {}, lfKit: null });
+    expect(lfExtrasCreateFields({})).toEqual({});
+
+    const old = lfFinishingRowFromStored({});
+    expect(lfExtrasUpdateFields(old).lfFinishing).toBeNull();
+    expect(lfExtrasUpdateFields(withLfEyeletsMode(old, "none")).lfFinishing).toEqual({});
+    expect(lfExtrasUpdateFields(withLfHem(withLfHem(old, true), false)).lfFinishing).toEqual({});
+    expect(lfExtrasUpdateFields(withLfPocketToggled(withLfPocketToggled(old, "top"), "top")).lfFinishing).toEqual({});
+    // Repeated as a new order, «Без люверсов» on the screen is the answer.
+    expect(lfExtrasCreateFields(old).lfFinishing).toEqual({});
+
+    expect(lfExtrasUpdateFields(lfFinishingRowFromStored({ noFinishing: true })).lfFinishing).toEqual({});
+    expect(lfExtrasUpdateFields(lfFinishingRowFromStored({ kit: { id: "rollup_80x200" } })).lfFinishing).toBeNull();
+    // Another material: the question is asked again.
+    expect(lfExtrasUpdateFields({ ...asked, ...lfFinishingAfterMaterial(asked, "BANNER MATT 1.37*50m", "ORACAL MATT 1.27*50m") }).lfFinishing).toBeNull();
   });
 });
 

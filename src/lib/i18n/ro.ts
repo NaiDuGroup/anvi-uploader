@@ -2643,6 +2643,11 @@ export const ro: TranslationDictionary = {
     layoutDeselectAll: "Nimic",
     layoutNoLinesSelected: "Selectați cel puțin o linie",
     layoutIncludeBorder: (cm: number) => `Margine albă de ${cm} cm pe fiecare parte`,
+    layoutNoHem: "Fără margini sudate: fără câmp alb",
+    layoutEyelets: (n: number) => `capse: ${n} buc.`,
+    layoutEyeletStepH: (cm: string) => `pas pe orizontală ${cm} cm`,
+    layoutEyeletStepV: (cm: string) => `pe verticală ${cm} cm`,
+    layoutEyeletsUnmarked: "Punctele pentru capse nu se tipăresc: fișierul e orientat altfel decât dimensiunea din comandă. Marcați manual.",
     sheetLayoutCta: "Așezare",
     paperGang: {
       cta: "Machetă comună",

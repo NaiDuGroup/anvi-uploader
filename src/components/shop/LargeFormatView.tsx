@@ -28,8 +28,10 @@ import {
   SHOP_LF_MIN_SIDE_CM,
   SHOP_LF_RULES,
   shopLfCm,
+  shopLfInitialEyeletMode,
   shopLfLineProblem,
   shopLfSizeText,
+  type ShopLfEyeletMode,
   type ShopLfMaterial,
   type ShopLfQuote,
 } from "@/lib/storefront/largeFormat";
@@ -68,8 +70,6 @@ type FileState =
     }
   | { status: "error"; name: string; message: string };
 
-/** «count» (an exact number) is set by the studio only; not offered here. */
-type EyeletMode = "none" | "corners" | "spacing" | "count";
 type PreviewView = "layout" | "scale" | "3d";
 
 function isPdf(file: File): boolean {
@@ -185,7 +185,7 @@ function LfEditor({ data, editLine }: { data: ShopLfPageData; editLine: CartLine
 
   // Banner finishing.
   const ef = edit?.finishing;
-  const [eyeletMode, setEyeletMode] = useState<EyeletMode>(ef?.eyelets ? ef.eyelets.mode : rule.finishing ? "spacing" : "none");
+  const [eyeletMode, setEyeletMode] = useState<ShopLfEyeletMode>(() => shopLfInitialEyeletMode(data.product, edit));
   const [spacing, setSpacing] = useState<number>(ef?.eyelets?.mode === "spacing" ? ef.eyelets.spacingCm : LF_EYELET_SPACING_DEFAULT_CM);
   const [hem, setHem] = useState<boolean>(ef?.hem ?? false);
   const [pockets, setPockets] = useState<LfEdge[]>(ef?.pockets ?? []);

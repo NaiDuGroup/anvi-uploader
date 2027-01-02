@@ -365,6 +365,13 @@ describe.skipIf(!shouldRun)("integration: cabinet LF order create", () => {
     expect(one.price).toBe(quote.totalSellPriceMdl);
     expect(one.lines[0]!.finishing).toMatchObject({ input: every50, totalMdl: 42 });
 
+    // «Без люверсов», nothing else: recorded on the banner, the price as without an answer.
+    const nothing = await saved(await order([fields(banner.id, {})]));
+    expect(nothing.price).toBe(plain);
+    expect(nothing.lines[0]).toMatchObject({ noFinishing: true, totalSellPrice: plain });
+    expect(nothing.lines[0]).not.toHaveProperty("finishing");
+    expect((await saved(await order([fields(banner.id)]))).lines[0]).not.toHaveProperty("noFinishing");
+
     // Two positions, each with its own finishing: the order quote is what gets stored.
     const two = [fields(banner.id, every50), fields(banner.id, { hem: true, pockets: ["top"] })];
     const together = (await (await post("/api/large-format-quote/order", { lines: two })).json()) as {
