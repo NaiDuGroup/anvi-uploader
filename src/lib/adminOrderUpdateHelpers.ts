@@ -338,8 +338,8 @@ export function buildAdminOrderUpdateLineInputs(
         pl.lfSizePresetId !== undefined
           ? pl.lfSizePresetId
           : (prevLf?.sizePresetSnapshot?.presetId ?? null),
-      // Banner finishing / roll-up set: `undefined` keeps the stored one, `null` clears it.
-      lfFinishing: pl.lfFinishing !== undefined ? pl.lfFinishing : (prevLf?.finishing?.input ?? null),
+      // Banner finishing / roll-up set: `undefined` keeps the stored one, `null` clears it, `{}` = asked, nothing chosen.
+      lfFinishing: pl.lfFinishing !== undefined ? pl.lfFinishing : (prevLf?.finishing?.input ?? (prevLf?.noFinishing ? {} : null)),
       lfKit: pl.lfKit !== undefined ? pl.lfKit : (prevLf?.kit?.id ?? null),
       // «Резка по контуру»: the payload's option when sent (`null` clears), else the stored one.
       contourCut: pl.contourCut !== undefined ? lineLfContourCut(pl) : storedLfContourCutInput(prevLf?.contourCut),

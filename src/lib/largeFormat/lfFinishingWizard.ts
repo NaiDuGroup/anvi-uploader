@@ -27,7 +27,8 @@ export function isLfBannerMaterial(materialName: string | null | undefined): boo
   return !!materialName && lfMaterialFamilyKey(materialName).toLowerCase() === LF_BANNER_FAMILY;
 }
 
-export type LfEyeletsPick = { mode: "none" } | { mode: "count"; text: string };
+/** `unasked`: shown for a stored line that says nothing about its finishing, until somebody answers. */
+export type LfEyeletsPick = { mode: "none"; unasked?: true } | { mode: "count"; text: string };
 export type LfEyeletsMode = LfEyeletsInput["mode"] | "none";
 
 /** The row fields the finishing block reads and writes. */
@@ -63,6 +64,22 @@ export function lfFinishingRowProblem(row: LfFinishingRow): "eyelets_required" |
   return mode === "count" && !row.lfExtras?.finishing?.eyelets ? "eyelet_count" : null;
 }
 
+/** The finishing was touched: «Без люверсов» of a line that never had the question is an answer now. */
+function answeredPick(row: LfFinishingRow): LfEyeletsPick | null {
+  const pick = row.lfEyeletsPick ?? null;
+  return pick?.mode === "none" ? { mode: "none" } : pick;
+}
+
+/**
+ * `lfFinishing` of a row's request: what was chosen; `{}` = asked and nothing
+ * chosen (stored as `noFinishing`); null = nothing is known.
+ */
+export function lfRowFinishingInput(row: LfFinishingRow): LfFinishingInput | null {
+  const chosen = normalizeLfFinishing(row.lfExtras?.finishing);
+  if (chosen || row.lfExtras?.kit) return chosen;
+  return row.lfEyeletsPick?.mode === "none" && !row.lfEyeletsPick.unasked ? {} : null;
+}
+
 function withFinishing(row: LfFinishingRow, patch: Partial<LfFinishingInput>, pick: LfEyeletsPick | null): Required<LfFinishingRow> {
   const extras: LfLineExtrasInput = {
     finishing: normalizeLfFinishing({ ...row.lfExtras?.finishing, ...patch }),
@@ -73,7 +90,7 @@ function withFinishing(row: LfFinishingRow, patch: Partial<LfFinishingInput>, pi
 
 /** Eyelet option clicked. */
 export function withLfEyeletsMode(row: LfFinishingRow, mode: LfEyeletsMode): Required<LfFinishingRow> {
-  if (mode === lfEyeletsMode(row)) return { lfExtras: row.lfExtras ?? null, lfEyeletsPick: row.lfEyeletsPick ?? null };
+  if (mode === lfEyeletsMode(row)) return { lfExtras: row.lfExtras ?? null, lfEyeletsPick: answeredPick(row) };
   if (mode === "none") return withFinishing(row, { eyelets: undefined }, { mode: "none" });
   if (mode === "count") return withLfEyeletCountText(row, "");
   return withFinishing(
@@ -99,7 +116,7 @@ export function withLfEyeletCountText(row: LfFinishingRow, text: string): Requir
 }
 
 export function withLfHem(row: LfFinishingRow, hem: boolean): Required<LfFinishingRow> {
-  return withFinishing(row, { hem }, row.lfEyeletsPick ?? null);
+  return withFinishing(row, { hem }, answeredPick(row));
 }
 
 export function withLfPocketToggled(row: LfFinishingRow, edge: LfEdge): Required<LfFinishingRow> {
@@ -107,7 +124,7 @@ export function withLfPocketToggled(row: LfFinishingRow, edge: LfEdge): Required
   return withFinishing(
     row,
     { pockets: LF_EDGES.filter((e) => (e === edge ? !now.includes(e) : now.includes(e))) },
-    row.lfEyeletsPick ?? null,
+    answeredPick(row),
   );
 }
 
@@ -121,25 +138,35 @@ export function lfFinishingAfterMaterial(
   return withFinishing(row, { hem: undefined, pockets: undefined, eyelets: undefined }, null);
 }
 
-/** Row of a stored line: one saved without eyelets counts as «Без люверсов», so old orders stay editable. */
+/**
+ * Row of a stored line: one saved without eyelets counts as «Без люверсов», so
+ * old orders stay editable; a line never asked stays so until it is touched.
+ */
 export function lfFinishingRowFromStored(stored: {
   finishing?: { input: LfFinishingInput } | null;
+  noFinishing?: true;
   kit?: { id: NonNullable<LfLineExtrasInput["kit"]> } | null;
 }): Required<LfFinishingRow> {
   const input = stored.finishing?.input ?? null;
   return withFinishing(
     { lfExtras: { finishing: input, kit: stored.kit?.id ?? null } },
     {},
-    input?.eyelets ? null : { mode: "none" },
+    input?.eyelets ? null : { mode: "none", ...(input || stored.noFinishing ? {} : { unasked: true as const }) },
   );
 }
 
-/** Edit payload: always explicit, `null` clears what the line had. */
-export function lfExtrasUpdateFields(extras: LfLineExtrasInput | null | undefined): {
+/** Edit payload: always explicit, `null` clears what the line had ({@link lfRowFinishingInput}). */
+export function lfExtrasUpdateFields(row: LfFinishingRow): {
   lfFinishing: LfFinishingInput | null;
   lfKit: LfLineExtrasInput["kit"] | null;
 } {
-  return { lfFinishing: normalizeLfFinishing(extras?.finishing), lfKit: extras?.kit ?? null };
+  return { lfFinishing: lfRowFinishingInput(row), lfKit: row.lfExtras?.kit ?? null };
+}
+
+/** New order line: the row on the screen is the answer, also for a repeated line that never had the question. */
+export function lfExtrasCreateFields(row: LfFinishingRow): Partial<ReturnType<typeof lfExtrasUpdateFields>> {
+  const fields = lfExtrasUpdateFields({ ...row, lfEyeletsPick: answeredPick(row) });
+  return fields.lfFinishing || fields.lfKit ? fields : {};
 }
 
 /** Words of the finishing texts (`t.bannerFinishing`). */

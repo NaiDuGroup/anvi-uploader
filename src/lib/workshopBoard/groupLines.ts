@@ -8,7 +8,7 @@ import { postcardCutPrintLayout, postcardFinishingRu, postcardPreviewFromLineDat
 import { lfLineSheetLayout, lfSheetsCountRu, type LfSheetSpec } from "@/lib/largeFormat/lfSheet";
 import { lfLineCanvasEdge } from "@/lib/largeFormat/canvasEdge";
 import { lfLineEyelets } from "@/lib/largeFormat/lfEyeletMarks";
-import { lfFinishingHasNoFold } from "@/lib/largeFormat/lfFinishing";
+import { lfLineHasNoFold } from "@/lib/largeFormat/lfFinishing";
 import { sheetWorkshopLayout } from "@/lib/sheetProduct/buttCut";
 import { effectiveSheetLine, workshopSheetFacts } from "@/lib/sheetProduct/workshopSheet";
 import { lfLineExtrasRu } from "@/lib/largeFormat/lfLineSummaryLabel";
@@ -247,7 +247,7 @@ function extractLineFacts(line: RawOrderLine): LineFacts | null {
         ...(canvasEdge ? { canvasEdge } : {}),
         ...(lfLineExtrasRu(data) ? { extrasRu: lfLineExtrasRu(data)! } : {}),
         ...(eyelets ? { eyelets } : {}),
-        ...(lfFinishingHasNoFold(data.finishing) ? { noFold: true as const } : {}),
+        ...(lfLineHasNoFold(data) ? { noFold: true as const } : {}),
         ...(data.contourCut?.enabled === true && !sheetLayout
           ? {
               contourCut: {

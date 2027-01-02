@@ -23,7 +23,8 @@ import {
   type AdminOrderLineInput,
   type UpdateAdminOrderInput,
 } from "@/lib/validations";
-import { lfLineExtrasRu } from "./lfLineSummaryLabel";
+import { lfLineHasNoFold } from "./lfFinishing";
+import { lfLineExtrasRu, lfLineSummaryPartsFromRaw } from "./lfLineSummaryLabel";
 import { LF_TEST_ROLL_ID } from "./lfTestFixtures";
 import type { LargeFormatLineData } from "./types";
 
@@ -133,6 +134,44 @@ describe("banner finishing chosen in the order wizard", () => {
       dataOf((await resolveLinesForAdminOrderUpdate(order(data), edit(f) as unknown as UpdateAdminOrderInput))[0]!);
     expect((await resolve({ eyelets: { mode: "count", count: 9 } })).finishing?.eyelets).toMatchObject({ mode: "count", countPerPiece: 9 });
     expect((await resolve(null)).finishing).toBeUndefined();
+  });
+
+  it("asked, nothing chosen: only `noFinishing` is added — no price, cost or text", async () => {
+    const one = async (over: Record<string, unknown>) =>
+      dataOf((await resolveOrderLines([line({ customerType: "retail", ...over }) as unknown as AdminOrderLineInput])).resolved[0]!);
+    const unknown = await one({});
+    const asked = await one({ lfFinishing: {} });
+    expect(asked).toEqual({ ...unknown, noFinishing: true });
+    expect(unknown).not.toHaveProperty("noFinishing");
+    expect(lfLineExtrasRu(asked)).toBeNull();
+    expect(lfLineSummaryPartsFromRaw(asked)).toEqual(lfLineSummaryPartsFromRaw(unknown));
+    expect([lfLineHasNoFold(asked), lfLineHasNoFold(unknown)]).toEqual([true, false]);
+    // Another material or a stand set records nothing.
+    expect(await one({ largeFormatMaterialId: LF_TEST_ROLL_ID["ORACAL MATT 1.27*50m"]!, printWidthCm: 100, lfFinishing: {} })).not.toHaveProperty("noFinishing");
+    expect(await one({ printWidthCm: 80, printHeightCm: 180, lfFinishing: {}, lfKit: "xbanner_80x180" })).not.toHaveProperty("noFinishing");
+  });
+
+  it("edit: an old line stays unknown, an answered one stays answered, either can change", async () => {
+    const base = async (over: Record<string, unknown>) =>
+      dataOf((await resolveOrderLines([line({ customerType: "retail", ...over }) as unknown as AdminOrderLineInput])).resolved[0]!);
+    const edit = async (data: LargeFormatLineData, over: Record<string, unknown>) =>
+      dataOf(
+        (await resolveLinesForAdminOrderUpdate(
+          order(data),
+          dealerOrderUpdateSchema.parse({
+            lines: [{ ...line(), orderLineId: LINE_ID, files: [{ fileId: FILE_ID }], ...over }],
+          }) as unknown as UpdateAdminOrderInput,
+        ))[0]!,
+      );
+    const old = await base({});
+    const answered = await base({ lfFinishing: {} });
+    expect(await edit(old, {})).not.toHaveProperty("noFinishing");
+    expect(await edit(old, { lfFinishing: null })).not.toHaveProperty("noFinishing");
+    expect((await edit(old, { lfFinishing: {} })).noFinishing).toBe(true);
+    expect((await edit(answered, {})).noFinishing).toBe(true);
+    const hemmed = await edit(answered, { lfFinishing: { hem: true } });
+    expect(hemmed.finishing?.hem).toBeDefined();
+    expect(hemmed).not.toHaveProperty("noFinishing");
   });
 
   it("board / order card text of a wizard line", async () => {

@@ -1,5 +1,5 @@
-import { normalizeLfFinishing, type LfFinishingInput } from "./lfFinishing";
-import { isLfBannerMaterial, lfFinishingRowProblem, type LfFinishingRow } from "./lfFinishingWizard";
+import type { LfFinishingInput } from "./lfFinishing";
+import { isLfBannerMaterial, lfFinishingRowProblem, lfRowFinishingInput, type LfFinishingRow } from "./lfFinishingWizard";
 import { parseSelectionValue } from "./lfMaterialFamilyUi";
 
 /** Fields of a cabinet large-format position that decide its price. */
@@ -20,6 +20,7 @@ export interface CabinetLfLineFields {
   printHeightCm: number;
   quantity: number;
   lfSizePresetId: string | null;
+  /** `{}` = asked, nothing chosen. */
   lfFinishing?: LfFinishingInput;
 }
 
@@ -31,7 +32,7 @@ export function cabinetLfLineFields(row: CabinetLfRow): CabinetLfLineFields | nu
   const quantity: number = Number.parseInt(row.quantityStr, 10);
   if (!sel.type || !sel.id || !(printWidthCm > 0) || !(printHeightCm > 0) || !(quantity >= 1)) return null;
   if (!Number.isFinite(printWidthCm) || !Number.isFinite(printHeightCm)) return null;
-  const finishing: LfFinishingInput | null = normalizeLfFinishing(row.lfExtras?.finishing);
+  const finishing: LfFinishingInput | null = lfRowFinishingInput(row);
   return {
     ...(sel.type === "family" ? { materialFamilyKey: sel.id } : { largeFormatMaterialId: sel.id }),
     printWidthCm,

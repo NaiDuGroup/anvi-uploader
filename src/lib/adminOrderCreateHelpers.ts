@@ -56,6 +56,7 @@ import { withLfCanvasEdge } from "@/lib/largeFormat/canvasEdge";
 import { resolveEffectivePrintableWidthMeters } from "@/lib/largeFormat/largeFormatRollConstants";
 import { largeFormatMaterialToSnapshot } from "@/lib/largeFormat/toLargeFormatSnapshot";
 import { isLfBannerMaterial } from "@/lib/largeFormat/lfFinishingWizard";
+import { isEmptyLfFinishing } from "@/lib/largeFormat/lfFinishing";
 import { applyLfLineExtras, hasLfLineExtras } from "@/lib/largeFormat/lfLineExtras";
 import {
   isLfContourCutFamily,
@@ -1432,7 +1433,11 @@ export function withLfLineExtras(
   if (data.contourCut && hasLfLineExtras(extras)) throw new AdminOrderResolveError("lf_contour_cut_with_extras");
   const res = applyLfLineExtras(data, extras);
   if (!res.ok) throw new AdminOrderResolveError(res.code);
-  return withLfCanvasEdge(withLfContourCut(res.data, line.contourCut ?? null), line.canvasEdge);
+  // Banner asked about its finishing, nothing chosen: recorded, so the layout knows there is no hem to fold.
+  const noFinishing =
+    line.lfFinishing != null && isEmptyLfFinishing(line.lfFinishing) && !line.lfKit && isLfBannerMaterial(data.materialSnapshot.name);
+  const out = noFinishing ? { ...res.data, noFinishing: true as const } : res.data;
+  return withLfCanvasEdge(withLfContourCut(out, line.contourCut ?? null), line.canvasEdge);
 }
 
 /**

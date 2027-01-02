@@ -49,7 +49,7 @@ export interface LfLineFacts {
   canvasEdge?: LfCanvasEdge;
   /** Banner finishing / roll-up set to do besides the print (Russian); omitted without extras. */
   extrasRu?: string;
-  /** Banner ordered without hem or pockets: nothing folds, so the layout has no white field. */
+  /** Banner ordered without hem or pockets (never for older orders, where it was not asked): nothing folds, so the layout has no white field. */
   noFold?: true;
   /** Banner eyelets as ordered, for the punch marks on the roll layout; omitted without eyelets. */
   eyelets?: Pick<LfEyeletMarks, "eyelets" | "countPerPiece">;

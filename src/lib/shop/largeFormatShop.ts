@@ -162,7 +162,9 @@ function plainLineInput(line: ShopLfQuote, materials: ShopLfMaterials): Partial<
       : info.rolls.length > 1
         ? { materialFamilyKey: info.familyKey }
         : { largeFormatMaterialId: info.rolls[0]!.id };
-  return { ...target, printWidthCm: w, printHeightCm: h, lfSizePresetId, ...(line.finishing ? { lfFinishing: line.finishing } : {}) };
+  // The banner page always asks: nothing chosen is an answer too (`noFinishing`).
+  const lfFinishing = line.finishing ?? (SHOP_LF_RULES[line.product].finishing ? {} : undefined);
+  return { ...target, printWidthCm: w, printHeightCm: h, lfSizePresetId, ...(lfFinishing ? { lfFinishing } : {}) };
 }
 
 /** Roll-up / X-banner: the narrowest roll of the set's media that takes the print. */

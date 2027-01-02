@@ -202,13 +202,13 @@ export function lfEyeletCount(eyelets: LfEyeletsInput, widthCm: number, heightCm
 }
 
 /**
- * Banner handed over as printed: the order records its finishing, and it has
- * neither hem nor pocket, so nothing folds and no white field is printed.
- * False without finishing data (older orders, and orders with nothing chosen:
- * both are stored without `finishing`).
+ * Banner handed over as printed: the order says what its finishing is, and
+ * there is neither hem nor pocket in it, so nothing folds and no white field
+ * is printed. False when the finishing was never asked (older orders).
  */
-export function lfFinishingHasNoFold(data: Pick<LfFinishingData, "input"> | null | undefined): boolean {
-  return !!data?.input && !data.input.hem && !data.input.pockets?.length;
+export function lfLineHasNoFold(line: { finishing?: Pick<LfFinishingData, "input">; noFinishing?: true }): boolean {
+  const input = line.finishing?.input;
+  return input ? !input.hem && !input.pockets?.length : line.noFinishing === true;
 }
 
 /** Hem edges: every edge that has no pocket. */

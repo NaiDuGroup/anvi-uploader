@@ -1554,5 +1554,10 @@ describe("banner eyelets for the layout marks", () => {
     expect(tile(of({ pockets: ["top"] }))).toBe(4);
     expect(tile(of({ pockets: ["top"], eyelets: { mode: "corners" } }))).toBe(4);
     expect(tile(factsOf(lfBase))).toBe(4);
+    // Asked, nothing ordered: no field, and nothing to do on the board.
+    const nothing = factsOf({ ...lfBase, noFinishing: true });
+    expect(tile(nothing)).toBe(0);
+    expect(nothing).not.toHaveProperty("extrasRu");
+    expect(nothing).not.toHaveProperty("eyelets");
   });
 });
