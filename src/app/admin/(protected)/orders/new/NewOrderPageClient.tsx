@@ -262,6 +262,7 @@ import { pickedPrintMethod, type PickedPrintMethod } from "@/lib/printClean/uplo
 import { AdminMagnetRowFields } from "@/app/admin/_components/AdminMagnetRowFields";
 import { isMagnetCopies, isWalkInPrintRecord, orderedPhotosOfFiles, photoMagnetsOfFiles, type PhotoMagnet } from "@/lib/shop/photoLineRecord";
 import { isAtListPrice, listUnitPrice, recordOfFile } from "@/lib/walkIn/listPrice";
+import { choiceLinesOfNotes, repeatedPrints, repeatsAsOneRow, type RepeatedPrint } from "@/lib/walkIn/repeatPrint";
 import { listedPhotoSize, walkInFileKind } from "@/lib/walkIn/printPrice";
 import {
   magnetUnitPrice,
@@ -859,7 +860,7 @@ export interface AdminWizardSlot {
    * reuse. They get the row's size, colour and price; copies and deleted photos
    * come from `PhotoPackDialog`.
    */
-  photoPack?: { id: string; fileName: string; copies: number; pageCount: number | null; reuse?: WizardReusedFile; isLink?: boolean }[];
+  photoPack?: { id: string; fileName: string; copies: number; pageCount: number | null; reuse?: WizardReusedFile; isLink?: boolean; print?: RepeatedPrint | null }[];
   /** A repeated order: photos of the line that are no longer stored. */
   photoPackMissing?: number;
 }
@@ -1910,16 +1911,22 @@ function withNotebookSides(a: SlotAssign, uvCatalog: UvCatalogJson): SlotAssign 
   };
 }
 
+/** A photo's finish and card, or a document's sides, as the server takes them. */
+function repeatedPrintInput(pp: Pick<SlotPaperPrint, "photo" | "photoLook" | "sides">) {
+  if (pp.photo) return { photoFinish: pp.photo, ...(pp.photoLook ? { photoLook: pp.photoLook } : {}) };
+  return pp.sides ? { docSides: pp.sides } : {};
+}
+
 /** Photos and documents of the price list: the list price of what the row is now; null = none (a dealer's the studio names). */
 function paperListUnitMdl(a: SlotAssign): number | null {
   const pp = a.paperPrint;
-  if (!pp || a.lfCustomerType === "dealer" || (!a.walkIn && !pp.photo)) return null;
+  if (!pp || a.lfCustomerType === "dealer" || (!a.walkIn && !pp.photo && !pp.sides)) return null;
   const file = { fileUrl: a.walkIn?.fileUrl ?? "", fileName: a.walkIn?.fileName ?? "" };
   // A long line of photos is one row with the copies of all of them, over the limit of one file.
   const copies: number = a.cardPackLocked ? 1 : (parseAdminCopiesInput(a.copiesStr) ?? 1);
   return (
     listUnitPrice(a.walkIn?.record, [
-      { ...file, copies, color: pp.color, paperType: resolvedPaperStorageValue(pp), pageCount: pp.pageCount, photoFinish: pp.photo, photoMagnet: null },
+      { ...file, copies, color: pp.color, paperType: resolvedPaperStorageValue(pp), pageCount: pp.pageCount, photoFinish: pp.photo, photoMagnet: null, docSides: pp.sides },
     ]) ?? null
   );
 }
@@ -4644,7 +4651,11 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
           MAX_WIZARD_SLOTS,
         );
         // A repeated shop order becomes a studio one, so its photos open as one row too.
-        const photoPacks = repeatFiles || !shopInfo ? photoPackLineIds(lines, MAX_WIZARD_SLOTS) : new Set<string>();
+        const printRefs = (l: (typeof lines)[number]) => l.files.map((x) => ({ ...x, fileUrl: x.fileUrl ?? "" }));
+        const photoPacks =
+          repeatFiles || !shopInfo
+            ? photoPackLineIds(lines, MAX_WIZARD_SLOTS, repeatFiles ? (l) => repeatsAsOneRow(l.shopLineData, printRefs(l), MAX_WIZARD_SLOTS) : undefined)
+            : new Set<string>();
         for (const line of lines) {
           // A storefront line is a cart line of the buyer: it never folds into another one.
           const sourceLine: LfCutSourceLine | undefined = editOrderId ? lfCutSourceLine(line, { shop: shopInfo != null }) : undefined;
@@ -4752,6 +4763,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
             },
           );
           const photoPack = photoPacks.has(line.id) ? lineRowFiles : null;
+          const repeated = repeatFiles && line.productType === "paper_print" ? repeatedPrints(line.shopLineData, printRefs(line)) : null;
+          const repeatedPrint = (x: (typeof line.files)[number]): RepeatedPrint | null => repeated?.[line.files.indexOf(x)] ?? null;
           /** Files of the pack the order can have: a repeated one only those still stored. */
           const packFiles = photoPack?.filter((x) => !repeatFiles || repeatFiles[x.id] != null) ?? [];
           const rowFiles = photoPack ? (packFiles.length > 0 ? packFiles : photoPack).slice(0, 1) : lineRowFiles;
@@ -4764,7 +4777,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                     fileName: x.fileName,
                     copies: x.copies,
                     pageCount: x.pageCount,
-                    ...(repeatFiles ? { reuse: repeatFiles[x.id]! } : {}),
+                    ...(repeatFiles ? { reuse: repeatFiles[x.id]!, print: repeatedPrint(x) } : {}),
                     ...(/^https?:/i.test(repeatFiles?.[x.id]?.fileUrl ?? x.fileUrl ?? "") ? { isLink: true } : {}),
                   })),
                 }
@@ -4924,15 +4937,20 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                 base.copiesStr = String(packFiles.reduce((n, x) => n + x.copies, 0));
                 base.cardPackLocked = true;
               }
+              const print: RepeatedPrint | null = base.paperPrint.magnet ? null : repeatedPrint(f);
+              if (print) {
+                // A new order at the price list, also of anvi.md: the row says all its record did (one row of many documents: each file does).
+                base.paperPrint = { ...base.paperPrint, photo: print.finish, photoLook: print.look, sides: packFiles.length > 0 ? undefined : print.sides, pageCount: base.paperPrint.pageCount ?? print.pages };
+              }
               if (!dealerMode && !shopInfo && isWalkInPrintRecord(line.shopLineData)) {
                 const ref = { fileUrl: f.fileUrl ?? "", fileName: f.fileName };
                 const photo = orderedPhotosOfFiles(line.shopLineData, line.files.map((x) => ({ ...x, fileUrl: x.fileUrl ?? "" })))?.[line.files.indexOf(f)];
                 if (!base.paperPrint.magnet && photo) base.paperPrint.photo = photo.finish;
                 const atList: boolean =
                   order.studioClient?.isDealer !== true && isAtListPrice(line.shopLineData, storedManualUnitPriceMdl(line.manualUnitPriceMdl));
-                // The price of the list follows the row; a typed one stays in the field. A repeat is a new order: only a photo says all of itself.
+                // The price of the list follows the row; a typed one stays in the field.
                 if (!repeatFiles) base.walkIn = { record: recordOfFile(line.shopLineData, ref), ...ref, unitMdl: storedManualUnitPriceMdl(line.manualUnitPriceMdl) };
-                if (atList && (!repeatFiles || photo)) base.linePriceStr = "";
+                if (atList && (!repeatFiles || photo || print)) base.linePriceStr = "";
               }
             } else {
               base.paperPrint = null;
@@ -5276,8 +5294,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
           ...EMPTY_CUSTOMER_VALUE,
           phone: order.phone,
           clientName: order.clientName ?? "",
-          // A repeat starts with an empty comment.
-          notes: repeatFiles ? "" : (order.notes ?? ""),
+          // A repeat starts with an empty comment, but for what was chosen for files without a price.
+          notes: repeatFiles ? choiceLinesOfNotes(order.notes) : (order.notes ?? ""),
           priceStr: loadedPriceStr,
           autoPriceStr: loadedPriceStr,
           selectedClient: order.studioClient ?? null,
@@ -6285,7 +6303,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     (!editOrderId || editCreatedByStaff) &&
     hasStaffGoodsLine(slots.map((s) => assignBySlot[s.id]?.productType));
   /** Photos and documents at the price list: the order has a price when each of them has, as on the upload page. */
-  const listOrder: boolean = !dealerMode && !shopEdit && slots.some((s) => assignBySlot[s.id]?.productType === "paper_print" && (assignBySlot[s.id]?.walkIn || assignBySlot[s.id]?.paperPrint?.photo));
+  const listOrder: boolean = !dealerMode && !shopEdit && slots.some((s) => assignBySlot[s.id]?.productType === "paper_print" && (assignBySlot[s.id]?.walkIn || assignBySlot[s.id]?.paperPrint?.photo || assignBySlot[s.id]?.paperPrint?.sides));
   const unpricedWaits: boolean = dealerTier || staffGoodsOrder || listOrder;
   /** Staff wizard: an unpriced line makes the order «Без цены» — warn on the line and the total. */
   const staffNoPriceGuard: boolean = !dealerMode && (dealerTier || staffGoodsOrder) && anySlotHasNoPrice;
@@ -8479,7 +8497,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
         continue;
       }
       // A repeated long line of photos: its stored files stay one position.
-      const packed = slot.photoPack?.flatMap((f) => (f.reuse ? [{ ...f.reuse, copies: f.copies, pageCount: f.pageCount }] : [])) ?? [];
+      const packed = slot.photoPack?.flatMap((f) => (f.reuse ? [{ ...f.reuse, copies: f.copies, pageCount: f.pageCount, print: f.print }] : [])) ?? [];
       if (packed.length > 0 && a.productType === "paper_print" && a.paperPrint) {
         const pp = a.paperPrint;
         lines.push({
@@ -8491,11 +8509,10 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
             copies: f.copies,
             color: pp.color,
             paperType: resolvedPaperStorageValue(pp),
-            pageCount: f.pageCount ?? undefined,
-            ...(pp.magnet ? { photoMagnet: pp.magnet } : {}),
-            ...(pp.photo ? { photoFinish: pp.photo } : {}),
+            pageCount: f.pageCount ?? f.print?.pages,
+            ...(pp.magnet ? { photoMagnet: pp.magnet } : repeatedPrintInput({ ...pp, photo: f.print?.finish ?? pp.photo, photoLook: f.print?.look, sides: f.print?.sides })),
           })),
-          ...(pp.photo ? { customerType: a.lfCustomerType } : {}),
+          ...(pp.photo || pp.sides ? { customerType: a.lfCustomerType } : {}),
           ...manualPriceLineFields("paper_print", a.linePriceStr),
         });
         onSlot?.(slot.id, "done");
@@ -8546,11 +8563,10 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
               color: pp.color,
               paperType: resolvedPaperStorageValue(pp),
               pageCount: pp.pageCount,
-              ...(pp.magnet ? { photoMagnet: pp.magnet } : {}),
-              ...(pp.photo ? { photoFinish: pp.photo } : {}),
+              ...(pp.magnet ? { photoMagnet: pp.magnet } : repeatedPrintInput(pp)),
             },
           ],
-          ...(pp.photo ? { customerType: a.lfCustomerType } : {}),
+          ...(pp.photo || pp.sides ? { customerType: a.lfCustomerType } : {}),
         });
       } else if (isDesignerProductType(a.productType)) {
         // Mug / notebook / pen — also when reached via UV or sublimation.
@@ -12190,7 +12206,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                 )}
                                 {!dealerMode &&
                                   a.productType === "paper_print" &&
-                                  (a.walkIn || a.paperPrint?.photo) &&
+                                  (a.walkIn || a.paperPrint?.photo || a.paperPrint?.sides) &&
                                   parsedLinePriceMdl(a.linePriceStr) === null &&
                                   suggestedUnitMdl !== null && (
                                     <span data-testid="wizard-row-list-price" className="text-[10px] font-medium leading-tight text-gray-600">

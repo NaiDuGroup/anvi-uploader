@@ -174,8 +174,14 @@ function withMagnetPaper<F extends { photoMagnet?: { size: string } | null; pape
 /** «Фото» on paper in the staff wizard: glossy or matte; null = no photo; absent on an edit = as stored. */
 const photoFinishSchema = z.enum(SHOP_PHOTO_FINISHES).nullable().optional();
 
+/** «Повторить заказ»: what the record of the repeated line said of the file (`walkIn/repeatPrint.ts`). */
+const repeatedPrintFields = {
+  photoLook: photoMagnetSchema.pick({ card: true, whole: true }).optional(),
+  docSides: z.enum(["one", "two"]).optional(),
+};
+
 /** A new file in the staff / dealer order wizard; the public upload takes {@link fileSchema}. */
-export const wizardFileSchema = fileSchema.extend({ photoMagnet: photoMagnetSchema.nullable().optional(), photoFinish: photoFinishSchema }).transform(withMagnetPaper);
+export const wizardFileSchema = fileSchema.extend({ photoMagnet: photoMagnetSchema.nullable().optional(), photoFinish: photoFinishSchema, ...repeatedPrintFields }).transform(withMagnetPaper);
 
 /**
  * Product types a guest upload / retail cabinet order may have: every

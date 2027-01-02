@@ -52,6 +52,10 @@ export interface PhotoRecordFile extends PhotoFileRef {
   photoMagnet?: PhotoMagnet | null;
   /** «Фото» chosen by staff: the finish of a photo on paper; null = no photo; undefined = as stored. */
   photoFinish?: ShopPhotoFinish | null;
+  /** Polaroid on paper: its card and the photo kept whole; undefined = as stored. */
+  photoLook?: PolaroidLook;
+  /** A document of the price list (a repeated order): one or both sides. */
+  docSides?: ShopDocItem["sides"];
 }
 
 /** Polaroid files of orders before 2026-12-28 (the size on the site was a guess): the same card. */
@@ -233,13 +237,25 @@ export function isWalkInPhotoRecord(shopLineData: unknown): boolean {
   return isWalkInPrintRecord(shopLineData) && (photoRecordQuote(shopLineData) !== null || parkedPhotos(shopLineData).length > 0);
 }
 
+/** Documents of a new line whose sides are known: they get a record as on the walk-in page. */
+export function isNewDocLine(files: readonly PhotoRecordFile[]): boolean {
+  return files.length > 0 && files.every((f) => f.docSides && !f.photoFinish && !f.photoMagnet);
+}
+
 /** The walk-in document after an edit: size, colour, pages and copies of its file, both sides as chosen; null when the list has no such document. */
 function walkInDocAfterEdit(stored: unknown, files: readonly PhotoRecordFile[], unit: number | null, locale?: string | null): Record<string, unknown> | null {
-  const quote = (stored as { quote?: unknown }).quote;
-  if (!isShopPrintQuote(quote) || quote.mode !== "doc" || files.length !== quote.items.length) return null;
+  const quote = (stored as { quote?: unknown } | null | undefined)?.quote;
+  const before: readonly ShopDocItem[] | null = isShopPrintQuote(quote) && quote.mode === "doc" && files.length === quote.items.length ? quote.items : null;
+  if (!before && !isNewDocLine(files)) return null;
   const items: ShopDocItem[] = files.map((f, i) => {
-    const old = quote.items[i]!;
-    return { format: f.paperType as ShopDocFormat, color: f.color === "bw" || f.color === "color" ? f.color : old.color, sides: old.sides, pages: f.pageCount ?? old.pages, copies: f.copies };
+    const old = before?.[i];
+    return {
+      format: f.paperType as ShopDocFormat,
+      color: f.color === "bw" || f.color === "color" ? f.color : (old?.color ?? "color"),
+      sides: f.docSides ?? old?.sides ?? "one",
+      pages: f.pageCount ?? old?.pages ?? 1,
+      copies: f.copies,
+    };
   });
   if (items.some((i) => !(SHOP_DOC_FORMATS as readonly unknown[]).includes(i.format))) return null;
   const next: ShopPrintQuote = { kind: "print", mode: "doc", items };
@@ -278,7 +294,7 @@ export function photoRecordAfterEdit(params: {
   locale?: string | null;
 }): Record<string, unknown> | null | undefined {
   const { stored, files } = params;
-  const walkIn: boolean = !params.site && (isWalkInPrintRecord(stored) || (params.isPaper && files.some((f) => f.photoFinish)));
+  const walkIn: boolean = !params.site && (isWalkInPrintRecord(stored) || (params.isPaper && (files.some((f) => f.photoFinish) || isNewDocLine(files))));
   // A dealer's upload gets lei on its record only with the studio's price.
   const noPrices: boolean = walkIn && params.manualUnitPriceMdl == null && (stored as { total?: unknown } | null | undefined)?.total == null;
   const priced = (record: Record<string, unknown> | null) => (record && noPrices ? withoutRecordPrices(record) : record);
@@ -300,7 +316,7 @@ export function photoRecordAfterEdit(params: {
       }
       const size = photoSizeOfPaperType(file.paperType);
       const finish = file.photoFinish !== undefined ? file.photoFinish : old?.finish;
-      if (finish && size) kept.push({ file, item: { size, finish, copies: file.copies, ...polaroidLook(size, old) } });
+      if (finish && size) kept.push({ file, item: { size, finish, copies: file.copies, ...polaroidLook(size, file.photoLook ?? old) } });
       else if (finish && old && walkIn) parked.push({ fileName: file.fileName, fileKey: file.fileUrl, item: { ...old, finish, copies: file.copies } });
     });
   }

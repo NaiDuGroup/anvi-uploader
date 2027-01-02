@@ -1,4 +1,4 @@
-import { isWalkInPrintRecord, photoRecordAfterEdit, type PhotoRecordFile } from "@/lib/shop/photoLineRecord";
+import { isNewDocLine, isWalkInPrintRecord, photoRecordAfterEdit, type PhotoRecordFile } from "@/lib/shop/photoLineRecord";
 import { isShopPrintQuote, shopPrintPrice, type ShopPrintQuote } from "@/lib/storefront/printPrices";
 import { walkInFileKind } from "./printPrice";
 
@@ -29,8 +29,8 @@ const isPriced = (record: unknown): boolean => (record as { total?: unknown }).t
  */
 export function listUnitPrice(stored: unknown, files: readonly PhotoRecordFile[]): number | null | undefined {
   const walkIn: boolean = isWalkInPrintRecord(stored);
-  if (walkIn ? !isPriced(stored) : !files.some((f) => f.photoFinish)) return undefined;
-  const doc: boolean = quoteOf(stored)?.mode === "doc" && !files.some((f) => f.photoFinish || f.photoMagnet);
+  if (walkIn ? !isPriced(stored) : !files.some((f) => f.photoFinish) && !isNewDocLine(files)) return undefined;
+  const doc: boolean = (quoteOf(stored)?.mode === "doc" || isNewDocLine(files)) && !files.some((f) => f.photoFinish || f.photoMagnet);
   if (doc && files.some((f) => f.pageCount == null && ["pdf", "tiff"].includes(walkInFileKind({ fileName: f.fileName })))) return undefined;
   const next = quoteOf(photoRecordAfterEdit({ stored, isPaper: true, files, site: false }));
   return next && next.items.length === files.length ? unitOf(next) : null;
