@@ -19,6 +19,11 @@ test.afterAll(async () => {
 test.beforeEach(async ({ page }) => {
   test.setTimeout(150_000);
   await page.addInitScript(() => localStorage.setItem("print-upload-lang", "ru"));
+  // As Chrome 159 does: an effect that returns this by accident breaks the page when its step closes.
+  await page.addInitScript(() => {
+    const scroll = window.scrollTo.bind(window) as (...args: unknown[]) => unknown;
+    window.scrollTo = ((...args: unknown[]) => Promise.resolve(scroll(...args)).then(() => undefined)) as typeof window.scrollTo;
+  });
 });
 
 type Picked = { name: string; mimeType: string; buffer: Buffer };

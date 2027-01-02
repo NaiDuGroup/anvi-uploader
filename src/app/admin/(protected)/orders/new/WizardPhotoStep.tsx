@@ -19,7 +19,10 @@ export function WizardPhotoStep({
 }) {
   const { t } = useLanguageStore();
   // «Next» is under the rows: with many of them the pictures would open at their end.
-  useEffect(() => window.scrollTo(0, 0), []);
+  // Braces matter: new Chrome returns a Promise here, and React would call it as the effect's cleanup.
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, []);
   const asked = photos.filter((p) => !p.aside);
   const opened: number = asked.filter((p) => p.preview).length;
   return (
