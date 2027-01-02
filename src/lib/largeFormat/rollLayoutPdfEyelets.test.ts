@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import sharp from "sharp";
 import { pdfArtworkToPng } from "@/lib/sheetProduct/pdfArtworkToPng";
 import type { WorkshopBoardLine } from "@/lib/workshopBoard/types";
-import type { GroupTilePackPlacement } from "./groupTilePack";
+import { packGroupTiles, type GroupTilePackPlacement } from "./groupTilePack";
 import { prepareTiles } from "./layoutTiles";
 import { lfEyeletMarkPoints, type LfEyeletMarks } from "./lfEyeletMarks";
 import { computeLfFinishing, type LfEyeletsInput } from "./lfFinishing";
@@ -22,7 +22,7 @@ const TOP: LfEyeletsInput = { mode: "spacing", spacingCm: 30, edges: ["top"] };
 const red = (w = W, h = H) =>
   sharp({ create: { width: w * 10, height: h * 10, channels: 3, background: { r: 220, g: 30, b: 30 } } }).png().toBuffer();
 
-function tilesOf(eyelets: LfEyeletsInput | null, quantity: number, includeBorder: boolean) {
+function tilesOf(eyelets: LfEyeletsInput | null, quantity: number, includeBorder: boolean, noFold = false) {
   const e = eyelets && computeLfFinishing({ eyelets }, W, H, quantity)!.eyelets!;
   const line = {
     orderNumber: 77,
@@ -37,6 +37,7 @@ function tilesOf(eyelets: LfEyeletsInput | null, quantity: number, includeBorder
         widthCm: W,
         heightCm: H,
         quantity,
+        ...(noFold ? { noFold: true } : {}),
         ...(e ? { eyelets: { eyelets, countPerPiece: e.countPerPiece } } : {}),
       },
     },
@@ -46,10 +47,11 @@ function tilesOf(eyelets: LfEyeletsInput | null, quantity: number, includeBorder
 
 async function roll(
   eyelets: LfEyeletsInput | null,
-  opts: { quantity?: number; rotated?: boolean; border?: boolean; file?: Buffer; withMarks?: boolean } = {},
+  opts: { quantity?: number; rotated?: boolean; border?: boolean; noFold?: boolean; file?: Buffer; withMarks?: boolean } = {},
 ) {
-  const { quantity = 1, rotated = false, border = true, withMarks = true } = opts;
-  const tiles = tilesOf(eyelets, quantity, border);
+  const { quantity = 1, rotated = false, withMarks = true, noFold = false } = opts;
+  const border = (opts.border ?? true) && !noFold;
+  const tiles = tilesOf(eyelets, quantity, opts.border ?? true, noFold);
   const placements: GroupTilePackPlacement[] = [];
   let y = 1;
   for (const t of tiles) {
@@ -153,6 +155,20 @@ describe("eyelet marks in the roll layout PDF", () => {
     const r = await roll({ mode: "corners" }, { border: false });
     expectDots(r.dots(0), [[2, 2], [58, 2], [2, 38], [58, 38]]);
     expect(r.pdf).not.toContain("Helvetica");
+  });
+
+  it("no hem: the piece is the picture itself although the border is on; dots, no caption", async () => {
+    const tile = tilesOf({ mode: "corners" }, 1, true, true)[0]!;
+    expect([tile.widthCm, tile.heightCm, tile.borderCm]).toEqual([W, H, 0]);
+    const r = await roll({ mode: "corners" }, { noFold: true });
+    expectDots(r.dots(0), [[2, 2], [58, 2], [2, 38], [58, 38]]);
+    expect(r.pdf).not.toContain("Helvetica");
+  });
+
+  it("no hem: a banner as wide as the roll prints fits it, with hem it does not", () => {
+    const pack = (noFold: boolean) => packGroupTiles(tilesOf(null, 1, true, noFold), H, 1);
+    expect(pack(true).unplacedTileIds).toEqual([]);
+    expect(pack(false).unplacedTileIds).toHaveLength(1);
   });
 
   it("top only and a file lying the other way: no dots, the caption says so", async () => {

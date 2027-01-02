@@ -34,6 +34,8 @@ export function stretchColor(pct: number | undefined): string | null {
 export interface LayoutArtworkStretch {
   /** Tiles the PDF will stretch noticeably: stretch in %. */
   byTileId: ReadonlyMap<string, number>;
+  /** Measured tiles: does the file get a quarter turn in its tile? */
+  turnedByTileId: ReadonlyMap<string, boolean>;
   /** Largest stretch per order line. */
   byLineId: ReadonlyMap<string, number>;
   /** One row per line + file, the largest stretch among its copies. */
@@ -97,6 +99,7 @@ export function useLayoutArtworkStretch(input: {
     }
     return {
       byTileId,
+      turnedByTileId: new Map([...fits.byTileId].map(([tileId, fit]) => [tileId, fit.turned])),
       byLineId,
       rows: [...rowsByKey.values()],
       fileMetaById,

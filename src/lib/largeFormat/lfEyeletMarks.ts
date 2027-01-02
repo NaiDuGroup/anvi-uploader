@@ -1,4 +1,3 @@
-import { shouldTurnArtworkInSlot, type ArtworkSlot } from "./artworkTurn";
 import {
   lfEyeletPositions,
   LF_EDGES,
@@ -19,10 +18,10 @@ import { isLfBannerMaterial } from "./lfFinishingWizard";
 
 /** Hole centre from the finished edge (= the artwork's edge), cm. */
 export const LF_EYELET_MARK_INSET_CM = 2;
-/** Black dot, cm. */
+/** Black dot, cm: with its ring it must stay inside the punched hole. Change only this to fit another punch. */
 export const LF_EYELET_MARK_DOT_CM = 0.5;
-/** The dot with its white ring, cm: under the 10 mm eyelet. */
-export const LF_EYELET_MARK_OUTER_CM = 0.6;
+/** The dot with its white ring (0.5 mm wide), cm. */
+export const LF_EYELET_MARK_OUTER_CM = LF_EYELET_MARK_DOT_CM + 0.1;
 
 /** Eyelets of one banner piece, read from the order line. Sizes as ordered (the finished size). */
 export interface LfEyeletMarks {
@@ -85,16 +84,11 @@ function isOneSided(eyelets: LfEyeletsInput): boolean {
  * lies the other way than the ordered size, so its «top» is not known and the
  * eyelets are on some edges only: nobody can tell which side gets them.
  */
-export function eyeletMarksTurn(
-  marks: LfEyeletMarks,
-  seen: { width: number; height: number },
-  faceSlot: ArtworkSlot,
-): boolean | null {
-  const artworkTurned = shouldTurnArtworkInSlot(seen.width, seen.height, faceSlot);
-  if (artworkTurned === faceSlot.rotated) return artworkTurned;
+export function eyeletMarksTurn(marks: LfEyeletMarks, artworkTurned: boolean, rotated: boolean): boolean | null {
+  if (artworkTurned === rotated) return artworkTurned;
   // Nearly square: the dots go with the picture. Otherwise the long side decides.
   if (Math.abs(Math.log(marks.widthCm / marks.heightCm)) <= CLEAR_PIECE_LOG) return artworkTurned;
-  return isOneSided(marks.eyelets) ? null : faceSlot.rotated;
+  return isOneSided(marks.eyelets) ? null : rotated;
 }
 
 const cm1 = (n: number): string => String(Math.round(n * 10) / 10);
@@ -110,6 +104,17 @@ function steps(points: readonly LfEyeletPoint[], along: "xCm" | "yCm", across: "
   return [...out];
 }
 
+/** Steps of the marks across and down the piece, cm: «49», «98/196» when two edges differ, "" when there is none. */
+export function eyeletSteps(
+  points: readonly LfEyeletPoint[],
+  laid: { widthCm: number; heightCm: number },
+): { horizontal: string; vertical: string } {
+  return {
+    horizontal: steps(points, "xCm", "yCm", laid.heightCm).join("/"),
+    vertical: steps(points, "yCm", "xCm", laid.widthCm).join("/"),
+  };
+}
+
 /**
  * Caption for the white field. Latin only: the layout PDF uses the built-in
  * Helvetica, which has no Cyrillic (as the cut frames' labels).
@@ -121,8 +126,7 @@ export function eyeletCaption(
 ): string {
   const head = `#${marks.orderNumber}   eyelets: ${marks.countPerPiece}`;
   if (!points) return `${head}   NO MARKS - check the order`;
-  const horizontal = steps(points, "xCm", "yCm", laid.heightCm).join("/");
-  const vertical = steps(points, "yCm", "xCm", laid.widthCm).join("/");
+  const { horizontal, vertical } = eyeletSteps(points, laid);
   if (!horizontal && !vertical) return head;
   if (horizontal === vertical) return `${head}   step: ${horizontal} cm`;
   const parts = [horizontal ? `${horizontal} cm horiz.` : "", vertical ? `${vertical} cm vert.` : ""].filter(Boolean);

@@ -1,7 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { boardSectionKey, boardSubcategoryKey, groupLines, lineHistorySummary } from "./groupLines";
 import type { LineFacts } from "./types";
-import { computeLfFinishing } from "@/lib/largeFormat/lfFinishing";
+import { lineLayoutBorderCm } from "@/lib/largeFormat/layoutTiles";
+import { computeLfFinishing, type LfFinishingInput } from "@/lib/largeFormat/lfFinishing";
 import { buildPostcardLineData, POSTCARD_DEFAULTS } from "@/lib/postcard/postcard";
 import { buildStickerSheetLineData } from "@/lib/stickerSheet/stickerSheet";
 import type { RawOrder, RawOrderLine } from "./groupLines";
@@ -1542,5 +1543,16 @@ describe("banner eyelets for the layout marks", () => {
   it("on the line facts as ordered; absent without eyelets", () => {
     expect(factsOf({ ...lfBase, finishing }).eyelets).toEqual({ eyelets: { mode: "spacing", spacingCm: 50 }, countPerPiece: 12 });
     expect(factsOf(lfBase)).not.toHaveProperty("eyelets");
+  });
+
+  it("no white field only when the finishing says neither hem nor pocket", () => {
+    const of = (input: LfFinishingInput) => factsOf({ ...lfBase, finishing: computeLfFinishing(input, 200, 100, 1)! });
+    const tile = (facts: Record<string, unknown>) => lineLayoutBorderCm(facts as never);
+    expect(tile(of({ eyelets: { mode: "corners" } }))).toBe(0);
+    expect(tile(of({ hem: true, eyelets: { mode: "corners" } }))).toBe(4);
+    expect(tile(of({ hem: true }))).toBe(4);
+    expect(tile(of({ pockets: ["top"] }))).toBe(4);
+    expect(tile(of({ pockets: ["top"], eyelets: { mode: "corners" } }))).toBe(4);
+    expect(tile(factsOf(lfBase))).toBe(4);
   });
 });

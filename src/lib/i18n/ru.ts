@@ -2745,6 +2745,11 @@ export const ru: TranslationDictionary = {
     layoutDeselectAll: "Снять",
     layoutNoLinesSelected: "Выберите хотя бы одну строку",
     layoutIncludeBorder: (cm: number) => `Белое поле ${cm} см с каждой стороны`,
+    layoutNoHem: "Без проклейки: без белого поля",
+    layoutEyelets: (n: number) => `люверсы: ${n} шт.`,
+    layoutEyeletStepH: (cm: string) => `шаг по горизонтали ${cm} см`,
+    layoutEyeletStepV: (cm: string) => `по вертикали ${cm} см`,
+    layoutEyeletsUnmarked: "Точки люверсов не напечатаются: файл лежит не так, как размер в заказе. Разметьте вручную.",
     sheetLayoutCta: "Раскладка",
     paperGang: {
       cta: "Общий макет",

@@ -333,7 +333,8 @@ function drawEyeletMarks(
   font: PDFFont | null,
 ): void {
   const seen = visibleSize(art.storedWidth, art.storedHeight, art.orientation);
-  const known = eyeletMarksTurn(marks, seen, faceSlot);
+  const artworkTurned = shouldTurnArtworkInSlot(seen.width, seen.height, faceSlot);
+  const known = eyeletMarksTurn(marks, artworkTurned, faceSlot.rotated);
   const turn = known ?? faceSlot.rotated;
   const laid = turn
     ? { widthCm: faceSlot.heightCm, heightCm: faceSlot.widthCm }

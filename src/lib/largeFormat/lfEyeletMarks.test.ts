@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { shouldTurnArtworkInSlot } from "./artworkTurn";
 import {
   eyeletCaption,
   eyeletMarksTurn,
@@ -62,23 +63,24 @@ describe("lfEyeletMarkPoints", () => {
 });
 
 describe("eyeletMarksTurn", () => {
-  const slot = (widthCm: number, heightCm: number, rotated: boolean) => ({ widthCm, heightCm, rotated });
+  const turn = (m: LfEyeletMarks, file: { width: number; height: number }, widthCm: number, heightCm: number, rotated: boolean) =>
+    eyeletMarksTurn(m, shouldTurnArtworkInSlot(file.width, file.height, { widthCm, heightCm, rotated }), rotated);
 
   it("turns with the artwork", () => {
-    expect(eyeletMarksTurn(marks(TOP), { width: 2000, height: 1000 }, slot(200, 100, false))).toBe(false);
-    expect(eyeletMarksTurn(marks(TOP), { width: 2000, height: 1000 }, slot(100, 200, true))).toBe(true);
+    expect(turn(marks(TOP), { width: 2000, height: 1000 }, 200, 100, false)).toBe(false);
+    expect(turn(marks(TOP), { width: 2000, height: 1000 }, 100, 200, true)).toBe(true);
   });
 
   it("a square piece the packer turned: the picture stays upright, so do the dots", () => {
-    expect(eyeletMarksTurn(marks(TOP, 100, 100), { width: 500, height: 500 }, slot(100, 100, true))).toBe(false);
+    expect(turn(marks(TOP, 100, 100), { width: 500, height: 500 }, 100, 100, true)).toBe(false);
   });
 
   it("file lying the other way than the order: by the ordered size, unknown for some edges only", () => {
     const file = { width: 1000, height: 2000 };
-    expect(eyeletMarksTurn(marks(PERIMETER), file, slot(100, 200, true))).toBe(true);
-    expect(eyeletMarksTurn(marks(PERIMETER), file, slot(200, 100, false))).toBe(false);
-    expect(eyeletMarksTurn(marks(TOP), file, slot(100, 200, true))).toBeNull();
-    expect(eyeletMarksTurn(marks(TOP), file, slot(200, 100, false))).toBeNull();
+    expect(turn(marks(PERIMETER), file, 100, 200, true)).toBe(true);
+    expect(turn(marks(PERIMETER), file, 200, 100, false)).toBe(false);
+    expect(turn(marks(TOP), file, 100, 200, true)).toBeNull();
+    expect(turn(marks(TOP), file, 200, 100, false)).toBeNull();
   });
 });
 
