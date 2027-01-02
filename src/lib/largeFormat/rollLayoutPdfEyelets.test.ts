@@ -3,7 +3,9 @@
  * inside the picture per eyelet, going with the piece when it is turned or
  * repeated, and a caption that stays in the white border.
  */
-import { describe, expect, it } from "vitest";
+import path from "node:path";
+import { GlobalFonts } from "@napi-rs/canvas";
+import { beforeAll, describe, expect, it } from "vitest";
 import sharp from "sharp";
 import { pdfArtworkToPng } from "@/lib/sheetProduct/pdfArtworkToPng";
 import type { WorkshopBoardLine } from "@/lib/workshopBoard/types";
@@ -12,6 +14,13 @@ import { prepareTiles } from "./layoutTiles";
 import { lfEyeletMarkPoints, type LfEyeletMarks } from "./lfEyeletMarks";
 import { computeLfFinishing, type LfEyeletsInput } from "./lfFinishing";
 import { buildRollLayoutPdfBuffer } from "./rollLayoutPdfCore";
+
+// The caption's Helvetica is not embedded in the PDF: the renderer borrows a
+// font for it, and a bare CI machine has none (the caption came out empty).
+beforeAll(() => {
+  const file = path.resolve(process.cwd(), "node_modules/pdfjs-dist/standard_fonts/LiberationSans-Regular.ttf");
+  expect(GlobalFonts.registerFromPath(file, "Helvetica")).toBeTruthy();
+});
 
 const PX_PER_CM = 20;
 const W = 60;
