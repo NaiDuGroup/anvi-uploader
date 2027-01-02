@@ -4,6 +4,7 @@ import type { StickerSheetPreviewData } from "@/lib/stickerSheet/stickerSheet";
 import type { WorkshopSheetFacts } from "@/lib/sheetProduct/workshopSheet";
 import type { ProductType } from "@/lib/validations";
 import type { LfCanvasEdge } from "@/lib/largeFormat/canvasEdge";
+import type { LfEyeletMarks } from "@/lib/largeFormat/lfEyeletMarks";
 import type { LfRollOption } from "@/lib/largeFormat/lfRollChoice";
 import type {
   DtfClientItemKind,
@@ -48,6 +49,8 @@ export interface LfLineFacts {
   canvasEdge?: LfCanvasEdge;
   /** Banner finishing / roll-up set to do besides the print (Russian); omitted without extras. */
   extrasRu?: string;
+  /** Banner eyelets as ordered, for the punch marks on the roll layout; omitted without eyelets. */
+  eyelets?: Pick<LfEyeletMarks, "eyelets" | "countPerPiece">;
   /**
    * «Резка по контуру» (ORACAL MATT / GLOSS stickers, Purcell): cut options
    * and planned frames; such lines get their own board card and the

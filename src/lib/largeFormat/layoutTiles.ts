@@ -1,5 +1,6 @@
 import type { GroupTilePackTile } from "@/lib/largeFormat/groupTilePack";
 import type { LfCanvasEdge } from "@/lib/largeFormat/canvasEdge";
+import type { LfEyeletMarks } from "@/lib/largeFormat/lfEyeletMarks";
 import {
   resolveGalleryWrapCm,
   resolveLayoutBorderCm,
@@ -23,6 +24,8 @@ export interface PreparedTile extends GroupTilePackTile {
   galleryWrapCm: number;
   /** Canvas: what fills {@link galleryWrapCm}, a mirror of the picture or white. Same footprint. */
   canvasEdge?: LfCanvasEdge;
+  /** Banner with eyelets: punch marks for the layout PDF. */
+  eyeletMarks?: LfEyeletMarks;
 }
 
 export function prepareTiles(
@@ -37,7 +40,7 @@ export function prepareTiles(
     // «Резка по контуру»: the stickers go on the roll inside their cut frames
     // (one tile per frame, added by the layout modal), never one by one.
     if (line.facts.data.contourCut) continue;
-    const { widthCm, heightCm, quantity, materialName, canvasEdge } = line.facts.data;
+    const { widthCm, heightCm, quantity, materialName, canvasEdge, eyelets } = line.facts.data;
     const { orderNumber, orderLineId, lineIndex, totalLines } = line;
     const colorIdx = orderColorMap.get(orderNumber) ?? 0;
     // Some materials grow the footprint by an extra margin on every side:
@@ -64,6 +67,7 @@ export function prepareTiles(
         borderCm,
         galleryWrapCm,
         ...(canvasEdge ? { canvasEdge } : {}),
+        ...(eyelets ? { eyeletMarks: { orderNumber, widthCm, heightCm, ...eyelets } } : {}),
       });
     }
   }

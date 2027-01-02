@@ -1,4 +1,5 @@
 import type { GroupTilePackPlacement } from "./groupTilePack";
+import type { LfEyeletMarks } from "./lfEyeletMarks";
 import {
   buildRollLayoutPdfBuffer,
   buildSheetLayoutPdfBuffer,
@@ -29,6 +30,8 @@ export interface BuildRollLayoutPdfClientInput {
   fileNamesById: ReadonlyMap<string, string>;
   /** White margin (cm) per tile id (e.g. BANNER MATT → 4 cm). */
   borderCmByTileId?: ReadonlyMap<string, number>;
+  /** Banner eyelets to mark, per tile id. */
+  eyeletMarksByTileId?: ReadonlyMap<string, LfEyeletMarks>;
   fillers?: readonly LayoutFillerTile[];
 }
 
@@ -95,6 +98,7 @@ export async function buildRollLayoutPdfInBrowser(
     totalAlongCm: input.totalAlongCm,
     placements: input.placements,
     borderCmByTileId: input.borderCmByTileId,
+    eyeletMarksByTileId: input.eyeletMarksByTileId,
     getAsset: async (tileId) => {
       const filler = fillerByTile.get(tileId);
       if (!filler) return client.getAsset(tileId);

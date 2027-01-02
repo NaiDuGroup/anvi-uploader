@@ -803,6 +803,11 @@ export function LayoutPlannerModal({
     return map;
   }, [tiles]);
 
+  const eyeletMarksByTileId = useMemo(
+    () => new Map(tiles.flatMap((t) => (t.eyeletMarks ? [[t.id, t.eyeletMarks] as const] : []))),
+    [tiles],
+  );
+
   const layoutBorderCm = useMemo(
     () => tiles.reduce((max, t) => Math.max(max, t.borderCm), 0),
     [tiles],
@@ -973,6 +978,7 @@ export function LayoutPlannerModal({
           tiles: partTiles,
           fileNamesById,
           borderCmByTileId,
+          eyeletMarksByTileId,
           fillers: partFillers.map((f) => ({
             tileId: f.tileId,
             designId: f.designId,

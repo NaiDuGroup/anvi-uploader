@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { boardSectionKey, boardSubcategoryKey, groupLines, lineHistorySummary } from "./groupLines";
 import type { LineFacts } from "./types";
+import { computeLfFinishing } from "@/lib/largeFormat/lfFinishing";
 import { buildPostcardLineData, POSTCARD_DEFAULTS } from "@/lib/postcard/postcard";
 import { buildStickerSheetLineData } from "@/lib/stickerSheet/stickerSheet";
 import type { RawOrder, RawOrderLine } from "./groupLines";
@@ -1526,5 +1527,20 @@ describe("sticker pack «листов» on the board (prod #12112)", () => {
       expect(top.size).toBe(1);
       expect(bottom.size).toBe(1);
     }
+  });
+});
+
+describe("banner eyelets for the layout marks", () => {
+  const lfBase = lfLineData("BANNER MATT 1.37*30m", 200, 100, 1, 2) as Record<string, unknown>;
+  const finishing = computeLfFinishing({ eyelets: { mode: "spacing", spacingCm: 50 } }, 200, 100, 1)!;
+  const factsOf = (data: unknown) => {
+    const line = makeLine({ id: "lf", productType: "large_format_print", largeFormatLineData: data as never });
+    const [section] = groupLines([makeOrder({ id: "o", orderNumber: 1, productType: "large_format_print", orderLines: [line] })]);
+    return section!.groups[0]!.lines[0]!.facts.data as unknown as Record<string, unknown>;
+  };
+
+  it("on the line facts as ordered; absent without eyelets", () => {
+    expect(factsOf({ ...lfBase, finishing }).eyelets).toEqual({ eyelets: { mode: "spacing", spacingCm: 50 }, countPerPiece: 12 });
+    expect(factsOf(lfBase)).not.toHaveProperty("eyelets");
   });
 });

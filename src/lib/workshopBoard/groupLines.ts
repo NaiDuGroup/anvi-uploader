@@ -7,6 +7,7 @@ import { stickerPreviewFromLineData, stickerSheetPrintLayout, stickerSheetSummar
 import { postcardCutPrintLayout, postcardFinishingRu, postcardPreviewFromLineData, postcardStepsRu, postcardSummaryRu, postcardWorkshopCut } from "@/lib/postcard/postcard";
 import { lfLineSheetLayout, lfSheetsCountRu, type LfSheetSpec } from "@/lib/largeFormat/lfSheet";
 import { lfLineCanvasEdge } from "@/lib/largeFormat/canvasEdge";
+import { lfLineEyelets } from "@/lib/largeFormat/lfEyeletMarks";
 import { sheetWorkshopLayout } from "@/lib/sheetProduct/buttCut";
 import { effectiveSheetLine, workshopSheetFacts } from "@/lib/sheetProduct/workshopSheet";
 import { lfLineExtrasRu } from "@/lib/largeFormat/lfLineSummaryLabel";
@@ -225,6 +226,7 @@ function extractLineFacts(line: RawOrderLine): LineFacts | null {
     // Sheet material (stored layout, or the material is a sheet now): no roll widths.
     const sheetLayout = lfLineSheetLayout(data, line.lfSheetSpec);
     const canvasEdge = lfLineCanvasEdge(data);
+    const eyelets = lfLineEyelets(data);
     return {
       kind: "lf",
       data: {
@@ -243,6 +245,7 @@ function extractLineFacts(line: RawOrderLine): LineFacts | null {
         linearMeters: data.calculatedLinearMeters,
         ...(canvasEdge ? { canvasEdge } : {}),
         ...(lfLineExtrasRu(data) ? { extrasRu: lfLineExtrasRu(data)! } : {}),
+        ...(eyelets ? { eyelets } : {}),
         ...(data.contourCut?.enabled === true && !sheetLayout
           ? {
               contourCut: {
@@ -1173,9 +1176,11 @@ export function lineHistorySummary(
   } else name = groupLabel(facts);
   // The canvas edge has its own history sentence (`line_canvas_edge`).
   // «Раскладка» and «Лист» of a sheet line are production too (`line_workshop_layout`, `line_workshop_sheet`).
-  const { quantity: _qty, canvasEdge: _edge, layoutMode: _layout, sheet, ...rest } = facts.data as unknown as { quantity?: number } & Record<string, unknown>;
+  const { quantity: _qty, canvasEdge: _edge, eyelets: _eyelets, layoutMode: _layout, sheet, ...rest } = facts.data as unknown as { quantity?: number } & Record<string, unknown>;
   void _qty;
   void _edge;
+  // Said by `extrasRu` already.
+  void _eyelets;
   void _layout;
   // The sheet of cut cards and what follows from it: picked by the price or the workshop, not an option of the order.
   if (sheet && !(sheet as { whole?: true }).whole) {
