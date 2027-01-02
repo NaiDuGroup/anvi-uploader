@@ -166,6 +166,8 @@ interface Order {
     shopLineData?: unknown;
     /** «Другое изделие» (`OrderLine.customItemData`). */
     customItemData?: unknown;
+    /** «Товар со склада» without its purchase cost (`PublicStockItemLineData`). */
+    stockItemData?: unknown;
     /** Sublimation / UV stock item: storage key of its photo on the stock card (`fillStockLinePhotoKeys`). */
     stockItemPhotoKey?: string | null;
     /** `OrderLine.productionStatus` (WAITING / NEEDS_LAYOUT / PRINTING / DONE). */

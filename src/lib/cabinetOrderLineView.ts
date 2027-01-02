@@ -17,6 +17,7 @@ import {
   type SheetLinePublicSummary,
 } from "@/lib/businessCard/sheetLinePublicSummary";
 import { isSheetProductType } from "@/lib/sheetProduct/sheetProductConfig";
+import { clientStockItemLineData, isStockItemProductType, type ClientStockItemLineData } from "@/lib/stockItem/stockItem";
 import { CUSTOM_ITEM_PRODUCT_TYPE, parseCustomItemLineData, type CustomItemLineData } from "@/lib/customItem";
 
 /**
@@ -92,6 +93,8 @@ export type CabinetOrderLineView = {
   sheetSummary: SheetLinePublicSummary | null;
   /** «Другое изделие»: the customer's own name, comment and pieces. */
   customItem?: CustomItemLineData | null;
+  /** «Товар со склада»: the goods, their photo and pieces; nothing internal. */
+  stockItem?: (ClientStockItemLineData & { photoKey: string | null }) | null;
   /** A line with photo magnets: every photo by size and finish (`magnet` false = on paper). */
   photoItems?: CabinetPhotoItem[];
   /** An exact layout size (`lineArtwork.ts`): what a replaced file must be. */
@@ -121,6 +124,8 @@ export type CabinetOrderLineSource = {
   setData?: unknown;
   /** «Другое изделие» (`OrderLine.customItemData`) and the studio's price per piece. */
   customItemData?: unknown;
+  /** «Товар со склада» (`OrderLine.stockItemData`). */
+  stockItemData?: unknown;
   manualUnitPriceMdl?: number | null;
   /** Print record of a photo line. */
   shopLineData?: unknown;
@@ -142,10 +147,11 @@ export function toCabinetOrderLineView(
   } = {},
 ): CabinetOrderLineView {
   const custom = line.productType === CUSTOM_ITEM_PRODUCT_TYPE ? parseCustomItemLineData(line.customItemData) : null;
+  const goods = isStockItemProductType(line.productType) ? clientStockItemLineData(line.stockItemData) : null;
   const unit = typeof line.manualUnitPriceMdl === "number" && line.manualUnitPriceMdl > 0 ? line.manualUnitPriceMdl : null;
   const pricePending = opts.orderPriced === false && opts.lineTotalMdl === null;
   const k = line.productType;
-  const pieces = custom ? custom.quantity : k === "paper_print" ? (opts.fileCopies ?? 0) : 0;
+  const pieces = (custom ?? goods) ? (custom ?? goods)!.quantity : k === "paper_print" ? (opts.fileCopies ?? 0) : 0;
   const linePriceMdl = unit != null && pieces > 0 ? Math.round(unit * pieces * 100) / 100 : null;
   const artworkRule = lineArtworkRule(line);
   const photoItems = k === "paper_print" ? cabinetPhotoItems(line.shopLineData) : null;
@@ -175,6 +181,7 @@ export function toCabinetOrderLineView(
             production: false,
           })
         : null,
+    ...(goods ? { stockItem: { ...goods, photoKey: line.stockItemPhotoKey ?? null } } : {}),
     ...(k === CUSTOM_ITEM_PRODUCT_TYPE
       ? {
           customItem: custom,

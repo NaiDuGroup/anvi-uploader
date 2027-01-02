@@ -70,6 +70,7 @@ export const ORDER_EDIT_VERSION_SELECT = {
       uvLineData: true,
       sublimationLineData: true,
       customItemData: true,
+      stockItemData: true,
       shopLineData: true,
       manualUnitPriceMdl: true,
       setGroupId: true,
@@ -126,7 +127,7 @@ const money = (v: { toString(): string } | null): number | null => (v == null ? 
 const text = (v: string | null): string | null => v?.trim() || null;
 
 /** Types whose item is only in the columns, not in a line JSON. */
-const ITEM_IN_COLUMNS = new Set(["mug", "notebook", "pen"]);
+const ITEM_IN_COLUMNS = new Set(["mug", "notebook", "pen", "stock_item"]);
 
 function contentHash(o: OrderEditVersionRow): string {
   const lines = [...o.orderLines].sort((a, b) => a.sortOrder - b.sortOrder || (a.id < b.id ? -1 : 1));
@@ -155,6 +156,8 @@ function contentHash(o: OrderEditVersionRow): string {
         l.customItemData,
         l.shopLineData,
         l.setData,
+        // Only where there is one: the versions of all other orders stay what they were.
+        ...(l.stockItemData != null ? [l.stockItemData] : []),
       ].map(lineJson),
       l.manualUnitPriceMdl,
       l.setGroupId,

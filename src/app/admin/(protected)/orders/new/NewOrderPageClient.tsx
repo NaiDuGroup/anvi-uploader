@@ -593,6 +593,11 @@ import {
   prefillCustomItem,
 } from "@/lib/customItem";
 import { customItemPrefills } from "./customItemPrefill";
+import { isStockItemProductType, publicStockItemLineData, STOCK_ITEM_MAX_QUANTITY, STOCK_ITEM_PRODUCT_TYPE, stockItemDisplayName } from "@/lib/stockItem/stockItem";
+import type { StockGoodsJson } from "@/lib/stockItem/stockItemCatalog";
+import { PRODUCT_TYPE_ICONS } from "@/lib/productTypeIcons";
+import { StockGoodsRowFields } from "./StockGoodsRowFields";
+import { savedGoodsHeld, stockGoodsLeft, stockGoodsLineInput, stockGoodsUnitPriceMdl, type StockGoodsDraft } from "./stockGoodsRow";
 import { editPriceStep, lineSumApartFromPrice, newOrderPriceField, type EditPriceState } from "./editPriceFill";
 import { orderChangedSaveError, OrderChangedSaveError, restoreGoneFiles, type LoadedOrderFile } from "./orderChangedSave";
 import { OrderChangedDialog } from "./OrderChangedDialog";
@@ -729,6 +734,7 @@ const WIZARD_PRODUCT_TYPES: readonly ProductType[] = [
   "uv_print",
   "sublimation_print",
   CUSTOM_ITEM_PRODUCT_TYPE,
+  // «Товар со склада» has its own tile in the stock group (staff only, `goodsPicker`).
 ];
 
 /**
@@ -745,6 +751,9 @@ const CATALOG_SKU_KIND_BY_PRODUCT: Partial<
   notebook: "notebook",
   pen: "pen",
 };
+
+const StockGoodsIcon = PRODUCT_TYPE_ICONS.stock_item;
+const NO_STOCK_GOODS: readonly StockGoodsJson[] = [];
 
 interface NewOrderPageClientProps {
   /** Logged-in staff role (from server session) — drives LF pricing detail level. */
@@ -1274,6 +1283,8 @@ interface SlotAssign {
   paperPrint: SlotPaperPrint | null;
   /** «Другое изделие» (`custom_item`): free name + comment; the quantity is `copiesStr`. */
   customItem?: { name: string; comment: string } | null;
+  /** «Товар со склада» (`stock_item`): the goods + comment; the quantity is `copiesStr`, the price per piece `linePriceStr`. */
+  stockItem?: StockGoodsDraft | null;
   /**
    * Notebook «Печать с двух сторон» (variants with a second-side price): the
    * front cover is the row file, the back one rides in `zoneFiles.back`.
@@ -3389,10 +3400,11 @@ async function buildAdminOrderUpdateLines(
             ? // Send the run the row has been pricing: rounded up to whole
               // sheets, or the server rejects it as a partial sheet.
               (bcGeometry?.quantity ?? undefined)
-            : baseAssign.productType === CUSTOM_ITEM_PRODUCT_TYPE
+            : baseAssign.productType === CUSTOM_ITEM_PRODUCT_TYPE || isStockItemProductType(baseAssign.productType)
               ? (parseAdminCopiesInput(baseAssign.copiesStr) ?? undefined)
               : undefined,
       customItem: baseAssign.productType === CUSTOM_ITEM_PRODUCT_TYPE ? customItemLineInput(baseAssign) : undefined,
+      stockItem: isStockItemProductType(baseAssign.productType) ? stockGoodsLineInput(baseAssign.stockItem) : undefined,
       customerType:
         baseAssign.productType === "large_format_print" ||
         baseAssign.productType === "dtf_apparel" ||
@@ -3535,6 +3547,12 @@ async function buildAdminOrderUpdateLines(
         if (uploads) onFileStatus?.(slot.id, "done");
         cardPack = line.pack;
         files.push(...line.files);
+        continue;
+      }
+
+      // «Товар со склада»: nothing is printed, no files.
+      if (isStockItemProductType(a.productType)) {
+        if (parseAdminCopiesInput(baseAssign.copiesStr) === null) throw new Error("Invalid copies");
         continue;
       }
 
@@ -3940,6 +3958,10 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
    * выбранных» — the item goes to every selected row.
    */
   const [stockPicker, setStockPicker] = useState<{ slotId: string | null; category: string | null } | null>(null);
+  /** «Товар со склада»: the row whose goods are being chosen («new» = a row is added for them). */
+  const [goodsPicker, setGoodsPicker] = useState<string | null>(null);
+  /** Edit: pieces per variant the saved order holds for its «Товар со склада» lines (available to this form). */
+  const savedGoodsHeldRef = useRef<ReadonlyMap<string, number>>(new Map());
   /** «Убрать набор» waiting for the in-app confirm: the row clicked, all rows of its set, the set name. */
   const [giftSetRemove, setGiftSetRemove] = useState<{ ids: string[]; name: string } | null>(null);
   /**
@@ -3984,6 +4006,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
 
   useEffect(() => {
     if (step !== "files") setStockPicker(null);
+    if (step !== "files") setGoodsPicker(null);
   }, [step]);
 
   const [customer, setCustomer] = useState<CustomerFormValue>(() =>
@@ -4096,6 +4119,10 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
   const savedSetUnitRef = useRef<Map<string, { sku: string | null; variantId: string | null; quantity: number }>>(new Map());
   /** Edit mode: what each saved set actually holds on the stock ledger (group id → variant id / `box:<SKU>` → units). */
   const savedSetHeldRef = useRef<Map<string, Map<string, number>> | null>(null);
+  /** «Товар со склада»: every sellable goods variant (staff only; dealers get none). */
+  const stockGoods: readonly StockGoodsJson[] = bootstrap.stockGoods ?? NO_STOCK_GOODS;
+  const goodsById = useMemo(() => new Map(stockGoods.map((g) => [g.id, g])), [stockGoods]);
+  const goodsPickerItems = useMemo(() => stockGoods.map((g) => ({ ...g, note: t.stockGoods.noPrint })), [stockGoods, t]);
   const methodTitle = useCallback(
     (m: StockMethod): string => getProductTypeConfig(m)?.getTitle(t) ?? m,
     [t],
@@ -4540,6 +4567,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
             manualUnitPriceMdl?: number | string | null;
             /** «Другое изделие»: name, comment, pieces. */
             customItemData?: unknown;
+            stockItemData?: unknown;
             /** Dealer edit view: the studio's prices of the line (shown read-only). */
             studioPrice?: { unitMdl: number | null; lineTotalMdl: number | null } | null;
             /** Dealer edit view: what a sheet line was sold at (its line data carries no prices). */
@@ -4605,6 +4633,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
           (order as { procurementMeta?: unknown }).procurementMeta,
         );
         // «Набор»: the ledger says what each saved set holds (short → nothing to add back).
+        if (editOrderId) savedGoodsHeldRef.current = savedGoodsHeld(order.orderLines, order as { needsProcurement?: boolean; procurementMeta?: unknown });
         if (editOrderId) savedSetHeldRef.current = giftSetSavedHeldMap(order.giftSetStockHeld ?? []);
         /** Large-format lines that open as one «Пакет файлов» row; the other lines have a row per file. */
         const lfPackLines: Set<string> = lfPackLineIds(
@@ -4631,6 +4660,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                   (shopInfo != null && line.files.every((f) => f.copies === 1))),
               rows: isGiftSetBoxLineType(line.productType)
                 ? 0
+                : isStockItemProductType(line.productType)
+                  ? 1
                 : line.productType === CUSTOM_ITEM_PRODUCT_TYPE
                   ? repeatFiles
                     ? 1
@@ -4664,6 +4695,34 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
           if (isGiftSetBoxLineType(line.productType)) {
             if (line.setGroupId) setBoxLineIdsRef.current.set(line.setGroupId, line.id);
             storedLineTypesRef.current.set(line.id, line.productType);
+            continue;
+          }
+          // «Товар со склада»: one row without a file. A dealer cannot order it again, only see it on the order.
+          if (isStockItemProductType(line.productType)) {
+            storedLineTypesRef.current.set(line.id, line.productType);
+            if (dealerMode && !editOrderId) continue;
+            const data = publicStockItemLineData(line.stockItemData);
+            const variantId: string = line.stockVariantId ?? "";
+            const sid = newSlotId();
+            slotRepeatSourceLine.set(sid, line.id);
+            nextSlots.push({ id: sid, ...(repeatFiles ? { sourceOrderLineId: null } : { sourceOrderLineId: line.id, sourceLine }) });
+            const base = defaultAssign(
+              mugs,
+              nbs,
+              pens,
+              lfMaterialItemsRef.current[0]?.id ?? null,
+              dealerMode ? "dealer" : "retail",
+              bcDefaultSheetPaperIdRef.current,
+            );
+            const storedUnit = dealerMode ? (line.studioPrice?.unitMdl ?? null) : storedManualUnitPriceMdl(line.manualUnitPriceMdl);
+            // A repeat is a new order: today's price of the goods, when the card has one.
+            const unit = repeatFiles ? (stockGoodsUnitPriceMdl(goodsById.get(variantId), customerTypeRef.current) ?? storedUnit) : storedUnit;
+            base.productType = STOCK_ITEM_PRODUCT_TYPE;
+            base.paperPrint = null;
+            base.copiesStr = String(data?.quantity ?? 1);
+            base.stockItem = { variantId, comment: data?.comment ?? "", stored: data ? { variantId, data } : null };
+            base.linePriceStr = unit != null ? String(unit) : "";
+            nextAssign[sid] = base;
             continue;
           }
           // «Другое изделие»: a row per file (none: one row without a file), name / comment / pieces on the row.
@@ -5430,11 +5489,18 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
           continue;
         }
         next[id] = { ...a, lfCustomerType: customer.customerType };
+        // «Товар со склада»: a new row still at the card's price follows the price type; a typed or saved price stays.
+        if (isStockItemProductType(a.productType) && !a.stockItem?.stored) {
+          const item = goodsById.get(a.stockItem?.variantId ?? "");
+          const before = stockGoodsUnitPriceMdl(item, a.lfCustomerType);
+          const now = stockGoodsUnitPriceMdl(item, customer.customerType);
+          if (before != null && now != null && parsedLinePriceMdl(a.linePriceStr) === before) next[id].linePriceStr = String(now);
+        }
         changed = true;
       }
       return changed ? next : prev;
     });
-  }, [customer.customerType]);
+  }, [customer.customerType, goodsById]);
 
   // Dealer cabinet: the tier is fixed to «dealer», so the mirror above never
   // re-runs after rows are (re)hydrated (edit prefill, repeat, new rows). Keep
@@ -6237,7 +6303,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       if (!a || a.giftSet || parsedLinePriceMdl(a.linePriceStr) !== null) return false;
       // A dealer row without a type is not filled in yet.
       if (untypedSlotIds.has(slotId)) return false;
-      if (a.productType === CUSTOM_ITEM_PRODUCT_TYPE) return true;
+      if (a.productType === CUSTOM_ITEM_PRODUCT_TYPE || isStockItemProductType(a.productType)) return true;
       if (a.productType === "paper_print") return catalogUnitMdl(a, mugById, nbById, penById, uvCatalog) === null;
       if (isSheetProductType(a.productType)) {
         const pricing = bcSlotPricing(a, bcPaperById);
@@ -7706,7 +7772,71 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
 
   /** A row waiting for its artwork (new files fill it); a «Другое изделие» row without a file is complete. */
   function isEmptyArtworkRow(s: AdminWizardSlot): boolean {
-    return !slotHasArtwork(s) && assignBySlot[s.id]?.productType !== CUSTOM_ITEM_PRODUCT_TYPE;
+    const pt = assignBySlot[s.id]?.productType;
+    return !slotHasArtwork(s) && pt !== CUSTOM_ITEM_PRODUCT_TYPE && !isStockItemProductType(pt);
+  }
+
+  /** Name of a «Товар со склада» row: the stock card now, else as saved. */
+  function goodsRowName(a: SlotAssign | undefined): string | null {
+    if (!a || !isStockItemProductType(a.productType) || !a.stockItem) return null;
+    const item = goodsById.get(a.stockItem.variantId);
+    if (item) return stockItemDisplayName({ names: item.itemNames, variantLabel: item.variantLabel }, locale);
+    const stored = a.stockItem.stored;
+    return stored && stored.variantId === a.stockItem.variantId ? stockItemDisplayName(stored.data, locale) : null;
+  }
+
+  /** «Товар со склада» chosen for a row (or a new row): its price per piece comes from the stock card and can be changed. */
+  function pickGoods(picked: string, variantId: string): void {
+    // The blank row a new order opens with is filled first, like with a new file.
+    const blank =
+      picked === "new"
+        ? slots.find((x) => {
+            const row = assignBySlot[x.id];
+            return (
+              isEmptyArtworkRow(x) &&
+              !x.missingFileName &&
+              x.sourceOrderLineId == null &&
+              !touchedSlotIds.has(x.id) &&
+              (row == null || (row.productType === "paper_print" && !row.giftSet))
+            );
+          })
+        : undefined;
+    const target = blank?.id ?? picked;
+    const current = assignBySlot[target];
+    const kept = isStockItemProductType(current?.productType) ? current?.stockItem : null;
+    if (kept?.variantId === variantId) return;
+    if (target === "new" && slots.length >= MAX_WIZARD_SLOTS) return;
+    const id = target === "new" ? newSlotId() : target;
+    markSlotTyped(id);
+    if (target === "new") setSlots((prev) => [{ id, sourceOrderLineId: null }, ...prev]);
+    // Nothing is printed: a file the row had goes.
+    else setSlots((prev) => prev.map((x) => (x.id === id ? { id, sourceOrderLineId: x.sourceOrderLineId, sourceLine: x.sourceLine } : x)));
+    updateSlot(id, {
+      productType: STOCK_ITEM_PRODUCT_TYPE,
+      stockItem: { variantId, comment: kept?.comment ?? "", stored: kept?.stored ?? null },
+      cardPack: null,
+      zoneFiles: {},
+      ...(current ? {} : { copiesStr: "1" }),
+    });
+    const unit = stockGoodsUnitPriceMdl(goodsById.get(variantId), customer.customerType);
+    updateSlot(id, { linePriceStr: unit != null ? String(unit) : "" });
+  }
+
+  /** Pieces left for a «Товар со склада» row; null when not known (dealers, archived goods). */
+  function goodsLeft(slotId: string, a: SlotAssign): number | null {
+    const item = a.stockItem ? goodsById.get(a.stockItem.variantId) : undefined;
+    if (!item || dealerMode) return null;
+    return stockGoodsLeft(
+      slotId,
+      item.id,
+      item.stockQuantity,
+      savedGoodsHeldRef.current,
+      slots.map((x) => {
+        const row = assignBySlot[x.id];
+        const goods = isStockItemProductType(row?.productType) ? row?.stockItem : null;
+        return { id: x.id, variantId: goods?.variantId ?? null, quantity: parseAdminCopiesInput(row?.copiesStr ?? "") ?? 0 };
+      }),
+    );
   }
 
   function addWizardRow(): void {
@@ -7729,7 +7859,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     slots.forEach((s, index) => {
       const reason = slotAdvanceBlocker(s);
       if (reason) {
-        const name = slotArtworkName(s) ?? s.missingFileName ?? np.fileNotChosenPlaceholder;
+        const name = goodsRowName(assignBySlot[s.id]) ?? slotArtworkName(s) ?? s.missingFileName ?? np.fileNotChosenPlaceholder;
         out.push(np.advanceBlockerRow(index + 1, name, reason));
       }
     });
@@ -7739,7 +7869,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
     if (shopEdit) {
       slots.forEach((s, index) => {
         if (shopRowTotalOrNull(s.id) != null) return;
-        const name = slotArtworkName(s) ?? s.missingFileName ?? np.fileNotChosenPlaceholder;
+        const name = goodsRowName(assignBySlot[s.id]) ?? slotArtworkName(s) ?? s.missingFileName ?? np.fileNotChosenPlaceholder;
         out.push(np.advanceBlockerRow(index + 1, name, t.shopOrderEdit.blockNoPrice));
       });
     }
@@ -7781,6 +7911,12 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       // «Другое изделие»: a name and the pieces; the file is optional.
       if (parseAdminCopiesInput(custom.copiesStr) === null) return np.blockCopies;
       if (!custom.customItem?.name.trim()) return t.pricePending.blockName;
+      return null;
+    }
+    if (custom && isStockItemProductType(custom.productType)) {
+      if (!custom.stockItem?.variantId) return t.stockGoods.blockPick;
+      const pieces = parseAdminCopiesInput(custom.copiesStr);
+      if (pieces === null || pieces > STOCK_ITEM_MAX_QUANTITY) return np.blockCopies;
       return null;
     }
     if (!slotHasArtwork(s)) return np.blockNoFile;
@@ -8424,6 +8560,19 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       const localFile: File | undefined = slot.file;
       const linkUrl: string | undefined = slot.linkUrl;
       const reuse: WizardReusedFile | undefined = slot.reuse;
+      // «Товар со склада»: the goods, pieces, price; no file.
+      if (isStockItemProductType(a.productType)) {
+        const qty = parseAdminCopiesInput(a.copiesStr);
+        if (qty === null) throw new Error("Invalid copies");
+        lines.push({
+          productType: STOCK_ITEM_PRODUCT_TYPE,
+          quantity: qty,
+          stockItem: stockGoodsLineInput(a.stockItem),
+          files: [],
+          ...manualPriceLineFields(STOCK_ITEM_PRODUCT_TYPE, a.linePriceStr),
+        });
+        continue;
+      }
       // «Другое изделие»: name, pieces, comment; the file is optional.
       if (a.productType === CUSTOM_ITEM_PRODUCT_TYPE) {
         const qty = parseAdminCopiesInput(a.copiesStr);
@@ -9810,12 +9959,13 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
       else if (a?.productType === CUSTOM_ITEM_PRODUCT_TYPE) {
         const name = a.customItem?.name.trim();
         product = name ? `${t.pricePending.customTypeLabel} · ${name}` : t.pricePending.customTypeLabel;
-      }
+      } else if (isStockItemProductType(a?.productType)) product = t.stockGoods.typeLabel;
       const setItem = a ? giftSetRowItem(a) : null;
       const readyZone = gs?.role === "ready" ? readySetZone(gs) : null;
       const row: ConfirmLine = {
         id: s.id,
         name:
+          goodsRowName(a) ??
           slotArtworkName(s) ??
           (a?.productType === CUSTOM_ITEM_PRODUCT_TYPE ? "—" : t.admin.newOrderPage.fileNotChosenPlaceholder),
         product:
@@ -10180,6 +10330,22 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                 />
               </div>
             )}
+            {!dealerMode && stockGoods.length > 0 && (
+              <div className="space-y-1">
+                <Button
+                  type="button"
+                  variant="outline"
+                  data-testid="stock-goods-add"
+                  className="h-9 w-full gap-1.5 border-gray-300 text-sm font-medium text-gray-700"
+                  disabled={slots.length >= MAX_WIZARD_SLOTS}
+                  onClick={() => setGoodsPicker("new")}
+                >
+                  <StockGoodsIcon className="h-4 w-4" aria-hidden />
+                  {t.stockGoods.typeLabel}
+                </Button>
+                <p className="text-center text-[11px] text-gray-500">{t.stockGoods.typeHint}</p>
+              </div>
+            )}
               </div>
 
               <div className="lg:col-span-9">
@@ -10515,7 +10681,15 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                         }
 
                         const lk = wizardLineKey(s);
+                        const goodsRow = isStockItemProductType(a.productType);
+                        /** A dealer sees what the studio added from stock, but does not change it (the server keeps it as stored). */
+                        const goodsLocked = goodsRow && dealerMode;
+                        if (goodsRow) {
+                          const unit = stockGoodsUnitPriceMdl(a.stockItem ? goodsById.get(a.stockItem.variantId) : undefined, a.lfCustomerType);
+                          pricePlaceholder = unit != null ? String(unit) : "";
+                        }
                         const wizardFileShownName =
+                          (goodsRow ? t.stockGoods.noFile : null) ??
                           slotArtworkName(s) ??
                           s.missingFileName ??
                           t.admin.newOrderPage.fileNotChosenPlaceholder;
@@ -10580,7 +10754,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                     }}
                                   />
                                   <span
-                                    className="min-w-0 flex-1 truncate text-gray-900"
+                                    className={cn("min-w-0 flex-1", goodsRow ? "text-xs leading-snug text-gray-500" : "truncate text-gray-900")}
                                     title={wizardFileShownName}
                                   >
                                     {wizardFileShownName}
@@ -10690,10 +10864,10 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                     {t.admin.newOrderPage.linkNeedsFile}
                                   </p>
                                 ) : null}
-                                {!slotHasArtwork(s) && !dealerMode ? (
+                                {!slotHasArtwork(s) && !dealerMode && !goodsRow ? (
                                   <WizardLibraryPickButton onClick={() => setLibraryPickFor(s.id)} />
                                 ) : null}
-                                {!slotHasArtwork(s) ? (
+                                {!slotHasArtwork(s) && !goodsRow ? (
                                   <FileDropzone
                                     onFiles={(files) => {
                                       const f = files[0];
@@ -10773,7 +10947,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                   <>
                                     <ProductTypeMenu
                                       className="w-full max-w-full min-w-0"
-                                      disabled={a.cardPackLocked === true}
+                                      disabled={a.cardPackLocked === true || goodsLocked}
                                       value={adminProductMenuValue(a.productType)}
                                       options={ADMIN_LINE_PRODUCT_TYPES}
                                       onChange={(pt) => {
@@ -10811,6 +10985,16 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                         selected: magnetMenuCurrent(a) != null,
                                         onPick: () => guardSetRowChange(s.id, null, () => pickSlotClientService(s.id, PHOTO_MAGNET_SERVICE)),
                                       }}
+                                      stockGoodsEntry={
+                                        stockGoods.length > 0
+                                          ? {
+                                              title: t.stockGoods.typeLabel,
+                                              hint: t.stockGoods.typeHint,
+                                              selected: goodsRow,
+                                              onPick: () => setGoodsPicker(s.id),
+                                            }
+                                          : null
+                                      }
                                       giftSetEntry={
                                         !a.giftSet && giftSetMenuTile.count > 0
                                           ? {
@@ -12103,6 +12287,19 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                     t={t}
                                   />
                                 )}
+                              {goodsRow && a.stockItem && (
+                                <StockGoodsRowFields
+                                  value={a.stockItem}
+                                  item={goodsById.get(a.stockItem.variantId)}
+                                  left={goodsLeft(s.id, a)}
+                                  quantity={parseAdminCopiesInput(a.copiesStr) ?? 0}
+                                  readOnly={goodsLocked}
+                                  onOpenPicker={() => setGoodsPicker(s.id)}
+                                  onComment={(comment) => updateSlot(s.id, { stockItem: { ...a.stockItem!, comment } })}
+                                  t={t}
+                                  locale={locale}
+                                />
+                              )}
                               {a.productType === CUSTOM_ITEM_PRODUCT_TYPE && (
                                 <div data-testid="custom-item-fields" className="mt-1.5 flex min-w-0 flex-col gap-1.5">
                                   <input
@@ -12211,6 +12408,8 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                 {!dealerMode &&
                                   !shopPricedRows.has(s.id) &&
                                   !isSheetProductType(a.productType) &&
+                                  // «Товар со склада» always carries its price: a note only when it is not the card's.
+                                  !(goodsRow && (pricePlaceholder === "" || parsedLinePriceMdl(a.linePriceStr) === Number(pricePlaceholder))) &&
                                   parsedLinePriceMdl(a.linePriceStr) != null && (
                                     // Manual price kept on qty / size changes: show the calculated one next to it.
                                     <span className="text-[10px] font-medium leading-tight text-amber-800">
@@ -12247,12 +12446,13 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                               <input
                                 inputMode="numeric"
                                 autoComplete="off"
-                                maxLength={a.productType === "sticker_sheet" ? 6 : a.productType === "flyer" || a.productType === "postcard" ? 5 : 4}
+                                maxLength={a.productType === "sticker_sheet" || goodsRow ? 6 : a.productType === "flyer" || a.productType === "postcard" ? 5 : 4}
                                 readOnly={
                                   a.productType === "dtf_apparel" ||
                                   a.productType === "uv_print" ||
                                   a.productType === "sublimation_print" ||
                                   Boolean(a.cardPack || a.cardPackLocked) ||
+                                  goodsLocked ||
                                   isBulkSlot(s)
                                 }
                                 title={
@@ -12275,6 +12475,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                     a.productType === "uv_print" ||
                                     a.productType === "sublimation_print" ||
                                     Boolean(a.cardPack || a.cardPackLocked) ||
+                                    goodsLocked ||
                                     isBulkSlot(s)) &&
                                     "bg-gray-50 text-gray-500",
                                 )}
@@ -12306,7 +12507,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
                                   }
                                 }}
                               />
-                              {a.productType === CUSTOM_ITEM_PRODUCT_TYPE ? (
+                              {a.productType === CUSTOM_ITEM_PRODUCT_TYPE || goodsRow ? (
                                 <span className="mt-0.5 block text-[10px] leading-tight text-gray-500">
                                   {t.pricePending.quantityLabel}
                                 </span>
@@ -12699,6 +12900,21 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
             return;
           }
           guardSetRowChange(slotId, { productType: stockEntryDesigner(id), stockItem: true }, () => pickSlotStockItem(slotId, id));
+        }}
+        customerType={customer.customerType}
+        t={t}
+        locale={locale}
+      />
+      <StockItemPickerModal
+        open={goodsPicker !== null}
+        onClose={() => setGoodsPicker(null)}
+        items={goodsPickerItems}
+        value={goodsPicker ? (assignBySlot[goodsPicker]?.stockItem?.variantId ?? null) : null}
+        onPick={(id) => {
+          const target = goodsPicker;
+          if (!target) return;
+          if (target === "new") pickGoods(target, id);
+          else guardSetRowChange(target, null, () => pickGoods(target, id));
         }}
         customerType={customer.customerType}
         t={t}

@@ -14,6 +14,7 @@ import { EMPTY_ORDER_EXTRA_FILTERS, type OrderExtraFilters } from "./orderExtraF
 import { getStaffUsersMap } from "./staffUsersCache";
 import { LAYOUT_ISSUE_LINE_SELECT } from "./layoutIssue";
 import { buildActorNameResolver } from "./resolveActorNames";
+import { withoutStockItemCost } from "./stockItem/stockItem";
 import { fillStockLinePhotoKeys } from "./orders/stockLinePhoto";
 import { ORDER_STATUSES } from "./validations";
 import type { OrderStatus } from "./validations";
@@ -102,6 +103,7 @@ const ORDER_LINE_LIST_SELECT = {
   sublimationLineData: true,
   shopLineData: true,
   customItemData: true,
+  stockItemData: true,
   setData: true,
   productionStatus: true,
   /** Where the line is made + how far its photos are (`photoLab/linePlace.ts`). */
@@ -277,6 +279,7 @@ export async function fetchWorkshopSidebarData(
     const { invoiceLineItems, price, urgencyFee, urgencyByDealerAt, urgencyFeeWaivedAt, studioClient, creator, ...rest } = o;
     return {
       ...rest,
+      orderLines: o.orderLines.map(withoutStockItemCost),
       isDealerOrder: studioClient?.isDealer === true,
       /** «Без цены» while `price` is empty: a dealer's or a staff goods order (`orderPriceGuard.ts`). */
       priceGuarded: priceGuardApplies(priceGuardFactsOf({ source: o.source, creator, studioClient, orderLines: o.orderLines })),

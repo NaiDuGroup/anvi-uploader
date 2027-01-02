@@ -35,6 +35,8 @@ export type AdminOrderLineGroup = {
   setData?: unknown;
   /** «Другое изделие» (`OrderLine.customItemData`): name, comment, pieces. */
   customItemData?: unknown;
+  /** «Товар со склада» (`OrderLine.stockItemData`): the goods, comment, pieces. */
+  stockItemData?: unknown;
   /** `OrderLine.productionStatus`; absent on the synthetic legacy line. */
   productionStatus?: string;
   /** Where the line is made and how far its photos are (`photoLab/linePlace.ts`). */

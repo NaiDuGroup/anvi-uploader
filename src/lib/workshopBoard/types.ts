@@ -342,7 +342,20 @@ export type LineFacts =
   | { kind: "uv"; data: UvLineFacts }
   | { kind: "sublimation"; data: SublimationLineFacts }
   | { kind: "paper"; data: PaperLineFacts }
-  | { kind: "custom"; data: CustomItemLineFacts };
+  | { kind: "custom"; data: CustomItemLineFacts }
+  | { kind: "stock_goods"; data: StockGoodsLineFacts };
+
+/** «Товар со склада»: goods to put into the order, nothing is printed. */
+export interface StockGoodsLineFacts {
+  variantId: string | null;
+  name: string;
+  /** The same name in each UI language. */
+  names: { ru: string; ro: string; en: string };
+  sku: string | null;
+  imageUrl: string | null;
+  comment: string | null;
+  quantity: number;
+}
 
 /** «Другое изделие (цену назначит студия)»: free name, comment, pieces; no layout. */
 export interface CustomItemLineFacts {
@@ -368,6 +381,8 @@ export interface WorkshopBoardLine {
   totalLines: number;
   /** Photos (copies) of the order still out at the photo lab: «ещё 20 фото в лаборатории». */
   labPhotos?: number;
+  /** «Товар со склада» lines of the order: goods to put in with this work (they have no card of their own then). */
+  stockGoods?: { names: { ru: string; ro: string; en: string }; quantity: number }[];
   phone: string;
   clientName: string | null;
   /** The ORDER's status (derived from its lines in the workshop phase). */
@@ -610,6 +625,7 @@ export const SECTION_ORDER: readonly BoardSectionKey[] = [
   "sublimation_print",
   "paper_print",
   "custom_item",
+  "stock_item",
 ];
 
 export function isBoardSectionKey(value: string): value is BoardSectionKey {

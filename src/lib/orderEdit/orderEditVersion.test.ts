@@ -41,6 +41,7 @@ const line = (id: string, over: Partial<Line> = {}): Line => ({
   uvLineData: null,
   sublimationLineData: null,
   customItemData: null,
+  stockItemData: null,
   shopLineData: null,
   manualUnitPriceMdl: null,
   setGroupId: null,

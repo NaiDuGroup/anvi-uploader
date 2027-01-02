@@ -1,5 +1,6 @@
-import { settleOrderPlacesInTx } from "@/lib/photoLab/orderPlaces";
 import "server-only";
+import { parseStockItemLineData, stockItemDisplayNames } from "@/lib/stockItem/stockItem";
+import { settleOrderPlacesInTx } from "@/lib/photoLab/orderPlaces";
 import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { formatOrderLineItemRef } from "@/app/admin/_lib/orderLines";
@@ -130,6 +131,8 @@ export interface MergePreviewOrder extends MergeOrderFacts {
 }
 
 function catalogName(l: MergeOrderRow["orderLines"][number]): Record<Locale, string> | null {
+  const goods = parseStockItemLineData(l.stockItemData);
+  if (goods) return { ...stockItemDisplayNames(goods) };
   const raw = l.mugProductSnapshot ?? l.notebookProductSnapshot ?? l.penProductSnapshot;
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const name = (v: unknown): string => (typeof v === "string" ? v.trim() : "");

@@ -1,5 +1,6 @@
 import { isManualUnitPriceType, storedManualLineTotalMdl, storedManualUnitPriceMdl } from "@/lib/orderLines/manualLinePrice";
 import { photoMagnetsOfFiles } from "@/lib/shop/photoLineRecord";
+import { clientStockItemLineData, isStockItemProductType } from "@/lib/stockItem/stockItem";
 import { CUSTOM_ITEM_PRODUCT_TYPE, parseCustomItemLineData } from "@/lib/customItem";
 import { toPublicProductSnapshot } from "@/lib/cabinetOrderLineView";
 import { UV_DTF_WHITE_LAYERS } from "@/lib/uv/uvConstants";
@@ -232,6 +233,8 @@ export interface DealerEditLineSource {
   setData?: unknown;
   /** «Другое изделие»: the dealer's own name / comment / pieces (optional: older callers do not select it). */
   customItemData?: unknown;
+  /** «Товар со склада», sold by the staff: only the goods and the pieces are passed on. */
+  stockItemData?: unknown;
   /** Print record of a photo line: only size and finish of its magnets are passed on. */
   shopLineData?: unknown;
   /** Studio «ручная цена» per piece (the dealer's price, shown read-only in the edit wizard). */
@@ -295,6 +298,7 @@ export function toDealerEditLine(line: DealerEditLineSource) {
     setGroupId: line.setGroupId ?? null,
     setData: line.setGroupId ? dealerEditSetData(line.setData) : null,
     customItemData: line.productType === CUSTOM_ITEM_PRODUCT_TYPE ? parseCustomItemLineData(line.customItemData) : null,
+    stockItemData: isStockItemProductType(line.productType) ? clientStockItemLineData(line.stockItemData) : null,
     // The studio's prices of this line (what the dealer pays), so the edit wizard shows them
     // instead of «Цену назначит студия»; the server keeps them on save (`applyStoredLinePricesToResolved`).
     studioPrice: dealerEditStudioPrice(line),

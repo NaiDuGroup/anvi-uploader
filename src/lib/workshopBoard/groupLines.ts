@@ -70,6 +70,8 @@ import { SECTION_ORDER, SUBCATEGORY_ORDER } from "./types";
 import { giftSetBadgeLabel, giftSetPackNote, isLegacyReadySetLine, parseOrderLineSetData } from "@/lib/giftSet/giftSet";
 import { paperLineLabelRu } from "./paperLineLabel";
 import { lineStatusForOrderStatus } from "@/lib/orderLineProductionStatus";
+import { isStockItemProductType, parseStockItemLineData, stockItemDisplayNames } from "@/lib/stockItem/stockItem";
+import { goodsFollowOthers } from "@/lib/stockItem/stockItemStatus";
 import { isLabOutstanding, isWorkshopLine } from "@/lib/photoLab/linePlace";
 import { boardLineStatus } from "@/lib/orderStatusFromLines";
 import { layoutAttentionRank } from "@/lib/layoutIssue";
@@ -109,6 +111,8 @@ export interface RawOrderLine {
   shopLineData?: unknown;
   /** «Другое изделие» (`OrderLine.customItemData`): name, comment, pieces. */
   customItemData?: unknown;
+  /** «Товар со склада» (`OrderLine.stockItemData`): the goods, comment, pieces. */
+  stockItemData?: unknown;
   /** «Набор» (`OrderLine.setData`): badge on the card. */
   setData?: unknown;
   /** «Набор»: pack note + «Закупка» of the line's set (`giftSet/giftSetBoard.ts`). */
@@ -503,6 +507,23 @@ function extractLineFacts(line: RawOrderLine): LineFacts | null {
     };
   }
 
+  if (isStockItemProductType(pt)) {
+    const data = parseStockItemLineData(line.stockItemData);
+    const names = data ? stockItemDisplayNames(data) : { ru: "—", ro: "—", en: "—" };
+    return {
+      kind: "stock_goods",
+      data: {
+        variantId: line.stockVariantId ?? null,
+        name: names.ru,
+        names,
+        sku: data?.sku || null,
+        imageUrl: line.stockItemPhotoKey ?? null,
+        comment: data?.comment ?? null,
+        quantity: data?.quantity ?? 0,
+      },
+    };
+  }
+
   return null;
 }
 
@@ -632,6 +653,7 @@ function groupKey(facts: LineFacts): string {
     case "paper": return `paper::${facts.data.label}::${facts.data.color}`;
     // One card per item name («Подушка», «Пазл»).
     case "custom": return `custom::${facts.data.name.trim().toLowerCase()}`;
+    case "stock_goods": return `stock::${facts.data.variantId ?? facts.data.name}`;
   }
 }
 
@@ -655,6 +677,7 @@ function groupLabel(facts: LineFacts): string {
       return facts.data.variantId ? `Сублимация · ${facts.data.itemName}` : SUBLIMATION_CLIENT_GROUP_LABEL;
     case "paper": return `${facts.data.label} · ${facts.data.color}`;
     case "custom": return facts.data.name;
+    case "stock_goods": return facts.data.name;
   }
 }
 
@@ -670,6 +693,7 @@ function factsQty(facts: LineFacts): number {
     case "sublimation": return facts.data.quantity;
     case "paper": return facts.data.quantity;
     case "custom": return facts.data.quantity;
+    case "stock_goods": return facts.data.quantity;
   }
 }
 
@@ -943,9 +967,20 @@ export function groupLines(
     const totalLines = rawLines.length;
     const labPhotos = rawLines.filter(isLabOutstanding).reduce((n, l) => n + l.files.reduce((k, f) => k + Math.max(0, f.copies), 0), 0);
 
+    // «Товар со склада» goes along with the printed lines (like a set's box): a note on their
+    // cards, no card of its own. Only an order with nothing to print gets a card for its goods.
+    const goodsFollow = goodsFollowOthers(rawLines);
+    const stockGoods = goodsFollow
+      ? rawLines.flatMap((l) => {
+          const facts = isStockItemProductType(l.productType) ? extractLineFacts(l) : null;
+          return facts?.kind === "stock_goods" ? [{ names: facts.data.names, quantity: facts.data.quantity }] : [];
+        })
+      : [];
+
     rawLines.forEach((rawLine, idx) => {
       // Photos of the lab and studio lines are not the workshop's work: no cards, no layouts, no counts.
       if (!options.everyPlace && !isWorkshopLine(rawLine)) return;
+      if (!options.everyPlace && goodsFollow && isStockItemProductType(rawLine.productType)) return;
       if (!isValidProductType(rawLine.productType)) return;
       const pt = rawLine.productType as ProductType;
 
@@ -974,6 +1009,7 @@ export function groupLines(
         lineIndex: idx + 1,
         totalLines,
         ...(labPhotos > 0 ? { labPhotos } : {}),
+        ...(stockGoods.length > 0 && !isStockItemProductType(pt) ? { stockGoods } : {}),
         phone: order.phone,
         clientName: order.clientName,
         status: order.status,
@@ -1238,6 +1274,7 @@ function lineHistoryParams(
       if (facts.data.color === "color" || facts.data.color === "bw") set("colorMode", facts.data.color);
       break;
     case "custom":
+    case "stock_goods":
       set("comment", facts.data.comment);
       break;
     // Mugs, notebooks, pens: the product name says it all.

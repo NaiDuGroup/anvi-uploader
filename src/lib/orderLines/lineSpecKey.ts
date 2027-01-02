@@ -1,4 +1,5 @@
 import { parseCustomItemLineData } from "@/lib/customItem";
+import { parseStockItemLineData } from "@/lib/stockItem/stockItem";
 import { lfContourCutGeometry, storedLfContourCutInput } from "@/lib/largeFormat/lfContourCut";
 import { normalizeLfFinishing, type LfFinishingInput } from "@/lib/largeFormat/lfFinishing";
 
@@ -16,6 +17,7 @@ export interface LineSpecSource {
   files: readonly { paperType?: string | null; color?: string | null; pageCount?: number | null; photoMagnet?: { finish: string } | null }[];
   stockVariantId?: string | null;
   customItemData?: unknown;
+  stockItemData?: unknown;
   largeFormatLineData?: unknown;
   dtfLineData?: unknown;
   uvLineData?: unknown;
@@ -56,6 +58,8 @@ export function lineSpecKey(src: LineSpecSource): { spec: string; qty: number | 
       const d = parseCustomItemLineData(src.customItemData);
       return { spec: `custom:${(d?.name ?? "").toLocaleLowerCase()}`, qty: d?.quantity ?? null };
     }
+    case "stock_item":
+      return { spec: `stock:${src.stockVariantId ?? ""}`, qty: parseStockItemLineData(src.stockItemData)?.quantity ?? null };
     case "large_format_print": {
       const d = rec(src.largeFormatLineData);
       // `canvasEdge` is left out: white or mirrored canvas sides cost the same.

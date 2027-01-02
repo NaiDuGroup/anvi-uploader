@@ -1,4 +1,5 @@
 import {
+  Boxes,
   Coffee,
   Contact,
   FileText,
@@ -51,6 +52,7 @@ export const PRODUCT_TYPE_ICONS: Record<LineTypeKey, LucideIcon> = {
   gift_set: Gift,
   set_box: Package,
   custom_item: PackageOpen,
+  stock_item: Boxes,
 };
 
 /** Orders made of several product types (cabinet order header). */
@@ -91,5 +93,6 @@ export function lineTypeLabel(key: LineTypeKey, t: TranslationDictionary): strin
     case "gift_set": return t.giftSet.typeLabel;
     case "set_box": return t.giftSet.boxTypeLabel;
     case "custom_item": return t.pricePending.customTypeLabel;
+    case "stock_item": return t.stockGoods.typeLabel;
   }
 }

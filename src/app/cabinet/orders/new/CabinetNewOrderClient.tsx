@@ -1349,6 +1349,7 @@ export default function CabinetNewOrderClient({
             uv_print: 0,
             sublimation_print: 0,
             custom_item: 0,
+            stock_item: 0,
           }}
         />
 

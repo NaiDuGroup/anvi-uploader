@@ -7,6 +7,7 @@ import { formatOrderLineItemRef } from "@/app/admin/_lib/orderLines";
 import type { OrderLogEntry } from "@/lib/orderLog";
 import { isWorkshopPhaseStatus } from "@/lib/orderStatusFromLines";
 import { applyDerivedStatus, followGiftSetBoxLines, lockOrders } from "@/lib/orderLineStatusUpdate";
+import { isStockItemProductType } from "@/lib/stockItem/stockItem";
 import { isGiftSetBoxLineType } from "@/lib/giftSet/giftSet";
 import {
   canFlagLayoutIssue,
@@ -164,7 +165,7 @@ export async function flagLineLayoutIssue(
     await params.hooks?.afterLock?.();
     if (!isWorkshopPhaseStatus(order.status)) throw new LayoutIssueError("wrong_phase");
     // A set's box line has no file / layout: it only follows its set.
-    if (!canFlagLayoutIssue(order.status, line.productionStatus) || isGiftSetBoxLineType(line.productType) || !isWorkshopLine(line)) {
+    if (!canFlagLayoutIssue(order.status, line.productionStatus) || isGiftSetBoxLineType(line.productType) || isStockItemProductType(line.productType) || !isWorkshopLine(line)) {
       throw new LayoutIssueError("line_not_flaggable");
     }
     await tx.orderLine.update({

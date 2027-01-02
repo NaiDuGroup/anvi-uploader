@@ -4371,6 +4371,22 @@ export interface TranslationDictionary {
   /** Dealer orders without a price («Ждёт цены») and «Другое изделие». */
   photoMagnet: import("./photoMagnet").PhotoMagnetStrings;
   walkInPrint: import("./walkInPrint").WalkInPrintStrings;
+  /** «Товар со склада» (`stock_item`): goods sold without printing. */
+  stockGoods: {
+    typeLabel: string;
+    typeHint: string;
+    change: string;
+    /** Under each item of the picker. */
+    noPrint: string;
+    blockPick: string;
+    commentPlaceholder: string;
+    /** File cell of the wizard row. */
+    noFile: string;
+    boardNote: (name: string, n: number) => string;
+    boardNoteTitle: string;
+    boardHint: string;
+    dealerReadOnly: string;
+  };
   pricePending: {
     chooseType: string;
     notPaperHint: string;

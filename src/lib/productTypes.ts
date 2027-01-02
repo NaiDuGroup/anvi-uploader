@@ -263,6 +263,19 @@ export const PRODUCT_TYPE_CONFIGS: readonly ProductTypeConfig[] = [
     isCustomized: false,
     modes: [],
   },
+  {
+    // «Товар со склада»: goods sold without printing; staff only.
+    id: "stock_item",
+    dbProductType: "stock_item",
+    icon: PRODUCT_TYPE_ICONS.stock_item,
+    accent: GOLD_ACCENT,
+    getTitle: (t) => t.stockGoods.typeLabel,
+    getHint: (t) => t.stockGoods.typeHint,
+    categories: ["souvenirs"],
+    pickerGroup: ProductPickerGroup.Souvenir,
+    isCustomized: false,
+    modes: [],
+  },
 ];
 
 export function getProductTypeConfig(id: string): ProductTypeConfig | undefined {

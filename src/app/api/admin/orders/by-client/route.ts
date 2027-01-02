@@ -41,7 +41,7 @@ export async function GET(request: NextRequest) {
       urgencyByDealerAt: true,
       orderLines: {
         orderBy: { sortOrder: "asc" },
-        select: { productType: true, uvLineData: true, setData: true, sublimationLineData: true, shopLineData: true },
+        select: { productType: true, uvLineData: true, setData: true, sublimationLineData: true, stockItemData: true, shopLineData: true },
       },
     },
   });

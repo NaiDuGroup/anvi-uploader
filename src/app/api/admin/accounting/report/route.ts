@@ -167,6 +167,7 @@ export async function GET(request: NextRequest) {
     mug: variantCosts,
     notebook: variantCosts,
     pen: variantCosts,
+    stockItem: variantCosts,
     uvPrintPerPiece: uvPrintCostPerPieceByVariant(uvCatalog.items, uvCatalog.settings, uvCatalog.inkCosts),
     uvPrintCostForArea: (widthCm, heightCm) =>
       uvItemPrintCostPerPieceMdl(
@@ -191,6 +192,7 @@ export async function GET(request: NextRequest) {
       dtfLineData: l.dtfLineData,
       uvLineData: l.uvLineData,
       sublimationLineData: l.sublimationLineData,
+      stockItemData: l.stockItemData,
       setData: l.setGroupId ? l.setData : null,
       setGroupId: l.setGroupId,
       files: l.files,

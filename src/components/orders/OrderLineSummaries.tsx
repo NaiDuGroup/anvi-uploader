@@ -151,7 +151,9 @@ export function AdminNotebookPaperKindBadge({
   );
 }
 
-export type StockPlateKind = "mug" | "notebook" | "pen" | "sublimation" | "uv";
+export type StockPlateKind = "mug" | "notebook" | "pen" | "sublimation" | "uv" | "stock_item";
+
+const StockGoodsIcon = PRODUCT_TYPE_ICONS.stock_item;
 
 const STOCK_PLATE_STYLES: Record<
   StockPlateKind,
@@ -194,6 +196,14 @@ const STOCK_PLATE_STYLES: Record<
     empty: "border-indigo-200",
     icon: "text-indigo-500/80",
     Icon: UvIcon,
+  },
+  stock_item: {
+    plate: "border-slate-200 bg-slate-50/60",
+    // `contain`: any goods of any shape.
+    img: "border-slate-200 bg-white object-contain p-0.5",
+    empty: "border-slate-300",
+    icon: "text-slate-500/80",
+    Icon: StockGoodsIcon,
   },
 };
 

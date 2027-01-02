@@ -1,6 +1,7 @@
 import "server-only";
 import { isWorkshopPhaseStatus } from "@/lib/orderStatusFromLines";
 import { settleOrderPlacesInTx } from "@/lib/photoLab/orderPlaces";
+import type { StockItemLineData } from "@/lib/stockItem/stockItem";
 import type { Prisma } from "@prisma/client";
 import { HEAVY_TX_OPTIONS, prisma } from "@/lib/prisma";
 import { renameGeneratedLayoutsInTx } from "@/lib/files/generatedLayoutName";
@@ -48,6 +49,8 @@ export async function resolveOrderLines(
     storedGiftSetPrices?: ReadonlyMap<string, StoredGiftSetPrice>;
     /** Edit: the order's saved ready sets — their colour stays valid when it is sold out now. */
     storedReadySets?: ReadonlyMap<string, StoredReadySet>;
+    /** Edit: the stored «Товар со склада» line behind each line input, by index (`storedStockItemOf`). */
+    storedStockItems?: readonly ({ variantId: string | null; data: StockItemLineData | null } | null)[];
     /** Dealer cabinet: UV on a client's item needs its photo and real size (`uvDealerClientItemIssue`). */
     dealerCabinet?: boolean;
   },
@@ -88,6 +91,7 @@ export async function resolveOrderLines(
     if (resolved[i]) continue;
     resolved[i] = await resolveAdminOrderLineProducts(lineInputs[i]!, dtfRuns[i], {
       allowUnpricedPrint: opts?.allowUnpricedPrint,
+      storedStockItem: opts?.storedStockItems?.[i],
     });
   }
   // «Набор»: template check + set price (staff manual set price: applied again by the admin route).
@@ -194,6 +198,9 @@ export async function createOrderWithResolvedLines(params: {
               : undefined,
           customItemData: r.customItemExtras
             ? (r.customItemExtras.customItemData as unknown as Prisma.InputJsonValue)
+            : undefined,
+          stockItemData: r.stockItemExtras
+            ? (r.stockItemExtras.stockItemData as unknown as Prisma.InputJsonValue)
             : undefined,
           designId: li.designId ?? undefined,
           manualUnitPriceMdl: r.manualUnitPriceMdl ?? undefined,

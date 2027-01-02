@@ -6,6 +6,7 @@ import { Prisma } from "@prisma/client";
 import { adminDealerUrgencyView } from "@/lib/dealerUrgency";
 import { uniqueByInvoice } from "@/lib/invoice/invoiceLinks";
 import { fillDtfGarmentNames } from "@/lib/dtf/dtfGarmentNames";
+import { withoutStockItemCost } from "@/lib/stockItem/stockItem";
 import { fillStockLinePhotoKeys } from "@/lib/orders/stockLinePhoto";
 import { prisma, prismaCachesPreparedStatements } from "./prisma";
 import { orderListFilterSql } from "./orderListFilterSql";
@@ -131,6 +132,7 @@ const ORDER_LINE_LIST_SELECT = {
   shopLineData: true,
   /** «Другое изделие»: name, comment, quantity. */
   customItemData: true,
+  stockItemData: true,
   /** «Набор»: badge «Набор: … ×N» on the line card. */
   setData: true,
   /** Per-line production status: badge next to the line code, «готово 1 из 3» in the list. */
@@ -533,6 +535,7 @@ export async function fetchOrdersData(
     } = o;
     return {
       ...rest,
+      orderLines: o.orderLines.map(withoutStockItemCost),
       /** «Дилер» chip: the order's client is a dealer (same flag as dealer pricing). */
       isDealerOrder: studioClient?.isDealer === true,
       /** «Без цены» while `price` is empty: a dealer's or a staff goods order (`orderPriceGuard.ts`). */
