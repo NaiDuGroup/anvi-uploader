@@ -32,6 +32,7 @@ export async function loadThreadLinesForOrders(
       notebookProductSnapshot: true,
       penProductSnapshot: true,
       customItemData: true,
+      stockItemData: true,
       stockVariant: { select: { item: { select: { nameRu: true, nameRo: true, nameEn: true } } } },
     },
   });
@@ -55,6 +56,7 @@ export async function loadThreadLinesForOrders(
           notebookProductSnapshot: l.notebookProductSnapshot,
           penProductSnapshot: l.penProductSnapshot,
           customItemData: l.customItemData,
+          stockItemData: l.stockItemData,
         }),
       })),
     );

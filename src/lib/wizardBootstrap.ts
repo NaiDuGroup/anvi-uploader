@@ -31,6 +31,7 @@ import {
 } from "@/lib/pen/penVariant";
 import { listNotebookVariants } from "@/lib/notebook/notebookVariant";
 import { listMugVariants } from "@/lib/mug/mugVariant";
+import { loadStockGoods, type StockGoodsJson } from "./stockItem/stockItemCatalog";
 import { loadDtfCatalog } from "./dtf/dtfCatalog";
 import { loadUvCatalog } from "./uv/uvCatalog";
 import type { UvCatalogJson } from "./uv/dto";
@@ -85,6 +86,8 @@ export interface WizardBootstrapData {
   stickerSheetSettings: StickerSheetSettings;
   /** «Открытки и карточки»: tiers, finishing rates, minimums (`productionCosts.postcard`, defaults in code). */
   postcardSettings: PostcardSettings;
+  /** «Товар со склада»: every goods variant that may be sold without printing. Staff only, absent for dealers. */
+  stockGoods?: StockGoodsJson[];
   /** «Набор»: gift set templates (`AccountingSettings.giftSetTemplates`, defaults in code). */
   giftSetTemplates: GiftSetTemplate[];
   /** «Набор»: stock of each template box by SKU (staff; the set dialog shows it). Absent for dealers. */
@@ -108,7 +111,7 @@ export function giftSetTemplateImageUrls(templates: readonly GiftSetTemplate[]):
 }
 
 export async function loadWizardBootstrap(): Promise<WizardBootstrapData> {
-  const [mugRows, nbRows, penRows, lfRows, paperRows, acct, lfTank, dtfCatalogRaw, uvCatalogRaw, sublimationCatalogRaw] =
+  const [mugRows, nbRows, penRows, lfRows, paperRows, acct, lfTank, dtfCatalogRaw, uvCatalogRaw, sublimationCatalogRaw, stockGoodsRaw] =
     await Promise.all([
     // Mugs = variants of the unified «Кружки» category (all, like the other catalogs here).
     listMugVariants(prisma),
@@ -129,11 +132,14 @@ export async function loadWizardBootstrap(): Promise<WizardBootstrapData> {
     loadDtfCatalog(),
     loadUvCatalog(),
     loadSublimationCatalog(),
+    loadStockGoods(prisma),
   ]);
 
   // Picker «Сначала новые»: first-arrival date of every stock item, one grouped query.
   const rawCatalogs = { uvCatalog: uvCatalogRaw, sublimationCatalog: sublimationCatalogRaw, dtfCatalog: dtfCatalogRaw };
-  const firstReceivedAtPromise = loadFirstReceivedAtByItem(prisma, catalogStockItemIds(rawCatalogs));
+  const firstReceivedAtPromise = loadFirstReceivedAtByItem(prisma, [
+    ...new Set([...catalogStockItemIds(rawCatalogs), ...stockGoodsRaw.map((g) => g.itemId)]),
+  ]);
 
   const production = parseProductionCostsJson(acct.productionCosts);
   const giftSetTemplates = parseGiftSetTemplates(acct.giftSetTemplates);
@@ -146,6 +152,7 @@ export async function loadWizardBootstrap(): Promise<WizardBootstrapData> {
     lfRows.map((r) => r.id),
   );
   const { uvCatalog, sublimationCatalog, dtfCatalog } = withFirstReceivedAt(rawCatalogs, await firstReceivedAtPromise);
+  const firstReceivedAt = await firstReceivedAtPromise;
 
   return {
     mugProducts: mugRows.map(toAdminMugProductJson),
@@ -205,6 +212,7 @@ export async function loadWizardBootstrap(): Promise<WizardBootstrapData> {
     postcardSettings: parsePostcardSettings(
       (acct.productionCosts as Record<string, unknown> | null)?.postcard,
     ),
+    stockGoods: stockGoodsRaw.map((g) => ({ ...g, firstReceivedAt: firstReceivedAt.get(g.itemId) ?? null })),
     giftSetTemplates,
     giftSetBoxStock: Object.fromEntries(boxRows.map((b) => [b.sku, Number(b.stockQuantity.toString())])),
     giftSetBoxNames: Object.fromEntries(boxRows.map((b) => [b.sku, b.item.nameRu])),

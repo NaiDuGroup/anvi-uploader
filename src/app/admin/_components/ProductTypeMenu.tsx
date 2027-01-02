@@ -67,6 +67,8 @@ export interface ProductTypeMenuProps {
    * With `count` it looks like the stock category tiles (photo + number of sets).
    */
   giftSetEntry?: { title: string; hint: string; onPick: () => void; imageUrl?: string | null; count?: number } | null;
+  /** «Товар со склада» tile of the stock group: goods sold without printing (opens their picker). */
+  stockGoodsEntry?: { title: string; hint: string; selected: boolean; onPick: () => void } | null;
   /** «Фотомагнит»: a kind of `paper_print` line, right after it in the printing group. */
   photoMagnetEntry?: { selected: boolean; onPick: () => void } | null;
 }
@@ -134,6 +136,7 @@ export function ProductTypeMenu({
   onPickClientService,
   current = null,
   giftSetEntry = null,
+  stockGoodsEntry = null,
   photoMagnetEntry = null,
 }: ProductTypeMenuProps) {
   const { t } = useLanguageStore();
@@ -232,7 +235,17 @@ export function ProductTypeMenu({
           }))
           .filter(matches)
       : [];
-    const stock: MenuEntry[] = [...giftSet, ...stockCategoryEntries];
+    const goods: MenuEntry[] = (stockGoodsEntry ? [stockGoodsEntry] : [])
+      .map((g) => ({
+        id: "stock_goods",
+        title: g.title,
+        hint: g.hint,
+        icon: PRODUCT_TYPE_ICONS.stock_item,
+        selected: g.selected,
+        pick: done(() => g.onPick()),
+      }))
+      .filter(matches);
+    const stock: MenuEntry[] = [...giftSet, ...stockCategoryEntries, ...goods];
     const services: MenuEntry[] = onPickClientService
       ? clientServices
           .map((s) => ({
@@ -272,6 +285,7 @@ export function ProductTypeMenu({
     close,
     triggerRef,
     giftSetEntry,
+    stockGoodsEntry,
     photoMagnetEntry,
   ]);
 

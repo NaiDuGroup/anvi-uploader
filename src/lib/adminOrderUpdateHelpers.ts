@@ -73,6 +73,8 @@ import { returnSublimationStockForOrder } from "@/lib/sublimation/sublimationOrd
 import { sublimationInputFromLineData } from "@/lib/sublimation/sublimationInputFromLineData";
 import { parseSublimationLineData } from "@/lib/sublimation/parseSublimationLineData";
 import { CUSTOM_ITEM_PRODUCT_TYPE, parseCustomItemLineData } from "@/lib/customItem";
+import { isStockItemProductType, parseStockItemLineData } from "@/lib/stockItem/stockItem";
+import { returnStockItemStockForOrder } from "@/lib/stockItem/stockItemOrderStock";
 import { stickerFileSizeColumns } from "@/lib/stickerSheet/stickerSheet";
 
 export type OrderWithLinesAndFiles = Order & {
@@ -255,6 +257,7 @@ export function buildAdminOrderUpdateLineInputs(
     }
     const prevCustom =
       pl.productType === CUSTOM_ITEM_PRODUCT_TYPE ? parseCustomItemLineData(dbLine?.customItemData) : null;
+    const prevStock = isStockItemProductType(pl.productType) ? storedStockItemOf(dbLine) : null;
 
     const lineInput: AdminOrderLineInput = {
       productType: pl.productType,
@@ -275,7 +278,7 @@ export function buildAdminOrderUpdateLineInputs(
       ...lfMaterialOrFamilyForUpdate(pl, dbLine?.largeFormatMaterialId ?? null, prevLf),
       printWidthCm: pl.printWidthCm ?? prevLf?.printWidthCm,
       printHeightCm: pl.printHeightCm ?? prevLf?.printHeightCm,
-      quantity: pl.quantity ?? prevLf?.quantity ?? prevBc?.quantity ?? prevCustom?.quantity,
+      quantity: pl.quantity ?? prevLf?.quantity ?? prevBc?.quantity ?? prevCustom?.quantity ?? prevStock?.data?.quantity,
       customerType:
         pl.customerType ?? prevLf?.customerType ?? prevBc?.customerType,
       sheetPaperId:
@@ -359,6 +362,11 @@ export function buildAdminOrderUpdateLineInputs(
         pl.productType === CUSTOM_ITEM_PRODUCT_TYPE
           ? (pl.customItem ?? (prevCustom ? { name: prevCustom.name, comment: prevCustom.comment } : undefined))
           : undefined,
+      // «Товар со склада»: the payload's goods and comment, else the stored ones.
+      stockItem: isStockItemProductType(pl.productType)
+        ? (pl.stockItem ??
+          (prevStock?.variantId ? { variantId: prevStock.variantId, comment: prevStock.data?.comment } : undefined))
+        : undefined,
       files: mergedFiles,
     };
 
@@ -397,12 +405,19 @@ export function buildAdminOrderUpdateLineInputs(
   return lineInputs;
 }
 
+/** The goods of a stored «Товар со склада» line; null for every other line. */
+export function storedStockItemOf(dbLine: Pick<OrderLine, "productType" | "stockVariantId" | "stockItemData"> | null | undefined) {
+  if (!dbLine || !isStockItemProductType(dbLine.productType)) return null;
+  return { variantId: dbLine.stockVariantId, data: parseStockItemLineData(dbLine.stockItemData) };
+}
+
 export function resolvedLineSpecSource(r: ResolvedAdminOrderLine): PositionLine {
   return {
     productType: r.input.productType,
     files: r.input.files,
     stockVariantId: resolvedLineStockVariantId(r),
     customItemData: r.customItemExtras?.customItemData,
+    stockItemData: r.stockItemExtras?.stockItemData,
     largeFormatLineData: r.largeFormatExtras?.largeFormatLineData,
     dtfLineData: r.dtfExtras?.dtfLineData,
     uvLineData: r.uvExtras?.uvLineData,
@@ -421,6 +436,7 @@ export function dbLineSpecSource(l: OrderWithLinesAndFiles["orderLines"][number]
         : l.files,
     stockVariantId: l.stockVariantId,
     customItemData: l.customItemData,
+    stockItemData: l.stockItemData,
     largeFormatLineData: l.largeFormatLineData,
     dtfLineData: l.dtfLineData,
     uvLineData: l.uvLineData,
@@ -513,6 +529,7 @@ export async function resolveLinesForAdminOrderUpdate(
     resolved[i] = await resolveAdminOrderLineProducts(lineInputs[i]!, dtfRuns[i], {
       // UV / sublimation without a rate: the staff «ручная цена» (sent or kept) bills it.
       allowUnpricedPrint: pl ? printManualLineTotalAfterEdit(pl, dbLine) != null : false,
+      storedStockItem: storedStockItemOf(dbLine),
     });
   }
 
@@ -689,6 +706,9 @@ function orderLinePersistFields(
     customItemData: r.customItemExtras
       ? (r.customItemExtras.customItemData as unknown as Prisma.InputJsonValue)
       : PrismaNs.JsonNull,
+    stockItemData: r.stockItemExtras
+      ? (r.stockItemExtras.stockItemData as unknown as Prisma.InputJsonValue)
+      : PrismaNs.JsonNull,
     setGroupId: r.giftSetExtras?.setGroupId ?? null,
     setData: r.giftSetExtras
       ? (r.giftSetExtras.setData as unknown as Prisma.InputJsonValue)
@@ -787,6 +807,12 @@ export async function syncAdminOrderStructureInTx(
   };
   const oldLineIds = new Set(order.orderLines.map((l) => l.id));
 
+  // «Товар со склада» first: it settles its variants whole, the per-variant returns below find nothing left of them.
+  await returnStockItemStockForOrder(tx, {
+    orderId: order.id,
+    orderNumber: order.orderNumber,
+    createdById: userId,
+  });
   // Rolls, paper, mugs / pens / notebooks: whatever the order still holds by the unified ledger
   // (independent of needsProcurement; rolls on the roll they sit on after layout transfers).
   await returnMaterialStockForOrder(tx, {

@@ -192,7 +192,7 @@ function BoardLineCard({
   onTogglePrio: (orderId: string, currentPrio: boolean) => Promise<void>;
   onComment: (orderId: string) => void;
 }) {
-  const { t } = useLanguageStore();
+  const { t, locale } = useLanguageStore();
   const { setLineStatus } = useLineStatus();
   const ref = formatOrderLineItemRef(line.orderNumber, line.lineIndex, line.totalLines);
   const isSaving = saving?.orderId === line.orderId;
@@ -445,6 +445,16 @@ function BoardLineCard({
       )}
 
       {/* Notes */}
+      {line.stockGoods?.length ? (
+        <ul data-testid="board-stock-goods-note" title={t.stockGoods.boardNoteTitle} className="mt-1.5 list-none space-y-0.5 p-0">
+          {line.stockGoods.map((g, i) => (
+            <li key={i} className="flex items-start gap-1 text-[11px] font-medium text-slate-700">
+              <StockGoodsIcon className="mt-px h-3 w-3 shrink-0" aria-hidden />
+              <span className="min-w-0 [overflow-wrap:anywhere]">{t.stockGoods.boardNote(g.names[locale], g.quantity)}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
       {line.labPhotos ? (
         <p data-testid="board-lab-note" title={t.photoLab.boardNoteTitle} className="mt-1.5 flex items-center gap-1 text-[11px] font-medium text-sky-700">
           <Camera className="h-3 w-3 shrink-0" aria-hidden />
@@ -1195,6 +1205,7 @@ function QueueSectionView({ view, handlers }: { view: QueueViewSection; handlers
 }
 
 const UvDtfIcon = PRODUCT_TYPE_ICONS.uv_dtf;
+const StockGoodsIcon = PRODUCT_TYPE_ICONS.stock_item;
 
 // ─── Search bar ───────────────────────────────────────────────────────────────
 

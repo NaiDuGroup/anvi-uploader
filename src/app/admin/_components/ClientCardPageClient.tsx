@@ -126,6 +126,8 @@ export default function ClientCardPageClient({
           return t.sublimation.productType;
         case "custom_item":
           return t.pricePending.customTypeLabel;
+        case "stock_item":
+          return t.stockGoods.typeLabel;
         case "mixed":
           return t.cabinet.orderProductMixed;
         default:

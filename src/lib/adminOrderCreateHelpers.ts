@@ -137,6 +137,9 @@ import { resolveSublimationLine } from "@/lib/sublimation/resolveSublimationLine
 import type { SublimationLineData } from "@/lib/sublimation/types";
 import { isMagnetCopies } from "@/lib/shop/photoLineRecord";
 import { buildCustomItemLineData, CUSTOM_ITEM_PRODUCT_TYPE, type CustomItemLineData } from "@/lib/customItem";
+import { isStockItemProductType, type StockItemLineData } from "@/lib/stockItem/stockItem";
+import { resolveStockItemLine, StockItemLineError } from "@/lib/stockItem/stockItemCatalog";
+import { consumeStockItemLineStock } from "@/lib/stockItem/stockItemOrderStock";
 
 /** Hard cap on positions after each file is split onto its own line. */
 export const MAX_ORDER_LINES = 50;
@@ -282,6 +285,11 @@ export type ResolvedAdminOrderLine = {
   customItemExtras?: {
     customItemData: CustomItemLineData;
   };
+  /** «Товар со склада» (`stock_item`): the variant sold and its snapshot (`OrderLine.stockItemData`). */
+  stockItemExtras?: {
+    stockVariantId: string;
+    stockItemData: StockItemLineData;
+  };
 };
 
 /** `OrderLine.stockVariantId` of a resolved line: the unified mug / pen / notebook variant, if any. */
@@ -291,6 +299,7 @@ export function resolvedLineStockVariantId(r: ResolvedAdminOrderLine): string | 
     r.penExtras?.stockVariantId ??
     r.notebookExtras?.stockVariantId ??
     r.setBoxExtras?.stockVariantId ??
+    r.stockItemExtras?.stockVariantId ??
     null
   );
 }
@@ -336,7 +345,11 @@ export async function resolveAdminOrderLineProducts(
    * never carry it). An order edit that keeps a stored manual price passes
    * `allowUnpricedPrint` itself.
    */
-  opts?: { allowUnpricedPrint?: boolean },
+  opts?: {
+    allowUnpricedPrint?: boolean;
+    /** Edit: the stored «Товар со склада» line (its goods stay even when archived since). */
+    storedStockItem?: { variantId: string | null; data: StockItemLineData | null } | null;
+  },
 ): Promise<ResolvedAdminOrderLine> {
   const isMug = line.productType === "mug";
   const isNotebook = line.productType === "notebook";
@@ -592,6 +605,19 @@ export async function resolveAdminOrderLineProducts(
     customItemExtras = { customItemData: buildCustomItemLineData(line.customItem, line.quantity) };
   }
 
+  let stockItemExtras: ResolvedAdminOrderLine["stockItemExtras"];
+  if (isStockItemProductType(line.productType)) {
+    if (!line.stockItem || line.quantity == null) {
+      throw new AdminOrderResolveError("stock_item_details_required");
+    }
+    try {
+      stockItemExtras = await resolveStockItemLine(prisma, line.stockItem, line.quantity, opts?.storedStockItem);
+    } catch (e) {
+      if (e instanceof StockItemLineError) throw new AdminOrderResolveError(e.code);
+      throw e;
+    }
+  }
+
   return {
     input: line,
     mugExtras,
@@ -603,6 +629,7 @@ export async function resolveAdminOrderLineProducts(
     uvExtras,
     sublimationExtras,
     customItemExtras,
+    stockItemExtras,
   };
 }
 
@@ -1575,7 +1602,17 @@ export async function deductStockForAdminOrderLines(
         createdById: params.createdById,
       });
     }
-    if (
+    if (r.stockItemExtras) {
+      const issue = await consumeStockItemLineStock(tx, {
+        variantId: r.stockItemExtras.stockVariantId,
+        data: r.stockItemExtras.stockItemData,
+        orderId: params.orderId,
+        orderNumber: params.orderNumber,
+        orderLineId,
+        createdById: params.createdById,
+      });
+      if (issue) procurementIssues.push(issue);
+    } else if (
       li.productType === "mug" &&
       r.mugExtras &&
       !li.mugOther &&

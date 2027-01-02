@@ -8,6 +8,7 @@ import { ORDER_HOLDING_KINDS } from "@/lib/stock/unified/kinds";
 import { consume } from "@/lib/stock/unified/ledger";
 import { parseSublimationLineData } from "@/lib/sublimation/parseSublimationLineData";
 import { SUBLIMATION_PRODUCT_TYPE } from "@/lib/sublimation/sublimationConstants";
+import { stockItemLinesWaitingAndHeld } from "@/lib/stockItem/stockItemOrderStock";
 import { FINISHED_ORDER_STATUSES } from "@/lib/validations";
 
 type Tx = Prisma.TransactionClient;
@@ -65,9 +66,11 @@ export async function allocateSublimationProcurementBacklog(
     const lineIds = new Set<string>(order.orderLines.map((l) => l.id));
     const list: OrderProcurementMetaItem[] = procurementMetaToList(order.procurementMeta);
     if (!list.some((m) => m.kind === "stock_variant" && m.variantId === params.variantId && m.orderLineId)) continue;
+    // Pieces held by «Товар со склада» lines are not the prints'.
+    const goods = await stockItemLinesWaitingAndHeld(tx, order, params.variantId);
     let missing: number =
       order.orderLines.reduce((sum, l) => sum + lineNeed(l.sublimationLineData, params.variantId), 0) -
-      (await heldByOrder(tx, order.id, params.variantId));
+      ((await heldByOrder(tx, order.id, params.variantId)) - goods.held);
     const rest: OrderProcurementMetaItem[] = [];
     let settled = 0;
     let short = false;

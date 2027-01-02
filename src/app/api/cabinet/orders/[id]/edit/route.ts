@@ -74,6 +74,7 @@ export async function GET(
           setData: true,
           productionStatus: true,
           customItemData: true,
+          stockItemData: true,
           shopLineData: true,
           manualUnitPriceMdl: true,
           files: {

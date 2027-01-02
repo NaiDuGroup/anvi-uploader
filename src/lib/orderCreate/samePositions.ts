@@ -6,6 +6,7 @@ import { parseOrderLineSetData } from "@/lib/giftSet/giftSet";
 import { parseLargeFormatLineData } from "@/lib/largeFormat/parseLargeFormatLineData";
 import { notebookLineTwoSided, notebookSideFromPaperType } from "@/lib/notebook/notebookSides";
 import { lineSpecKey, type LineSpecSource } from "@/lib/orderLines/lineSpecKey";
+import { parseStockItemLineData, STOCK_ITEM_PRODUCT_TYPE } from "@/lib/stockItem/stockItem";
 import { isSheetProductType } from "@/lib/sheetProduct/sheetProductConfig";
 
 /**
@@ -60,6 +61,8 @@ function positionKeys(line: PositionLine): string[] {
       // The studio priced it by its name and comment (the size is written there);
       // the artwork often comes only later.
       return whole(parseCustomItemLineData(line.customItemData)?.comment ?? "");
+    case STOCK_ITEM_PRODUCT_TYPE:
+      return whole(parseStockItemLineData(line.stockItemData)?.comment ?? "");
     default:
       // The pieces are on the line; copies of its files only repeat them.
       return whole(String(line.files.length));

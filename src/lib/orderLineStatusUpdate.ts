@@ -3,6 +3,7 @@ import { formatOrderLineItemRef } from "@/app/admin/_lib/orderLines";
 import type { OrderLogEntry } from "@/lib/orderLog";
 import { planOrderStatusWrite, type LinesKeptAfterIssue } from "@/lib/orderLineStatusSync";
 import { giftSetBoxLineStatuses } from "@/lib/giftSet/giftSet";
+import { stockItemLineStatuses } from "@/lib/stockItem/stockItemStatus";
 import {
   canSetLineStatus,
   deriveWorkshopOrderStatus,
@@ -114,15 +115,16 @@ export async function lockOrders(tx: Tx, orderIds: readonly string[]): Promise<M
 
 /**
  * «Набор»: the box line of a set follows its set's lines (`giftSetBoxLineStatuses`);
- * writes the box lines that change and returns the lines with their new statuses.
+ * «Товар со склада» follows the order's other workshop lines (`stockItemLineStatuses`).
+ * Writes the lines that change and returns the lines with their new statuses.
  */
-export async function followGiftSetBoxLines<L extends { id: string; productType?: string; setGroupId?: string | null; productionStatus: string }>(
+export async function followGiftSetBoxLines<L extends { id: string; productType?: string; setGroupId?: string | null; workPlace?: string | null; productionStatus: string }>(
   tx: Tx,
   orderId: string,
   lines: readonly L[],
   at: Date,
 ): Promise<L[]> {
-  const next = giftSetBoxLineStatuses(lines);
+  const next = new Map([...giftSetBoxLineStatuses(lines), ...stockItemLineStatuses(lines)]);
   if (next.size === 0) return [...lines];
   for (const status of new Set(next.values())) {
     const ids = [...next].filter(([, s]) => s === status).map(([id]) => id);
@@ -240,7 +242,7 @@ export async function setOrderLineStatuses(
           });
         }
       }
-      // A set's box line (never on the board) follows its set.
+      // A set's box line (never on the board) follows its set, «Товар со склада» the other lines.
       const nextLines = (
         await followGiftSetBoxLines(
           tx,

@@ -1,6 +1,7 @@
 import type { PrismaClient } from "@prisma/client";
 import { parseSublimationLineData } from "@/lib/sublimation/parseSublimationLineData";
 import { SUBLIMATION_PRODUCT_TYPE } from "@/lib/sublimation/sublimationConstants";
+import { isStockItemProductType, parseStockItemLineData } from "@/lib/stockItem/stockItem";
 import { parseUvLineData } from "@/lib/uv/parseUvLineData";
 import { UV_PRODUCT_TYPE } from "@/lib/uv/uvConstants";
 
@@ -14,13 +15,28 @@ import { UV_PRODUCT_TYPE } from "@/lib/uv/uvConstants";
 /** Stock item a line prints on; null for client items, stickers and other product types. */
 export type StockLineItemRef = { variantId: string | null; itemId: string | null; sku: string | null };
 
-type LineLike = { productType: string; uvLineData?: unknown; sublimationLineData?: unknown };
+type LineLike = {
+  productType: string;
+  uvLineData?: unknown;
+  sublimationLineData?: unknown;
+  /** «Товар со склада»: the variant is in the column, the SKU in the snapshot. */
+  stockVariantId?: string | null;
+  stockItemData?: unknown;
+};
 
 function nonEmpty(v: unknown): string | null {
   return typeof v === "string" && v.trim().length > 0 ? v : null;
 }
 
 export function stockLineItemRef(line: LineLike): StockLineItemRef | null {
+  if (isStockItemProductType(line.productType)) {
+    const goods: StockLineItemRef = {
+      variantId: nonEmpty(line.stockVariantId),
+      itemId: null,
+      sku: nonEmpty(parseStockItemLineData(line.stockItemData)?.sku),
+    };
+    return goods.variantId || goods.sku ? goods : null;
+  }
   const item =
     line.productType === SUBLIMATION_PRODUCT_TYPE
       ? parseSublimationLineData(line.sublimationLineData)?.item

@@ -1,5 +1,6 @@
 "use client";
 
+import { isStockItemProductType } from "@/lib/stockItem/stockItem";
 import { isWorkshopLine } from "@/lib/photoLab/linePlace";
 import { LinePlaceContext, placeMenuItems, type PlaceMenuLine } from "./photoLab/LinePlaceContext";
 import { createContext, useContext } from "react";
@@ -233,7 +234,7 @@ export function AdminLineMoreActions({ orderId, orderStatus, line, lineCode }: L
   if (line.id === "legacy" || !ctx) return null;
   const ref: AdminLayoutIssueLineRef = { orderId, lineId: line.id, lineCode };
   const keys = lineMenuItemKeys({
-    canFlag: isWorkshopLine(line) && canFlagLayoutIssue(orderStatus, line.productionStatus ?? ""),
+    canFlag: isWorkshopLine(line) && !isStockItemProductType(line.productType) && canFlagLayoutIssue(orderStatus, line.productionStatus ?? ""),
     flagged: isLineNeedsLayout(line.productionStatus),
   });
   const items: LineMoreMenuItem[] = keys.map((k) =>

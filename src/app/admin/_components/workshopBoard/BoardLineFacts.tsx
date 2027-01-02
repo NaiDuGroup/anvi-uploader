@@ -58,7 +58,7 @@ export function BoardLineFacts({
 }
 
 function LineFactsSummary({ line, onSheetSaved }: { line: WorkshopBoardLine; onSheetSaved?: () => void }) {
-  const { t } = useLanguageStore();
+  const { t, locale } = useLanguageStore();
   switch (line.facts.kind) {
     case "lf": {
       const { materialName, widthCm, heightCm, quantity, extrasRu, sheets, contourCut, canvasEdge } = line.facts.data;
@@ -315,6 +315,26 @@ function LineFactsSummary({ line, onSheetSaved }: { line: WorkshopBoardLine; onS
             </span>
           </div>
           {comment ? <p className="whitespace-pre-line text-gray-600">{comment}</p> : null}
+        </div>
+      );
+    }
+    case "stock_goods": {
+      const { names, sku, imageUrl, comment, quantity } = line.facts.data;
+      return (
+        <div className="flex flex-col gap-1 text-[11px] text-gray-600">
+          <StockItemPlate
+            kind="stock_item"
+            name={names[locale]}
+            sku={sku}
+            imageUrl={publicAssetUrlFromStorageKey(imageUrl)}
+            trailing={
+              <span className="shrink-0 inline-flex items-center gap-0.5 rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[11px] font-semibold text-slate-800 leading-none">
+                {t.admin.orderSkuPiecesBadge(quantity)}
+              </span>
+            }
+          />
+          {comment ? <p className="whitespace-pre-line text-gray-600">{comment}</p> : null}
+          <p className="font-medium text-slate-700">{t.stockGoods.boardHint}</p>
         </div>
       );
     }

@@ -38,6 +38,7 @@ export const TYPE_MENU_ORDER: readonly OrderTypeFilterValue[] = [
   "uv_dtf",
   "sublimation_print",
   "custom_item",
+  "stock_item",
   "set_box",
 ];
 

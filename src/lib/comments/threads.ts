@@ -7,6 +7,8 @@
  *   reopen event of that line (`comment_thread_events`).
  */
 
+import { parseStockItemLineData, stockItemDisplayNames } from "@/lib/stockItem/stockItem";
+
 export type ThreadEventKind = "resolved" | "reopened";
 
 export type ThreadEvent = {
@@ -139,7 +141,11 @@ export function lineProductName(line: {
   notebookProductSnapshot?: unknown;
   penProductSnapshot?: unknown;
   customItemData?: unknown;
+  stockItemData?: unknown;
 }): ThreadLine["name"] {
+  // «Товар со склада»: the goods as they were sold, variant included.
+  const goods = parseStockItemLineData(line.stockItemData);
+  if (goods) return stockItemDisplayNames(goods);
   const s = line.stockItem;
   if (s && (s.nameRu || s.nameRo || s.nameEn)) {
     const any = s.nameRu || s.nameRo || s.nameEn;

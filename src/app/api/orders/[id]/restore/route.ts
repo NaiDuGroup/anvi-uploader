@@ -29,6 +29,8 @@ import {
   takeMaterialLineStock,
 } from "@/lib/stock/unified/materialOrderStock";
 import { PrinterCode, PrinterSlotRole } from "@/lib/stock/unified/printerMath";
+import { isStockItemProductType, parseStockItemLineData } from "@/lib/stockItem/stockItem";
+import { consumeStockItemLineStock, returnStockItemStockForOrder } from "@/lib/stockItem/stockItemOrderStock";
 import { parseBusinessCardLineData } from "@/lib/businessCard/parseBusinessCardLineData";
 import { isSheetProductType } from "@/lib/sheetProduct/sheetProductConfig";
 import { sheetLinePaperSheets, sheetLineTonerClicks } from "@/lib/stickerSheet/stickerSheet";
@@ -99,6 +101,12 @@ export async function POST(
         orderNumber: order.orderNumber,
         createdById: user.id,
       });
+      // «Товар со склада» first: it settles its variants whole, the per-variant returns below find nothing left of them.
+      await returnStockItemStockForOrder(tx, {
+        orderId: order.id,
+        orderNumber: order.orderNumber,
+        createdById: user.id,
+      });
       // Same for rolls / paper and mugs / pens / notebooks: never hold them twice.
       await returnMaterialStockForOrder(tx, {
         orderId: order.id,
@@ -149,7 +157,19 @@ export async function POST(
             createdById: user.id,
           });
         }
-        if (line.productType === "mug" && line.stockVariantId) {
+        if (isStockItemProductType(line.productType)) {
+          const data = parseStockItemLineData(line.stockItemData);
+          if (!data || !line.stockVariantId) continue;
+          const issue = await consumeStockItemLineStock(tx, {
+            variantId: line.stockVariantId,
+            data,
+            orderId: order.id,
+            orderNumber: order.orderNumber,
+            orderLineId: line.id,
+            createdById: user.id,
+          });
+          if (issue) procurementIssues.push(issue);
+        } else if (line.productType === "mug" && line.stockVariantId) {
           const variantId: string = line.stockVariantId;
           const issue = await consumeMugLineStock(tx, {
             variantId,

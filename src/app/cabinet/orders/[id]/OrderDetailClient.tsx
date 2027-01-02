@@ -1,5 +1,6 @@
 "use client";
 
+import { isStockItemProductType } from "@/lib/stockItem/stockItem";
 import { replacementMinDpi, ruleSizeForFile } from "@/lib/files/lineArtwork";
 import { printSideFromPaperType } from "@/lib/printSides";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -992,7 +993,7 @@ function PositionFrame({
             )}
           />
         </div>
-      ) : (
+      ) : isStockItemProductType(line.productType) ? null : (
         <CabinetNoFilesNote t={t} />
       )}
     </div>

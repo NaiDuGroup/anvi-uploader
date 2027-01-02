@@ -3,6 +3,7 @@ import { ISSUE_REASON_CODES } from "@/lib/issueReasonCode";
 import { GIFT_SET_MAX_QUANTITY } from "@/lib/giftSet/giftSet";
 import { ORDER_STAFF_NOTES_MAX } from "@/lib/orderNotesLimit";
 import { CUSTOM_ITEM_PRODUCT_TYPE, customItemLineInputSchema } from "@/lib/customItem";
+import { isStockItemProductType, STOCK_ITEM_MAX_QUANTITY, STOCK_ITEM_PRODUCT_TYPE, stockItemLineInputSchema } from "@/lib/stockItem/stockItem";
 import { DEALER_CANCEL_REASON_MAX, DEALER_CANCEL_REASON_MIN } from "@/lib/dealerOrderModify";
 import { LF_ROLL_PACK_MAX_QUANTITY } from "@/lib/largeFormat/largeFormatRollConstants";
 import { lfFinishingInputSchema } from "@/lib/largeFormat/lfFinishing";
@@ -197,6 +198,8 @@ export const PRODUCT_TYPES = [
   ...PUBLIC_PRODUCT_TYPES,
   // «Другое изделие (цену назначит студия)»: staff / dealer wizard only (`src/lib/customItem.ts`).
   CUSTOM_ITEM_PRODUCT_TYPE,
+  // «Товар со склада»: staff wizard only, dealers and clients just see it (`src/lib/stockItem/stockItem.ts`).
+  STOCK_ITEM_PRODUCT_TYPE,
 ] as const;
 export type ProductType = (typeof PRODUCT_TYPES)[number];
 
@@ -678,6 +681,21 @@ function refuseDealerPostcardPack(
   }
 }
 
+/**
+ * «Товар со склада» is sold by the staff only. A dealer's edit may name such a
+ * line of his order (`orderLineId`): it is then saved as stored, whatever else
+ * is sent (`dealerEditStructureLines`).
+ */
+function refuseDealerStockItem(
+  data: { productType: string; orderLineId?: string },
+  ctx: z.RefinementCtx,
+  pathPrefix: (string | number)[],
+) {
+  if (isStockItemProductType(data.productType) && !data.orderLineId) {
+    ctx.addIssue({ code: "custom", message: "stock_item_staff_only", path: [...pathPrefix, "productType"] });
+  }
+}
+
 /** DTF lines need their garment/zone block; the cabinet cannot order them yet. */
 function refineDtfLineAtPath(
   data: { productType: OrderLineProductType; dtf?: unknown },
@@ -930,6 +948,23 @@ function refineLineFilesAtPath(
     }
     return;
   }
+  // «Товар со склада»: nothing is printed, so no files; a saved line may leave the goods and pieces as stored.
+  if (isStockItemProductType(data.productType)) {
+    const d = data as { stockItem?: unknown; quantity?: number; set?: unknown; orderLineId?: string };
+    if (data.files.length > 0) {
+      ctx.addIssue({ code: "custom", message: "stock_item_no_files", path: [...pathPrefix, "files"] });
+    }
+    if (d.stockItem == null && !d.orderLineId) {
+      ctx.addIssue({ code: "custom", message: "stock_item_variant_required", path: [...pathPrefix, "stockItem"] });
+    }
+    if (d.quantity == null ? !d.orderLineId : !Number.isInteger(d.quantity) || d.quantity < 1 || d.quantity > STOCK_ITEM_MAX_QUANTITY) {
+      ctx.addIssue({ code: "custom", message: "stock_item_quantity_required", path: [...pathPrefix, "quantity"] });
+    }
+    if (d.set != null) {
+      ctx.addIssue({ code: "custom", message: "stock_item_not_in_set", path: [...pathPrefix, "set"] });
+    }
+    return;
+  }
   if (data.files.length < 1) {
     ctx.addIssue({ code: "too_small", minimum: 1, inclusive: true, origin: "array", message: "At least one file is required", path: [...pathPrefix, "files"] });
   }
@@ -1114,6 +1149,8 @@ export const adminOrderLineSchema = z.object({
   set: giftSetLineInputSchema.optional(),
   /** «Другое изделие» (`custom_item`): free name + comment; the quantity is `quantity`. */
   customItem: customItemLineInputSchema.optional(),
+  /** «Товар со склада» (`stock_item`): the stock variant + comment; the pieces are `quantity`. Not for dealers. */
+  stockItem: stockItemLineInputSchema.optional(),
   /** At least one file, except a set box line (none) and «Другое изделие» (optional; `refineLineFilesAtPath`). */
   files: z.array(wizardFileSchema),
 });
@@ -1261,6 +1298,7 @@ export const dealerWizardOrderSchema = z
       refineLfContourAndBatchAtPath(withTier, ctx, ["lines", i]);
       refineSheetProductLineAtPath(withTier, ctx, ["lines", i]);
       refuseDealerPostcardPack(line, ctx, ["lines", i]);
+      refuseDealerStockItem(line, ctx, ["lines", i]);
       refineDtfLineAtPath(withTier, ctx, ["lines", i], true);
       refineUvLineAtPath(withTier, ctx, ["lines", i], true);
       refineSublimationLineAtPath(withTier, ctx, ["lines", i], true);
@@ -1346,6 +1384,8 @@ export const adminOrderUpdateLineSchema = z.object({
   set: giftSetLineInputSchema.optional(),
   /** «Другое изделие» (`custom_item`): free name + comment; the quantity is `quantity`. */
   customItem: customItemLineInputSchema.optional(),
+  /** «Товар со склада» (`stock_item`): the stock variant + comment; the pieces are `quantity`. Not for dealers. */
+  stockItem: stockItemLineInputSchema.optional(),
   /** At least one file, except a set box line (none) and «Другое изделие» (optional; `refineLineFilesAtPath`). */
   files: z.array(z.union([existingAdminOrderFilePatchSchema, wizardFileSchema])),
 });
@@ -1427,6 +1467,7 @@ export const dealerOrderUpdateSchema = z
       refineLfContourAndBatchAtPath(withTier, ctx, ["lines", i]);
       refineSheetProductLineAtPath(withTier, ctx, ["lines", i]);
       refuseDealerPostcardPack(line, ctx, ["lines", i]);
+      refuseDealerStockItem(line, ctx, ["lines", i]);
       refineDtfLineAtPath(withTier, ctx, ["lines", i], true);
       refineUvLineAtPath(withTier, ctx, ["lines", i], true);
       refineSublimationLineAtPath(withTier, ctx, ["lines", i], true);
