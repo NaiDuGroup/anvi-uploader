@@ -57,9 +57,10 @@ export type OrderProcurementMetaItem =
       requestedQty: number;
       stockAtOrder: number;
       /**
-       * Set on assembled sublimation items (pillow = cover + insert): the line
-       * that waits. Its stock is taken when the variant is received
-       * (`sublimation/sublimationProcurementBacklog.ts`).
+       * Set on assembled sublimation items (pillow = cover + insert) and on
+       * «Товар со склада» lines: the line that waits. Its stock is taken when the
+       * variant is received (`sublimation/sublimationProcurementBacklog.ts`,
+       * `stockItem/stockItemOrderStock.ts`).
        */
       orderLineId?: string;
     }

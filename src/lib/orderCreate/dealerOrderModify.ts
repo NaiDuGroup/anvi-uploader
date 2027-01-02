@@ -12,10 +12,11 @@ import {
   applyStoredLinePricesToResolved,
   dbLineSpecSource,
   resolvedLineSpecSource,
+  storedStockItemOf,
 } from "@/lib/adminOrderUpdateHelpers";
 import { samePositions } from "@/lib/orderCreate/samePositions";
 import { assertOrderNotChanged } from "@/lib/orderEdit/orderEditGuard";
-import { expandToOneFilePerLine } from "@/lib/adminOrderCreateHelpers";
+import { AdminOrderResolveError, expandToOneFilePerLine } from "@/lib/adminOrderCreateHelpers";
 import { walkInPhotoEditLines } from "@/lib/walkIn/photoLineEdit";
 import { storedLfContourCutInput } from "@/lib/largeFormat/lfContourCut";
 import { parseBusinessCardLineData } from "@/lib/businessCard/parseBusinessCardLineData";
@@ -34,6 +35,8 @@ import { returnNotebookStockForOrder } from "@/lib/notebook/notebookOrderStock";
 import { returnPenStockForOrder } from "@/lib/pen/penOrderStock";
 import { returnPrinterConsumablesForOrder } from "@/lib/stock/unified/printers";
 import { returnMaterialStockForOrder } from "@/lib/stock/unified/materialOrderStock";
+import { isStockItemProductType, STOCK_ITEM_PRODUCT_TYPE } from "@/lib/stockItem/stockItem";
+import { returnStockItemStockForOrder } from "@/lib/stockItem/stockItemOrderStock";
 import { returnDtfStockForOrder } from "@/lib/dtf/dtfOrderStock";
 import { returnUvStockForOrder } from "@/lib/uv/uvOrderStock";
 import { returnSublimationStockForOrder } from "@/lib/sublimation/sublimationOrderStock";
@@ -177,6 +180,8 @@ async function returnAllStockForOrder(
   tx: Prisma.TransactionClient,
   params: { orderId: string; orderNumber: number; createdById: string },
 ): Promise<void> {
+  // «Товар со склада» first: it settles its variants whole, the per-variant returns below find nothing left of them.
+  await returnStockItemStockForOrder(tx, params);
   await returnMaterialStockForOrder(tx, params);
   await returnDtfStockForOrder(tx, params);
   await returnUvStockForOrder(tx, params);
@@ -223,6 +228,8 @@ export interface DealerEditResult {
  * stored, with every file, whatever the payload says of it. Files of a pack
  * named on another line stay on the pack (a line of nothing else is the pack
  * itself). Only leaving the pack and all its files out removes it.
+ * A «Товар со склада» line (sold by the staff) is the same: named, it is saved
+ * as stored with its goods, pieces and price; left out, it is removed.
  */
 export function dealerEditStructureLines(
   preOrder: Pick<OrderWithLinesAndFiles, "orderLines">,
@@ -262,7 +269,12 @@ export function dealerEditStructureLines(
     customerType: "dealer",
     files: packLines.get(id)!.files.map((f) => ({ fileId: f.id, copies: f.copies, ...(f.paperType ? { paperType: f.paperType } : {}) })),
   });
+  const goodsLineIds = new Set(preOrder.orderLines.filter((l) => isStockItemProductType(l.productType)).map((l) => l.id));
   const withTier: UpdateAdminOrderInput["lines"] = lines.flatMap((l) => {
+    if (l.orderLineId && goodsLineIds.has(l.orderLineId)) {
+      return [{ orderLineId: l.orderLineId, productType: STOCK_ITEM_PRODUCT_TYPE, customerType: "dealer" as const, files: [] }];
+    }
+    if (isStockItemProductType(l.productType)) throw new AdminOrderResolveError("stock_item_staff_only");
     if (l.orderLineId && packLines.has(l.orderLineId)) return [storedPack(l.orderLineId)];
     const line = { ...l, customerType: "dealer" as const };
     const packOf = (f: (typeof l.files)[number]): string | undefined => ("fileId" in f ? packLineOfFile.get(f.fileId) : undefined);
@@ -338,6 +350,7 @@ export async function dealerEditOrder(params: {
     // A saved set keeps its price (and a staff set price) when the template price changed since.
     storedGiftSetPrices: storedGiftSetPrices(preOrder.orderLines),
     storedReadySets: storedReadySets(preOrder.orderLines),
+    storedStockItems: structure.lines.map((l) => storedStockItemOf(preOrder.orderLines.find((p) => p.id === l.orderLineId))),
   });
   if (!input.dryRun) await assertArtworkOfEdit(preOrder, structure.lines, resolved);
   // The studio's prices on kept lines («ручная цена», a sold sheet run) survive

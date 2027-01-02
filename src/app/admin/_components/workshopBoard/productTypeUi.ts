@@ -159,6 +159,15 @@ export const PRODUCT_TYPE_UI: Record<BoardSectionKey, ProductTypeUi> = {
     activeRingClass: "ring-stone-400 border-stone-300",
     stripeClass: "bg-stone-500",
   },
+  stock_item: {
+    icon: PRODUCT_TYPE_ICONS.stock_item,
+    label: (t) => t.stockGoods.typeLabel,
+    sectionClass: "border-slate-200 bg-slate-50 text-slate-900",
+    groupBorderClass: "border-l-slate-400",
+    accentTextClass: "text-slate-600 bg-slate-50",
+    activeRingClass: "ring-slate-400 border-slate-300",
+    stripeClass: "bg-slate-500",
+  },
 };
 
 // ─── Subcategories (Блокноты / Ручки / Термосы / Кружки / Прочие, UV-DTF · …) ──

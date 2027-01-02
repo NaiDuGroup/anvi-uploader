@@ -23,6 +23,7 @@ import { DtfLineSummary } from "@/app/admin/_components/dtf/DtfLineSummary";
 import { DtfNoFileBadge } from "@/app/admin/_components/dtf/DtfNoFileBadge";
 import { UvLineSummary } from "@/app/admin/_components/uv/UvLineSummary";
 import { SublimationLineSummary } from "@/app/admin/_components/sublimation/SublimationLineSummary";
+import { StockItemLineSummary } from "@/components/orders/StockItemLineSummary";
 import { CustomItemLineSummary } from "@/components/orders/CustomItemLineSummary";
 import { canMergeOrders } from "@/lib/roles";
 import { OrderMergeCheckbox, OrderMergeEnabledContext, OrderMergeLayer, SamePhoneOrdersHint } from "./orderMerge/OrderMergeControls";
@@ -1721,6 +1722,9 @@ const AdminOrderFilesCell = memo(function AdminOrderFilesCell({
                 {line.productType === "custom_item" && (
                   <CustomItemLineSummary dataRaw={line.customItemData} t={t} className="mb-2" />
                 )}
+                {line.productType === "stock_item" && (
+                  <StockItemLineSummary dataRaw={line.stockItemData} photoKey={line.stockItemPhotoKey} t={t} className="mb-2" />
+                )}
                 <OrderFileSpecs
                   files={line.files}
                   t={t}
@@ -3216,6 +3220,9 @@ const WorkshopSidebar = memo(function WorkshopSidebar({
               )}
               {line.productType === "custom_item" && (
                 <CustomItemLineSummary dataRaw={line.customItemData} t={t} className="mb-2" />
+              )}
+              {line.productType === "stock_item" && (
+                <StockItemLineSummary dataRaw={line.stockItemData} photoKey={line.stockItemPhotoKey} t={t} className="mb-2" />
               )}
             </AdminOrderLineGroupFrame>
             );

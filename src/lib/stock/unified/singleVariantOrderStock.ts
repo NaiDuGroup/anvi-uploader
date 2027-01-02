@@ -7,6 +7,7 @@ import {
 } from "@/lib/orderProcurement";
 import { StockMovementKind } from "@/lib/stock/unified/kinds";
 import { consume, returnToStock } from "@/lib/stock/unified/ledger";
+import { stockItemLinesWaitingAndHeld } from "@/lib/stockItem/stockItemOrderStock";
 import {
   mapLegacyProductProcurementItems,
   singleVariantIdsByLegacyId,
@@ -190,11 +191,15 @@ export async function allocateSingleVariantProcurementBacklog(
 
   for (const order of orders) {
     const list: OrderProcurementMetaItem[] = await singleVariantProcurementList(tx, cfg, order.procurementMeta);
-    const waiting = isVariantEntryFor(params.variantId);
+    // «Товар со склада» lines of the same variant wait and hold for themselves.
+    const goods = await stockItemLinesWaitingAndHeld(tx, order, params.variantId);
+    const isVariantEntry = isVariantEntryFor(params.variantId);
+    const waiting = (m: OrderProcurementMetaItem): boolean => isVariantEntry(m) && !goods.isEntry(m);
     if (!list.some(waiting)) continue;
 
     // Lines already holding stock (netted by order) are not taken again.
-    const held: number = (await singleVariantStockHeldByOrder(tx, cfg, order.id)).get(params.variantId) ?? 0;
+    const held: number =
+      ((await singleVariantStockHeldByOrder(tx, cfg, order.id)).get(params.variantId) ?? 0) - goods.held;
     const needed: number = order.orderLines.reduce((acc, l) => acc + cfg.quantityFromFiles(l.files), 0);
     const toTake: number = needed - held;
     if (toTake > 1e-6) {

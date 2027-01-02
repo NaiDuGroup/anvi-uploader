@@ -17,6 +17,7 @@ import {
   isGiftSetBoxLineType,
   parseOrderLineSetData,
 } from "@/lib/giftSet/giftSet";
+import { isStockItemProductType, parseStockItemLineData } from "@/lib/stockItem/stockItem";
 import { sumExpensePoolForDay, type ExpenseForAccrual } from "./expenseAccrual";
 import {
   LEGACY_VAT_BASIS,
@@ -43,6 +44,8 @@ export type ProfitOrderLineInput = {
   uvLineData?: unknown;
   /** Sublimation snapshot (blank + Epson consumables); costs are frozen when the line is priced. */
   sublimationLineData?: unknown;
+  /** «Товар со склада» snapshot (pieces, purchase cost frozen when the line was saved). */
+  stockItemData?: unknown;
   /**
    * «Набор»: the line's set data. The set's stock unit (A/B box, C set item) is
    * written off by SKU (`setData.boxSku`; older orders: the group's first line,
@@ -63,6 +66,8 @@ export type LiveUnitCosts = {
   notebook: ReadonlyMap<string, number | null>;
   /** Keyed by pen variant id. */
   pen: ReadonlyMap<string, number | null>;
+  /** «Товар со склада»: keyed by variant id. */
+  stockItem?: ReadonlyMap<string, number | null>;
   /**
    * UV print cost (ink, varnish, primer) of one pen / notebook, keyed by
    * variant id — from the item's print area and UV norms at current ink
@@ -207,6 +212,13 @@ function lineOwnPurchaseTotal(
       liveCosts.pen,
       snapshotDivisor,
     );
+  }
+
+  // «Товар со склада»: the goods themselves, nothing is printed.
+  if (isStockItemProductType(line.productType)) {
+    const goods = parseStockItemLineData(line.stockItemData);
+    if (!goods) return { lineTotal: 0, missingUnitCost: true };
+    return catalogUnitLineCost(goods.quantity, goods, line.stockVariantId, liveCosts.stockItem ?? new Map(), snapshotDivisor);
   }
 
   if (line.productType === "large_format_print") {

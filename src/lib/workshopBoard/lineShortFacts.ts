@@ -106,6 +106,11 @@ export function lineShortFacts(line: WorkshopOrderOverviewLine, t: TranslationDi
       name ??= facts.data.name;
       if (facts.data.comment) out.push(facts.data.comment);
       break;
+    case "stock_goods":
+      name ??= facts.data.names[lang];
+      ({ imageUrl: photoKey, sku } = facts.data);
+      if (facts.data.comment) out.push(facts.data.comment);
+      break;
   }
   return { title: name || type, facts: name && !facts ? [type, ...out] : out, photoKey, clientPhoto, sku };
 }

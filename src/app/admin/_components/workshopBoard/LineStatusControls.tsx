@@ -127,12 +127,14 @@ export function LineStatusControls({ line }: { line: WorkshopBoardLine }) {
   const btn =
     "inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-semibold shadow-sm transition-colors disabled:opacity-60";
 
-  const undoTo: SettableLineStatus | null = status === "DONE" ? "PRINTING" : status === "PRINTING" ? "WAITING" : null;
+  // «Товар со склада»: nothing to print, only «Готово» when the goods are in the order.
+  const goods = line.facts.kind === "stock_goods";
+  const undoTo: SettableLineStatus | null = status === "DONE" ? (goods ? "WAITING" : "PRINTING") : status === "PRINTING" ? "WAITING" : null;
   const undoLabel = undoTo ? t.lineStatus.undoTo(t.lineStatus[undoTo]) : "";
 
   // Rare actions live in the «⋯» menu: «Проблема с файлом…» / «Снять отметку».
   const menuItems: LineMoreMenuItem[] = lineMenuItemKeys({
-    canFlag: canFlagLayoutIssue(line.status, status),
+    canFlag: !goods && canFlagLayoutIssue(line.status, status),
     flagged: status === "NEEDS_LAYOUT",
   }).map((k) =>
     k === "flagLayout"
@@ -161,7 +163,7 @@ export function LineStatusControls({ line }: { line: WorkshopBoardLine }) {
       </span>
       {editable && (
         <>
-          {status === "WAITING" && (
+          {status === "WAITING" && !goods && (
             <button
               type="button"
               disabled={busy || noPrice}
@@ -184,7 +186,7 @@ export function LineStatusControls({ line }: { line: WorkshopBoardLine }) {
               className={cn(btn, busy ? "cursor-wait" : noPrice && "cursor-not-allowed", "bg-emerald-600 text-white hover:bg-emerald-700")}
             >
               {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : <Check className="h-3.5 w-3.5" aria-hidden />}
-              {t.lineStatus.markDone}
+              {goods ? t.lineStatus.DONE : t.lineStatus.markDone}
             </button>
           )}
           {undoTo && (

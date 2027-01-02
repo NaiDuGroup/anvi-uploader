@@ -21,6 +21,7 @@ describe("buildProductPickerSections", () => {
       "uv_print",
       "sublimation_print",
       "custom_item",
+      "stock_item",
     ]);
   });
 

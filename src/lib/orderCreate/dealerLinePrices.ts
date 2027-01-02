@@ -19,6 +19,7 @@ import { parsePenProductSnapshot } from "@/lib/pen/penProductSnapshot";
 import { isSheetProductType } from "@/lib/sheetProduct/sheetProductConfig";
 import { round2 } from "@/lib/money";
 import { CUSTOM_ITEM_PRODUCT_TYPE, parseCustomItemLineData } from "@/lib/customItem";
+import { isStockItemProductType, parseStockItemLineData } from "@/lib/stockItem/stockItem";
 import { parseOrderLineSetData } from "@/lib/giftSet/giftSet";
 import { magnetLineTotalMdl, photoMagnetsOfFiles } from "@/lib/shop/photoLineRecord";
 import { isManualUnitPriceType, storedManualLineTotalMdl } from "@/lib/orderLines/manualLinePrice";
@@ -26,6 +27,8 @@ import { isManualUnitPriceType, storedManualLineTotalMdl } from "@/lib/orderLine
 function lineCopies(r: ResolvedAdminOrderLine): number {
   // «Другое изделие»: files are optional, the pieces are on the line.
   if (r.customItemExtras) return r.customItemExtras.customItemData.quantity;
+  // «Товар со склада»: no files at all.
+  if (r.stockItemExtras) return r.stockItemExtras.stockItemData.quantity;
   // A two-sided notebook: the back cover file prints the same notebooks.
   const files = r.input.productType === "notebook" ? notebookPieceFiles(r.input.files) : r.input.files;
   return files.reduce((sum, f) => sum + (Number.isFinite(f.copies) ? f.copies : 0), 0);
@@ -134,8 +137,8 @@ export async function dealerLineTotalsMdl(
       out.push(sellOrNull(r.giftSetExtras.setData.lineTotalMdl));
     } else if (manualLineTotal(r, qty) !== undefined) {
       out.push(manualLineTotal(r, qty) ?? null);
-    } else if (pt === CUSTOM_ITEM_PRODUCT_TYPE) {
-      // «Другое изделие»: no price until the studio sets one.
+    } else if (pt === CUSTOM_ITEM_PRODUCT_TYPE || isStockItemProductType(pt)) {
+      // «Другое изделие» / «Товар со склада»: no price until the studio sets one.
       out.push(null);
     } else if (pt === "paper_print") {
       // «Печать на бумаге» from a dealer is almost never paper (an item photo on the default
@@ -249,6 +252,7 @@ export interface StoredDealerPriceLine {
   setGroupId?: string | null;
   setData?: unknown;
   customItemData?: unknown;
+  stockItemData?: unknown;
   /** Print record of a photo line: which files are magnets. */
   shopLineData: unknown;
   manualUnitPriceMdl?: number | string | { toString(): string } | null;
@@ -265,6 +269,7 @@ export async function dealerStoredLineTotalsMdl(lines: readonly StoredDealerPric
   const resolved = lines.map((l): ResolvedAdminOrderLine => {
     const setData = l.setGroupId ? parseOrderLineSetData(l.setData) : null;
     const custom = l.productType === CUSTOM_ITEM_PRODUCT_TYPE ? parseCustomItemLineData(l.customItemData) : null;
+    const goods = isStockItemProductType(l.productType) ? parseStockItemLineData(l.stockItemData) : null;
     const magnets = l.productType === "paper_print" ? photoMagnetsOfFiles(l.shopLineData, l.files) : [];
     const manual = l.manualUnitPriceMdl == null ? null : Number(l.manualUnitPriceMdl.toString());
     return {
@@ -300,6 +305,7 @@ export async function dealerStoredLineTotalsMdl(lines: readonly StoredDealerPric
         ? { penExtras: { stockVariantId: l.stockVariantId ?? null, penProductSnapshot: (l.penProductSnapshot ?? {}) as never } }
         : {}),
       ...(custom ? { customItemExtras: { customItemData: custom } } : {}),
+      ...(goods ? { stockItemExtras: { stockVariantId: l.stockVariantId ?? "", stockItemData: goods } } : {}),
       ...(manual != null && Number.isFinite(manual) ? { manualUnitPriceMdl: manual } : {}),
     };
   });

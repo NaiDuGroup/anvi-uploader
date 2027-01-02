@@ -1,3 +1,4 @@
+import { withoutStockItemCost } from "@/lib/stockItem/stockItem";
 import { isWorkshopPhaseStatus } from "@/lib/orderStatusFromLines";
 import type { Prisma } from "@prisma/client";
 import { settleOrderPlacesInTx } from "@/lib/photoLab/orderPlaces";
@@ -23,6 +24,7 @@ import { returnNotebookStockForOrder } from "@/lib/notebook/notebookOrderStock";
 import { returnPenStockForOrder } from "@/lib/pen/penOrderStock";
 import { returnPrinterConsumablesForOrder } from "@/lib/stock/unified/printers";
 import { returnMaterialStockForOrder } from "@/lib/stock/unified/materialOrderStock";
+import { returnStockItemStockForOrder } from "@/lib/stockItem/stockItemOrderStock";
 import { returnDtfStockForOrder } from "@/lib/dtf/dtfOrderStock";
 import { returnUvStockForOrder } from "@/lib/uv/uvOrderStock";
 import { returnSublimationStockForOrder } from "@/lib/sublimation/sublimationOrderStock";
@@ -565,7 +567,7 @@ export async function PATCH(
     // `keptNeedsLayoutLines`: «Нужен макет» lines the status write left as they
     // are (the UI says so, with the stored `status`, which may be derived).
     const response = NextResponse.json({
-      ...serializeOrderWithPrice(order),
+      ...serializeOrderWithPrice({ ...order, orderLines: order.orderLines.map(withoutStockItemCost) }),
       keptNeedsLayoutLines: keptLineCodes,
     });
     response.headers.set("Server-Timing", timingParts.join(","));
@@ -646,6 +648,12 @@ export async function DELETE(
         data: { deletedAt: new Date() },
       });
 
+      // «Товар со склада» first: it settles its variants whole, the per-variant returns below find nothing left of them.
+      await returnStockItemStockForOrder(tx, {
+        orderId: order.id,
+        orderNumber: order.orderNumber,
+        createdById: user.id,
+      });
       // Rolls and paper: what the order still holds by the unified ledger (nothing when it
       // waited for stock; rolls go back to the roll they sit on after layout transfers).
       await returnMaterialStockForOrder(tx, {

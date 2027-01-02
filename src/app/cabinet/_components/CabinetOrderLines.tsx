@@ -30,6 +30,7 @@ import { CABINET_FILE_META_ENDPOINT } from "@/lib/files/useFileMeta";
 import { cabinetFileKind } from "@/app/cabinet/_components/CabinetFilePreviewModal";
 import { DtfLineSummaryView } from "@/app/admin/_components/dtf/DtfLineSummary";
 import { UvLineSummaryView } from "@/app/admin/_components/uv/UvLineSummary";
+import { StockItemLineSummaryView } from "@/components/orders/StockItemLineSummary";
 import { SublimationLineSummaryView } from "@/app/admin/_components/sublimation/SublimationLineSummary";
 import {
   AdminMugProductSnapshotRow,
@@ -84,6 +85,7 @@ export function cabinetProductLabel(kind: string, t: TranslationDictionary): str
     // «Набор»: the set's box (no print, inside the set price).
     set_box: t.giftSet.boxTypeLabel,
     custom_item: t.pricePending.customTypeLabel,
+    stock_item: t.stockGoods.typeLabel,
     mixed: t.cabinet.orderProductMixed,
   };
   return byKind[kind] ?? t.cabinet.orderProductPaper;
@@ -215,6 +217,8 @@ function CabinetLineDigestBody({
     case "sticker_sheet":
     case "postcard":
       return line.sheetSummary ? <SheetLineSummaryView data={line.sheetSummary} productType={line.productType} className="mb-0" /> : null;
+    case "stock_item":
+      return line.stockItem ? <StockItemLineSummaryView data={line.stockItem} photoKey={line.stockItem.photoKey} t={t} /> : null;
     case "custom_item":
       return line.customItem ? (
         <div data-testid="cabinet-custom-item" className="text-xs leading-snug text-gray-700">

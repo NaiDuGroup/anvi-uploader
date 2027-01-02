@@ -2,6 +2,7 @@ import { getDictionary, LOCALES, type Locale, type TranslationDictionary } from 
 import { lineTypeKey, lineTypeLabel } from "@/lib/productTypeIcons";
 import { parseSublimationLineData } from "@/lib/sublimation/parseSublimationLineData";
 import { sublimationItemDisplayName } from "@/lib/sublimation/stockItems";
+import { isStockItemProductType, parseStockItemLineData, stockItemDisplayName } from "@/lib/stockItem/stockItem";
 import { isFlatSheetCategory } from "@/lib/sublimation/flatSheet";
 import { isShopPrintQuote, photoLineKind } from "@/lib/storefront/printPrices";
 
@@ -13,6 +14,7 @@ export interface InvoiceLabelLine {
   uvLineData?: unknown;
   setData?: unknown;
   sublimationLineData?: unknown;
+  stockItemData?: unknown;
   /** Print record of a photo line: says which photos are magnets. */
   shopLineData?: unknown;
 }
@@ -44,6 +46,8 @@ function lineLabels(line: InvoiceLabelLine, locale: Locale, t: TranslationDictio
   // A pillow or a puzzle is goods, not a print job: named by its item.
   const item = line.productType === "sublimation_print" ? parseSublimationLineData(line.sublimationLineData)?.item : null;
   if (item && isFlatSheetCategory(item.categoryCode)) return [sublimationItemDisplayName(item, locale)];
+  const goods = isStockItemProductType(line.productType) ? parseStockItemLineData(line.stockItemData) : null;
+  if (goods) return [stockItemDisplayName(goods, locale)];
   const key = lineTypeKey(line.productType, line.uvLineData, line.setData);
   return key ? [lineTypeLabel(key, t)] : [];
 }

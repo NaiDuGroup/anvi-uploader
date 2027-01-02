@@ -203,6 +203,7 @@ export async function fetchOrderOverview(
       stockItemPhotoKey: stockLinePhotoKeyOf(line),
       shopLineData: line.shopLineData,
       customItemData: line.customItemData,
+      stockItemData: line.stockItemData,
       setData: line.setData,
       giftSetFlags: setFlags.get(line.id) ?? null,
       productionStatus: line.productionStatus,
