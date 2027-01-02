@@ -23,7 +23,8 @@ describe("cabinet large-format line fields", () => {
       lfSizePresetId: null,
     });
     expect(cabinetLfLineFields({ ...row, selectionValue: "family:ORACAL MATT" })).toMatchObject({ materialFamilyKey: "ORACAL MATT" });
-    expect(cabinetLfLineFields({ ...row, ...withLfEyeletsMode(row, "none") })).not.toHaveProperty("lfFinishing");
+    // Asked, nothing chosen: said so.
+    expect(cabinetLfLineFields({ ...row, ...withLfEyeletsMode(row, "none") })?.lfFinishing).toEqual({});
   });
 
   it("carries the chosen finishing", () => {

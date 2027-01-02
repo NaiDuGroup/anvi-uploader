@@ -2624,6 +2624,11 @@ export const en: TranslationDictionary = {
     layoutDeselectAll: "None",
     layoutNoLinesSelected: "Select at least one line",
     layoutIncludeBorder: (cm: number) => `White border ${cm} cm on every side`,
+    layoutNoHem: "No hem: no white border",
+    layoutEyelets: (n: number) => `eyelets: ${n}`,
+    layoutEyeletStepH: (cm: string) => `step across ${cm} cm`,
+    layoutEyeletStepV: (cm: string) => `down ${cm} cm`,
+    layoutEyeletsUnmarked: "Eyelet dots will not be printed: the file lies the other way than the ordered size. Mark them by hand.",
     sheetLayoutCta: "Layout",
     paperGang: {
       cta: "Paper layout",

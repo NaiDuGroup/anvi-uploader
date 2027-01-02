@@ -5,13 +5,12 @@ import { X, AlertTriangle, Download, RotateCcw, CheckCircle2 } from "lucide-reac
 import { Button } from "@/components/ui/button";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import { resolveEffectivePrintableWidthMeters } from "@/lib/largeFormat/largeFormatRollConstants";
-import { resolveLayoutBorderCm } from "@/lib/largeFormat/lfLayoutBorder";
 import {
   packGroupTiles,
   GROUP_TILE_PACK_DEFAULT_GAP_CM,
   type GroupTilePackResult,
 } from "@/lib/largeFormat/groupTilePack";
-import { prepareTiles, type PreparedTile } from "@/lib/largeFormat/layoutTiles";
+import { lineLayoutBorderCm, prepareTiles, type PreparedTile } from "@/lib/largeFormat/layoutTiles";
 import {
   evaluateLfRollOptions,
   type LfRollEvaluation,
@@ -52,6 +51,7 @@ import {
   stretchColor,
   useLayoutArtworkStretch,
 } from "./workshopBoard/ArtworkStretch";
+import { BannerEyeletsPanel } from "./workshopBoard/BannerEyeletsPanel";
 
 // ─── Colour palette for tiles (cycled by order number) ────────────────────────
 
@@ -632,14 +632,14 @@ export function LayoutPlannerModal({
   );
 
   // Max white border the group's materials prescribe (0 = no border rule).
-  // Derived from material names, not from tiles, so the checkbox stays
+  // Derived from the lines, not from tiles, so the checkbox stays
   // visible after the user switches the border off.
   const materialBorderCm = useMemo(
     () =>
       lfLines.reduce(
         (max, l) =>
           l.facts.kind === "lf"
-            ? Math.max(max, resolveLayoutBorderCm(l.facts.data.materialName))
+            ? Math.max(max, lineLayoutBorderCm(l.facts.data))
             : max,
         0,
       ),
@@ -802,6 +802,11 @@ export function LayoutPlannerModal({
     }
     return map;
   }, [tiles]);
+
+  const eyeletMarksByTileId = useMemo(
+    () => new Map(tiles.flatMap((t) => (t.eyeletMarks ? [[t.id, t.eyeletMarks] as const] : []))),
+    [tiles],
+  );
 
   const layoutBorderCm = useMemo(
     () => tiles.reduce((max, t) => Math.max(max, t.borderCm), 0),
@@ -973,6 +978,7 @@ export function LayoutPlannerModal({
           tiles: partTiles,
           fileNamesById,
           borderCmByTileId,
+          eyeletMarksByTileId,
           fillers: partFillers.map((f) => ({
             tileId: f.tileId,
             designId: f.designId,
@@ -1270,6 +1276,7 @@ export function LayoutPlannerModal({
                 </span>
               </label>
             )}
+            <BannerEyeletsPanel lines={filteredLines} tiles={tiles} placements={result.placements} turnedByTileId={stretch.turnedByTileId} />
             {orientationPins.size > 0 && (
               <button
                 type="button"

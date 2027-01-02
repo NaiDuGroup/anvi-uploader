@@ -63,7 +63,7 @@ describe("public quote largeFormat = the wizard's order line, per material", () 
     [
       "banner (BANNER MATT 1.37)",
       { kind: "largeFormat", product: "banner", material: "banner", widthCm: 200, heightCm: 100, quantity: 1 },
-      wizardLine({ largeFormatMaterialId: LF_TEST_ROLL_ID["BANNER MATT 1.37*50m"]! }, 200, 100),
+      wizardLine({ largeFormatMaterialId: LF_TEST_ROLL_ID["BANNER MATT 1.37*50m"]! }, 200, 100, 1, { lfFinishing: {} }),
     ],
     [
       "Oracal matt (family of 3 rolls)",

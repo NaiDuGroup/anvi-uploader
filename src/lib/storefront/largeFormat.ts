@@ -264,3 +264,15 @@ export function shopLfStaffSummaryRu(line: ShopLfQuote, opts: { short?: boolean 
 export function shopLfFinishingOf(line: ShopLfQuote): LfFinishingInput | null {
   return line.finishing && !isEmptyLfFinishing(line.finishing) ? line.finishing : null;
 }
+
+/** «count» (an exact number) is set by the studio only; not offered on the page. */
+export type ShopLfEyeletMode = "none" | "corners" | "spacing" | "count";
+
+/**
+ * Eyelets choice the product page opens with: a new banner starts with eyelets
+ * by spacing; a cart line reopens exactly as saved, so «no eyelets» stays so.
+ */
+export function shopLfInitialEyeletMode(product: ShopLfProduct, edit: Pick<ShopLfQuote, "finishing"> | null): ShopLfEyeletMode {
+  if (edit) return edit.finishing?.eyelets?.mode ?? "none";
+  return SHOP_LF_RULES[product].finishing ? "spacing" : "none";
+}

@@ -370,6 +370,7 @@ import { BannerFinishingField } from "@/components/orders/BannerFinishingField";
 import { LF_EYELET_COUNT_MAX } from "@/lib/largeFormat/lfFinishing";
 import {
   isLfBannerMaterial,
+  lfExtrasCreateFields,
   lfExtrasUpdateFields,
   lfFinishingAfterMaterial,
   lfFinishingRowFromStored,
@@ -3430,7 +3431,7 @@ async function buildAdminOrderUpdateLines(
           ? lfSlotPresetId(baseAssign)
           : undefined,
       // Banner finishing / roll-up set: always sent, `null` clears what the line had.
-      ...(baseAssign.productType === "large_format_print" ? lfExtrasUpdateFields(baseAssign.lfExtras) : {}),
+      ...(baseAssign.productType === "large_format_print" ? lfExtrasUpdateFields(baseAssign) : {}),
       sheetPaperId:
         isSheetProductType(baseAssign.productType)
           ? (baseAssign.bcSheetPaperId ?? undefined)
@@ -8771,7 +8772,7 @@ function NewOrderWizard(props: NewOrderPageClientProps) {
           quantity: qty,
           customerType: a.lfCustomerType,
           lfSizePresetId: lfSlotPresetId(a),
-          ...(hasLfLineExtras(a.lfExtras) ? lfExtrasUpdateFields(a.lfExtras) : {}),
+          ...lfExtrasCreateFields(a),
           ...(a.lfContourCut ? { contourCut: a.lfContourCut } : {}),
           ...(a.lfCanvasEdge === "white" ? { canvasEdge: "white" } : {}),
           ...(bulkCount > 0 && !a.lfContourCut ? { lfFileBatch: true } : {}),

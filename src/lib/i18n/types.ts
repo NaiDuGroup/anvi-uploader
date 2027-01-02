@@ -2942,6 +2942,13 @@ export interface TranslationDictionary {
     layoutNoLinesSelected: string;
     /** Checkbox toggling the white border (e.g. BANNER MATT 4 cm) on/off. */
     layoutIncludeBorder: (cm: number) => string;
+    /** Banner ordered without hem or pockets. */
+    layoutNoHem: string;
+    layoutEyelets: (n: number) => string;
+    layoutEyeletStepH: (cm: string) => string;
+    layoutEyeletStepV: (cm: string) => string;
+    /** One-sided eyelets and a file lying the other way: which side is not known. */
+    layoutEyeletsUnmarked: string;
     /** Hint under the SVG: click a tile to rotate or undo. */
     /** Sheet materials (VATMAN A1): layout of the group's pieces on whole sheets. */
     sheetLayoutCta: string;

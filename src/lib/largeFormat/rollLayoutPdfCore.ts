@@ -4,14 +4,21 @@
 
 import {
   PDFDocument,
+  StandardFonts,
+  appendBezierCurve,
   clip,
   concatTransformationMatrix,
   drawObject,
   endPath,
+  fill,
+  moveTo,
   popGraphicsState,
+  degrees,
   pushGraphicsState,
   rectangle,
   rgb,
+  setFillingRgbColor,
+  type PDFFont,
   type PDFPage,
   type PDFRef,
 } from "pdf-lib";
@@ -19,6 +26,7 @@ import { ownBytes } from "@/lib/files/ownBytes";
 import { parseJpegOrientation, parsePngOrientation } from "@/lib/files/localFileMeta";
 import {
   IMAGE_TO_STORED,
+  apply,
   mul,
   orientationMatrix,
   pageToStored,
@@ -33,6 +41,14 @@ import {
 import type { GroupTilePackPlacement } from "./groupTilePack";
 import { splitRollLayoutParts, type LayoutPdfPage } from "./rollLayoutParts";
 import { shouldTurnArtworkInSlot } from "./artworkTurn";
+import {
+  LF_EYELET_MARK_DOT_CM,
+  LF_EYELET_MARK_OUTER_CM,
+  eyeletCaption,
+  eyeletMarksTurn,
+  lfEyeletMarkPoints,
+  type LfEyeletMarks,
+} from "./lfEyeletMarks";
 
 export { ROLL_LAYOUT_MAX_PAGE_CM, splitRollLayoutParts, type LayoutPdfPage } from "./rollLayoutParts";
 // The turn rules live in a pdf-lib-free module (the layout planner reads them too).
@@ -110,6 +126,11 @@ export interface RollLayoutPdfBuildInput {
    * instead of `tileBorder`.
    */
   whiteEdgeCmByTileId?: ReadonlyMap<string, number>;
+  /**
+   * Banner eyelets per tile id: a punch dot on the artwork for each, and a
+   * caption in the white border when the tile has one.
+   */
+  eyeletMarksByTileId?: ReadonlyMap<string, LfEyeletMarks>;
   /**
    * Cut-line around each placement. Defaults to a black 0.5 pt hairline (roll
    * layouts); business card sheets pass a grey 1 px line. `"none"` skips it.
@@ -270,6 +291,82 @@ function placeArtwork(
   drawXObject(page, art, grown, piece);
 }
 
+/** Bezier handle of a quarter circle, as a share of its radius. */
+const CIRCLE_K = 0.5522847498;
+
+/**
+ * Filled circle, gray 0 (black) to 1 (white). Own operators: pdf-lib's
+ * `drawCircle` restores the graphics state between the path and its fill,
+ * which the PDF format does not allow and a print RIP may refuse.
+ */
+function fillCircle(page: PDFPage, x: number, y: number, r: number, gray: number): void {
+  const k = r * CIRCLE_K;
+  page.pushOperators(
+    pushGraphicsState(),
+    setFillingRgbColor(gray, gray, gray),
+    moveTo(x + r, y),
+    appendBezierCurve(x + r, y + k, x + k, y + r, x, y + r),
+    appendBezierCurve(x - k, y + r, x - r, y + k, x - r, y),
+    appendBezierCurve(x - r, y - k, x - k, y - r, x, y - r),
+    appendBezierCurve(x + k, y - r, x + r, y - k, x + r, y),
+    fill(),
+    popGraphicsState(),
+  );
+}
+
+/** Cap height of the eyelet caption as a share of its font size (Helvetica). */
+const CAPTION_CAP_HEIGHT = 0.72;
+const EYELET_CAPTION_FONT_PT = 28;
+
+/**
+ * Banner eyelets on a placed artwork: a black dot in a white ring per hole, and
+ * the caption in the white border under the picture's bottom edge. Both go with
+ * the piece when it is turned on the roll.
+ */
+function drawEyeletMarks(
+  page: PDFPage,
+  marks: LfEyeletMarks,
+  art: EmbeddedArtwork,
+  face: SlotRectPt,
+  faceSlot: { widthCm: number; heightCm: number; rotated: boolean },
+  captionBandPt: number,
+  font: PDFFont | null,
+): void {
+  const seen = visibleSize(art.storedWidth, art.storedHeight, art.orientation);
+  const artworkTurned = shouldTurnArtworkInSlot(seen.width, seen.height, faceSlot);
+  const known = eyeletMarksTurn(marks, artworkTurned, faceSlot.rotated);
+  const turn = known ?? faceSlot.rotated;
+  const laid = turn
+    ? { widthCm: faceSlot.heightCm, heightCm: faceSlot.widthCm }
+    : { widthCm: faceSlot.widthCm, heightCm: faceSlot.heightCm };
+  const points = known === null ? null : lfEyeletMarkPoints(marks, laid);
+  const toPage = slotMatrix(face, turn);
+  for (const p of points ?? []) {
+    const [x, y] = apply(toPage, p.xCm / laid.widthCm, p.yCm / laid.heightCm);
+    fillCircle(page, x, y, cmToPt(LF_EYELET_MARK_OUTER_CM / 2), 1);
+    fillCircle(page, x, y, cmToPt(LF_EYELET_MARK_DOT_CM / 2), 0);
+  }
+  if (!font) return;
+
+  const text = eyeletCaption(marks, points, laid);
+  const edgePt = turn ? face.height : face.width;
+  const size = Math.min(
+    EYELET_CAPTION_FONT_PT,
+    captionBandPt * 0.5,
+    edgePt / font.widthOfTextAtSize(text, 1),
+  );
+  // Centred across the band, starting at the picture's left edge.
+  const baseline = (captionBandPt + size * CAPTION_CAP_HEIGHT) / 2;
+  page.drawText(text, {
+    ...(turn
+      ? { x: face.x + face.width + baseline, y: face.y, rotate: degrees(90) }
+      : { x: face.x, y: face.y - baseline }),
+    size,
+    font,
+    color: rgb(0, 0, 0),
+  });
+}
+
 /** @deprecated name — the parts as pages of one PDF; see {@link splitRollLayoutParts}. */
 export const splitRollLayoutPages = splitRollLayoutParts;
 
@@ -333,6 +430,7 @@ async function buildLayoutPdfPages(
    * the picture in the PDF once.
    */
   const rasterArtworks = new WeakMap<Uint8Array, Map<string, Promise<{ art: EmbeddedArtwork; fillsSlot: boolean }>>>();
+  let captionFont: PDFFont | null = null;
   const embedRaster = (
     prepared: { kind: "png" | "jpeg"; buffer: Uint8Array; fillsSlot?: boolean },
   ): Promise<{ art: EmbeddedArtwork; fillsSlot: boolean }> =>
@@ -495,6 +593,13 @@ async function buildLayoutPdfPages(
         art = (await preparedRaster(asset, placement, `slot|${canvasKey}`, () => prepare(asset, placement))).art;
       }
       placeArtwork(page, art, face, faceSlot, wrapPiece);
+
+      const eyelets = input.eyeletMarksByTileId?.get(placement.tileId);
+      if (eyelets) {
+        const hasBand = borderCm > 0 && insetCm > 0;
+        if (hasBand) captionFont ??= await pdfDoc.embedFont(StandardFonts.Helvetica);
+        drawEyeletMarks(page, eyelets, art, face, faceSlot, insetPt, hasBand ? captionFont : null);
+      }
 
       drawCutLine();
     }
