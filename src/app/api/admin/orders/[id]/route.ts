@@ -7,6 +7,7 @@ import { isStaffOrderFileUrl, orderFileUrlIssues } from "@/lib/library/libraryKe
 import { chargedUrgencyFeeMdl, staffPriceToStored } from "@/lib/dealerUrgency";
 import { round2 } from "@/lib/money";
 import { fillDealerOrderPrice, keepOrClearDealerPrice } from "@/lib/orderCreate/dealerPriceFill";
+import { followListPrice } from "@/lib/walkIn/listOrderPrice";
 import { notifyDealerPriceSetInTx } from "@/lib/dealerPriceSetNotice";
 import { HEAVY_TX_OPTIONS, prisma } from "@/lib/prisma";
 import { assertEditKnowsMergedLinesInTx, OrderEditStaleError } from "@/lib/orderMerge/orderMergeServer";
@@ -34,6 +35,7 @@ import {
   expandToOneFilePerLine,
   OrderLineLimitError,
 } from "@/lib/adminOrderCreateHelpers";
+import { walkInPhotoEditLines } from "@/lib/walkIn/photoLineEdit";
 import {
   serializeOrderPrice,
   serializeOrderWithPrice,
@@ -219,6 +221,7 @@ export async function PATCH(
         ? validated.clientName
         : oldOrder.clientName;
 
+    const linkedByPhone: boolean = !nextClientId;
     if (nextClientId) {
       const c = await prisma.studioCustomer.findUnique({
         where: { id: nextClientId },
@@ -282,9 +285,12 @@ export async function PATCH(
     // is one cart line); studio lines split one file per line as usual. So does a
     // cut line whose cut was taken off: only the cut kept its files together.
     const shopLines = new Map(oldOrder.orderLines.filter((l) => isShop && l.shopLineData != null).map((l) => [l.id, l] as const));
+    // So do the photos of a walk-in upload, apart only where a size changed.
+    const photos = walkInPhotoEditLines(validated.lines, isShop ? [] : oldOrder.orderLines);
     const structure: UpdateAdminOrderInput = {
       ...validated,
-      lines: expandToOneFilePerLine(validated.lines, (l) => {
+      lines: expandToOneFilePerLine(photos.lines, (l) => {
+        if (photos.whole.has(l)) return true;
         const stored = l.orderLineId != null ? shopLines.get(l.orderLineId) : undefined;
         return stored != null && !(l.contourCut === null && parseLargeFormatLineData(stored.largeFormatLineData)?.contourCut != null);
       }),
@@ -296,7 +302,11 @@ export async function PATCH(
         { status: 400 },
       );
     }
-    const resolved = await resolveLinesForAdminOrderUpdate(oldOrder, structure);
+    const isDealer = async (clientId: string | null): Promise<boolean> =>
+      !isShop && clientId !== null && (await prisma.studioCustomer.findUnique({ where: { id: clientId }, select: { isDealer: true } }))?.isDealer === true;
+    // A dealer found by the phone only now was shown retail prices: they stay for this save.
+    const listPrices: boolean = !isShop && !(await isDealer(linkedByPhone ? null : nextClientId));
+    const resolved = await resolveLinesForAdminOrderUpdate(oldOrder, structure, { listPrices });
     await assertArtworkOfEdit(oldOrder, structure.lines, resolved);
     const scalarPatch = scalarPatchFromValidated(
       validated,
@@ -306,12 +316,15 @@ export async function PATCH(
       nextClientId,
     );
     // A storefront order is a retail sale: the dealer price rules do not apply.
-    const isDealerClient = isShop
-      ? false
-      : nextClientId
-      ? (await prisma.studioCustomer.findUnique({ where: { id: nextClientId }, select: { isDealer: true } }))
-          ?.isDealer === true
-      : false;
+    const isDealerClient = await isDealer(nextClientId);
+    if (listPrices) {
+      scalarPatch.price = followListPrice({
+        price: scalarPatch.price,
+        typed: validated.priceTyped === true,
+        resolved,
+        stored: { price: serializeOrderPrice(oldOrder.price), lines: oldOrder.orderLines },
+      });
+    }
     // An edit that leaves a dealer line without a price: the old line sum is not its price.
     const feeMdl: number = chargedUrgencyFeeMdl(oldOrder);
     const goods = (p: number | null): number | null => (p == null ? null : round2(p - feeMdl));

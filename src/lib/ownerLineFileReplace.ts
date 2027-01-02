@@ -33,6 +33,8 @@ export const OWNER_REPLACE_ORDER_STATUSES = [
 
 /** Archive reason of files the owner replaced on a not-started line (`OrderFileArchive.reason`). */
 export const OWNER_REPLACE_ARCHIVE_REASON = "owner_replace";
+/** Archive reason of a photo the staff replaced before it went to the lab. */
+export const STAFF_REPLACE_ARCHIVE_REASON = "staff_replace";
 
 export interface OwnerReplaceOrder {
   status: string;

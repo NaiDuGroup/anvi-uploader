@@ -2,6 +2,7 @@ import "server-only";
 import { headFirstReader } from "@/lib/files/tiffHead";
 import { tiffPageCount } from "@/lib/photoCrop/multiFrame";
 import { readPrintPageFacts, SHOP_PRINT_COUNT_BUDGET_BYTES, SHOP_PRINT_COUNT_MAX_BYTES, uploadKeyFileName, type ShopFileReader } from "@/lib/shop/printPageCheck";
+import { pdfNeedsPassword } from "@/lib/pdf/openPassword";
 import { readShopFileIfSmall } from "@/lib/shop/shopFiles";
 import { walkInFileKind, walkInQuoteItem, type WalkInPrintFile } from "@/lib/walkIn/printPrice";
 
@@ -27,8 +28,20 @@ export async function withCountedPages<F extends WalkInPrintFile & { fileUrl: st
   return out;
 }
 
+/** Pages of one stored file, read from storage; null = not counted (no PDF or TIFF, missing, broken, too big). */
+export function storedFilePages(file: { fileName: string; fileUrl: string }, read: ShopFileReader = readShopFileIfSmall): Promise<number | null> {
+  const budget = { left: SHOP_PRINT_COUNT_BUDGET_BYTES };
+  const kind = walkInFileKind({ fileName: file.fileName, storedName: uploadKeyFileName(file.fileUrl) });
+  return kind === "pdf" ? pdfPages(file, read, budget) : kind === "tiff" ? tiffPages(file, read, budget) : Promise.resolve(null);
+}
+
 async function pdfPages(f: { fileUrl: string; fileName: string }, read: ShopFileReader, budget: { left: number }): Promise<number | null> {
-  const [fact] = await readPrintPageFacts([{ fileKey: f.fileUrl, fileName: f.fileName }], read, budget);
+  // Its pages can be counted, but nobody can open it: no price.
+  const opened: ShopFileReader = async (key, max) => {
+    const got = await read(key, max);
+    return got && "bytes" in got && (await pdfNeedsPassword(got.bytes)) ? null : got;
+  };
+  const [fact] = await readPrintPageFacts([{ fileKey: f.fileUrl, fileName: f.fileName }], opened, budget);
   return fact?.kind === "pdf" ? fact.pages : null;
 }
 

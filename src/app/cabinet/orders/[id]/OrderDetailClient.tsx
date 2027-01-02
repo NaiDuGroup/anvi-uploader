@@ -965,7 +965,7 @@ function PositionFrame({
           ) : null}
           <CollapsedRows
             // A postcard «Пакет файлов» may hold hundreds of files.
-            limit={line.sheetSummary?.pack ? POSTCARD_PACK_LISTED_FILES : null}
+            limit={line.sheetSummary?.pack || (line.productType === "paper_print" && files.length > 10) ? POSTCARD_PACK_LISTED_FILES : null}
             showAll={t.cabinet.ordersFilesShowAll(files.length)}
             collapse={t.postcardPackBoard.collapse}
             rows={files.map((f) =>

@@ -162,9 +162,7 @@ export interface TranslationDictionary {
     summaryTitle: string;
     summaryColor: string;
     summaryBw: string;
-    summaryCopies: (n: number) => string;
     gdprTitle: string;
-    gdprBody: string;
     /** The single required checkbox (files checked + data consent), split so the policy link renders inline: before + link + after. */
     gdprConsentBefore: string;
     gdprConsentLink: string;
@@ -174,7 +172,6 @@ export interface TranslationDictionary {
     errorRateLimited: string;
     errorFileTooLarge: string;
     errorSubmitFailed: string;
-    uploadingFile: string;
     orPasteLink: string;
     linkPlaceholder: string;
     addLink: string;
@@ -2084,6 +2081,8 @@ export interface TranslationDictionary {
     signedOut: string;
     conflict: string;
     staffConflict: string;
+    /** More positions than an order can hold (`too_many_order_lines`). */
+    tooManyLines: (max: number) => string;
   };
   approve: {
     title: string;

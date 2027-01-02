@@ -71,7 +71,7 @@ export async function staffReplaceLineFile(
   lineId: string,
   fileId: string | null,
   file: { fileName: string; fileUrl: string },
-): Promise<void> {
+): Promise<{ pages?: { from: number | null; to: number | null } }> {
   const res = await fetch(`/api/orders/${orderId}/lines/${lineId}/replace-file`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -81,8 +81,9 @@ export async function staffReplaceLineFile(
     const body = (await res.json().catch(() => ({}))) as { error?: string; detail?: string };
     const artwork = artworkProblemOf(body);
     if (artwork) throw new ArtworkSizeError(artwork);
-    throw new Error(body.detail === "link_not_allowed" ? "link_not_allowed" : body.error || `HTTP ${res.status}`);
+    throw new Error(body.detail === "link_not_allowed" || body.detail === "photo_required" ? body.detail : body.error || `HTTP ${res.status}`);
   }
+  return ((await res.json().catch(() => null)) as { replaced?: { pages?: { from: number | null; to: number | null } } } | null)?.replaced ?? {};
 }
 
 /** Body of a per-file replace request (`fileId` left out when unknown: a one-file line). */

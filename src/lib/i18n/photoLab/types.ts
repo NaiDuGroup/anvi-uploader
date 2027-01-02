@@ -3,6 +3,11 @@ import type { LinePlace } from "@/lib/photoLab/linePlace";
 
 /** «Лаборатория»: photos printed by an outside lab. Staff texts only: customers never read about the lab. */
 export interface PhotoLabDictionary {
+  /** «Заменить файл» on a photo that is not at the lab yet. */
+  replaceHint: string;
+  replaceDone: string;
+  replaceSent: string;
+  replacePhotoOnly: string;
   nav: string;
   /** Label over the order status when only the photos are missing. */
   waiting: string;

@@ -9,6 +9,10 @@ const photos = (n: number) => count(n, "poză", "poze");
 const orders = (n: number) => count(n, "comandă", "comenzi");
 
 export const photoLabRo: PhotoLabDictionary = {
+  replaceHint: "Fotografia nu a plecat încă la laborator. Mărimea, hârtia, cantitatea și prețul rămân. Fișierul vechi merge în arhivă.",
+  replaceDone: "Fotografia a fost înlocuită. La laborator pleacă cea nouă.",
+  replaceSent: "Fotografia a fost deja trimisă la laborator și nu mai poate fi înlocuită aici.",
+  replacePhotoOnly: "Laboratorul are nevoie de o fotografie: JPG, PNG, HEIC sau TIFF cu o singură pagină.",
   nav: "Laborator",
   waiting: "Așteptăm laboratorul",
   place: { workshop: "Atelier", lab: "Laborator", studio: "Studio" },

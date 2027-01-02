@@ -1741,7 +1741,7 @@ const AdminOrderFilesCell = memo(function AdminOrderFilesCell({
                   {/* Front before back (two-sided pillows / notebooks); otherwise as stored. */}
                   <CollapsedRows
                     // A postcard «Пакет файлов» may hold hundreds of files.
-                    limit={isPostcardPackLine(line.businessCardLineData) ? POSTCARD_PACK_LISTED_FILES : null}
+                    limit={isPostcardPackLine(line.businessCardLineData) || (line.productType === "paper_print" && (line.files?.length ?? 0) > 10) ? POSTCARD_PACK_LISTED_FILES : null}
                     showAll={t.cabinet.ordersFilesShowAll(line.files?.length ?? 0)}
                     collapse={t.postcardPackBoard.collapse}
                     rows={[...(line.files ?? [])]

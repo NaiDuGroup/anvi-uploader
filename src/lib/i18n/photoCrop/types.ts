@@ -12,6 +12,23 @@ export interface PhotoCropDictionary extends PhotoCropTexts {
   prepareFailed: (name: string) => string;
   /** The order wizard and «replace file» (studio, dealers). */
   staff: {
+    /** A long line of photos is one row of the order wizard. */
+    photoPack: {
+      note: string;
+      /** Opens the list of the single photos. */
+      open: string;
+      title: string;
+      total: (photos: number, pieces: number) => string;
+      copiesOf: (fileName: string) => string;
+      remove: string;
+      restore: string;
+      lastOne: string;
+      badCopies: string;
+      savedWithOrder: string;
+      done: string;
+      /** A repeated order: photos no longer stored. */
+      missing: (n: number) => string;
+    };
     asIs: AsIsTexts;
     /** The confirm button: all the pictures at once. */
     confirmAll: string;

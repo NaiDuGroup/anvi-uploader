@@ -18,8 +18,10 @@ export const SHOP_PRINT_SLUG = "printare";
 /** Landing page of the photo magnets (`/magneti-foto`): the same form with the magnet chosen. Cart lines keep `SHOP_PRINT_SLUG`. */
 export const SHOP_MAGNET_SLUG = "magneti-foto";
 
-/** Files (positions) in one print cart line / order line. */
+/** Files (positions) in one print cart line of the site. */
 export const SHOP_PRINT_MAX_FILES = 50;
+/** Files of one stored order line: a walk-in upload keeps all its photos of one kind together. */
+export const PRINT_LINE_MAX_FILES = 300;
 export const SHOP_PRINT_MAX_COPIES = 1000;
 /** Pages of one document file. */
 export const SHOP_PRINT_MAX_PAGES = 5000;
@@ -266,10 +268,10 @@ export function isShopPhotoItem(v: unknown): v is ShopPhotoItem {
   );
 }
 
-/** A well-formed print line (stored carts, the checkout's file count check). */
-export function isShopPrintQuote(v: unknown): v is ShopPrintQuote {
+/** A well-formed print line, of an order by default; the site's cart gives its own `maxFiles`. */
+export function isShopPrintQuote(v: unknown, maxFiles: number = PRINT_LINE_MAX_FILES): v is ShopPrintQuote {
   if (!isObj(v) || v.kind !== "print" || !Array.isArray(v.items)) return false;
-  if (v.items.length < 1 || v.items.length > SHOP_PRINT_MAX_FILES) return false;
+  if (v.items.length < 1 || v.items.length > maxFiles) return false;
   if (v.mode === "doc") return v.items.every(isShopDocItem);
   if (v.mode === "photo") return v.items.every(isShopPhotoItem);
   return false;

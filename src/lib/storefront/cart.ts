@@ -1,5 +1,5 @@
 import { isShopBcFit, isShopBcPack, isShopBcSides } from "./businessCards";
-import { isShopPrintQuote } from "./printPrices";
+import { isShopPrintQuote, SHOP_PRINT_MAX_FILES } from "./printPrices";
 import { isShopLfQuote } from "./largeFormat";
 import { checkoutDesign, parseLineDesign, parseStudioFile, type ShopLineDesign, type ShopStudioFile } from "./design";
 import type { LineText } from "./lineLabels";
@@ -171,7 +171,7 @@ function isQuoteLine(v: unknown): v is ShopQuoteLine {
   if (v.kind === "uv") return isShopUvLine(v) || isShopUvStickersLine(v);
   if (v.kind === "sublimation") return isShopSublimationLine(v);
   if (v.kind === "sheetShop") return isPsQuoteLine(v);
-  if (v.kind === "print") return isShopPrintQuote(v);
+  if (v.kind === "print") return isShopPrintQuote(v, SHOP_PRINT_MAX_FILES);
   if (v.kind === "largeFormat") return isShopLfQuote(v);
   if (v.kind === "businessCard") {
     return (

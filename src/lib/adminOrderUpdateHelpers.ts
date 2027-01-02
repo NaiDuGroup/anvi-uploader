@@ -30,6 +30,8 @@ import type { MugLayoutData, NotebookLayoutData, PenLayoutData } from "@/lib/val
 import { returnMugStockForOrder } from "@/lib/mug/mugOrderStock";
 import { carryShopSheetFields, shopPackRunToKeep } from "@/lib/shop/shopOrderEdit";
 import { magnetAtPaperSize, photoMagnetsOfFiles, photoRecordAfterEdit, type PhotoMagnet, type PhotoRecordFile } from "@/lib/shop/photoLineRecord";
+import { movedPhotosLine, movedPhotosRecord } from "@/lib/walkIn/photoLineEdit";
+import { isAtListPrice, listUnitPrice } from "@/lib/walkIn/listPrice";
 import { lostChoiceNote, notesWith } from "@/lib/walkIn/printRecord";
 import { returnMaterialStockForOrder } from "@/lib/stock/unified/materialOrderStock";
 import { applyGiftSetsToResolved } from "@/lib/giftSet/giftSetServer";
@@ -115,6 +117,7 @@ export function mergeExistingOrderFile(
     pageCount?: number | null;
     stickerSize?: { widthMm: number; heightMm: number } | null;
     photoMagnet?: PhotoMagnet | null;
+    photoFinish?: LineFileInput["photoFinish"];
   },
   /** The magnet the file is now ({@link storedPhotoMagnets}). */
   storedMagnet: PhotoMagnet | null = null,
@@ -143,6 +146,7 @@ export function mergeExistingOrderFile(
       patch.photoMagnet !== undefined
         ? patch.photoMagnet
         : magnetAtPaperSize(storedMagnet, patch.paperType ?? dbFile.paperType),
+    photoFinish: patch.photoFinish,
   };
 }
 
@@ -467,6 +471,8 @@ export function printManualLineTotalAfterEdit(
 export async function resolveLinesForAdminOrderUpdate(
   order: OrderWithLinesAndFiles,
   validated: UpdateAdminOrderInput,
+  /** See {@link applyStoredLinePricesToResolved}. */
+  opts?: { listPrices?: boolean },
 ): Promise<ResolvedAdminOrderLine[]> {
   const lineInputs = buildAdminOrderUpdateLineInputs(order, validated);
 
@@ -533,7 +539,7 @@ export async function resolveLinesForAdminOrderUpdate(
     });
   }
 
-  applyStoredLinePricesToResolved(order, validated.lines, resolved);
+  applyStoredLinePricesToResolved(order, validated.lines, resolved, opts);
   carryShopSheetFieldsToResolved(order, validated.lines, resolved);
 
   // «Набор»: the set price wins over a line's manual price (staff may set the price of one set).
@@ -559,7 +565,7 @@ export async function resolveLinesForAdminOrderUpdate(
  */
 export function applyStoredLinePricesToResolved(
   order: Pick<OrderWithLinesAndFiles, "orderLines">,
-  lines: readonly { orderLineId?: string; manualLineTotalMdl?: number | null; manualUnitPriceMdl?: number | null }[],
+  lines: readonly { orderLineId?: string; manualLineTotalMdl?: number | null; manualUnitPriceMdl?: number | null; customerType?: string; files?: readonly object[] }[],
   resolved: ResolvedAdminOrderLine[],
   /**
    * Dealer edit: a studio price stays only while the line is what the studio
@@ -568,7 +574,11 @@ export function applyStoredLinePricesToResolved(
    * is dropped and the line waits for the studio again. Staff edits keep / set
    * prices as sent.
    */
-  opts?: { dealerEdit?: boolean },
+  opts?: {
+    dealerEdit?: boolean;
+    /** Retail studio order: photos and documents of the price list follow it (`walkIn/listPrice.ts`) unless the staff typed a price. */
+    listPrices?: boolean;
+  },
 ): void {
   const lineById = new Map(order.orderLines.map((l) => [l.id, l]));
   lines.forEach((pl, i) => {
@@ -602,7 +612,27 @@ export function applyStoredLinePricesToResolved(
       }
     }
     applyManualLinePriceToResolved(r, pl, dbLine ?? null);
+    if (opts?.listPrices && pl.customerType !== "dealer" && r.input.productType === "paper_print") {
+      // Photos moved out of a position of many: what they were ordered as, and its price, is there.
+      applyListPrice(r, pl.manualUnitPriceMdl, dbLine ?? movedPhotosLine((pl.files ?? []).map((f) => (f as { fileId?: string }).fileId), order.orderLines));
+    }
   });
+}
+
+/** `sent`: a number = typed by staff; null = no typed price; absent = as stored. */
+export function applyListPrice(
+  r: ResolvedAdminOrderLine,
+  sent: number | null | undefined,
+  dbLine?: Pick<OrderLine, "productType" | "shopLineData" | "manualUnitPriceMdl"> | null,
+): void {
+  const stored = dbLine?.productType === "paper_print" ? dbLine : null;
+  if (sent != null) return;
+  if (sent === undefined && stored?.manualUnitPriceMdl != null && !isAtListPrice(stored.shopLineData, stored.manualUnitPriceMdl)) {
+    r.manualUnitPriceMdl = stored.manualUnitPriceMdl;
+    return;
+  }
+  const unit = listUnitPrice(stored?.shopLineData, r.input.files);
+  if (unit !== undefined) r.manualUnitPriceMdl = unit;
 }
 
 /**
@@ -915,6 +945,12 @@ export async function syncAdminOrderStructureInTx(
   const newFiles: Prisma.FileCreateManyInput[] = [];
   /** Kept files already handled (one named twice in the request is written again, the last one wins). */
   const written = new Set<string>();
+  /** Kept files that change, by what they change to: one query for all photos given another size. */
+  const changedFiles = new Map<string, { ids: string[]; data: Prisma.FileUncheckedUpdateManyInput }>();
+  const flushFiles = async (): Promise<void> => {
+    for (const { ids, data } of changedFiles.values()) await tx.file.updateMany({ where: { id: { in: ids } }, data });
+    changedFiles.clear();
+  };
   /** Both sides / finish of walk-in prints whose record goes with this edit. */
   const lostChoices: (string | null)[] = [];
 
@@ -952,7 +988,16 @@ export async function syncAdminOrderStructureInTx(
         // A card pack holds hundreds of files: a row that stays as it is costs no query.
         // (`order` is read under the row lock, and a file is named once: see `written`.)
         const same = !written.has(spec.fileId) && (Object.keys(data) as (keyof typeof data)[]).every((k) => dbf[k] === data[k]);
-        if (!same) await tx.file.update({ where: { id: spec.fileId }, data });
+        if (written.has(spec.fileId)) await flushFiles();
+        if (!same) {
+          // Name and key are the stored file's own (`mergeExistingOrderFile`): nothing to write.
+          const { fileName: _name, fileUrl: _url, ...common } = data;
+          void [_name, _url];
+          const key: string = JSON.stringify(common);
+          const group = changedFiles.get(key) ?? { ids: [] as string[], data: common };
+          group.ids.push(spec.fileId);
+          changedFiles.set(key, group);
+        }
         written.add(spec.fileId);
       } else {
         lineUrls.push(spec.fileUrl);
@@ -974,15 +1019,19 @@ export async function syncAdminOrderStructureInTx(
       }
     }
     // Photo magnets: size, finish, copies and files of the print record follow the edit.
+    const isPaper: boolean = validated.lines[li]!.productType === "paper_print";
+    const before = storedLines.get(prismaLineId);
+    // Walk-in photos given another size are a new line: what they were ordered as goes with them.
+    const stored: unknown = before ? before.shopLineData : isPaper ? movedPhotosRecord(validated.lines[li]!.files.map((f) => ("fileId" in f ? f.fileId : undefined)), order.orderLines) : undefined;
     const record = photoRecordAfterEdit({
-      stored: storedLines.get(prismaLineId)?.shopLineData,
-      isPaper: validated.lines[li]!.productType === "paper_print",
+      stored,
+      isPaper,
       files: recordFiles,
       site: order.source === "shop",
       manualUnitPriceMdl: resolved[li]!.manualUnitPriceMdl,
       locale: order.shopLocale,
     });
-    if (validated.lines[li]!.productType === "paper_print") lostChoices.push(lostChoiceNote(storedLines.get(prismaLineId)?.shopLineData, recordFiles, record));
+    if (isPaper) lostChoices.push(lostChoiceNote(stored, recordFiles, record));
     if (record !== undefined) {
       await tx.orderLine.update({
         where: { id: prismaLineId },
@@ -990,6 +1039,7 @@ export async function syncAdminOrderStructureInTx(
       });
     }
   }
+  await flushFiles();
   if (newFiles.length > 0) await tx.file.createMany({ data: newFiles });
   const notes: string | null = notesWith(scalarPatch.notes, lostChoices);
 

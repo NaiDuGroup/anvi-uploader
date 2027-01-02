@@ -1,7 +1,7 @@
 "use client";
 
 import { isStockItemProductType } from "@/lib/stockItem/stockItem";
-import { isWorkshopLine } from "@/lib/photoLab/linePlace";
+import { isLabLine, isWorkshopLine, labLineState } from "@/lib/photoLab/linePlace";
 import { LinePlaceContext, placeMenuItems, type PlaceMenuLine } from "./photoLab/LinePlaceContext";
 import { createContext, useContext } from "react";
 import { Clock, FilePen } from "lucide-react";
@@ -255,6 +255,16 @@ export function AdminLineMoreActions({ orderId, orderStatus, line, lineCode }: L
           onSelect: () => ctx.clear(ref),
         },
   );
+  // A photo may get another file until it leaves for the lab; the flag above is the workshop's.
+  if (isLabLine(line) && !isLineNeedsLayout(line.productionStatus) && orderStatus !== "DELIVERED" && (line.files?.length ?? 0) > 0 && ["not_handed", "queued", "problem"].includes(labLineState(line))) {
+    items.push({
+      key: "replaceLabFile",
+      label: li.staffReplaceButton,
+      icon: FilePen,
+      testId: `admin-line-replace-photo-${line.id}`,
+      onSelect: () => ctx.replaceFile({ ...staffReplaceTargetOf(orderId, line, lineCode), lab: true }),
+    });
+  }
   return (
     <LineMoreMenu
       label={li.moreActions}

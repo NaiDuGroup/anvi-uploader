@@ -28,4 +28,12 @@ export interface OrderEditDictionary {
   dealerPriceNow: (price: string) => string;
   /** Dealer edit, confirm step: the positions are as they were. */
   dealerPriceKept: string;
+
+  /** Under the price of a photo / document row at the price list; `was`: the price it had before this change. */
+  listPrice: (price: string, was: string | null) => string;
+  /** Paper row of a photo size: is it a photo? */
+  photoPrint: string;
+  notPhoto: string;
+  /** A row without a price in an order at the price list. */
+  notOnList: string;
 }

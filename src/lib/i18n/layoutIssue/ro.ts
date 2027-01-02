@@ -3,6 +3,10 @@ import type { LayoutIssueDictionary } from "./types";
 const comenzi = (n: number) => (n === 1 ? "comandă așteaptă" : "comenzi așteaptă");
 
 export const layoutIssueRo: LayoutIssueDictionary = {
+  staffReplacePages: (from, to) =>
+    to === null
+      ? `Paginile fișierului nou nu au fost numărate${from === null ? "" : `, erau ${from}`}. Prețul nu s-a schimbat: verificați-l.`
+      : `Pagini în fișierul nou: ${to}${from === null ? "" : `, erau ${from}`}. Prețul nu s-a schimbat: verificați-l.`,
   reasons: {
     fileCorrupt: "Fișierul nu se deschide / este deteriorat",
     wrongFormat: "Format de fișier greșit",

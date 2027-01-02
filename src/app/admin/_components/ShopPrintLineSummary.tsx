@@ -4,6 +4,7 @@ import { FileText, Globe, Image as ImageIcon, Magnet } from "lucide-react";
 import { useLanguageStore } from "@/stores/useLanguageStore";
 import { parseShopPrintLine } from "@/lib/shop/printLine";
 import { parseShopLang, shopT } from "@/lib/storefront/i18n";
+import { CollapsedRows } from "@/components/orders/CollapsedRows";
 import { cn } from "@/lib/utils";
 import { isPsQuoteLine } from "@/lib/storefront/printShop/pricing";
 import { psLineOptions, psLineTitle } from "@/lib/storefront/printShop/text";
@@ -19,6 +20,7 @@ import { psLineOptions, psLineTitle } from "@/lib/storefront/printShop/text";
  */
 export function ShopPrintLineSummary({ dataRaw, site, className }: { dataRaw: unknown; site: boolean; className?: string }) {
   const locale = useLanguageStore((s) => s.locale);
+  const ui = useLanguageStore((s) => s.t);
   const t = shopT(parseShopLang(locale));
   const parsed = parseShopPrintLine(dataRaw, t);
   if (!parsed) return <ShopPrintShopPaperLineSummary dataRaw={dataRaw} className={className} />;
@@ -30,7 +32,11 @@ export function ShopPrintLineSummary({ dataRaw, site, className }: { dataRaw: un
         {parsed.title}
       </p>
       <ol className="m-0 list-decimal space-y-0.5 pl-4">
-        {parsed.rows.map((r, i) => (
+        <CollapsedRows
+          limit={parsed.rows.length > 10 ? 6 : null}
+          showAll={ui.cabinet.ordersFilesShowAll(parsed.rows.length)}
+          collapse={ui.postcardPackBoard.collapse}
+          rows={parsed.rows.map((r, i) => (
           <li key={i}>
             <span className="font-medium text-gray-900">{r.fileName}</span>
             <span className="text-gray-400"> — </span>
@@ -48,6 +54,7 @@ export function ShopPrintLineSummary({ dataRaw, site, className }: { dataRaw: un
             {r.total != null ? <span className="font-semibold tabular-nums">{` · ${r.total} MDL`}</span> : null}
           </li>
         ))}
+        />
       </ol>
     </div>
   );

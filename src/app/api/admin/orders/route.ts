@@ -12,6 +12,7 @@ import {
 import { getSessionUser } from "@/lib/auth";
 import { isAdmin } from "@/lib/roles";
 import { isSheetProductType } from "@/lib/sheetProduct/sheetProductConfig";
+import { applyListPrice } from "@/lib/adminOrderUpdateHelpers";
 import { applyManualLinePriceToResolved } from "@/lib/orderLines/applyManualLinePrice";
 import { findClientIdByOrderPhone } from "@/lib/findClientByOrderPhone";
 import { orderContactFromStudioCustomer } from "@/lib/studioClient";
@@ -117,9 +118,13 @@ export async function POST(request: NextRequest) {
     const lineInputs = normalizeAdminOrderLineInputs(validated);
     const { resolved } = await resolveOrderLines(lineInputs);
     await assertArtworkOfLines(resolved);
+    // Photos on paper at the price list, when the staff chose a retail client or none.
+    const dealerClient: boolean =
+      validated.clientId != null && (await prisma.studioCustomer.findUnique({ where: { id: validated.clientId }, select: { isDealer: true } }))?.isDealer === true;
     // Staff «ручная цена» of non-sheet lines (sheet lines: in the resolver).
     for (const r of resolved) {
       if (!isSheetProductType(r.input.productType)) applyManualLinePriceToResolved(r, r.input, null);
+      if (!dealerClient && r.input.customerType !== "dealer" && r.input.productType === "paper_print") applyListPrice(r, r.input.manualUnitPriceMdl);
     }
     // «Набор»: the set price wins over a line's manual price; staff may set the price of one set.
     await applyGiftSetsToResolved(resolved, { allowManualPrice: true });

@@ -1,5 +1,8 @@
-import { isWorkshopLine } from "@/lib/photoLab/linePlace";
-import type { Prisma, PrismaClient } from "@prisma/client";
+import { isLabLine, isWorkshopLine } from "@/lib/photoLab/linePlace";
+import { Prisma, type PrismaClient } from "@prisma/client";
+import { storedFilePages } from "@/lib/orderCreate/walkInPrintPages";
+import { uploadKeyFileName } from "@/lib/shop/printPageCheck";
+import { walkInFileKind } from "@/lib/walkIn/printPrice";
 import { formatOrderLineItemRef } from "@/app/admin/_lib/orderLines";
 import type { OrderLogEntry } from "@/lib/orderLog";
 import { isWorkshopPhaseStatus } from "@/lib/orderStatusFromLines";
@@ -22,7 +25,7 @@ import { findArtworkLargerThanOrdered } from "@/lib/files/serverArtworkCheck";
 import { assertLineArtwork } from "@/lib/files/lineArtworkServer";
 import type { ArtworkCheckOptions, LineArtworkSource } from "@/lib/files/lineArtwork";
 import { replacementMinDpi } from "@/lib/files/lineArtwork";
-import { OWNER_REPLACE_ARCHIVE_REASON, ownerLineFileBlockReason } from "@/lib/ownerLineFileReplace";
+import { OWNER_REPLACE_ARCHIVE_REASON, ownerLineFileBlockReason, STAFF_REPLACE_ARCHIVE_REASON } from "@/lib/ownerLineFileReplace";
 import { syncPhotoRecordsInTx } from "@/lib/shop/photoLineSync";
 import { renameGeneratedLayoutsInTx } from "@/lib/files/generatedLayoutName";
 
@@ -36,7 +39,8 @@ import { renameGeneratedLayoutsInTx } from "@/lib/files/generatedLayoutName";
  *   file of a NEEDS_LAYOUT line → WAITING + `layoutFixedAt`. Works while other
  *   lines print; touches no price, quantity or stock;
  * - {@link staffReplaceLayoutFile}: staff «Заменить файл» on a NEEDS_LAYOUT
- *   line (admin list / ЦЕХ): the same replace as the owner's, plus links;
+ *   line (admin list / ЦЕХ): the same replace as the owner's, plus links; also
+ *   on a photo not yet sent to the lab;
  * - {@link markLayoutFixedLinesInTx}: the same return for a staff replacement
  *   through the admin edit (`syncAdminOrderStructureInTx`).
  *
@@ -69,6 +73,8 @@ export type LayoutIssueErrorCode =
    * which one is replaced (a replace swaps exactly one file).
    */
   | "file_id_required"
+  /** Staff replace of a photo: it is in a shipment or already at the lab. */
+  | "lab_line_sent"
   /**
    * Replace: `fileId` is not a file of this line (another line / order, or the
    * file was already replaced meanwhile — a replaced file gets a new id).
@@ -86,6 +92,7 @@ const HTTP_STATUS: Record<LayoutIssueErrorCode, number> = {
   line_started: 409,
   order_locked: 409,
   file_id_required: 400,
+  lab_line_sent: 409,
   file_not_in_line: 404,
 };
 
@@ -298,6 +305,8 @@ export interface ReplacedFileInfo {
   oldFileName: string | null;
   newFileId: string;
   newFileName: string;
+  /** Pages of the file changed (null = not counted); the price did not. */
+  pages?: { from: number | null; to: number | null };
 }
 
 export interface LayoutReplaceResult extends LayoutIssueResult {
@@ -306,7 +315,8 @@ export interface LayoutReplaceResult extends LayoutIssueResult {
   /** The new file (1 entry). */
   files: { id: string; fileName: string }[];
   replaced: ReplacedFileInfo;
-  layoutFixedAt: string;
+  /** Null for a photo of the lab: the line was never flagged. */
+  layoutFixedAt: string | null;
 }
 
 interface OwnerLockRow {
@@ -329,7 +339,7 @@ function singleReplacement(files: readonly ReplacementFileInput[]): ReplacementF
  * The order's owner (dealer or retail client, cabinet) replaces ONE file of a
  * NEEDS_LAYOUT line (`fileId`; may be omitted when the line has exactly one
  * file). Only that file changes: it is archived (`OrderFileArchive`, reason
- * `layout_issue`) and a new row with the same copies / colour / paper / pages
+ * `layout_issue`) and a new row with the same copies / colour / paper
  * takes its place; the line's other files stay as they are. The line returns
  * to WAITING with `layoutFixedAt` — on a multi-file line one replaced file is
  * enough (the workshop sees which file changed in the history) — and the order
@@ -366,6 +376,7 @@ export async function ownerReplaceLayoutFile(
   if (!pre) throw new LayoutIssueError("order_not_found");
   // Clients must send a file whose size can be read; dealers may send any.
   await assertArtworkFits(pre, [file], params.fileId, { strict: pre.order.studioClient?.isDealer !== true });
+  const pages = await replacementPages(pre.productType, file);
 
   const at = params.at ?? new Date();
   return db.$transaction(async (tx) => {
@@ -388,6 +399,7 @@ export async function ownerReplaceLayoutFile(
       lineId,
       fileId: params.fileId ?? null,
       file,
+      pages,
       userId: actor.userId,
       by: "client",
       at,
@@ -438,7 +450,7 @@ export interface OwnerLineReplaceResult {
  * replaces ONE file (`fileId`) of a line that has not started yet, while other
  * lines may print or be done ({@link ownerLineFileBlockReason}). Any file of
  * the line, whatever the number of files: the new file takes the old one's
- * copies / colour / paper / pages, so the printed quantity stays.
+ * copies / colour / paper, so the printed quantity stays.
  *
  * - a WAITING line: the old file archived (`OrderFileArchive`, reason
  *   `owner_replace`), the new one in its place; the line stays WAITING, gets
@@ -482,6 +494,7 @@ export async function ownerReplaceLineFile(
   if (!pre) throw new LayoutIssueError("order_not_found");
   // Clients must send a file whose size can be read; dealers may send any.
   await assertArtworkFits(pre, [file], params.fileId, { strict: pre.order.studioClient?.isDealer !== true });
+  const pages = await replacementPages(pre.productType, file);
 
   const at = params.at ?? new Date();
   return db.$transaction(async (tx) => {
@@ -513,6 +526,7 @@ export async function ownerReplaceLineFile(
         lineId,
         fileId: params.fileId ?? null,
         file,
+        pages,
         userId: actor.userId,
         by: "client",
         at,
@@ -543,6 +557,7 @@ export async function ownerReplaceLineFile(
       lineId,
       fileId: params.fileId ?? null,
       file,
+      pages,
       userId: actor.userId,
       reason: OWNER_REPLACE_ARCHIVE_REASON,
       addWhenEmpty: false,
@@ -601,8 +616,22 @@ function replacedFileMetadata(r: ReplacedFileInfo) {
     replacedFileName: r.oldFileName,
     newFileId: r.newFileId,
     newFileName: r.newFileName,
+    ...(r.pages ? { pages: r.pages } : {}),
   };
 }
+
+/**
+ * Pages of a new file on paper: its own count, never the replaced file's. «picture»:
+ * one page where pages are counted; undefined: another product, nothing changes.
+ * Reads storage, so it runs outside the transaction.
+ */
+async function replacementPages(productType: string, file: ReplacementFileInput): Promise<number | null | "picture" | undefined> {
+  if (productType !== "paper_print") return undefined;
+  if (isHttpLink(file.fileUrl)) return null;
+  return replacementKind(file) === "picture" ? "picture" : storedFilePages(file);
+}
+
+const replacementKind = (file: ReplacementFileInput) => walkInFileKind({ fileName: file.fileName, storedName: uploadKeyFileName(file.fileUrl) });
 
 /** What the size guards read of a line. */
 const ARTWORK_LINE_SELECT = {
@@ -687,23 +716,98 @@ export async function staffReplaceLayoutFile(
   if (!isOrderUploadKey(file.fileUrl) && !link) throw new LayoutIssueError("invalid_file");
   if (link && !layoutLinkAllowed(pre.productType)) throw new LayoutIssueError("invalid_file", "link_not_allowed");
   await assertArtworkFits(pre, [file], params.fileId);
+  const pages = await replacementPages(pre.productType, file);
 
   const at = params.at ?? new Date();
   return db.$transaction(async (tx) => {
     await params.hooks?.beforeLock?.();
     const { order, line } = await lockOrderLine(tx, orderId, lineId);
     await params.hooks?.afterLock?.();
-    if (line.productionStatus !== "NEEDS_LAYOUT") throw new LayoutIssueError("line_not_flagged");
+    if (line.productionStatus !== "NEEDS_LAYOUT") {
+      if (!isLabLine(line)) throw new LayoutIssueError("line_not_flagged");
+      return replaceLabPhotoInTx(tx, { order, line, fileId: params.fileId ?? null, file, pages, userId: params.userId });
+    }
     return replaceFlaggedLineFileInTx(tx, {
       order,
       lineId,
       fileId: params.fileId ?? null,
       file,
+      pages,
       userId: params.userId,
       by: "staff",
       at,
     });
   });
+}
+
+/**
+ * Staff «Заменить файл» on a photo that has not left for the lab (the order row
+ * is locked, as `createShipment` locks it): the new picture takes the old one's
+ * copies, size, finish and place; a «проблема с файлом» of the last shipment is over.
+ */
+async function replaceLabPhotoInTx(
+  tx: Tx,
+  params: {
+    order: { id: string; orderNumber: number; status: string; orderLines: { id: string }[] };
+    line: { id: string; productionStatus: string };
+    fileId: string | null;
+    file: ReplacementFileInput;
+    pages?: number | null | "picture";
+    userId: string;
+  },
+): Promise<LayoutReplaceResult> {
+  const { order, userId, file } = params;
+  const lineId: string = params.line.id;
+  const lab = await tx.orderLine.findUniqueOrThrow({ where: { id: lineId }, select: { labStatus: true, labShipmentId: true } });
+  if (lab.labShipmentId || lab.labStatus === "SENT" || lab.labStatus === "RECEIVED" || params.line.productionStatus !== "WAITING") throw new LayoutIssueError("lab_line_sent");
+  if (order.status === "DELIVERED") throw new LayoutIssueError("order_locked");
+  // The lab prints pictures: a link, a document or a TIFF of several pages would only stop its archive.
+  const kind = isHttpLink(file.fileUrl) ? "other" : replacementKind(file);
+  if (kind !== "picture" && !(kind === "tiff" && (params.pages === 1 || params.pages === null))) throw new LayoutIssueError("invalid_file", "photo_required");
+  const swap = await swapOneLineFileInTx(tx, {
+    orderId: order.id,
+    lineId,
+    fileId: params.fileId,
+    file,
+    pages: params.pages,
+    userId,
+    reason: STAFF_REPLACE_ARCHIVE_REASON,
+    addWhenEmpty: false,
+  });
+  await tx.orderLine.update({ where: { id: lineId }, data: { labError: Prisma.DbNull, ...CLEARED_OWNER_REPLACED_FIELDS } });
+  const lineCode = lineCodeOf(order.orderNumber, order.orderLines, lineId);
+  await tx.orderLog.create({
+    data: {
+      orderId: order.id,
+      userId,
+      action: "line_file_replaced",
+      field: "files",
+      oldValue: swap.replaced.oldFileName,
+      newValue: swap.replaced.newFileName,
+      metadata: {
+        orderLineId: lineId,
+        lineCode,
+        by: "staff",
+        lineStatus: "WAITING",
+        ...replacedFileMetadata(swap.replaced),
+        archivedFiles: swap.archivedFiles,
+        files: [swap.created],
+      },
+    },
+  });
+  return {
+    orderId: order.id,
+    orderNumber: order.orderNumber,
+    lineId,
+    lineCode,
+    lineStatus: "WAITING",
+    oldOrderStatus: order.status,
+    newOrderStatus: order.status,
+    archivedFiles: swap.archivedFiles,
+    files: [swap.created],
+    replaced: swap.replaced,
+    layoutFixedAt: null,
+  };
 }
 
 /**
@@ -717,6 +821,8 @@ async function replaceFlaggedLineFileInTx(
     lineId: string;
     fileId: string | null;
     file: ReplacementFileInput;
+    /** See {@link replacementPages}. */
+    pages?: number | null | "picture";
     userId: string;
     by: "client" | "staff";
     at: Date;
@@ -736,6 +842,7 @@ async function replaceFlaggedLineFileInTx(
     lineId,
     fileId: params.fileId,
     file: params.file,
+    pages: params.pages,
     userId,
     reason: LAYOUT_ISSUE_ARCHIVE_REASON,
     addWhenEmpty: true,
@@ -816,7 +923,7 @@ async function replaceFlaggedLineFileInTx(
  *   added with default print settings on a «Нужен макет» fix, as before, and
  *   refused with `file_not_in_line` on a waiting line's replace);
  * - the old row is archived (`OrderFileArchive` with `reason`) and deleted, and
- *   a new row takes its place with the SAME copies / colour / paper / pages,
+ *   a new row takes its place with the SAME copies / colour / paper (pages are its own),
  *   so the printed quantity, price and stock stay. A new row (new id) rather
  *   than an in-place update: previews / size lines are cached per file id, and
  *   a second replace of the same file that raced this one finds its id gone
@@ -832,6 +939,8 @@ async function swapOneLineFileInTx(
     lineId: string;
     fileId: string | null;
     file: ReplacementFileInput;
+    /** See {@link replacementPages}. */
+    pages?: number | null | "picture";
     userId: string;
     reason: string;
     /**
@@ -913,6 +1022,8 @@ async function swapOneLineFileInTx(
     await tx.file.delete({ where: { id: target.id } });
   }
 
+  const from: number | null = target?.pageCount ?? null;
+  const to: number | null = params.pages === undefined ? from : params.pages === "picture" ? (from === null ? null : 1) : params.pages;
   const created = await tx.file.create({
     data: {
       orderId,
@@ -922,7 +1033,7 @@ async function swapOneLineFileInTx(
       copies: target?.copies ?? 1,
       color: target?.color ?? "color",
       paperType: target?.paperType ?? null,
-      pageCount: target?.pageCount ?? null,
+      pageCount: to,
       // A sticker design of a mixed-size pack keeps its size.
       stickerWidthMm: target?.stickerWidthMm ?? null,
       stickerHeightMm: target?.stickerHeightMm ?? null,
@@ -941,6 +1052,7 @@ async function swapOneLineFileInTx(
       oldFileName: target?.fileName ?? null,
       newFileId: created.id,
       newFileName: created.fileName,
+      ...(target && from !== to && !(from === null && to === 1) ? { pages: { from, to } } : {}),
     },
   };
 }

@@ -18,6 +18,7 @@ const designs = (n: number) => countRo(n, "machetă", "machete");
 const setName = (s: string | null) => (s ? `«${s}»` : "fără nume");
 
 export const orderHistoryRo: OrderHistoryDictionary = {
+  pagesChanged: (from, to) => `pagini: erau ${from ?? "?"}, acum ${to ?? "?"}`,
   nowStatus: "acum:",
   today: "Azi",
   yesterday: "Ieri",

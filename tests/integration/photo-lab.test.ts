@@ -64,6 +64,7 @@ import {
   type ShipmentDeps,
 } from "@/lib/photoLab/shipments";
 import { PATCH as patchOrder, DELETE as trashOrder } from "@/app/api/orders/[id]/route";
+import { POST as replaceFile } from "@/app/api/orders/[id]/lines/[lineId]/replace-file/route";
 import { PATCH as patchLineStatus } from "@/app/api/orders/[id]/lines/status/route";
 import { POST as createStaff } from "@/app/api/admin/orders/route";
 import { PATCH as editStaff } from "@/app/api/admin/orders/[id]/route";
@@ -478,6 +479,39 @@ describe.skipIf(!isLocalDb)("integration: photo lab", () => {
     const row = (await fetchLabPage()).queue.find((q) => q.id === bad.orderLines[0]!.id);
     expect(row?.blocks).toEqual([{ code: "not_convertible", fileNames: [bad.files[0]!.fileName] }]);
     await expect(createShipment({ requestKey: randomUUID(), lines: await picked([bad.orderLines[0]!.id]), userId: users.admin.id })).resolves.toBeTruthy();
+  });
+
+  it("staff replace a photo until it leaves for the lab: size, paper, place and queue stay", async () => {
+    const o = await order(["photo", "document"]);
+    const [photo, doc] = o.orderLines as [(typeof o.orderLines)[0], (typeof o.orderLines)[0]];
+    const replace = async (line: { id: string; files: { id: string }[] }, file: { fileUrl: string; fileName: string }) => {
+      const res = await replaceFile(req("/x", "POST", { fileId: line.files[0]!.id, files: [file] }), ctx({ id: o.id, lineId: line.id }));
+      const body = (await res.json()) as { error?: string; detail?: string };
+      return { status: res.status, error: body.error, detail: body.detail, line: (await load(o.id)).orderLines.find((l) => l.id === line.id)! };
+    };
+    // Before the work starts.
+    const first = await replace(photo, await photoFile("noua.jpg"));
+    expect([first.status, first.line.files[0]!.fileName, first.line.labStatus]).toEqual([200, "noua.jpg", null]);
+    await start(o.id);
+    // A file the lab could not open: the replacement goes with the next shipment.
+    await prisma.orderLine.update({ where: { id: photo.id }, data: { labError: [{ code: "not_convertible", fileNames: ["noua.jpg"] }] } });
+    const second = await replace(first.line, await photoFile("buna.jpg"));
+    expect(second.line).toMatchObject({ workPlace: "lab", labStatus: "QUEUED", labError: null, productionStatus: "WAITING" });
+    expect(second.line.files[0]).toMatchObject({ fileName: "buna.jpg", copies: 2, color: "color", paperType: "other:10x15" });
+    const data = second.line.shopLineData as { quote: { items: object[] }; printItems: { fileKey: string }[] };
+    expect([data.quote.items, data.printItems[0]!.fileKey]).toEqual([[{ size: "10x15", finish: "glossy", copies: 2 }], second.line.files[0]!.fileUrl]);
+    expect(await prisma.orderFileArchive.count({ where: { orderLineId: photo.id, reason: "staff_replace" } })).toBe(2);
+    expect(await prisma.orderLog.count({ where: { orderId: o.id, action: "line_file_replaced" } })).toBe(2);
+    // Only a picture, and only for the lab: the workshop's line goes through its own mark.
+    expect(await replace(second.line, await photoFile("a.pdf"))).toMatchObject({ status: 400, detail: "photo_required" });
+    expect(await replace(second.line, { fileName: "https://e.test/a.jpg", fileUrl: "https://e.test/a.jpg" })).toMatchObject({ status: 400, detail: "photo_required" });
+    expect(await replace(doc, await photoFile())).toMatchObject({ status: 409, error: "line_not_flagged" });
+    // In a shipment being built, and once it is at the lab.
+    const { id } = await createShipment({ requestKey: randomUUID(), lines: await picked([photo.id]), userId: users.admin.id });
+    expect(await replace(second.line, await photoFile())).toMatchObject({ status: 409, error: "lab_line_sent" });
+    await runShipment(id, { send: mailer() });
+    const sentLine = await replace(second.line, await photoFile());
+    expect([sentLine.status, sentLine.error, sentLine.line.labStatus, sentLine.line.files[0]!.fileName]).toEqual([409, "lab_line_sent", "SENT", "buna.jpg"]);
   });
 
   it("the archive: copies as files, no names or phones; the link opens without login and expires", async () => {

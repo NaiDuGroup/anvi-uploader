@@ -1,6 +1,9 @@
 import { isPhotoFile } from "@/lib/photoCrop/browser";
+import { paperOfType } from "@/lib/photoCrop/paper";
 import { patchPhotoChoice, type PhotoChoice, type PhotoChoicePatch } from "@/lib/storefront/printForm";
-import { photoPaperType, SHOP_PHOTO_DEFAULT_FINISH, SHOP_PHOTO_DEFAULT_SIZE, shopPhotoSize, type ShopPrintSides } from "@/lib/storefront/printPrices";
+import { effectiveDpi, SHOP_LOW_DPI } from "@/lib/storefront/dtfPrint";
+import { SHOP_LF_MAX_LENGTH_CM, SHOP_LF_MAX_WIDTH_CM } from "@/lib/storefront/largeFormat";
+import { photoDpi, photoPaperType, SHOP_PHOTO_DEFAULT_FINISH, SHOP_PHOTO_DEFAULT_SIZE, shopPhotoSize, type ShopPrintSides } from "@/lib/storefront/printPrices";
 import { fileColor, type PrintColor } from "./paperUpload";
 import { normalizeWalkInFile, walkInFileKind, type WalkInPrintFile } from "./printPrice";
 
@@ -120,6 +123,30 @@ export function typedPhotoSize(prev: PhotoSettings, custom: CustomSize): PhotoSe
 }
 
 const typed = ({ width, height }: CustomSize): string => (width.trim() && height.trim() ? `other:${width.trim()}x${height.trim()}` : "other");
+
+/** A typed size in cm the studio can print: the widest roll is the limit. */
+export const CUSTOM_SIZE_CM = { min: 2, width: SHOP_LF_MAX_WIDTH_CM, length: SHOP_LF_MAX_LENGTH_CM } as const;
+
+const sizeOk = (width: string, height: string): boolean => {
+  const sides = [width, height].map((v) => Number(v.trim().replace(",", ".")) || 0);
+  return Math.min(...sides) >= CUSTOM_SIZE_CM.min && Math.min(...sides) <= CUSTOM_SIZE_CM.width && Math.max(...sides) <= CUSTOM_SIZE_CM.length;
+};
+export const customSizeOk = (size: CustomSize): boolean => sizeOk(size.width, size.height);
+
+/** The file's typed size is missing or nobody prints it. */
+export function hasBadSize(f: { paperType: string }): boolean {
+  if (f.paperType === "other") return true;
+  const m = /^other:([^x]*)x(.*)$/.exec(f.paperType);
+  return m !== null && !sizeOk(m[1]!, m[2]!);
+}
+
+/** Resolution of a photo on its paper when it is too low for a sharp print (the rule of anvi.md, `photoLowRes`); null = fine or not known. */
+export function photoLowDpi(f: Pick<WalkInPrintFile, "print" | "paperType"> & { px?: { width: number; height: number } | "reading" | null }): number | null {
+  if (f.print?.kind !== "photo" || !f.px || f.px === "reading") return null;
+  const paper = f.print.size ? null : paperOfType(f.paperType!);
+  const dpi: number | null = f.print.size ? photoDpi(f.px, f.print.size, f.print) : paper && effectiveDpi(f.px, paper);
+  return dpi !== null && dpi < SHOP_LOW_DPI ? dpi : null;
+}
 
 /** How a file is sent, drawn and priced with the settings as they are now. */
 export function resolveFile(f: FormFile, shared: PrintSettings, mode: SettingsMode): WalkInPrintFile & { paperType: string; polaroid: boolean } {

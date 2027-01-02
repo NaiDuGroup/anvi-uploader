@@ -50,6 +50,8 @@ export interface PhotoRecordFile extends PhotoFileRef {
   pageCount?: number | null;
   /** undefined = as stored for this file. */
   photoMagnet?: PhotoMagnet | null;
+  /** «Фото» chosen by staff: the finish of a photo on paper; null = no photo; undefined = as stored. */
+  photoFinish?: ShopPhotoFinish | null;
 }
 
 /** Polaroid files of orders before 2026-12-28 (the size on the site was a guess): the same card. */
@@ -92,14 +94,45 @@ export function isMagnetLine(shopLineData: unknown): boolean {
  * Undefined for a line that is not a photo line.
  */
 export function photoItemsOfFiles(shopLineData: unknown, files: readonly PhotoFileRef[]): (ShopPhotoItem | null)[] | undefined {
-  const quote = photoRecordQuote(shopLineData);
-  if (!quote) return undefined;
+  return photoRecordQuote(shopLineData) ? matchPhotoItems(shopLineData, files, []) : undefined;
+}
+
+/**
+ * {@link photoItemsOfFiles} with the photos that have a size off the list now: what they were ordered
+ * as, for the edit that gives them a size of the list again. Never for the lab: it prints no such size.
+ */
+export function orderedPhotosOfFiles(shopLineData: unknown, files: readonly PhotoFileRef[]): (ShopPhotoItem | null)[] | undefined {
+  const parked = parkedPhotos(shopLineData);
+  return photoRecordQuote(shopLineData) || parked.length > 0 ? matchPhotoItems(shopLineData, files, parked) : undefined;
+}
+
+/** A walk-in photo whose size left the price list: kept beside the record (`parked`), else its finish would be lost. */
+interface ParkedPhoto {
+  fileName: string;
+  fileKey: string;
+  item: ShopPhotoItem;
+}
+
+/** `kind` of a walk-in record when no photo of the line has a size of the list: there is nothing to price or to show. */
+export const OFF_LIST_RECORD_KIND = "print_off_list";
+
+export function parkedPhotos(shopLineData: unknown): ParkedPhoto[] {
+  if (!isWalkInPrintRecord(shopLineData)) return [];
+  const { parked } = shopLineData as { parked?: unknown };
+  return Array.isArray(parked) ? (parked as ParkedPhoto[]).filter((p) => typeof p?.item?.finish === "string") : [];
+}
+
+function matchPhotoItems(shopLineData: unknown, files: readonly PhotoFileRef[], parked: readonly ParkedPhoto[]): (ShopPhotoItem | null)[] {
+  const ordered: readonly ShopPhotoItem[] = photoRecordQuote(shopLineData)?.items ?? [];
   const printItems = (shopLineData as { printItems?: unknown }).printItems;
   const records: unknown[] = Array.isArray(printItems) ? printItems : [];
-  const free = quote.items.map((item, i) => {
-    const r = (records[i] ?? {}) as { fileKey?: unknown; fileName?: unknown };
-    return { item, fileKey: r.fileKey, fileName: r.fileName };
-  });
+  const free = [
+    ...ordered.map((item, i) => {
+      const r = (records[i] ?? {}) as { fileKey?: unknown; fileName?: unknown };
+      return { item, fileKey: r.fileKey, fileName: r.fileName };
+    }),
+    ...parked.map((r) => ({ item: r.item, fileKey: r.fileKey as unknown, fileName: r.fileName as unknown })),
+  ];
   const out: (ShopPhotoItem | null)[] = files.map(() => null);
   const take = (pick: (f: PhotoFileRef) => number): void => {
     files.forEach((f, i) => {
@@ -188,11 +221,16 @@ export function withoutRecordPrices(record: Record<string, unknown>): Record<str
   return { ...record, unitPrice: null, total: null, printItems: items.map((r) => ({ ...r, total: null })) };
 }
 
-/** A print record of the walk-in page, of photos or of documents. */
+/** A print record of the walk-in page, of photos or of documents; also of photos of no size of the list ({@link OFF_LIST_RECORD_KIND}). */
 export function isWalkInPrintRecord(shopLineData: unknown): boolean {
   if (shopLineData == null || typeof shopLineData !== "object") return false;
   const d = shopLineData as { kind?: unknown; walkIn?: unknown };
-  return d.kind === "print" && d.walkIn === true;
+  return (d.kind === "print" || d.kind === OFF_LIST_RECORD_KIND) && d.walkIn === true;
+}
+
+/** A walk-in record of photos, whatever their size is now. */
+export function isWalkInPhotoRecord(shopLineData: unknown): boolean {
+  return isWalkInPrintRecord(shopLineData) && (photoRecordQuote(shopLineData) !== null || parkedPhotos(shopLineData).length > 0);
 }
 
 /** The walk-in document after an edit: size, colour, pages and copies of its file, both sides as chosen; null when the list has no such document. */
@@ -217,7 +255,8 @@ function sameItem(a: ShopPhotoItem, b: ShopPhotoItem | undefined): boolean {
  * The print record of a line after its files changed:
  * - undefined — leave `shopLineData` alone (no magnet before or after: every
  *   other paper line and the photo lines of the site stay as they are);
- * - null — clear it (the magnets are gone);
+ * - null — clear it (the magnets are gone); walk-in photos of no listed size
+ *   keep what they were ordered as (`parked`);
  * - else the record to store, in step with the files' sizes, finish and copies.
  *
  * A line of the site keeps its own fields (title, options and total follow
@@ -239,16 +278,17 @@ export function photoRecordAfterEdit(params: {
   locale?: string | null;
 }): Record<string, unknown> | null | undefined {
   const { stored, files } = params;
-  const walkIn: boolean = !params.site && isWalkInPrintRecord(stored);
+  const walkIn: boolean = !params.site && (isWalkInPrintRecord(stored) || (params.isPaper && files.some((f) => f.photoFinish)));
   // A dealer's upload gets lei on its record only with the studio's price.
-  const noPrices: boolean = walkIn && params.manualUnitPriceMdl == null && (stored as { total?: unknown }).total == null;
+  const noPrices: boolean = walkIn && params.manualUnitPriceMdl == null && (stored as { total?: unknown } | null | undefined)?.total == null;
   const priced = (record: Record<string, unknown> | null) => (record && noPrices ? withoutRecordPrices(record) : record);
-  // A document made a magnet is a photo from here on, as a line without a record is.
-  if (walkIn && !photoRecordQuote(stored) && !(params.isPaper && files.some((f) => f.photoMagnet))) {
+  // A document made a magnet or a photo is a photo from here on, as a line without a record is.
+  if (walkIn && !photoRecordQuote(stored) && parkedPhotos(stored).length === 0 && !(params.isPaper && files.some((f) => f.photoMagnet || f.photoFinish))) {
     return params.isPaper ? priced(walkInDocAfterEdit(stored, files, params.manualUnitPriceMdl ?? null, params.locale)) : null;
   }
   const hadMagnets = hasPhotoMagnets(stored);
-  const before = photoItemsOfFiles(stored, files);
+  const before = walkIn ? orderedPhotosOfFiles(stored, files) : photoItemsOfFiles(stored, files);
+  const parked: ParkedPhoto[] = [];
   const kept: { file: PhotoRecordFile; item: ShopPhotoItem }[] = [];
   if (params.isPaper) {
     files.forEach((file, i) => {
@@ -259,11 +299,14 @@ export function photoRecordAfterEdit(params: {
         return;
       }
       const size = photoSizeOfPaperType(file.paperType);
-      if (old && size) kept.push({ file, item: { size, finish: old.finish, copies: file.copies, ...polaroidLook(size, old) } });
+      const finish = file.photoFinish !== undefined ? file.photoFinish : old?.finish;
+      if (finish && size) kept.push({ file, item: { size, finish, copies: file.copies, ...polaroidLook(size, old) } });
+      else if (finish && old && walkIn) parked.push({ fileName: file.fileName, fileKey: file.fileUrl, item: { ...old, finish, copies: file.copies } });
     });
   }
   const hasMagnets = kept.some((k) => isMagnetItem(k.item));
   if (!hasMagnets && !hadMagnets && !walkIn) return undefined;
+  if (kept.length === 0 && parked.length > 0) return { kind: OFF_LIST_RECORD_KIND, walkIn: true, total: noPrices ? null : 0, parked };
   if (kept.length === 0 || (!hasMagnets && !params.site && !walkIn)) return null;
   const quote: ShopPrintQuote = { kind: "print", mode: "photo", items: kept.map((k) => k.item) };
   const price = shopPrintPrice(quote);
@@ -286,5 +329,6 @@ export function photoRecordAfterEdit(params: {
     ...(params.site ? prev : null),
     ...recordFields(quote, keptFiles, itemTotals, params.locale),
     ...(walkIn ? { walkIn: true } : null),
+    ...(parked.length > 0 ? { parked } : null),
   });
 }

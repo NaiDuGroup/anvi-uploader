@@ -54,7 +54,7 @@ export function PhotoCropStep({
       <h2 className="text-lg font-bold text-gray-900">{t.photoCrop.title}</h2>
       <PhotoCropPanel photos={photos} texts={t.photoCrop} skin={WALK_IN_CROP_SKIN} onChange={onChange} />
       <div className="sticky bottom-0 -mx-5 flex gap-3 border-t border-gray-100 bg-white px-5 pt-3 pb-[max(12px,env(safe-area-inset-bottom))] sm:-mx-8 sm:px-8">
-        <Button variant="outline" onClick={onBack} size="lg" className="px-4">
+        <Button variant="outline" onClick={onBack} size="lg" className="h-auto min-h-10 shrink-0 px-3 sm:px-4">
           <ChevronLeft className="w-4 h-4" /> {t.upload.back}
         </Button>
         <Button
@@ -62,7 +62,7 @@ export function PhotoCropStep({
             onChange(new Map(photos.map((p) => [p.id, { ...p.decision, confirmed: true }])));
             onConfirm();
           }}
-          className="flex-1 px-3"
+          className="h-auto min-h-10 min-w-0 flex-1 px-3 py-1.5 leading-tight whitespace-normal"
           size="lg"
           data-testid="upload-crop-confirm"
         >

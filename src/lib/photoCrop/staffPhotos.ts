@@ -1,7 +1,7 @@
 import { decisionFor, withAsIs, type PhotoDecision } from "./decision";
 import { dpiAfterLoss, EXACT_OFF_MM, losslessDpi, photoNeedsChoice, turnPaper, type CropChoice, type PaperCm, type PhotoPx } from "./geometry";
 import { paperOfType } from "./paper";
-import { hasPhotoMagnets, photoSizeOfPaperType } from "@/lib/shop/photoLineRecord";
+import { hasPhotoMagnets, OFF_LIST_RECORD_KIND, photoSizeOfPaperType } from "@/lib/shop/photoLineRecord";
 import { shopPhotoSize } from "@/lib/storefront/printPrices";
 
 /**
@@ -149,5 +149,6 @@ export function replacePhotoPaper(line: { productType?: string | null; shopLineD
 }
 
 function isPrintRecord(shopLineData: unknown): boolean {
-  return typeof shopLineData === "object" && (shopLineData as { kind?: unknown }).kind === "print";
+  const kind: unknown = (shopLineData as { kind?: unknown }).kind;
+  return kind === "print" || kind === OFF_LIST_RECORD_KIND;
 }

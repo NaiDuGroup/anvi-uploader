@@ -5,6 +5,10 @@ const photos = (n: number) => count(n, "photo", "photos");
 const orders = (n: number) => count(n, "order", "orders");
 
 export const photoLabEn: PhotoLabDictionary = {
+  replaceHint: "The photo has not left for the lab yet. Size, paper, quantity and price stay. The old file goes to the archive.",
+  replaceDone: "Photo replaced. The lab will get the new one.",
+  replaceSent: "The photo has already been sent to the lab and cannot be replaced here.",
+  replacePhotoOnly: "The lab needs a photo: JPG, PNG, HEIC or a one-page TIFF.",
   nav: "Photo lab",
   waiting: "Waiting for the lab",
   place: { workshop: "Workshop", lab: "Lab", studio: "Studio" },

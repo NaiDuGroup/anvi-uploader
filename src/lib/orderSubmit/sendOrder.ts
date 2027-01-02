@@ -34,15 +34,28 @@ export class OrderSendError extends Error {
 /** The platform's answer, not ours: the route may have finished its work. */
 const GATEWAY = new Set([502, 503, 504]);
 
-export async function sendOrder<T>(url: string, body: unknown): Promise<T> {
+/**
+ * How long the walk-in form waits for the answer. An order of 300 files is some
+ * 100 KB and a few seconds of the server: even at 2 KB/s the answer is there by
+ * then. Later is a lost answer, and the same form sent again is the same order.
+ */
+export const ORDER_ANSWER_MS = 90_000;
+
+export async function sendOrder<T>(url: string, body: unknown, answerMs?: number): Promise<T> {
+  const late = new AbortController();
+  const timer = answerMs ? setTimeout(() => late.abort(), answerMs) : undefined;
   let res: Response;
+  let json: (T & OrderErrorBody) | null;
   try {
-    res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), ...(answerMs ? { signal: late.signal } : {}) });
+    // Null: cut on the way, or a page of the platform instead of our JSON.
+    json = (await res.json().catch(() => null)) as (T & OrderErrorBody) | null;
   } catch {
     throw new OrderSendError("lost");
+  } finally {
+    clearTimeout(timer);
   }
-  // Null: cut on the way, or a page of the platform instead of our JSON.
-  const json = (await res.json().catch(() => null)) as (T & OrderErrorBody) | null;
+  if (late.signal.aborted && json == null) throw new OrderSendError("lost", res.status);
   if (GATEWAY.has(res.status) || (res.ok && json == null)) throw new OrderSendError("lost", res.status);
   if (res.ok) return json!;
   const answer: OrderErrorBody = json ?? {};

@@ -17,6 +17,7 @@ import {
 import { samePositions } from "@/lib/orderCreate/samePositions";
 import { assertOrderNotChanged } from "@/lib/orderEdit/orderEditGuard";
 import { AdminOrderResolveError, expandToOneFilePerLine } from "@/lib/adminOrderCreateHelpers";
+import { walkInPhotoEditLines } from "@/lib/walkIn/photoLineEdit";
 import { storedLfContourCutInput } from "@/lib/largeFormat/lfContourCut";
 import { parseBusinessCardLineData } from "@/lib/businessCard/parseBusinessCardLineData";
 import type { LfContourCutInput } from "@/lib/largeFormat/lfContourCutTypes";
@@ -303,14 +304,16 @@ export function dealerEditStructureLines(
       },
     ];
   });
+  const photos = walkInPhotoEditLines(withTier, preOrder.orderLines);
   return expandToOneFilePerLine(
-    withTier,
+    photos.lines,
     (l) =>
-      l.productType === "large_format_print" &&
-      l.orderLineId != null &&
-      lfPackLineIds.has(l.orderLineId) &&
-      l.quantity === l.files.length &&
-      l.files.every((f) => f.copies === 1),
+      photos.whole.has(l) ||
+      (l.productType === "large_format_print" &&
+        l.orderLineId != null &&
+        lfPackLineIds.has(l.orderLineId) &&
+        l.quantity === l.files.length &&
+        l.files.every((f) => f.copies === 1)),
   );
 }
 

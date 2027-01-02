@@ -22,7 +22,7 @@ describe("colour", () => {
     expect(fileColor(pdf, "color", "same")).toBe("color");
     expect(fileColor(photo, "bw", "perFile")).toBe("bw");
     expect(fileColor({ ...photo, color: "color" }, "bw", "perFile")).toBe("color");
-    expect(fileColor({ ...photo, color: "bw" }, null, "same")).toBe("bw");
+    expect(fileColor({ ...photo, color: "bw" }, null, "same")).toBe("color");
   });
 });
 

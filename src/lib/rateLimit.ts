@@ -21,14 +21,14 @@ const TEN_MINUTES = 10 * 60 * 1000;
 /**
  * Limits are per client IP. They are deliberately generous: walk-in clients
  * in the studio share one Wi-Fi NAT address (and mobile carriers use CGNAT),
- * so several people uploading 50–100 files each in a few minutes must fit.
- * One presign per file → 600 / 10 min. Orders: one per submit → 60 / 10 min.
+ * so several people uploading up to 300 files each in a few minutes must fit.
+ * One presign per file → 1500 / 10 min. Orders: one per submit → 60 / 10 min.
  * Storefront quotes fire on every option change and cart «+» (debounced, but
  * a NAT full of shoppers adds up) → 1500 / 10 min: far beyond a human, still
  * stops a scraper. The checkout reprices on the server anyway.
  */
 export const RATE_LIMITS = {
-  uploadUrl: { name: "upload-url", limit: 600, windowMs: TEN_MINUTES },
+  uploadUrl: { name: "upload-url", limit: 1500, windowMs: TEN_MINUTES },
   /** Chat photos from a cabinet client, per user (10 per message, a few messages). */
   discussionPhotoUpload: { name: "discussion-photo", limit: 60, windowMs: TEN_MINUTES },
   createOrder: { name: "orders", limit: 60, windowMs: TEN_MINUTES },

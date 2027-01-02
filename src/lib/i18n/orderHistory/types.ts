@@ -5,6 +5,8 @@ import type { LineParamKey } from "@/lib/orderEditDiff";
  * Every verb phrase below comes WITHOUT the actor; the panel puts the name first.
  */
 export interface OrderHistoryDictionary {
+  /** The replaced file had another number of pages; null = not counted. */
+  pagesChanged: (from: number | null, to: number | null) => string;
   /** «acum: În lucru» next to the title. */
   nowStatus: string;
   today: string;
