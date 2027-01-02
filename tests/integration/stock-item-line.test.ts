@@ -52,6 +52,10 @@ import { POST as restoreOrder } from "@/app/api/orders/[id]/restore/route";
 import { PATCH as setLineStatus } from "@/app/api/orders/[id]/lines/status/route";
 import { fetchOrdersData } from "@/lib/fetchOrders";
 import { fetchWorkshopBoardData } from "@/lib/fetchWorkshopBoardData";
+import { createPenCatalogItem } from "@/lib/pen/penCatalogWrite";
+import { PEN_ATTRIBUTE_DEFAULTS } from "@/lib/pen/penVariantAttributes";
+import { loadStockGoods } from "@/lib/stockItem/stockItemCatalog";
+import { getOrCreateAccountingSettings, invalidateAccountingSettings } from "@/lib/accounting/accountingSettings";
 import { createTestMug } from "./mugSeed";
 import { createTestNotebook } from "./notebookSeed";
 import { testUploadKey } from "./helpers";
@@ -94,6 +98,7 @@ const SECRET = /purchaseCost|avgCost|stockQuantity|stockAtOrder/;
 
 describe.skipIf(!isLocalDb)("integration: «Товар со склада»", () => {
   const made: string[] = [];
+  const madeCategories: string[] = [];
   let dealer: { customerId: string; token: string };
   let dealerPhone: string;
   let me: { id: string; name: string; role: string };
@@ -119,6 +124,48 @@ describe.skipIf(!isLocalDb)("integration: «Товар со склада»", () 
     made.push(item.variants[0]!.id);
     return item.variants[0]!.id;
   }
+  /** One variant in a category with the production's kind and unit; the category is made when the local seed has none. */
+  async function variantIn(code: string, kind: string, n: number, extra: { purchaseCost?: number } = {}): Promise<string> {
+    const found = await prisma.stockCategory.findUnique({ where: { code } });
+    if (!found) madeCategories.push(code);
+    const category =
+      found ?? (await prisma.stockCategory.create({ data: { code, nameRu: code, nameRo: code, nameEn: code, kind, unit: "pcs" } }));
+    expect(category).toMatchObject({ kind, unit: "pcs", isActive: true });
+    const sku = `IT-${code}-${nanoid(8)}`.toUpperCase();
+    const item = await prisma.stockItem.create({
+      data: { categoryId: category.id, sku, nameRu: sku, nameRo: sku, nameEn: sku, variants: { create: { sku, stockQuantity: n, ...extra } } },
+      include: { variants: true },
+    });
+    made.push(item.variants[0]!.id);
+    return item.variants[0]!.id;
+  }
+  /** A box as on production: «Упаковка» is a consumable, no sale price on the card. */
+  const windowBox = (n: number) => variantIn("packaging", "consumable", n, { purchaseCost: 7 });
+  const pen = async (n: number) => {
+    const p = await prisma.$transaction((tx) =>
+      createPenCatalogItem(
+        tx,
+        {
+          sku: `IT-GP-${nanoid(8)}`.toUpperCase(),
+          nameRo: "IT Pen",
+          nameRu: "IT Pen",
+          nameEn: "IT Pen",
+          stockQuantity: n,
+          sellPrice: 100,
+          dealerPrice: null,
+          purchaseCost: 4,
+          imageUrl: null,
+          ...PEN_ATTRIBUTE_DEFAULTS,
+          isActive: true,
+          sortOrder: 0,
+          internalNotes: null,
+        },
+        null,
+      ),
+    );
+    made.push(p.id);
+    return p.id;
+  };
   const mug = async (n: number) => {
     const m = await createTestMug(n, { sellPrice: 50, purchaseCost: 20 });
     made.push(m.id);
@@ -148,6 +195,21 @@ describe.skipIf(!isLocalDb)("integration: «Товар со склада»", () 
     productType: "notebook",
     notebookProductId,
     files: [{ fileName: "n.png", fileUrl: testUploadKey(`${nanoid(6)}.png`), copies, color: "color" }],
+  });
+
+  const penLine = (penProductId: string, copies: number) => ({
+    productType: "pen",
+    penProductId,
+    penLayoutData: {
+      templateId: "text_only",
+      text: "Ana",
+      fontFamily: "Roboto",
+      textColor: "#000000",
+      backgroundColor: "transparent",
+      photoUrls: [],
+      photoSettings: [],
+    },
+    files: [{ fileName: "p.png", fileUrl: testUploadKey(`${nanoid(6)}.png`), copies, color: "color" }],
   });
 
   async function create(lines: object[], extra: object = {}): Promise<Row> {
@@ -205,7 +267,7 @@ describe.skipIf(!isLocalDb)("integration: «Товар со склада»", () 
     await prisma.order.deleteMany({ where: { id: { in: orders.map((o) => o.id) } } });
     const variants = await prisma.stockVariant.findMany({ where: { id: { in: made } }, select: { itemId: true } });
     await prisma.stockItem.deleteMany({ where: { id: { in: variants.map((v) => v.itemId) } } });
-    await prisma.stockCategory.deleteMany({ where: { code: "it_boxes" } });
+    await prisma.stockCategory.deleteMany({ where: { code: { in: ["it_boxes", ...madeCategories] } } });
     await prisma.user.deleteMany({ where: { name: { contains: `${stamp}@anvi.test` } } });
     await prisma.studioCustomer.deleteMany({ where: { id: dealer?.customerId } });
     await prisma.$disconnect();
@@ -393,6 +455,83 @@ describe.skipIf(!isLocalDb)("integration: «Товар со склада»", () 
     });
   });
 
+  describe("a printed pen line and a goods line of one variant", () => {
+    it("the goods line is short: the receipt fills it, delete gives everything back", async () => {
+      const p = await pen(10);
+      const o = await create([penLine(p, 7), goods(p, 5)]);
+      expect(await stock(p)).toBe(3);
+      expect(entriesOf(o)).toMatchObject([{ requestedQty: 5, orderLineId: o.orderLines[1]!.id }]);
+      await receipt(p, 4);
+      expect([await stock(p), await held(o.id, p)]).toEqual([2, 12]);
+      expect(await full(o.id)).toMatchObject({ needsProcurement: false, procurementMeta: null });
+      await remove(o.id);
+      expect([await stock(p), await held(o.id, p)]).toEqual([14, 0]);
+    });
+
+    it("the pen line is short: what the goods hold does not hide it", async () => {
+      const p = await pen(10);
+      const o = await create([goods(p, 8), penLine(p, 7)]);
+      expect(await stock(p)).toBe(2);
+      expect(entriesOf(o)).toMatchObject([{ requestedQty: 7 }]);
+      await receipt(p, 6);
+      expect([await stock(p), await held(o.id, p)]).toEqual([1, 15]);
+      expect((await full(o.id)).needsProcurement).toBe(false);
+      await remove(o.id);
+      expect([await stock(p), await held(o.id, p)]).toEqual([16, 0]);
+    });
+  });
+
+  describe("«Упаковка»: a consumable category that is sold", () => {
+    it("the picker offers its boxes without a price, not toner, printer parts or pillow inserts", async () => {
+      const b = await windowBox(3);
+      const others = [
+        await variantIn("toner", "consumable", 3),
+        await variantIn("printer_misc", "consumable", 3),
+        await variantIn("pillow_inserts", "material", 3),
+      ];
+      const offered = new Map((await loadStockGoods(prisma)).map((g) => [g.id, g]));
+      expect(offered.get(b)).toMatchObject({ categoryCode: "packaging", priceTiers: [], dealerPriceMdl: null, stockQuantity: 3 });
+      for (const id of others) {
+        expect(offered.has(id)).toBe(false);
+        const res = await createAdminOrder(req("POST", { phone: newPhone(), lines: [goods(id, 1)] }));
+        expect(res.status).toBe(400);
+        expect(await stock(id)).toBe(3);
+      }
+    });
+
+    it("short, filled by the receipt, edited, deleted, restored like any goods", async () => {
+      const b = await windowBox(2);
+      let o = await create([goods(b, 5)]);
+      expect(await stock(b)).toBe(2);
+      expect(entriesOf(o)).toMatchObject([{ kind: "stock_variant", variantId: b, requestedQty: 5, orderLineId: o.orderLines[0]!.id }]);
+      await receipt(b, 10);
+      expect(await stock(b)).toBe(7);
+      expect(await full(o.id)).toMatchObject({ needsProcurement: false, procurementMeta: null });
+      o = await edit(await full(o.id), [goods(b, 4, { orderLineId: o.orderLines[0]!.id })]);
+      expect(await stock(b)).toBe(8);
+      await remove(o.id);
+      expect(await stock(b)).toBe(12);
+      await restore(o.id);
+      expect(await stock(b)).toBe(8);
+    });
+
+    it("no price: the order stays without one, and the workshop cannot start it until it is set", async () => {
+      const b = await windowBox(9);
+      const o = await create([goods(b, 2, { manualUnitPriceMdl: undefined })]);
+      expect(o.price).toBeNull();
+      expect(o.orderLines[0]!.manualUnitPriceMdl).toBeNull();
+      const unpriced = await fetchOrdersData(me, { search: String(o.orderNumber), noPriceOnly: true });
+      expect(unpriced.orders.map((x) => x.id)).toContain(o.id);
+      await prisma.order.update({ where: { id: o.id }, data: { status: "SENT_TO_WORKSHOP" } });
+      await prisma.orderLine.updateMany({ where: { orderId: o.id }, data: { productionStatus: "WAITING" } });
+      const done = () => setLineStatus(req("PATCH", { lineIds: [o.orderLines[0]!.id], status: "DONE" }), ctx(o.id));
+      const refused = await done();
+      expect([refused.status, ((await refused.json()) as { code?: string }).code]).toEqual([409, "price_required"]);
+      await prisma.order.update({ where: { id: o.id }, data: { price: 30 } });
+      expect((await done()).status).toBe(200);
+    });
+  });
+
   it("merge: the merged order holds the pieces of both and gives them all back", async () => {
     const b = await box(20);
     const phone = newPhone();
@@ -457,25 +596,40 @@ describe.skipIf(!isLocalDb)("integration: «Товар со склада»", () 
     expect(after.status).toBe("WORKSHOP_READY");
   });
 
-  it("profit: the goods cost what they were bought for, nothing for printing", async () => {
-    const b = await box(50);
-    const o = await create([goods(b, 34)], { price: 408 });
-    await prisma.order.update({ where: { id: o.id }, data: { status: "DELIVERED", isPaid: true, paidAt: new Date() } });
-    const today = new Date().toISOString().slice(0, 10);
-    const res = await profitReport(req("GET", undefined, `http://localhost/x?from=${today}&to=${today}`));
-    expect(res.status).toBe(200);
-    const report = (await res.json()) as { rows?: Record<string, unknown>[]; orders?: Record<string, unknown>[] };
-    const row = Object.values(report)
-      .filter(Array.isArray)
-      .flat()
-      .find((r) => r && typeof r === "object" && (r.orderId === o.id || r.id === o.id || r.orderNumber === o.orderNumber)) as
-      | Record<string, unknown>
-      | undefined;
-    expect(row, JSON.stringify(Object.keys(report))).toBeTruthy();
-    const cost = Number(row!.productPurchaseCosts ?? row!.productPurchaseCost);
-    // 34 × 5, less the VAT when purchase costs are kept with it.
-    expect([170, 141.67]).toContain(Math.round(cost * 100) / 100);
-    expect(row!.missingUnitCost ?? false).toBe(false);
+  describe("profit", () => {
+    let settings: Awaited<ReturnType<typeof getOrCreateAccountingSettings>>;
+    beforeAll(async () => {
+      settings = await getOrCreateAccountingSettings();
+      // Purchase costs with VAT, as before the cutover: the report takes them as they are.
+      await prisma.accountingSettings.update({ where: { id: settings.id }, data: { purchaseCostsIncludeVat: true, vatCutoverAt: null } });
+      invalidateAccountingSettings();
+    });
+    afterAll(async () => {
+      const { purchaseCostsIncludeVat, vatCutoverAt } = settings;
+      await prisma.accountingSettings.update({ where: { id: settings.id }, data: { purchaseCostsIncludeVat, vatCutoverAt } });
+      invalidateAccountingSettings();
+    });
+
+    it.each([
+      ["goods", () => box(50), 170],
+      ["a box of «Упаковка»", () => windowBox(50), 238],
+    ])("%s cost what they were bought for, nothing for printing", async (_name, make, expected) => {
+      const o = await create([goods(await make(), 34)], { price: 408 });
+      await prisma.order.update({ where: { id: o.id }, data: { status: "DELIVERED", isPaid: true, paidAt: new Date() } });
+      const today = new Date().toISOString().slice(0, 10);
+      const res = await profitReport(req("GET", undefined, `http://localhost/x?from=${today}&to=${today}`));
+      expect(res.status).toBe(200);
+      const report = (await res.json()) as Record<string, unknown>;
+      const row = Object.values(report)
+        .filter(Array.isArray)
+        .flat()
+        .find((r) => r && typeof r === "object" && (r.orderId === o.id || r.id === o.id || r.orderNumber === o.orderNumber)) as
+        | Record<string, unknown>
+        | undefined;
+      expect(row, JSON.stringify(Object.keys(report))).toBeTruthy();
+      expect(Number(row!.productPurchaseCosts ?? row!.productPurchaseCost)).toBe(expected);
+      expect(row!.missingUnitCost ?? false).toBe(false);
+    });
   });
 
   describe("dealer", () => {

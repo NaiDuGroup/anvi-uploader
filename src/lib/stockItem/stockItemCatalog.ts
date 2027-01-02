@@ -11,19 +11,26 @@ import type { StockItemLineData, StockItemLineInput } from "./stockItem";
 /**
  * Stock goods offered on a «Товар со склада» line (server).
  *
- * What may be sold without printing is read from the stock model itself:
- * categories marked «Товары» (`kind = product`) and counted in pieces. Ink,
- * toner, film and powder are consumables, rolls and sheet paper are materials,
- * so they never appear; a new goods category does without any code.
+ * What may be sold without printing: everything counted in pieces in a category
+ * marked «Товары» (`kind = product`), so a new goods category appears without
+ * any code. Ink, toner, film and powder are consumables, rolls, sheet paper and
+ * pillow inserts are materials: never offered. The exception is named by code:
+ * «Упаковка» is kept as a consumable, yet its boxes are sold; toner is counted
+ * in pieces too, so kind and unit cannot tell them apart.
  */
-export const SELLABLE_GOODS_CATEGORY = {
-  kind: StockCategoryKind.Product,
-  unit: StockUnit.Pieces,
-} as const;
+export const SELLABLE_CONSUMABLE_CATEGORY_CODES: readonly string[] = ["packaging"];
 
+/** The one rule of both the picker ({@link loadStockGoods}) and the server ({@link resolveStockItemLine}). */
 export const SELLABLE_GOODS_WHERE = {
   isActive: true,
-  item: { isActive: true, category: { isActive: true, ...SELLABLE_GOODS_CATEGORY } },
+  item: {
+    isActive: true,
+    category: {
+      isActive: true,
+      unit: StockUnit.Pieces,
+      OR: [{ kind: StockCategoryKind.Product }, { code: { in: [...SELLABLE_CONSUMABLE_CATEGORY_CODES] } }],
+    },
+  },
 } satisfies Prisma.StockVariantWhereInput;
 
 const GOODS_SELECT = {
